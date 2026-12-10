@@ -12,7 +12,7 @@
       },
       "energy": {
         "title": "Use your Energy dashboard",
-        "description": "Your Energy dashboard already describes some power sources. Choose which ones Load Shedder should start with; you can change them later. {skipped}",
+        "description": "Your Energy dashboard already describes some power sources. Choose which ones Load Shedder should start with; you can change them later. Skipped because they are not Home Assistant entities: {skipped}",
         "data": {
           "import": "Sources to import"
         },

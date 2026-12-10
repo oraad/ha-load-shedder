@@ -1,6 +1,9 @@
 {
   "domain": "load_shedder",
   "name": "Load Shedder",
+  "after_dependencies": [
+    "energy"
+  ],
   "categories": [
     "energy.backup_power",
     "energy.solar_batteries"

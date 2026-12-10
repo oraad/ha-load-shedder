@@ -5,7 +5,7 @@ from typing import Any
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_SOURCE
-from homeassistant.components.energy.data import EnergyPreferences, async_get_manager
+from homeassistant.components.energy.data import async_get_manager
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -17,7 +17,7 @@ BATTERY_SOC = "sensor.battery_soc"
 
 async def _set_energy_sources(hass: HomeAssistant, sources: list[dict[str, Any]]) -> None:
     manager = await async_get_manager(hass)
-    manager.data = EnergyPreferences(energy_sources=sources, device_consumption=[])  # type: ignore[typeddict-item]
+    await manager.async_update({"energy_sources": sources})  # type: ignore[typeddict-item]
 
 
 async def _start_with_name(hass: HomeAssistant, name: str = "Home") -> dict[str, Any]:
@@ -35,7 +35,7 @@ async def test_user_flow_creates_entry_monitor_only(hass: HomeAssistant) -> None
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Home"
     assert result["data"] == {CONF_NAME: "Home"}
-    assert result["options"] == {"monitor_only": True}
+    assert result["options"] == {"monitor_only": True, "nominal_v": 230}
     assert result["result"].unique_id is None
     assert not result["result"].subentries
 
@@ -127,8 +127,10 @@ async def test_energy_prefill_creates_sources(hass: HomeAssistant) -> None:
         "power_entity": None,
         "power_sign": 1,
         "capacity_kwh": 10.0,
+        "capacity_entity": None,
     }
-    assert entry.options == {"monitor_only": True}
+    assert entry.options == {"monitor_only": True, "nominal_v": 230}
+    assert entry.state is ConfigEntryState.LOADED
 
 
 async def test_energy_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> None:
@@ -186,12 +188,63 @@ async def test_energy_statistic_ids_that_are_not_entities_are_skipped(hass: Home
     skipped = result["description_placeholders"]["skipped"]
     assert "external:grid_power" in skipped
     assert "sensor.missing" in skipped
+    assert "Skipped" not in skipped  # the sentence lives in translations
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["battery"]})
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert subentry.data["kind"] == "battery"
     assert subentry.data["battery"]["power_entity"] is None
     assert subentry.data["battery"]["soc_entity"] == BATTERY_SOC
+
+
+async def test_energy_step_placeholder_dash_when_nothing_skipped(hass: HomeAssistant) -> None:
+    """When every id is usable the skipped placeholder is a dash."""
+    hass.states.async_set(GRID_ENTITY, "1500")
+    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": GRID_ENTITY}])
+
+    result = await _start_with_name(hass)
+
+    assert result["description_placeholders"] == {"skipped": "-"}
+
+
+async def test_energy_prefers_normalised_stat_rate(hass: HomeAssistant) -> None:
+    """Energy's normalised top-level stat_rate is used with sign 1 when it is an entity."""
+    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
+    manager = await async_get_manager(hass)
+    normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    assert normalised != GRID_ENTITY
+    hass.states.async_set(normalised, "1500")
+    hass.states.async_set(GRID_ENTITY, "-1500")
+
+    result = await _start_with_name(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["grid"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert subentry.data["flow"] == {"entity_id": normalised, "role": "flow", "sign": 1}
+
+
+async def test_energy_battery_entity_capacity_imported(hass: HomeAssistant) -> None:
+    """A battery's capacity sensor becomes capacity_entity."""
+    hass.states.async_set(BATTERY_SOC, "80")
+    hass.states.async_set("sensor.battery_capacity", "10")
+    await _set_energy_sources(
+        hass, [{"type": "battery", "stat_soc": BATTERY_SOC, "entity_capacity": "sensor.battery_capacity"}]
+    )
+
+    result = await _start_with_name(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["battery"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert subentry.data["battery"]["capacity_entity"] == "sensor.battery_capacity"
+
+
+async def test_entry_nominal_voltage_follows_country(hass: HomeAssistant) -> None:
+    """The created entry stores the country's nominal voltage."""
+    hass.config.country = "US"
+
+    result = await _start_with_name(hass)
+
+    assert result["options"] == {"monitor_only": True, "nominal_v": 120}
 
 
 def _source_subentry(kind: str) -> ConfigSubentryData:

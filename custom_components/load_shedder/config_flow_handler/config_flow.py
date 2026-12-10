@@ -3,6 +3,7 @@
 from typing import Any
 
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
@@ -88,16 +89,14 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="energy",
             data_schema=energy_schema(list(self._proposal.sources)),
-            description_placeholders={
-                "skipped": f"Skipped (not Home Assistant entities): {skipped}." if skipped else ""
-            },
+            description_placeholders={"skipped": skipped or "-"},
         )
 
     def _create(self, chosen: list[str] | None = None) -> config_entries.ConfigFlowResult:
         return self.async_create_entry(
             title=self._name,
             data={CONF_NAME: self._name},
-            options={"monitor_only": True},
+            options={"monitor_only": True, "nominal_v": nominal_voltage_for_country(self.hass.config.country)},
             subentries=[self._proposal.sources[kind] for kind in chosen or ()],
         )
 
