@@ -25,7 +25,8 @@ def _read_numeric(spec: EvidenceSpec, state: State) -> float | None:
     if unit in _POWER_UNITS:
         return read_power_w(state, spec.sign)
     if unit in _CURRENT_UNITS:
-        return read_current_a(state)
+        current = read_current_a(state)
+        return None if current is None else current * spec.sign
     if unit in _VOLTAGE_UNITS:
         return read_voltage_v(state)
     if unit is not None:
@@ -107,7 +108,7 @@ def _connected_from(role: str, value: bool | str, source_id: str | None) -> bool
     return value in _CONNECTED_STATUS
 
 
-def source_presence(signals: Mapping[str, bool | str | None], source_id: str | None = None) -> Presence:
+def source_presence(signals: Mapping[str, bool | str | None], *, source_id: str | None = None) -> Presence:
     """Rank flow > position > line_live > status into a presence; hints never set ``connected``."""
     connected: bool | None = None
     evidence = "no evidence"

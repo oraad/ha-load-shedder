@@ -28,6 +28,12 @@ def test_flow_sign() -> None:
     assert evaluate_evidence(spec, _state("-100", "W"), NOW) is True
 
 
+def test_flow_sign_current() -> None:
+    """An inverted current sensor is corrected by sign."""
+    spec = EvidenceSpec("sensor.x", "flow", threshold=1, sign=-1)
+    assert evaluate_evidence(spec, _state("-5", "A"), NOW) is True
+
+
 def test_line_live_voltage_threshold() -> None:
     """190 V against a 150 V threshold is live."""
     spec = EvidenceSpec("sensor.x", "line_live", threshold=150)
