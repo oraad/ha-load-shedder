@@ -1125,3 +1125,14 @@ def test_a_guard_shed_ends_the_release_of_that_load() -> None:
         flow(world, 100, seconds)
         _, actions = run(engine, world, seconds)
         assert actions == []
+
+
+def test_would_shed_for_a_load_already_shed_changes_nothing() -> None:
+    """Monitor-only re-plans a shed every evaluation; repeating it must not restart min-off or the estimator."""
+    engine, _, data = make(data=RuntimeData(shed=["l1"], last_on_change={"l1": at(-500).isoformat()}))
+    action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))
+    engine.apply_result(action, "would_shed", at(0))
+    engine.apply_result(action, "would_shed", at(1))
+    engine.dump_runtime()
+    assert data.last_on_change["l1"] == at(-500).isoformat()
+    assert data.lockouts["counts"] == {}

@@ -316,7 +316,7 @@ class Engine:
         if load is None:
             return
         if action.kind == "shed" and outcome in _APPLIED_SHED:
-            if outcome == "already_off" and load.id in self._shed:
+            if outcome in ("already_off", "would_shed") and load.id in self._shed:
                 return
             if action.reason.key in (Reason.OVERLOAD, Reason.LOCKED_OUT):
                 self._release.discard(load.id)
