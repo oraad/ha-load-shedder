@@ -62,7 +62,7 @@ def test_binary() -> None:
 
 def test_position_and_status_maps() -> None:
     """Position and status map states; unmapped is None."""
-    pos = EvidenceSpec("sensor.x", "position", state_map={"1": "grid"})  # type: ignore[arg-type]
+    pos = EvidenceSpec("sensor.x", "position", state_map={"1": "grid"})
     assert evaluate_evidence(pos, _state("1"), NOW) == "grid"
     assert evaluate_evidence(pos, _state("2"), NOW) is None
     assert evaluate_evidence(EvidenceSpec("sensor.x", "position"), _state("gen"), NOW) == "gen"
@@ -136,3 +136,27 @@ def test_hint_never_connects() -> None:
     assert presence.connected is None
     assert presence.available is None
     assert "hint" in presence.evidence
+
+
+def test_status_unknown_value_is_none() -> None:
+    """A status outside the known set is unknown, never off."""
+    assert evaluate_evidence(EvidenceSpec("sensor.x", "status"), _state("banana"), NOW) is None
+    mapped = EvidenceSpec("sensor.x", "status", state_map={"run": "bogus"})
+    assert evaluate_evidence(mapped, _state("run"), NOW) is None
+    assert evaluate_evidence(EvidenceSpec("sensor.x", "status"), _state("off"), NOW) == "off"
+
+
+def test_starting_not_with_connected_flow() -> None:
+    """A higher-ranked connected signal outweighs a starting status."""
+    presence = source_presence({"flow": True, "status": "starting"})
+    assert presence.connected is True
+    assert presence.starting is False
+    assert source_presence({"flow": False, "status": "starting"}).starting is True
+
+
+def test_fresh_last_reported_is_not_stale() -> None:
+    """A value unchanged for 300 s but reported just now is fresh."""
+    old = NOW - timedelta(seconds=300)
+    state = State("binary_sensor.x", "on", {}, last_changed=old, last_updated=old, last_reported=NOW)
+    spec = EvidenceSpec("binary_sensor.x", "line_live", max_age_s=120)
+    assert evaluate_evidence(spec, state, NOW) is True

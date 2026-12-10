@@ -69,7 +69,7 @@ class EvidenceSpec:
     role: EvidenceRole
     threshold: float | None = None
     on_states: tuple[str, ...] = ()
-    state_map: Mapping[str, GeneratorStatus] | None = None
+    state_map: Mapping[str, str] | None = None
     max_age_s: float = DEFAULT_EVIDENCE_MAX_AGE_S
     sign: Literal[1, -1] = 1
 

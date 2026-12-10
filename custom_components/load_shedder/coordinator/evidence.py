@@ -17,6 +17,7 @@ _VOLTAGE_UNITS = frozenset(UnitOfElectricPotential)
 
 _RANK = ("flow", "position", "line_live", "status")
 _CONNECTED_STATUS = ("connected", "running")
+_STATUS_VALUES = (*_CONNECTED_STATUS, "starting", "off")
 
 
 def _read_numeric(spec: EvidenceSpec, state: State) -> float | None:
@@ -45,9 +46,10 @@ def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) ->
     if spec.role in ("position", "status"):
         if state.state in ("unknown", "unavailable", ""):
             return None
-        if spec.state_map is None:
-            return state.state
-        return spec.state_map.get(state.state)
+        mapped = state.state if spec.state_map is None else spec.state_map.get(state.state)
+        if spec.role == "status" and mapped not in _STATUS_VALUES:
+            return None
+        return mapped
     if spec.role in ("flow", "line_live") and spec.threshold is not None:
         value = _read_numeric(spec, state)
         return None if value is None else value >= spec.threshold
@@ -125,4 +127,4 @@ def source_presence(signals: Mapping[str, bool | str | None], *, source_id: str 
     hint = signals.get("hint")
     if hint is not None:
         evidence += f" (hint: {hint})"
-    return Presence(available, connected, status == "starting", evidence)
+    return Presence(available, connected, status == "starting" and connected is not True, evidence)
