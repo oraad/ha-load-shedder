@@ -1,0 +1,132 @@
+"""Tests for evidence evaluation, debounce and presence ranking."""
+
+from datetime import UTC, datetime, timedelta
+
+from custom_components.load_shedder.coordinator.evidence import DebouncedFlag, evaluate_evidence, source_presence
+from custom_components.load_shedder.data import EvidenceSpec
+from homeassistant.core import State
+
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def _state(value: str, unit: str | None = None, age_s: float = 0) -> State:
+    attributes = {} if unit is None else {"unit_of_measurement": unit}
+    stamp = NOW - timedelta(seconds=age_s)
+    return State("sensor.x", value, attributes, last_changed=stamp, last_reported=stamp, last_updated=stamp)
+
+
+def test_flow_threshold() -> None:
+    """Flow is True at or above the threshold, in watts after unit conversion."""
+    spec = EvidenceSpec("sensor.x", "flow", threshold=50)
+    assert evaluate_evidence(spec, _state("0.06", "kW"), NOW) is True
+    assert evaluate_evidence(spec, _state("10", "W"), NOW) is False
+
+
+def test_flow_sign() -> None:
+    """An inverted sensor is corrected by sign."""
+    spec = EvidenceSpec("sensor.x", "flow", threshold=50, sign=-1)
+    assert evaluate_evidence(spec, _state("-100", "W"), NOW) is True
+
+
+def test_line_live_voltage_threshold() -> None:
+    """190 V against a 150 V threshold is live."""
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=150)
+    assert evaluate_evidence(spec, _state("190", "V"), NOW) is True
+    assert evaluate_evidence(spec, _state("100", "V"), NOW) is False
+
+
+def test_numeric_other_units() -> None:
+    """Amps and unit-less values are read; garbage and unknown units are None."""
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=1)
+    assert evaluate_evidence(spec, _state("2", "A"), NOW) is True
+    assert evaluate_evidence(spec, _state("2"), NOW) is True
+    assert evaluate_evidence(spec, _state("nan"), NOW) is None
+    assert evaluate_evidence(spec, _state("abc"), NOW) is None
+    assert evaluate_evidence(spec, _state("2", "bananas"), NOW) is None
+
+
+def test_binary() -> None:
+    """Binary evidence uses on_states, default on."""
+    assert evaluate_evidence(EvidenceSpec("binary_sensor.x", "line_live"), _state("on"), NOW) is True
+    assert evaluate_evidence(EvidenceSpec("binary_sensor.x", "line_live"), _state("off"), NOW) is False
+    spec = EvidenceSpec("sensor.x", "line_live", on_states=("grid",))
+    assert evaluate_evidence(spec, _state("grid"), NOW) is True
+    assert evaluate_evidence(spec, _state("unavailable"), NOW) is None
+
+
+def test_position_and_status_maps() -> None:
+    """Position and status map states; unmapped is None."""
+    pos = EvidenceSpec("sensor.x", "position", state_map={"1": "grid"})  # type: ignore[arg-type]
+    assert evaluate_evidence(pos, _state("1"), NOW) == "grid"
+    assert evaluate_evidence(pos, _state("2"), NOW) is None
+    assert evaluate_evidence(EvidenceSpec("sensor.x", "position"), _state("gen"), NOW) == "gen"
+    assert evaluate_evidence(EvidenceSpec("sensor.x", "status"), _state("unknown"), NOW) is None
+    status = EvidenceSpec("sensor.x", "status", state_map={"run": "running"})
+    assert evaluate_evidence(status, _state("run"), NOW) == "running"
+
+
+def test_stale_is_none() -> None:
+    """A reading older than max age is None; missing state too."""
+    spec = EvidenceSpec("binary_sensor.x", "line_live", max_age_s=120)
+    assert evaluate_evidence(spec, _state("on", age_s=121), NOW) is None
+    assert evaluate_evidence(spec, _state("on", age_s=120), NOW) is True
+    assert evaluate_evidence(spec, None, NOW) is None
+
+
+def test_debounce_on_waits_30s() -> None:
+    """True shows only after 30 s of raw True."""
+    flag = DebouncedFlag()
+    assert flag.update(True, NOW) is None
+    assert flag.update(True, NOW + timedelta(seconds=29)) is None
+    assert flag.update(True, NOW + timedelta(seconds=30)) is True
+
+
+def test_debounce_off_after_2s() -> None:
+    """False shows after 2 s; a blip back to True resets the wait."""
+    flag = DebouncedFlag(on_delay_s=0)
+    assert flag.update(True, NOW) is True
+    assert flag.update(False, NOW + timedelta(seconds=1)) is True
+    assert flag.update(True, NOW + timedelta(seconds=2)) is True
+    assert flag.update(False, NOW + timedelta(seconds=3)) is True
+    assert flag.update(False, NOW + timedelta(seconds=5)) is False
+
+
+def test_debounce_none_passes_through() -> None:
+    """None is immediate and restarts the settle wait."""
+    flag = DebouncedFlag(on_delay_s=0)
+    assert flag.update(True, NOW) is True
+    assert flag.update(None, NOW + timedelta(seconds=1)) is None
+    assert flag.update(True, NOW + timedelta(seconds=2)) is True
+
+
+def test_presence_rank_flow_beats_status() -> None:
+    """Flow False outranks a status of connected."""
+    presence = source_presence({"flow": False, "status": "connected"})
+    assert presence.connected is False
+    assert "flow" in presence.evidence
+
+
+def test_presence_position() -> None:
+    """A position string connects only the source with that id."""
+    assert source_presence({"position": "grid"}, source_id="grid").connected is True
+    assert source_presence({"position": "grid"}, source_id="gen").connected is False
+    assert source_presence({"position": True}).connected is True
+
+
+def test_presence_line_live_and_status() -> None:
+    """line_live sets available; status maps starting, off, running."""
+    live = source_presence({"line_live": True})
+    assert (live.available, live.connected) == (True, True)
+    starting = source_presence({"status": "starting"})
+    assert (starting.connected, starting.starting, starting.available) == (False, True, False)
+    assert source_presence({"status": "running"}).connected is True
+    assert source_presence({"status": "off"}).connected is False
+    assert source_presence({"flow": True, "line_live": False}).available is False
+
+
+def test_hint_never_connects() -> None:
+    """A hint alone leaves connected unknown but shows in the evidence."""
+    presence = source_presence({"hint": True})
+    assert presence.connected is None
+    assert presence.available is None
+    assert "hint" in presence.evidence
