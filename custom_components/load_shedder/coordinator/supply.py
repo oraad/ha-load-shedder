@@ -51,6 +51,16 @@ def infer_group(
 ) -> GroupResult:
     """Apply the shared-input truth table (spec 2.2) to one group."""
     if input_present is False:
+        flowing = [
+            member
+            for member in group.members
+            if (presence := members.get(member)) is not None
+            and presence.connected is True
+            and presence.evidence.startswith("flow")
+        ]
+        if flowing:
+            note = f"input absent but {', '.join(flowing)} shows flow"
+            return GroupResult(None, frozenset(flowing), True, True, note)
         return GroupResult(None, frozenset(), False, False, "input absent: no external source connected")
     input_note = "input present" if input_present else "input unknown"
 

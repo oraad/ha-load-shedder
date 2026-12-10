@@ -28,26 +28,30 @@ def _group(mode: str = "manual", preferred: str | None = None) -> InputGroupSpec
     )
 
 
+_BOTH = frozenset({"grid", "gen"})
+_NONE: frozenset[str] = frozenset()
+
+
 @pytest.mark.parametrize(
-    ("input_present", "grid", "gen", "mode", "preferred", "position", "connected", "ambiguous", "conflict"),
+    ("input_present", "grid", "gen", "mode", "preferred", "position", "connected", "ambiguous", "conflict", "cands"),
     [
-        (False, True, True, "manual", None, None, None, False, False),
-        (True, True, False, "manual", None, None, "grid", False, False),
-        (True, False, True, "manual", None, None, "gen", False, False),
-        (True, True, True, "manual", None, "gen", "gen", False, False),
-        (True, True, True, "ats", "grid", None, "grid", False, False),
-        (True, True, True, "manual", None, None, None, True, False),
-        (True, False, False, "manual", None, None, None, True, True),
-        (True, False, None, "manual", None, None, "gen", False, False),
-        (True, None, False, "manual", None, None, "grid", False, False),
-        (True, True, None, "ats", "grid", None, "grid", False, False),
-        (True, True, None, "ats", "gen", None, None, True, False),
-        (True, True, None, "manual", None, None, None, True, False),
-        (True, None, True, "manual", None, None, None, True, False),
-        (True, None, None, "manual", None, None, None, True, False),
-        (None, True, False, "manual", None, None, "grid", False, False),
-        (None, False, False, "manual", None, None, None, True, False),
-        (None, None, None, "manual", None, None, None, True, False),
+        (False, True, True, "manual", None, None, None, False, False, _NONE),
+        (True, True, False, "manual", None, None, "grid", False, False, _NONE),
+        (True, False, True, "manual", None, None, "gen", False, False, _NONE),
+        (True, True, True, "manual", None, "gen", "gen", False, False, _NONE),
+        (True, True, True, "ats", "grid", None, "grid", False, False, _NONE),
+        (True, True, True, "manual", None, None, None, True, False, _BOTH),
+        (True, False, False, "manual", None, None, None, True, True, _BOTH),
+        (True, False, None, "manual", None, None, "gen", False, False, _NONE),
+        (True, None, False, "manual", None, None, "grid", False, False, _NONE),
+        (True, True, None, "ats", "grid", None, "grid", False, False, _NONE),
+        (True, True, None, "ats", "gen", None, None, True, False, _BOTH),
+        (True, True, None, "manual", None, None, None, True, False, _BOTH),
+        (True, None, True, "manual", None, None, None, True, False, _BOTH),
+        (True, None, None, "manual", None, None, None, True, False, _BOTH),
+        (None, True, False, "manual", None, None, "grid", False, False, _NONE),
+        (None, False, False, "manual", None, None, None, True, False, _BOTH),
+        (None, None, None, "manual", None, None, None, True, False, _BOTH),
     ],
 )
 def test_group_truth_table(
@@ -60,6 +64,7 @@ def test_group_truth_table(
     connected: str | None,
     ambiguous: bool,
     conflict: bool,
+    cands: frozenset[str],
 ) -> None:
     """Every row of the shared-input table (spec 2.2)."""
     members = {"grid": _line(grid), "gen": _line(gen)}
@@ -67,8 +72,24 @@ def test_group_truth_table(
     assert result.connected == connected
     assert result.ambiguous is ambiguous
     assert result.conflict is conflict
-    if ambiguous:
-        assert result.candidates
+    assert result.candidates == cands
+
+
+def test_group_flow_with_input_absent_is_conflict() -> None:
+    """Flow on a member while the input reads absent is ambiguous + conflict, never 'no source'."""
+    members = {"grid": _line(False), "gen": _flow(True)}
+    result = infer_group(_group(), False, members, None)
+    assert result.connected is None
+    assert result.ambiguous
+    assert result.conflict
+    assert result.candidates == {"gen"}
+
+
+def test_group_position_alone_does_not_override_absent_input() -> None:
+    """A changeover set to a dead generator is legitimately input absent."""
+    result = infer_group(_group(), False, {"grid": _line(True), "gen": _line(False)}, "gen")
+    assert result.connected is None
+    assert not result.ambiguous
 
 
 def test_group_flow_decides_over_table() -> None:
@@ -169,3 +190,14 @@ def test_resolve_group_input_absent_is_battery() -> None:
     gen = SourceSpec("gen", "generator", "Gen", group_id="g")
     group = GroupResult(None, frozenset(), False, False, "input absent")
     assert resolve_supply(_config(grid, gen, BATT), {}, {"g": group}).state == "battery"
+
+
+def test_resolve_flow_with_input_absent_is_not_battery() -> None:
+    """The feeding source keeps protection: ambiguous, not battery."""
+    grid = SourceSpec("grid", "grid", "Grid", group_id="g")
+    gen = SourceSpec("gen", "generator", "Gen", group_id="g")
+    members = {"grid": _line(False), "gen": _flow(True)}
+    group = infer_group(_group(), False, members, None)
+    result = resolve_supply(_config(grid, gen, BATT), members, {"g": group})
+    assert result.state == "ambiguous"
+    assert result.candidates == {"gen"}
