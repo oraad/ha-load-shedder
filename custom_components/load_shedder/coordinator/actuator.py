@@ -167,6 +167,10 @@ class Actuator:
             self._store.async_save(self.data)
         if reached:
             return ActionResult(load.id, "shed", "already_off")
+        snapshot = self.data.snapshots[load.id]
+        if snapshot.main_restored:
+            snapshot.main_restored = False
+            self._store.async_save(self.data)
         try:
             await self._call(*_shed_call(load))
         except HomeAssistantError as err:
@@ -235,7 +239,7 @@ class Actuator:
                 await self._call(domain, "set_temperature", {**target, "temperature": attributes["temperature"]})
         elif domain in ("number", "input_number"):
             try:
-                value = float(state)
+                value = float(str(state))
             except ValueError as err:
                 raise HomeAssistantError(f"stored value {state!r} is not a number") from err
             await self._call(domain, "set_value", {**target, "value": value})

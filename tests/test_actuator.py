@@ -666,3 +666,37 @@ async def test_store_logs_non_dict_document(
     hass_storage["load_shedder.abc"] = {"version": 1, "key": "load_shedder.abc", "data": [1]}
     assert await RuntimeStore(hass, "abc").async_load() == RuntimeData()
     assert "Discarding unreadable runtime data" in caplog.text
+
+
+async def test_shed_after_partial_restore_resets_main_restored(hass: HomeAssistant) -> None:
+    """A new shed after a partial restore makes the next restore turn the main entity on again."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    hass.states.async_set("number.boost", "7")
+    load = _load(related_entities=("number.boost",))
+    actuator = _actuator(hass)
+    await actuator.shed(load)
+    on = async_mock_service(hass, "switch", "turn_on")
+    assert (await actuator.restore(load)).outcome == "error"
+    assert actuator.data.snapshots["l1"].main_restored is True
+
+    assert (await actuator.shed(load)).outcome == "applied"
+    assert actuator.data.snapshots["l1"].main_restored is False
+    assert actuator.data.snapshots["l1"].was_on is True
+    async_mock_service(hass, "number", "set_value")
+    result = await actuator.restore(load)
+
+    assert result.outcome == "applied"
+    assert len(on) == 2
+
+
+async def test_restore_non_string_value_is_error(hass: HomeAssistant) -> None:
+    """A non-string stored number state gives an error result."""
+    async_mock_service(hass, "number", "set_value")
+    hass.states.async_set("number.limit", "10")
+    load = _load("number.limit", ShedAction("set_number", 5))
+    actuator = _actuator(hass)
+    await actuator.shed(load)
+    actuator.data.snapshots["l1"].state = None  # type: ignore[assignment]
+
+    assert (await actuator.restore(load)).outcome == "error"
