@@ -16,9 +16,12 @@ class UpdateIntervalTracker:
         self._timestamps: deque[datetime] = deque(maxlen=_MAX_UPDATES)
 
     def record(self, ts: datetime) -> None:
-        """Record an update; an update not later than the previous one is ignored."""
-        if self._timestamps and ts <= self._timestamps[-1]:
-            return
+        """Record an update; a repeat is ignored and an earlier timestamp (clock regression) restarts the history."""
+        if self._timestamps:
+            if ts == self._timestamps[-1]:
+                return
+            if ts < self._timestamps[-1]:
+                self._timestamps.clear()
         self._timestamps.append(ts)
 
     @property

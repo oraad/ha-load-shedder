@@ -110,6 +110,16 @@ def test_presence_rank_flow_beats_status() -> None:
     presence = source_presence({"flow": False, "status": "connected"})
     assert presence.connected is False
     assert "flow" in presence.evidence
+    assert presence.decided_by == "flow"
+
+
+def test_presence_decided_by_roles() -> None:
+    """decided_by names the ranked role that set connected; none when no evidence decides."""
+    assert source_presence({"position": "grid"}, source_id="grid").decided_by == "position"
+    assert source_presence({"line_live": True}).decided_by == "line_live"
+    assert source_presence({"status": "off"}).decided_by == "status"
+    assert source_presence({"hint": True}).decided_by is None
+    assert source_presence({}).decided_by is None
 
 
 def test_presence_position() -> None:

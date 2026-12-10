@@ -9,12 +9,12 @@ from custom_components.load_shedder.data import EvidenceSpec, InputGroupSpec, Si
 
 def _line(live: bool | None) -> Presence:
     """A member known only by its line being live (no flow, no position)."""
-    return Presence(live, live, False, "line_live: x")
+    return Presence(live, live, False, "line_live: x", "line_live")
 
 
 def _flow(on: bool) -> Presence:
     """A member decided by flow."""
-    return Presence(True, on, False, f"flow: {on}")
+    return Presence(True, on, False, f"flow: {on}", "flow")
 
 
 def _group(mode: str = "manual", preferred: str | None = None) -> InputGroupSpec:
@@ -123,7 +123,7 @@ BATT = SourceSpec("batt", "battery", "Battery")
 
 
 def _on(connected: bool | None) -> Presence:
-    return Presence(connected, connected, False, "flow: x")
+    return Presence(connected, connected, False, "flow: x", "flow")
 
 
 def test_resolve_dedicated_grid() -> None:
@@ -131,6 +131,14 @@ def test_resolve_dedicated_grid() -> None:
     result = resolve_supply(_config(GEN, GRID, BATT), {"grid": _on(True), "gen": _on(True)}, {})
     assert result.state == "grid"
     assert "grid" in result.evidence
+
+
+def test_resolve_missing_group_is_unknown() -> None:
+    """A source whose group is not in the groups mapping is unknown, never dedicated."""
+    grid = SourceSpec("grid", "grid", "Grid", group_id="gone")
+    result = resolve_supply(_config(grid, BATT), {"grid": _on(True)}, {})
+    assert result.state == "unknown"
+    assert "gone" in result.evidence
 
 
 def test_resolve_generator_order() -> None:

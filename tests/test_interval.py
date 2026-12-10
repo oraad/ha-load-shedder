@@ -38,12 +38,22 @@ def test_interval_keeps_last_20_timestamps() -> None:
     assert tracker.median_s == 60.0
 
 
-def test_interval_ignores_out_of_order_updates() -> None:
-    """An update not later than the last one does not add a gap."""
+def test_interval_ignores_repeated_timestamp() -> None:
+    """An update with the same timestamp as the last does not add a gap."""
     tracker = UpdateIntervalTracker()
     tracker.record(_T0)
     tracker.record(_T0 + timedelta(seconds=10))
     tracker.record(_T0 + timedelta(seconds=10))
-    tracker.record(_T0 + timedelta(seconds=5))
     tracker.record(_T0 + timedelta(seconds=20))
+    assert tracker.median_s == 10.0
+
+
+def test_interval_clock_regression_restarts_history() -> None:
+    """A timestamp earlier than the last clears the history instead of being ignored."""
+    tracker = UpdateIntervalTracker()
+    tracker.record(_T0)
+    tracker.record(_T0 + timedelta(seconds=100))
+    tracker.record(_T0 - timedelta(seconds=500))
+    assert tracker.median_s is None
+    tracker.record(_T0 - timedelta(seconds=490))
     assert tracker.median_s == 10.0

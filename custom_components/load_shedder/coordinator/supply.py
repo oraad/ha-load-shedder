@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from custom_components.load_shedder.coordinator.evidence import Presence
 from custom_components.load_shedder.data import InputGroupSpec, SiteConfig
 
-_DECISIVE_PREFIXES = ("flow", "position")
+_DECISIVE_ROLES = frozenset({"flow", "position"})
 
 
 @dataclass
@@ -36,7 +36,7 @@ def _decisive_members(group: InputGroupSpec, members: Mapping[str, Presence], po
         for member in group.members
         if (presence := members.get(member)) is not None
         and presence.connected is True
-        and presence.evidence.startswith(_DECISIVE_PREFIXES)
+        and presence.decided_by in _DECISIVE_ROLES
     ]
     if position in group.members and position not in decisive:
         decisive.append(position)
@@ -56,7 +56,7 @@ def infer_group(
             for member in group.members
             if (presence := members.get(member)) is not None
             and presence.connected is True
-            and presence.evidence.startswith("flow")
+            and presence.decided_by == "flow"
         ]
         if flowing:
             note = f"input absent but {', '.join(flowing)} shows flow"
@@ -104,9 +104,13 @@ def _external_states(
     ambiguous: set[str] = set()
     notes: dict[str, str] = {}
     for sid in order:
-        group = groups.get(group_id) if (group_id := config.sources[sid].group_id) else None
+        group_id = config.sources[sid].group_id
+        group = groups.get(group_id) if group_id else None
         presence = presences.get(sid)
-        if group is None:
+        if group_id and group is None:
+            states[sid] = None
+            notes[sid] = f"{sid}: group {group_id} unknown"
+        elif group is None:
             states[sid] = None if presence is None else presence.connected
             notes[sid] = f"{sid}: {'no evidence' if presence is None else presence.evidence}"
         elif group.ambiguous and sid in group.candidates:

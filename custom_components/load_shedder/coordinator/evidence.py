@@ -99,6 +99,7 @@ class Presence:
     connected: bool | None
     starting: bool
     evidence: str
+    decided_by: str | None
 
 
 def _connected_from(role: str, value: bool | str, source_id: str | None) -> bool:
@@ -114,12 +115,14 @@ def source_presence(signals: Mapping[str, bool | str | None], *, source_id: str 
     """Rank flow > position > line_live > status into a presence; hints never set ``connected``."""
     connected: bool | None = None
     evidence = "no evidence"
+    decided_by: str | None = None
     for role in _RANK:
         value = signals.get(role)
         if value is None:
             continue
         connected = _connected_from(role, value, source_id)
         evidence = f"{role}: {value}"
+        decided_by = role
         break
     line_live = signals.get("line_live")
     available = line_live if isinstance(line_live, bool) else connected
@@ -127,4 +130,4 @@ def source_presence(signals: Mapping[str, bool | str | None], *, source_id: str 
     hint = signals.get("hint")
     if hint is not None:
         evidence += f" (hint: {hint})"
-    return Presence(available, connected, status == "starting" and connected is not True, evidence)
+    return Presence(available, connected, status == "starting" and connected is not True, evidence, decided_by)

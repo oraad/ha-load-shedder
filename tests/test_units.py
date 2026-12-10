@@ -21,6 +21,13 @@ def _state(value: str, unit: str | None) -> State:
     return State("sensor.test", value, attributes)
 
 
+def test_read_power_unit_change() -> None:
+    """The same entity switching from W to kW is re-normalised, not read as 500 kW."""
+    assert read_power_w(State("sensor.p", "0.5", {"unit_of_measurement": "kW"})) == 500.0
+    assert read_power_w(State("sensor.p", "500", {"unit_of_measurement": "W"})) == 500.0
+    assert read_power_w(State("sensor.p", "1.5", {"unit_of_measurement": "kW"})) == 1500.0
+
+
 def test_read_power_kw() -> None:
     """A kW reading is converted to watts."""
     assert read_power_w(_state("1.2", "kW")) == 1200.0

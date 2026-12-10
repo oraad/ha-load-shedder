@@ -48,7 +48,6 @@ if TYPE_CHECKING:
 
 type EvidenceRole = Literal["flow", "position", "line_live", "status", "hint"]
 type SourceKind = Literal["grid", "generator", "battery", "solar"]
-type GeneratorStatus = Literal["connected", "running", "starting", "off"]
 type ActionKind = Literal[
     "turn_off",
     "set_number",
