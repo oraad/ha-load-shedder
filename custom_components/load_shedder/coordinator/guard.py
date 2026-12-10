@@ -1,12 +1,30 @@
 """Decide when to shed, whether a restore fits, how fast to restore, and when a load is locked out."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+import logging
 from typing import Any, Self
 
 from custom_components.load_shedder.const import LOCKOUT_GUARD_SHEDS, LOCKOUT_WINDOW_S
 from custom_components.load_shedder.coordinator.budget import Headroom
 from custom_components.load_shedder.data import CapSpec, LoadSpec
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _tolerant_map[T](raw: Any, parse: Callable[[Any], T], what: str) -> dict[str, T]:
+    """Parse a stored mapping entry by entry; an unreadable entry or a wrong shape is dropped with a warning."""
+    if not isinstance(raw, Mapping):
+        if raw not in (None, {}):
+            _LOGGER.warning("Dropping unreadable stored %s: %r", what, raw)
+        return {}
+    parsed: dict[str, T] = {}
+    for key, value in raw.items():
+        try:
+            parsed[str(key)] = parse(value)
+        except (TypeError, ValueError) as err:
+            _LOGGER.warning("Dropping unreadable stored %s for %s: %s", what, key, err)
+    return parsed
 
 
 def select_sheds(candidates: Sequence[LoadSpec], deficit_w: float, known_w: Mapping[str, float]) -> list[str]:
@@ -87,7 +105,7 @@ class RestoreScheduler:
     def restore(cls, data: Mapping[str, Any]) -> Self:
         """Rebuild from stored data."""
         scheduler = cls()
-        scheduler._last = {sid: datetime.fromisoformat(ts) for sid, ts in data.items()}
+        scheduler._last = _tolerant_map(data, datetime.fromisoformat, "restore time")
         return scheduler
 
 
@@ -144,7 +162,8 @@ class LockoutTracker:
     def restore(cls, data: Mapping[str, Any]) -> Self:
         """Rebuild from stored data."""
         tracker = cls()
-        tracker._restored = {lid: datetime.fromisoformat(ts) for lid, ts in data.get("restored", {}).items()}
-        tracker._counts = {lid: int(n) for lid, n in data.get("counts", {}).items()}
-        tracker._locked = set(data.get("locked", []))
+        tracker._restored = _tolerant_map(data.get("restored"), datetime.fromisoformat, "lockout restore time")
+        tracker._counts = _tolerant_map(data.get("counts"), int, "lockout count")
+        locked = data.get("locked")
+        tracker._locked = {str(lid) for lid in locked} if isinstance(locked, list) else set()
         return tracker

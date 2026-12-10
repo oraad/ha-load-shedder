@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from custom_components.load_shedder.coordinator.budget import Headroom
 from custom_components.load_shedder.coordinator.guard import (
     LockoutTracker,
@@ -189,3 +191,26 @@ def test_lockout_roundtrip() -> None:
     again.record_restore("b", T0)
     assert not again.record_guard_shed("b", T0)
     assert again.record_guard_shed("b", T0)
+
+
+def test_restore_scheduler_drops_unreadable_entries(caplog: pytest.LogCaptureFixture) -> None:
+    again = RestoreScheduler.restore({"good": T0.isoformat(), "bad": "not a time", "worse": 5})
+    assert again.dump() == {"good": T0.isoformat()}
+    assert "bad" in caplog.text
+
+
+def test_lockout_restore_drops_unreadable_entries(caplog: pytest.LogCaptureFixture) -> None:
+    again = LockoutTracker.restore(
+        {"restored": {"a": T0.isoformat(), "b": "garbage"}, "counts": {"a": 1, "b": "x"}, "locked": ["a"]}
+    )
+    assert again.dump() == {"restored": {"a": T0.isoformat()}, "counts": {"a": 1}, "locked": ["a"]}
+    assert "garbage" in caplog.text or "b" in caplog.text
+
+
+def test_lockout_and_scheduler_restore_tolerate_wrong_shapes() -> None:
+    assert LockoutTracker.restore({"restored": "nope", "counts": 3, "locked": None}).dump() == {
+        "restored": {},
+        "counts": {},
+        "locked": [],
+    }
+    assert RestoreScheduler.restore({}).dump() == {}
