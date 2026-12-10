@@ -43,6 +43,8 @@ def battery_floor_active(
     """Whether the admin battery floor holds every tier off (latched with hysteresis)."""
     if floor_pct is None:
         return False
+    if latched and supply.state not in (_BATTERY, "unknown", "off"):
+        return False
     if soc is None:
         return latched
     if latched:
