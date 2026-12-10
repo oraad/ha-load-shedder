@@ -276,14 +276,17 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
                 self.engine.reanchor_generators()
             snapshot, actions = self.engine.evaluate(self.hass.states.get, now, dt_util.now())
             self._evaluated = True
+            waiting = {id(action) for action in self._carried}
             actions = [*self._carried, *actions]
             self._carried = []
-            await self._async_execute(actions, snapshot, now)
+            await self._async_execute(actions, snapshot, now, waiting)
             snapshot.decisions = self.engine.recent_decisions()
             self._persist()
             self.async_set_updated_data(snapshot)
 
-    async def _async_execute(self, actions: Iterable[PlannedAction], snapshot: EngineSnapshot, now: datetime) -> None:
+    async def _async_execute(
+        self, actions: Iterable[PlannedAction], snapshot: EngineSnapshot, now: datetime, waiting: set[int]
+    ) -> None:
         acting = self._may_act(snapshot, now)
         deferred: dict[str, PlannedAction] = {}
         for action in actions:
@@ -291,6 +294,10 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
                 self.actuator.forget(action.target_id)
             elif action.kind in _GENERATOR_KINDS:
                 if acting:
+                    kind = "start" if action.kind == "gen_start" else "stop"
+                    if id(action) in waiting and not self.engine.generator_command_still_wanted(action.target_id, kind):
+                        LOGGER.debug("Dropping stale %s command for generator %s", kind, action.target_id)
+                        continue
                     await self._async_run_generator_action(action, snapshot)
                 else:
                     deferred[action.target_id] = action  # the newest command per generator wins

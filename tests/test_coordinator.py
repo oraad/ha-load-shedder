@@ -863,3 +863,71 @@ async def test_refresh_after_the_first_only_schedules_an_evaluation(
     assert len(calls) == baseline
     await _advance(hass, freezer, 1.5)
     assert len(calls) == baseline + 1
+
+
+# --- review round 2 ---------------------------------------------------------------------------------------------------
+
+
+async def test_carried_start_is_dropped_when_the_generator_connected_during_grace(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "off")
+    press = async_mock_service(hass, "button", "press")
+    coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
+    assert await coordinator.async_generator_request("gen", "start", "admin", None) == "accepted"
+    await _advance(hass, freezer, 1.5)
+    hass.states.async_set("sensor.gen_status", "running")
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert coordinator.data.generators["gen"].state == "running"
+    await _finish_boot(hass, freezer)
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert press == []
+    assert coordinator.data.generators["gen"].alarm is None
+    assert coordinator.data.generators["gen"].state == "running"
+
+
+async def test_carried_stop_is_dropped_when_the_generator_stopped_during_grace(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    _seed(
+        hass_storage,
+        {
+            "generators": {
+                "gen": {
+                    "state": "cooldown",
+                    "external": False,
+                    "alarm": None,
+                    "connected_at": "2026-12-10T09:00:00+00:00",
+                    "cooldown_at": "2026-12-10T09:30:00+00:00",
+                }
+            }
+        },
+    )
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "running")
+    press = async_mock_service(hass, "button", "press")
+    coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
+    hass.states.async_set("sensor.gen_status", "off")
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    await _finish_boot(hass, freezer)
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert press == []
+    assert coordinator.data.generators["gen"].state == "idle"
+    assert coordinator.data.generators["gen"].alarm is None
+
+
+async def test_fresh_stop_after_a_start_timeout_is_still_sent(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Only carried commands are re-checked; one planned in the acting pass goes out."""
+    hass.states.async_set("sensor.gen_status", "off")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    async_mock_service(hass, "switch", "turn_on")
+    coordinator = await _setup(hass, _entry([_gen()]))
+    await coordinator.async_generator_request("gen", "start", "admin", None)
+    await _advance(hass, freezer, 1.5)
+    await _boot_wait(hass, freezer, 100, "sensor.gen_status")
+    await _boot_wait(hass, freezer, 5, "sensor.gen_status")
+    assert coordinator.data.generators["gen"].alarm == "failed_start"
+    assert len(turn_off) == 1

@@ -219,6 +219,11 @@ class Engine:
         for controller in self._generators.values():
             controller.reanchor()
 
+    def generator_command_still_wanted(self, source_id: str, kind: Literal["start", "stop"]) -> bool:
+        """Say whether a waiting generator command is still wanted by its controller."""
+        controller = self._generators.get(source_id)
+        return controller is not None and controller.command_still_wanted(kind)
+
     def recent_decisions(self) -> deque[dict[str, Any]]:
         """Return a copy of the decision log, including outcomes reported after the last evaluation."""
         return deque(self._decisions, maxlen=_DECISIONS_KEPT)

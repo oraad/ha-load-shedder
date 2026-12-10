@@ -601,3 +601,31 @@ def test_monitor_only_lost_power_does_not_latch() -> None:
     t = _run_until_started(ctrl)
     step = ctrl.step(_in(t + 100, OFF, soc=20, monitor_only=True))
     assert (step.state, step.command, step.alarm) == ("idle", None, None)
+
+
+def test_command_still_wanted() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=30, min_run_s=0, cooldown_s=10))
+    assert not ctrl.command_still_wanted("start")
+    assert not ctrl.command_still_wanted("stop")
+    ctrl.request("start", "admin", _at(0))
+    assert ctrl.step(_in(0, soc=50)).command == "start"
+    assert ctrl.command_still_wanted("start")
+    assert not ctrl.command_still_wanted("stop")
+    ctrl.step(_in(10, ON, soc=50))
+    assert not ctrl.command_still_wanted("start")
+    ctrl.step(_in(100, ON, soc=95))
+    ctrl.step(_in(161, ON, soc=95))
+    assert ctrl.step(_in(172, ON, soc=95)).command == "stop"
+    assert ctrl.command_still_wanted("stop")
+    ctrl.step(_in(180, OFF, soc=95))
+    assert not ctrl.command_still_wanted("stop")
+
+
+def test_command_still_wanted_after_a_start_timeout() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=30))
+    ctrl.request("start", "admin", _at(0))
+    ctrl.step(_in(0, soc=50))
+    assert ctrl.step(_in(40, OFF, soc=50)).command == "stop"
+    assert ctrl.command_still_wanted("stop")
+    ctrl.step(_in(50, ON, soc=50))
+    assert not ctrl.command_still_wanted("stop")

@@ -101,6 +101,12 @@ class GeneratorController:
         """Count the failure and cool-down timers from the next step; used while commands cannot be sent yet."""
         self._reanchor = True
 
+    def command_still_wanted(self, kind: Literal["start", "stop"]) -> bool:
+        """Say whether a command that had to wait is still what the controller is waiting to see carried out."""
+        if kind == "start":
+            return self._state in ("start_requested", "starting")
+        return self._stop_pending or (self._state == "failed" and self._alarm == "failed_start")
+
     def clear_failed(self) -> None:
         """Release the failed latch and return to idle."""
         if self._state == "failed":
