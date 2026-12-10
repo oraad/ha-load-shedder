@@ -128,14 +128,12 @@ def _shed_call(load: LoadSpec) -> tuple[str, str, dict[str, Any]]:
 class Actuator:
     """Apply shed and restore to loads; remember every context it creates."""
 
-    def __init__(
-        self, hass: HomeAssistant, store: RuntimeStore, monitor_only: bool, data: RuntimeData | None = None
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, store: RuntimeStore, monitor_only: bool, data: RuntimeData) -> None:
         """Bind to Home Assistant, the store and the monitor-only switch."""
         self._hass = hass
         self._store = store
         self.monitor_only = monitor_only
-        self.data = data if data is not None else RuntimeData()
+        self.data = data
         self._own: deque[str] = deque(maxlen=OWN_CONTEXTS_KEPT)
 
     def new_context(self) -> Context:
@@ -146,7 +144,12 @@ class Actuator:
 
     def is_own_context(self, context: Context) -> bool:
         """Say whether a state change was caused by this actuator."""
-        return context.id in self._own or (context.parent_id is not None and context.parent_id in self._own)
+        return context.id in self._own
+
+    def forget(self, load_id: str) -> None:
+        """Drop a load's snapshot without restoring it."""
+        if load_id in self.data.snapshots:
+            self._clear(load_id)
 
     async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
         await self._hass.services.async_call(domain, service, data, blocking=True, context=self.new_context())
@@ -195,12 +198,23 @@ class Actuator:
         if snapshot.was_on is False:
             self._clear(load.id)
             return ActionResult(load.id, "restore", "was_off")
-        try:
-            await self._apply(load.entity_id, snapshot.state, snapshot.attributes)
-            for entity_id, (state, attributes) in snapshot.related.items():
+        failures: list[str] = []
+        if not snapshot.main_restored:
+            try:
+                await self._apply(load.entity_id, snapshot.state, snapshot.attributes)
+            except HomeAssistantError as err:
+                return ActionResult(load.id, "restore", "error", f"{load.entity_id}: {err}")
+            snapshot.main_restored = True
+        for entity_id, (state, attributes) in list(snapshot.related.items()):
+            try:
                 await self._apply(entity_id, state, attributes)
-        except HomeAssistantError as err:
-            return ActionResult(load.id, "restore", "error", str(err))
+            except HomeAssistantError as err:
+                failures.append(f"{entity_id}: {err}")
+            else:
+                del snapshot.related[entity_id]
+        if failures:
+            self._store.async_save(self.data)
+            return ActionResult(load.id, "restore", "error", "; ".join(failures))
         self._clear(load.id)
         return ActionResult(load.id, "restore", "applied")
 
@@ -215,31 +229,46 @@ class Actuator:
         if domain == "climate":
             await self._apply_climate(entity_id, state, attributes)
         elif domain == "water_heater":
-            await self._call(domain, "set_operation_mode", {**target, "operation_mode": state})
+            if self._current_state(entity_id) != state:
+                await self._call(domain, "set_operation_mode", {**target, "operation_mode": state})
             if "temperature" in attributes:
                 await self._call(domain, "set_temperature", {**target, "temperature": attributes["temperature"]})
         elif domain in ("number", "input_number"):
-            await self._call(domain, "set_value", {**target, "value": float(state)})
+            try:
+                value = float(state)
+            except ValueError as err:
+                raise HomeAssistantError(f"stored value {state!r} is not a number") from err
+            await self._call(domain, "set_value", {**target, "value": value})
         elif domain in ("select", "input_select"):
             await self._call(domain, "select_option", {**target, "option": state})
         elif state == STATE_ON:
-            extras = {key: attributes[key] for key in ("brightness", "percentage", "preset_mode") if key in attributes}
+            if domain == "fan":
+                keys = ("preset_mode",) if "preset_mode" in attributes else ("percentage",)
+            else:
+                keys = ("brightness",)
+            extras = {key: attributes[key] for key in keys if key in attributes}
             await self._call(domain, "turn_on", {**target, **extras})
         elif state == STATE_OFF:
             await self._call(domain, "turn_off", target)
 
+    def _current_state(self, entity_id: str) -> str | None:
+        state = self._hass.states.get(entity_id)
+        return None if state is None else state.state
+
     async def _apply_climate(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         target = {"entity_id": entity_id}
-        await self._call("climate", "set_hvac_mode", {**target, "hvac_mode": state})
+        if self._current_state(entity_id) != state:
+            await self._call("climate", "set_hvac_mode", {**target, "hvac_mode": state})
         if state == STATE_OFF:
             return
-        if "target_temp_high" in attributes and "target_temp_low" in attributes:
+        if "preset_mode" in attributes:
+            await self._call("climate", "set_preset_mode", {**target, "preset_mode": attributes["preset_mode"]})
+        has_range = "target_temp_high" in attributes and "target_temp_low" in attributes
+        if has_range and (state == "heat_cool" or "temperature" not in attributes):
             temps = {key: attributes[key] for key in ("target_temp_high", "target_temp_low")}
             await self._call("climate", "set_temperature", {**target, **temps})
         elif "temperature" in attributes:
             await self._call("climate", "set_temperature", {**target, "temperature": attributes["temperature"]})
-        if "preset_mode" in attributes:
-            await self._call("climate", "set_preset_mode", {**target, "preset_mode": attributes["preset_mode"]})
         if "fan_mode" in attributes:
             await self._call("climate", "set_fan_mode", {**target, "fan_mode": attributes["fan_mode"]})
 

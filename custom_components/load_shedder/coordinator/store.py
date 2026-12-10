@@ -1,12 +1,15 @@
 """Runtime state that survives a Home Assistant restart."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+import logging
 from typing import Any, Self
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
+_LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 SAVE_DELAY_S = 1
 
@@ -20,6 +23,7 @@ class Snapshot:
     attributes: dict[str, Any]
     related: dict[str, tuple[str, dict[str, Any]]]
     taken: datetime
+    main_restored: bool = False
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-safe form."""
@@ -29,6 +33,7 @@ class Snapshot:
             "attributes": self.attributes,
             "related": {eid: [state, attrs] for eid, (state, attrs) in self.related.items()},
             "taken": self.taken.isoformat(),
+            "main_restored": self.main_restored,
         }
 
     @classmethod
@@ -40,6 +45,7 @@ class Snapshot:
             attributes=dict(data["attributes"]),
             related={eid: (item[0], dict(item[1])) for eid, item in data["related"].items()},
             taken=datetime.fromisoformat(data["taken"]),
+            main_restored=bool(data.get("main_restored", False)),
         )
 
 
@@ -72,19 +78,30 @@ class RuntimeData:
         }
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> Self:
-        """Rebuild from stored data; raises on a malformed document."""
-        return cls(
-            snapshots={lid: Snapshot.from_json(snap) for lid, snap in data.get("snapshots", {}).items()},
-            overrides=dict(data.get("overrides", {})),
-            pause_until=data.get("pause_until"),
-            lockouts=dict(data.get("lockouts", {})),
-            restore_scheduler=dict(data.get("restore_scheduler", {})),
-            generators=dict(data.get("generators", {})),
-            tier_allowed={tid: bool(v) for tid, v in data.get("tier_allowed", {}).items()},
-            floor_latched=bool(data.get("floor_latched", False)),
-            last_on_change=dict(data.get("last_on_change", {})),
-        )
+    def from_json(cls, data: dict[str, Any], key: str = "") -> Self:
+        """Rebuild from stored data; an unreadable section is logged and left at its default."""
+        parsers: dict[str, Callable[[Any], Any]] = {
+            "snapshots": lambda v: {lid: Snapshot.from_json(snap) for lid, snap in v.items()},
+            "overrides": dict,
+            "pause_until": lambda v: None if v is None else str(v),
+            "lockouts": dict,
+            "restore_scheduler": dict,
+            "generators": dict,
+            "tier_allowed": lambda v: {tid: bool(flag) for tid, flag in v.items()},
+            "floor_latched": bool,
+            "last_on_change": dict,
+        }
+        values: dict[str, Any] = {}
+        for section, parse in parsers.items():
+            if section not in data:
+                continue
+            try:
+                values[section] = parse(data[section])
+            except Exception as err:  # a bad section must not wipe the others
+                _LOGGER.warning(
+                    "Discarding unreadable runtime data for %s: %s", f"{key} ({section})", err, exc_info=True
+                )
+        return cls(**values)
 
 
 class RuntimeStore:
@@ -99,10 +116,10 @@ class RuntimeStore:
         raw = await self._store.async_load()
         if raw is None:
             return RuntimeData()
-        try:
-            return RuntimeData.from_json(raw)
-        except Exception:  # noqa: BLE001  # any malformed document means a fresh start
+        if not isinstance(raw, dict):
+            _LOGGER.warning("Discarding unreadable runtime data for %s: not a mapping", self._store.key)
             return RuntimeData()
+        return RuntimeData.from_json(raw, self._store.key)
 
     @callback
     def async_save(self, data: RuntimeData) -> None:
