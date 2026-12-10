@@ -1,0 +1,278 @@
+"""Shed and restore loads through service calls, with snapshots, and recognise other actors."""
+
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from custom_components.load_shedder.const import FIGHT_REVERTS, FIGHT_WINDOW_S
+from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore, Snapshot
+from custom_components.load_shedder.data import LoadSpec
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
+
+OWN_CONTEXTS_KEPT = 200
+
+type Outcome = Literal[
+    "applied",
+    "would_shed",
+    "would_restore",
+    "snapshot_unavailable",
+    "already_off",
+    "no_snapshot",
+    "was_off",
+    "error",
+]
+
+_ON_OFF_DOMAINS = frozenset({"switch", "input_boolean", "light", "fan", "humidifier"})
+_VALUE_DOMAINS = frozenset({"number", "input_number", "select", "input_select"})
+_MODE_DOMAINS = frozenset({"climate", "water_heater"})
+
+_SNAPSHOT_ATTRIBUTES: dict[str, tuple[str, ...]] = {
+    "climate": ("temperature", "target_temp_high", "target_temp_low", "preset_mode", "fan_mode"),
+    "water_heater": ("temperature",),
+    "fan": ("percentage", "preset_mode"),
+    "light": ("brightness",),
+}
+
+_DOMAIN_SERVICE: dict[str, tuple[str, str]] = {
+    "set_hvac_mode": ("climate", "set_hvac_mode"),
+    "set_preset": ("climate", "set_preset_mode"),
+    "set_temperature": ("climate", "set_temperature"),
+    "set_operation_mode": ("water_heater", "set_operation_mode"),
+    "set_water_temperature": ("water_heater", "set_temperature"),
+}
+_PARAMETER = {
+    "set_number": "value",
+    "set_option": "option",
+    "set_hvac_mode": "hvac_mode",
+    "set_preset": "preset_mode",
+    "set_temperature": "temperature",
+    "set_operation_mode": "operation_mode",
+    "set_water_temperature": "temperature",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ActionResult:
+    """What a shed or restore did."""
+
+    load_id: str
+    kind: Literal["shed", "restore"]
+    outcome: Outcome
+    error: str | None = None
+
+
+def _domain(entity_id: str) -> str:
+    return entity_id.partition(".")[0]
+
+
+def _readable(state: State | None) -> State | None:
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    return state
+
+
+def _was_on(domain: str, state: str) -> bool:
+    if domain in _VALUE_DOMAINS:
+        return True
+    if domain in _MODE_DOMAINS:
+        return state != STATE_OFF
+    return state == STATE_ON
+
+
+def _kept_attributes(domain: str, state: State) -> dict[str, Any]:
+    keys = _SNAPSHOT_ATTRIBUTES.get(domain, ())
+    return {key: state.attributes[key] for key in keys if state.attributes.get(key) is not None}
+
+
+def _same_number(left: Any, right: Any) -> bool:
+    if not isinstance(left, (int, float, str)) or not isinstance(right, (int, float, str)):
+        return False
+    try:
+        return float(left) == float(right)
+    except ValueError:
+        return False
+
+
+def _target_reached(load: LoadSpec, state: State) -> bool:
+    """Say whether the shed action would change nothing."""
+    kind, value = load.action.kind, load.action.value
+    if kind == "turn_off":
+        return state.state == STATE_OFF
+    if kind == "set_number":
+        return _same_number(state.state, value)
+    if kind in ("set_option", "set_hvac_mode", "set_operation_mode"):
+        return state.state == value
+    if kind == "set_preset":
+        return state.attributes.get("preset_mode") == value
+    return _same_number(state.attributes.get("temperature"), value)
+
+
+def _shed_call(load: LoadSpec) -> tuple[str, str, dict[str, Any]]:
+    kind, value = load.action.kind, load.action.value
+    data: dict[str, Any] = {"entity_id": load.entity_id}
+    if kind == "turn_off":
+        return _domain(load.entity_id), "turn_off", data
+    data[_PARAMETER[kind]] = value
+    if kind in ("set_number", "set_option"):
+        service = "set_value" if kind == "set_number" else "select_option"
+        return _domain(load.entity_id), service, data
+    domain, service = _DOMAIN_SERVICE[kind]
+    return domain, service, data
+
+
+class Actuator:
+    """Apply shed and restore to loads; remember every context it creates."""
+
+    def __init__(
+        self, hass: HomeAssistant, store: RuntimeStore, monitor_only: bool, data: RuntimeData | None = None
+    ) -> None:
+        """Bind to Home Assistant, the store and the monitor-only switch."""
+        self._hass = hass
+        self._store = store
+        self.monitor_only = monitor_only
+        self.data = data if data is not None else RuntimeData()
+        self._own: deque[str] = deque(maxlen=OWN_CONTEXTS_KEPT)
+
+    def new_context(self) -> Context:
+        """Create and remember a context for one service call."""
+        context = Context()
+        self._own.append(context.id)
+        return context
+
+    def is_own_context(self, context: Context) -> bool:
+        """Say whether a state change was caused by this actuator."""
+        return context.id in self._own or (context.parent_id is not None and context.parent_id in self._own)
+
+    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+        await self._hass.services.async_call(domain, service, data, blocking=True, context=self.new_context())
+
+    async def shed(self, load: LoadSpec) -> ActionResult:
+        """Shed a load, taking a snapshot first when the episode has none."""
+        if self.monitor_only:
+            return ActionResult(load.id, "shed", "would_shed")
+        state = _readable(self._hass.states.get(load.entity_id))
+        if state is None:
+            return ActionResult(load.id, "shed", "snapshot_unavailable")
+        reached = _target_reached(load, state)
+        if load.id not in self.data.snapshots:
+            self.data.snapshots[load.id] = self._snapshot(load, state, was_on=False if reached else None)
+            self._store.async_save(self.data)
+        if reached:
+            return ActionResult(load.id, "shed", "already_off")
+        try:
+            await self._call(*_shed_call(load))
+        except HomeAssistantError as err:
+            return ActionResult(load.id, "shed", "error", str(err))
+        return ActionResult(load.id, "shed", "applied")
+
+    def _snapshot(self, load: LoadSpec, state: State, *, was_on: bool | None) -> Snapshot:
+        domain = _domain(load.entity_id)
+        related: dict[str, tuple[str, dict[str, Any]]] = {}
+        for entity_id in load.related_entities:
+            rel = _readable(self._hass.states.get(entity_id))
+            if rel is not None:
+                related[entity_id] = (rel.state, _kept_attributes(_domain(entity_id), rel))
+        return Snapshot(
+            was_on=_was_on(domain, state.state) if was_on is None else was_on,
+            state=state.state,
+            attributes=_kept_attributes(domain, state),
+            related=related,
+            taken=dt_util.utcnow(),
+        )
+
+    async def restore(self, load: LoadSpec) -> ActionResult:
+        """Put a load back exactly as the snapshot says, then its related entities."""
+        if self.monitor_only:
+            return ActionResult(load.id, "restore", "would_restore")
+        snapshot = self.data.snapshots.get(load.id)
+        if snapshot is None:
+            return ActionResult(load.id, "restore", "no_snapshot")
+        if snapshot.was_on is False:
+            self._clear(load.id)
+            return ActionResult(load.id, "restore", "was_off")
+        try:
+            await self._apply(load.entity_id, snapshot.state, snapshot.attributes)
+            for entity_id, (state, attributes) in snapshot.related.items():
+                await self._apply(entity_id, state, attributes)
+        except HomeAssistantError as err:
+            return ActionResult(load.id, "restore", "error", str(err))
+        self._clear(load.id)
+        return ActionResult(load.id, "restore", "applied")
+
+    def _clear(self, load_id: str) -> None:
+        self.data.snapshots.pop(load_id, None)
+        self._store.async_save(self.data)
+
+    async def _apply(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        """Re-apply one entity's snapshot by its domain's rules."""
+        domain = _domain(entity_id)
+        target = {"entity_id": entity_id}
+        if domain == "climate":
+            await self._apply_climate(entity_id, state, attributes)
+        elif domain == "water_heater":
+            await self._call(domain, "set_operation_mode", {**target, "operation_mode": state})
+            if "temperature" in attributes:
+                await self._call(domain, "set_temperature", {**target, "temperature": attributes["temperature"]})
+        elif domain in ("number", "input_number"):
+            await self._call(domain, "set_value", {**target, "value": float(state)})
+        elif domain in ("select", "input_select"):
+            await self._call(domain, "select_option", {**target, "option": state})
+        elif state == STATE_ON:
+            extras = {key: attributes[key] for key in ("brightness", "percentage", "preset_mode") if key in attributes}
+            await self._call(domain, "turn_on", {**target, **extras})
+        elif state == STATE_OFF:
+            await self._call(domain, "turn_off", target)
+
+    async def _apply_climate(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        target = {"entity_id": entity_id}
+        await self._call("climate", "set_hvac_mode", {**target, "hvac_mode": state})
+        if state == STATE_OFF:
+            return
+        if "target_temp_high" in attributes and "target_temp_low" in attributes:
+            temps = {key: attributes[key] for key in ("target_temp_high", "target_temp_low")}
+            await self._call("climate", "set_temperature", {**target, **temps})
+        elif "temperature" in attributes:
+            await self._call("climate", "set_temperature", {**target, "temperature": attributes["temperature"]})
+        if "preset_mode" in attributes:
+            await self._call("climate", "set_preset_mode", {**target, "preset_mode": attributes["preset_mode"]})
+        if "fan_mode" in attributes:
+            await self._call("climate", "set_fan_mode", {**target, "fan_mode": attributes["fan_mode"]})
+
+
+class ForeignChangeTracker:
+    """Classify state changes that this integration did not cause."""
+
+    def __init__(self, is_own: Callable[[Context], bool]) -> None:
+        """Take the actuator's own-context test."""
+        self._is_own = is_own
+        self._reverts: dict[str, list[datetime]] = {}
+
+    def on_change(
+        self,
+        load_id: str,
+        context: Context,
+        user_id: str | None,
+        now: datetime,
+        *,
+        is_shed: bool,
+        turned_on: bool,
+    ) -> Literal["override_request", "episode_ended", "fight"] | None:
+        """Say what a foreign change of a load means."""
+        if self._is_own(context):
+            return None
+        if not is_shed:
+            return None if turned_on else "episode_ended"
+        if not turned_on:
+            return None
+        if user_id is not None:
+            return "override_request"
+        window = timedelta(seconds=FIGHT_WINDOW_S)
+        recent = [t for t in self._reverts.get(load_id, []) if now - t < window]
+        recent.append(now)
+        self._reverts[load_id] = recent
+        return "fight" if len(recent) >= FIGHT_REVERTS else None

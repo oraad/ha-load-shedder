@@ -1,0 +1,485 @@
+"""Tests for the actuator, snapshots, persistence and foreign-change tracking."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
+
+from custom_components.load_shedder.coordinator.actuator import Actuator, ForeignChangeTracker
+from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore, Snapshot
+from custom_components.load_shedder.data import LoadSpec, ShedAction
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.util import dt as dt_util
+
+T0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def _load(entity_id: str = "switch.heater", action: ShedAction | None = None, **kw: Any) -> LoadSpec:
+    base: dict[str, Any] = {
+        "id": "l1",
+        "name": "Heater",
+        "entity_id": entity_id,
+        "tier_id": "t1",
+        "order": 1,
+        "action": action or ShedAction("turn_off"),
+        "power_entity": None,
+        "current_entity": None,
+        "rated_w": 1000.0,
+        "surge_factor": 1.0,
+        "min_on_s": 0.0,
+        "min_off_s": 0.0,
+    }
+    base.update(kw)
+    return LoadSpec(**base)
+
+
+def _actuator(hass: HomeAssistant, *, monitor_only: bool = False) -> Actuator:
+    return Actuator(hass, RuntimeStore(hass, "e1"), monitor_only)
+
+
+def _calls(calls: list) -> list[tuple[str, dict]]:
+    return [(c.service, dict(c.data)) for c in calls]
+
+
+async def test_shed_switch_snapshot_then_off(hass: HomeAssistant) -> None:
+    """A shed takes a snapshot first, then turns the switch off with the actuator's own context."""
+    calls = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load())
+
+    assert (result.kind, result.outcome) == ("shed", "applied")
+    assert _calls(calls) == [("turn_off", {"entity_id": "switch.heater"})]
+    snap = actuator.data.snapshots["l1"]
+    assert snap.was_on is True
+    assert snap.state == "on"
+    assert actuator.is_own_context(calls[0].context)
+
+
+async def test_second_shed_keeps_first_snapshot(hass: HomeAssistant) -> None:
+    """Only the first shed of an episode takes a snapshot."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+    await actuator.shed(_load())
+    hass.states.async_set("switch.heater", "off")
+
+    result = await actuator.shed(_load())
+
+    assert result.outcome == "already_off"
+    assert actuator.data.snapshots["l1"].was_on is True
+
+
+async def test_shed_already_off_snapshots_was_off(hass: HomeAssistant) -> None:
+    """A load already at its shed target gets a was_on False snapshot and no write."""
+    calls = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "off")
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load())
+
+    assert result.outcome == "already_off"
+    assert calls == []
+    assert actuator.data.snapshots["l1"].was_on is False
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+async def test_shed_snapshot_unavailable(hass: HomeAssistant, state: str) -> None:
+    """No readable state means no snapshot and no write."""
+    calls = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", state)
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load())
+
+    assert result.outcome == "snapshot_unavailable"
+    assert calls == []
+    assert actuator.data.snapshots == {}
+
+
+async def test_shed_missing_entity_snapshot_unavailable(hass: HomeAssistant) -> None:
+    """An entity without a state is unreadable."""
+    actuator = _actuator(hass)
+    result = await actuator.shed(_load())
+    assert result.outcome == "snapshot_unavailable"
+
+
+async def test_shed_climate_set_value_action(hass: HomeAssistant) -> None:
+    """A set_temperature action writes the value and snapshots the climate attributes."""
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    hass.states.async_set("climate.ac", "cool", {"temperature": 22, "preset_mode": "eco", "extra": "x"})
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load("climate.ac", ShedAction("set_temperature", 28)))
+
+    assert result.outcome == "applied"
+    assert _calls(calls) == [("set_temperature", {"entity_id": "climate.ac", "temperature": 28})]
+    snap = actuator.data.snapshots["l1"]
+    assert snap.state == "cool"
+    assert snap.attributes == {"temperature": 22, "preset_mode": "eco"}
+    assert snap.was_on is True
+
+
+@pytest.mark.parametrize(
+    ("entity", "state", "action", "domain", "service", "data"),
+    [
+        ("number.limit", "10", ShedAction("set_number", 5), "number", "set_value", {"value": 5}),
+        ("input_number.limit", "10", ShedAction("set_number", 5), "input_number", "set_value", {"value": 5}),
+        ("select.mode", "a", ShedAction("set_option", "b"), "select", "select_option", {"option": "b"}),
+        ("input_select.mode", "a", ShedAction("set_option", "b"), "input_select", "select_option", {"option": "b"}),
+        ("climate.ac", "heat", ShedAction("set_hvac_mode", "off"), "climate", "set_hvac_mode", {"hvac_mode": "off"}),
+        ("climate.ac", "heat", ShedAction("set_preset", "eco"), "climate", "set_preset_mode", {"preset_mode": "eco"}),
+        (
+            "water_heater.tank",
+            "electric",
+            ShedAction("set_operation_mode", "off"),
+            "water_heater",
+            "set_operation_mode",
+            {"operation_mode": "off"},
+        ),
+        (
+            "water_heater.tank",
+            "electric",
+            ShedAction("set_water_temperature", 40),
+            "water_heater",
+            "set_temperature",
+            {"temperature": 40},
+        ),
+        ("light.lamp", "on", ShedAction("turn_off"), "light", "turn_off", {}),
+    ],
+)
+async def test_shed_action_kinds(
+    hass: HomeAssistant, entity: str, state: str, action: ShedAction, domain: str, service: str, data: dict
+) -> None:
+    """Each action kind maps to its service with its own parameter."""
+    calls = async_mock_service(hass, domain, service)
+    hass.states.async_set(entity, state)
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load(entity, action))
+
+    assert result.outcome == "applied"
+    assert _calls(calls) == [(service, {"entity_id": entity, **data})]
+    assert actuator.data.snapshots["l1"].was_on is True
+
+
+@pytest.mark.parametrize(
+    ("entity", "state", "attrs", "action"),
+    [
+        ("number.limit", "5", {}, ShedAction("set_number", 5)),
+        ("select.mode", "b", {}, ShedAction("set_option", "b")),
+        ("climate.ac", "off", {}, ShedAction("set_hvac_mode", "off")),
+        ("climate.ac", "heat", {"preset_mode": "eco"}, ShedAction("set_preset", "eco")),
+        ("climate.ac", "heat", {"temperature": 28}, ShedAction("set_temperature", 28)),
+        ("water_heater.tank", "off", {}, ShedAction("set_operation_mode", "off")),
+        ("water_heater.tank", "electric", {"temperature": 40}, ShedAction("set_water_temperature", 40)),
+    ],
+)
+async def test_shed_target_already_reached(
+    hass: HomeAssistant, entity: str, state: str, attrs: dict, action: ShedAction
+) -> None:
+    """A shed target already in place is not written again."""
+    hass.states.async_set(entity, state, attrs)
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load(entity, action))
+
+    assert result.outcome == "already_off"
+    assert actuator.data.snapshots["l1"].was_on is False
+
+
+async def test_shed_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
+    """A failed service call reports an error; the snapshot taken before it stays."""
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+
+    result = await actuator.shed(_load())
+
+    assert result.outcome == "error"
+    assert result.error
+    assert actuator.data.snapshots["l1"].was_on is True
+
+
+async def test_restore_switch(hass: HomeAssistant) -> None:
+    """Restore turns a switch back on and clears the snapshot."""
+    async_mock_service(hass, "switch", "turn_off")
+    calls = async_mock_service(hass, "switch", "turn_on")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+    await actuator.shed(_load())
+    hass.states.async_set("switch.heater", "off")
+
+    result = await actuator.restore(_load())
+
+    assert (result.kind, result.outcome) == ("restore", "applied")
+    assert _calls(calls) == [("turn_on", {"entity_id": "switch.heater"})]
+    assert actuator.data.snapshots == {}
+    assert actuator.is_own_context(calls[0].context)
+
+
+async def test_restore_without_snapshot(hass: HomeAssistant) -> None:
+    """Nothing to restore without a snapshot."""
+    actuator = _actuator(hass)
+    assert (await actuator.restore(_load())).outcome == "no_snapshot"
+
+
+async def test_restore_skipped_when_was_off(hass: HomeAssistant) -> None:
+    """A load that was off before the shed is not turned on; the snapshot is cleared."""
+    calls = async_mock_service(hass, "switch", "turn_on")
+    hass.states.async_set("switch.heater", "off")
+    actuator = _actuator(hass)
+    await actuator.shed(_load())
+
+    result = await actuator.restore(_load())
+
+    assert result.outcome == "was_off"
+    assert calls == []
+    assert actuator.data.snapshots == {}
+
+
+async def test_restore_climate_full_state(hass: HomeAssistant) -> None:
+    """Restore a climate's mode, high/low targets and preset."""
+    async_mock_service(hass, "climate", "set_hvac_mode")
+    hass.states.async_set(
+        "climate.ac",
+        "heat_cool",
+        {
+            "target_temp_high": 24,
+            "target_temp_low": 20,
+            "temperature": None,
+            "preset_mode": "eco",
+            "fan_mode": "auto",
+        },
+    )
+    actuator = _actuator(hass)
+    await actuator.shed(_load("climate.ac", ShedAction("set_hvac_mode", "off")))
+    hass.states.async_set("climate.ac", "off")
+    mode = async_mock_service(hass, "climate", "set_hvac_mode")
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    preset = async_mock_service(hass, "climate", "set_preset_mode")
+    fan = async_mock_service(hass, "climate", "set_fan_mode")
+
+    result = await actuator.restore(_load("climate.ac", ShedAction("set_hvac_mode", "off")))
+
+    assert result.outcome == "applied"
+    assert _calls(mode) == [("set_hvac_mode", {"entity_id": "climate.ac", "hvac_mode": "heat_cool"})]
+    assert _calls(temp) == [
+        ("set_temperature", {"entity_id": "climate.ac", "target_temp_high": 24, "target_temp_low": 20})
+    ]
+    assert _calls(preset) == [("set_preset_mode", {"entity_id": "climate.ac", "preset_mode": "eco"})]
+    assert _calls(fan) == [("set_fan_mode", {"entity_id": "climate.ac", "fan_mode": "auto"})]
+
+
+async def test_restore_climate_single_target(hass: HomeAssistant) -> None:
+    """A climate with one target gets that temperature back."""
+    async_mock_service(hass, "climate", "set_temperature")
+    hass.states.async_set("climate.ac", "heat", {"temperature": 21})
+    actuator = _actuator(hass)
+    await actuator.shed(_load("climate.ac", ShedAction("set_temperature", 16)))
+    temp = async_mock_service(hass, "climate", "set_temperature")
+    async_mock_service(hass, "climate", "set_hvac_mode")
+
+    await actuator.restore(_load("climate.ac", ShedAction("set_temperature", 16)))
+
+    assert _calls(temp) == [("set_temperature", {"entity_id": "climate.ac", "temperature": 21})]
+
+
+async def test_restore_water_heater(hass: HomeAssistant) -> None:
+    """Restore a water heater's operation mode and temperature."""
+    async_mock_service(hass, "water_heater", "set_operation_mode")
+    hass.states.async_set("water_heater.tank", "electric", {"temperature": 55})
+    load = _load("water_heater.tank", ShedAction("set_operation_mode", "off"))
+    actuator = _actuator(hass)
+    await actuator.shed(load)
+    mode = async_mock_service(hass, "water_heater", "set_operation_mode")
+    temp = async_mock_service(hass, "water_heater", "set_temperature")
+
+    await actuator.restore(load)
+
+    assert _calls(mode) == [("set_operation_mode", {"entity_id": "water_heater.tank", "operation_mode": "electric"})]
+    assert _calls(temp) == [("set_temperature", {"entity_id": "water_heater.tank", "temperature": 55})]
+
+
+async def test_restore_value_loads(hass: HomeAssistant) -> None:
+    """Number and select loads re-apply their previous value."""
+    async_mock_service(hass, "number", "set_value")
+    async_mock_service(hass, "select", "select_option")
+    hass.states.async_set("number.limit", "10")
+    hass.states.async_set("select.mode", "fast")
+    actuator = _actuator(hass)
+    n_load = _load("number.limit", ShedAction("set_number", 5), id="n")
+    s_load = _load("select.mode", ShedAction("set_option", "slow"), id="s")
+    await actuator.shed(n_load)
+    await actuator.shed(s_load)
+    num = async_mock_service(hass, "number", "set_value")
+    sel = async_mock_service(hass, "select", "select_option")
+
+    await actuator.restore(n_load)
+    await actuator.restore(s_load)
+
+    assert _calls(num) == [("set_value", {"entity_id": "number.limit", "value": 10.0})]
+    assert _calls(sel) == [("select_option", {"entity_id": "select.mode", "option": "fast"})]
+
+
+async def test_restore_light_and_fan(hass: HomeAssistant) -> None:
+    """Light brightness and fan percentage come back with the turn-on."""
+    async_mock_service(hass, "light", "turn_off")
+    async_mock_service(hass, "fan", "turn_off")
+    hass.states.async_set("light.lamp", "on", {"brightness": 120})
+    hass.states.async_set("fan.f", "on", {"percentage": 66})
+    actuator = _actuator(hass)
+    lamp = _load("light.lamp", id="a")
+    fan = _load("fan.f", id="b")
+    await actuator.shed(lamp)
+    await actuator.shed(fan)
+    on_light = async_mock_service(hass, "light", "turn_on")
+    on_fan = async_mock_service(hass, "fan", "turn_on")
+
+    await actuator.restore(lamp)
+    await actuator.restore(fan)
+
+    assert _calls(on_light) == [("turn_on", {"entity_id": "light.lamp", "brightness": 120})]
+    assert _calls(on_fan) == [("turn_on", {"entity_id": "fan.f", "percentage": 66})]
+
+
+async def test_related_entities_restored_after_main(hass: HomeAssistant) -> None:
+    """Related entities are snapshotted with the load and restored after the main entity."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    hass.states.async_set("number.boost", "7")
+    hass.states.async_set("switch.pump", "off")
+    hass.states.async_set("switch.gone", "unavailable")
+    load = _load(related_entities=("number.boost", "switch.pump", "switch.gone"))
+    actuator = _actuator(hass)
+    await actuator.shed(load)
+    order: list[str] = []
+    for domain, service in (("switch", "turn_on"), ("switch", "turn_off"), ("number", "set_value")):
+        hass.services.async_register(
+            domain, service, lambda call: order.append(f"{call.domain}.{call.service}:{call.data['entity_id']}")
+        )
+
+    result = await actuator.restore(load)
+
+    assert result.outcome == "applied"
+    assert order == ["switch.turn_on:switch.heater", "number.set_value:number.boost", "switch.turn_off:switch.pump"]
+
+
+async def test_restore_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
+    """A failing restore reports an error and keeps the snapshot for a retry."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+    await actuator.shed(_load())
+
+    result = await actuator.restore(_load())
+
+    assert result.outcome == "error"
+    assert "l1" in actuator.data.snapshots
+
+
+async def test_monitor_only_no_calls(hass: HomeAssistant) -> None:
+    """Monitor-only mode takes no snapshot and writes nothing."""
+    off = async_mock_service(hass, "switch", "turn_off")
+    on = async_mock_service(hass, "switch", "turn_on")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass, monitor_only=True)
+
+    shed = await actuator.shed(_load())
+    restore = await actuator.restore(_load())
+
+    assert shed.outcome == "would_shed"
+    assert restore.outcome == "would_restore"
+    assert off == on == []
+    assert actuator.data.snapshots == {}
+
+
+async def test_context_is_own(hass: HomeAssistant) -> None:
+    """Own contexts and their children are recognised; the last 200 are kept."""
+    actuator = _actuator(hass)
+    ctx = actuator.new_context()
+    assert actuator.is_own_context(ctx)
+    assert actuator.is_own_context(Context(parent_id=ctx.id))
+    assert not actuator.is_own_context(Context())
+    assert not actuator.is_own_context(Context(user_id="u"))
+    for _ in range(200):
+        actuator.new_context()
+    assert not actuator.is_own_context(ctx)
+
+
+async def test_foreign_on_while_shed_is_override_request() -> None:
+    """A person turning a shed load on is an override request."""
+    tracker = ForeignChangeTracker(lambda _c: False)
+    assert tracker.on_change("l1", Context(), "user1", T0, is_shed=True, turned_on=True) == "override_request"
+
+
+async def test_own_context_is_ignored() -> None:
+    """The actuator's own changes never count."""
+    tracker = ForeignChangeTracker(lambda _c: True)
+    assert tracker.on_change("l1", Context(), "user1", T0, is_shed=True, turned_on=True) is None
+
+
+async def test_foreign_off_ends_episode() -> None:
+    """A foreign turn-off of a load that is not shed ends the episode."""
+    tracker = ForeignChangeTracker(lambda _c: False)
+    assert tracker.on_change("l1", Context(), None, T0, is_shed=False, turned_on=False) == "episode_ended"
+    assert tracker.on_change("l1", Context(), None, T0, is_shed=False, turned_on=True) is None
+    assert tracker.on_change("l1", Context(), None, T0, is_shed=True, turned_on=False) is None
+
+
+async def test_fight_after_three_reverts_in_10_min() -> None:
+    """Three automation reverts inside ten minutes are a fight; older ones expire."""
+    tracker = ForeignChangeTracker(lambda _c: False)
+
+    def revert(minutes: float) -> str | None:
+        return tracker.on_change("l1", Context(), None, T0 + timedelta(minutes=minutes), is_shed=True, turned_on=True)
+
+    assert revert(0) is None
+    assert revert(4) is None
+    assert revert(9) == "fight"
+    assert revert(25) is None
+    assert revert(26) is None
+    assert revert(27) == "fight"
+    other = tracker.on_change("l2", Context(), None, T0, is_shed=True, turned_on=True)
+    assert other is None
+
+
+async def test_snapshot_json_roundtrip() -> None:
+    """A snapshot survives JSON."""
+    snap = Snapshot(True, "heat", {"temperature": 21}, {"switch.a": ("on", {})}, T0)
+    assert Snapshot.from_json(snap.to_json()) == snap
+
+
+async def test_store_roundtrip(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """Runtime data saves with a delay and loads back; an empty store gives defaults."""
+    store = RuntimeStore(hass, "abc")
+    assert await store.async_load() == RuntimeData()
+
+    data = RuntimeData(
+        snapshots={"l1": Snapshot(True, "on", {"brightness": 5}, {"switch.a": ("off", {})}, T0)},
+        overrides={"l1": {"mode": "force_on", "until": None}},
+        pause_until="2026-12-10T13:00:00+00:00",
+        lockouts={"locked": ["l2"]},
+        restore_scheduler={"grid": T0.isoformat()},
+        generators={"gen": {"state": "running"}},
+        tier_allowed={"t1": False},
+        floor_latched=True,
+        last_on_change={"l1": T0.isoformat()},
+    )
+    store.async_save(data)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert hass_storage["load_shedder.abc"]["version"] == 1
+
+    assert await RuntimeStore(hass, "abc").async_load() == data
+
+    data.floor_latched = False
+    await store.async_save_now(data)
+    assert hass_storage["load_shedder.abc"]["data"]["floor_latched"] is False
+
+
+async def test_store_ignores_unreadable_data(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """Corrupt stored data yields fresh defaults instead of failing setup."""
+    hass_storage["load_shedder.abc"] = {"version": 1, "key": "load_shedder.abc", "data": {"snapshots": {"l1": 3}}}
+    assert await RuntimeStore(hass, "abc").async_load() == RuntimeData()
