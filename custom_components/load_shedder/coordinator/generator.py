@@ -29,6 +29,7 @@ class GenInputs:
     house_load_w: float | None
     permission_on: bool | None
     preferred_available: bool
+    monitor_only: bool = False
 
 
 @dataclass
@@ -96,6 +97,10 @@ class GeneratorController:
         self._pending_at = now
         return "accepted"
 
+    def reanchor(self) -> None:
+        """Count the failure and cool-down timers from the next step; used while commands cannot be sent yet."""
+        self._reanchor = True
+
     def clear_failed(self) -> None:
         """Release the failed latch and return to idle."""
         if self._state == "failed":
@@ -115,6 +120,8 @@ class GeneratorController:
             self._reanchor = False
             if self._start_cmd_at is not None:
                 self._start_cmd_at = now
+            if self._cooldown_at is not None:
+                self._cooldown_at = now
             if self._stop_pending and self._stop_cmd_at is not None:
                 self._stop_cmd_at = now
         if self._state in ("idle", "failed") and self._pending == "stop":
@@ -200,6 +207,10 @@ class GeneratorController:
                 self._stop_pending = False
             elif connected is True and self._stop_cmd_at is not None:
                 if (now - self._stop_cmd_at).total_seconds() >= self._spec.fail_stop_s:
+                    if inputs.monitor_only:
+                        self._stop_pending = False
+                        self._enter_running(now, external=True)
+                        return None, "generator still connected; nothing was sent in monitor-only"
                     self._state = "failed"
                     self._alarm = "failed_stop"
                     return None, "generator still connected after the stop command"
@@ -239,6 +250,10 @@ class GeneratorController:
                 return None, "external start ended"
             return None, "generator starting externally"
         if (now - self._start_cmd_at).total_seconds() >= self._spec.fail_start_s:
+            if inputs.monitor_only:
+                self._state = "idle"
+                self._start_cmd_at = None
+                return None, "generator did not start; nothing was sent in monitor-only"
             self._state = "failed"
             self._alarm = "failed_start"
             self._start_cmd_at = None
@@ -249,7 +264,7 @@ class GeneratorController:
     def _step_running(self, inputs: GenInputs) -> tuple[GenCommand | None, str]:
         now = inputs.now
         if inputs.presence.connected is False:
-            release = self._can_command() and not self._external
+            release = self._can_command() and not self._external and not inputs.monitor_only
             self._stop_since = None
             self._connected_at = None
             self._external = False

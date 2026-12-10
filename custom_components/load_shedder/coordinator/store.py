@@ -64,6 +64,7 @@ class RuntimeData:
     last_on_change: dict[str, str] = field(default_factory=dict)
     shed: list[str] = field(default_factory=list)
     release: list[str] = field(default_factory=list)
+    monitor_only_last: bool | None = None
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-safe form."""
@@ -79,6 +80,7 @@ class RuntimeData:
             "last_on_change": self.last_on_change,
             "shed": self.shed,
             "release": self.release,
+            "monitor_only_last": self.monitor_only_last,
         }
 
     @classmethod
@@ -96,6 +98,7 @@ class RuntimeData:
             "last_on_change": dict,
             "shed": lambda v: [str(load_id) for load_id in v],
             "release": lambda v: [str(load_id) for load_id in v],
+            "monitor_only_last": lambda v: None if v is None else bool(v),
         }
         values: dict[str, Any] = {}
         for section, parse in parsers.items():

@@ -157,9 +157,11 @@ class Engine:
         self._scheduler = RestoreScheduler.restore(data.restore_scheduler)
         self._overrides = OverrideManager(data)
         self._generators: dict[str, GeneratorController] = {}
+        # A generator that was commanded in the other mode never received (or never needed) those commands.
+        mode_changed = data.monitor_only_last is not None and data.monitor_only_last != config.site.monitor_only
         for sid, source in config.sources.items():
             if source.kind == "generator" and source.generator is not None:
-                stored = data.generators.get(sid)
+                stored = None if mode_changed else data.generators.get(sid)
                 self._generators[sid] = (
                     GeneratorController.restore(source.generator, stored)
                     if stored
@@ -210,6 +212,12 @@ class Engine:
         data.last_on_change = {lid: ts.isoformat() for lid, ts in self._last_on_change.items()}
         data.shed = sorted(self._shed)
         data.release = sorted(self._release)
+        data.monitor_only_last = self._config.site.monitor_only
+
+    def reanchor_generators(self) -> None:
+        """Count every generator's failure timers from the next evaluation (commands could not be sent before)."""
+        for controller in self._generators.values():
+            controller.reanchor()
 
     def recent_decisions(self) -> deque[dict[str, Any]]:
         """Return a copy of the decision log, including outcomes reported after the last evaluation."""
@@ -600,6 +608,7 @@ class Engine:
                     house_load_w=ctx.house_w,
                     permission_on=permission,
                     preferred_available=preferred_presence is not None and preferred_presence.available is True,
+                    monitor_only=self._config.site.monitor_only,
                 )
             )
             ctx.gen_steps[sid] = step

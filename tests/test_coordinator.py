@@ -16,8 +16,8 @@ from custom_components.load_shedder.coordinator.engine import Engine
 from custom_components.load_shedder.coordinator.store import RuntimeStore
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -413,10 +413,7 @@ async def _fresh_coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> Loa
 # --- restart, persistence, setup and unload --------------------------------------------------------------------------
 
 
-async def test_restart_mid_episode_resumes(
-    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
-) -> None:
-    """Two shed loads and a running generator come back from the store; nothing is restored en masse."""
+def _restart_seed(hass_storage: Storage) -> None:
     _seed(
         hass_storage,
         {
@@ -427,25 +424,76 @@ async def test_restart_mid_episode_resumes(
                     "state": "running",
                     "external": False,
                     "alarm": None,
-                    "connected_at": "2026-12-10T09:00:00+00:00",
+                    "connected_at": "2026-12-10T11:59:30+00:00",
                 }
             },
         },
     )
+
+
+def _restart_entry() -> MockConfigEntry:
+    return _entry([_grid(), _gen(), _tier(("grid", "gen")), _load(), _load("l2", "switch.pump", 2)])
+
+
+def _restart_states(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.grid_status", "off")
     hass.states.async_set("sensor.gen_status", "running")
     hass.states.async_set("switch.heater", "off")
     hass.states.async_set("switch.pump", "off")
+
+
+def _report_again(hass: HomeAssistant, *entity_ids: str) -> None:
+    """Re-report unchanged sensors so they do not go stale while the test moves the clock."""
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        assert state is not None
+        hass.states.async_set(entity_id, state.state, state.attributes)
+
+
+async def test_restart_mid_episode_resumes(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """Two shed loads and a running generator come back from the store; one load returns after warm-up."""
+    freezer.move_to("2026-12-10 12:00:00+00:00")
+    _restart_seed(hass_storage)
+    _restart_states(hass)
     turn_on = async_mock_service(hass, "switch", "turn_on")
-    entry = _entry([_grid(), _gen(), _tier(("grid", "gen")), _load(), _load("l2", "switch.pump", 2)])
-    coordinator = await _setup(hass, entry)
+    coordinator = await _setup(hass, _restart_entry())
     assert turn_on == []
     assert coordinator.data.generators["gen"].state == "running"
-    # one load is planned to come back, gated one at a time; the other waits
-    assert sorted(coordinator.data.loads[load_id].state for load_id in ("l1", "l2")) == ["restoring", "shed"]
+    assert [coordinator.data.loads[load_id].state for load_id in ("l1", "l2")] == ["shed", "shed"]
     await _advance(hass, freezer, 11)
     await _advance(hass, freezer, 2)
-    assert len(turn_on) <= 1
+    assert turn_on == []  # the generator warmed up for 43 s of its 60 s
+    _report_again(hass, "sensor.grid_status", "sensor.gen_status")
+    await _advance(hass, freezer, 21)
+    await _advance(hass, freezer, 2)
+    assert [call.data["entity_id"] for call in turn_on] == ["switch.pump"]
+    assert coordinator.runtime.shed == ["l1"]
+
+
+async def test_restart_before_home_assistant_started_waits_for_it(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """Nothing is written while Home Assistant is still starting; one restore follows once it has started."""
+    freezer.move_to("2026-12-10 12:00:00+00:00")
+    hass.set_state(CoreState.not_running)
+    _restart_seed(hass_storage)
+    _restart_states(hass)
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    coordinator = await _setup(hass, _restart_entry())
+    for _ in range(2):
+        freezer.tick(40)
+        _report_again(hass, "sensor.grid_status", "sensor.gen_status")
+        await _advance(hass, freezer, 11)
+        await _advance(hass, freezer, 2)
+    assert turn_on == []
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await _yield()
+    await _advance(hass, freezer, 1.5)
+    assert [call.data["entity_id"] for call in turn_on] == ["switch.pump"]
+    assert coordinator.data.generators["gen"].alarm is None
 
 
 async def test_corrupt_runtime_data_does_not_crash_setup(hass: HomeAssistant, hass_storage: Storage) -> None:
@@ -663,3 +711,155 @@ async def test_failing_pulse_end_is_logged(
     await _advance(hass, freezer, 1.5)
     await _advance(hass, freezer, 1.2)
     assert "Could not end the pulse on switch.gen_out: stuck" in caplog.text
+
+
+# --- review round 1 ---------------------------------------------------------------------------------------------------
+
+
+async def _boot_wait(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float, *entity_ids: str) -> None:
+    """Let the clock run while Home Assistant is still starting, keeping the given sensors fresh."""
+    freezer.tick(seconds)
+    _report_again(hass, *entity_ids)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 2)
+
+
+async def _finish_boot(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await _yield()
+    await _advance(hass, freezer, 1.5)
+
+
+async def test_generator_start_during_grace_is_sent_after_grace(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "off")
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    coordinator = await _setup(hass, _entry([_gen()]))
+    assert await coordinator.async_generator_request("gen", "start", "admin", None) == "accepted"
+    await _advance(hass, freezer, 1.5)
+    assert turn_on == []
+    await _boot_wait(hass, freezer, 400, "sensor.gen_status")
+    assert turn_on == []
+    assert coordinator.data.generators["gen"].alarm is None
+    await _finish_boot(hass, freezer)
+    assert [call.data["entity_id"] for call in turn_on] == ["switch.gen_out"]
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert len(turn_on) == 1
+    assert coordinator.data.generators["gen"].alarm is None
+
+
+async def test_expired_cooldown_stop_survives_the_boot_grace(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    _seed(
+        hass_storage,
+        {
+            "generators": {
+                "gen": {
+                    "state": "cooldown",
+                    "external": False,
+                    "alarm": None,
+                    "connected_at": "2026-12-10T09:00:00+00:00",
+                    "cooldown_at": "2026-12-10T09:30:00+00:00",
+                }
+            }
+        },
+    )
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "running")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    coordinator = await _setup(hass, _entry([_gen()]))
+    await _boot_wait(hass, freezer, 400, "sensor.gen_status")
+    assert turn_off == []
+    assert coordinator.data.generators["gen"].alarm is None
+    await _finish_boot(hass, freezer)
+    assert [call.data["entity_id"] for call in turn_off] == ["switch.gen_out"]
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert len(turn_off) == 1
+    assert coordinator.data.generators["gen"].alarm is None
+
+
+async def test_attribute_only_updates_are_not_a_fight(hass: HomeAssistant, hass_storage: Storage) -> None:
+    _shed_seed(hass_storage)
+    hass.states.async_set("switch.heater", "on", {"watts": 0})
+    coordinator = await _setup(hass, _entry([_grid(), _tier(("battery",)), _load()]))
+    for watts in (1, 2, 3, 4):
+        hass.states.async_set("switch.heater", "on", {"watts": watts}, context=_ctx(None))
+    assert coordinator.fights == set()
+    assert coordinator.runtime.overrides == {}
+
+
+async def test_foreign_changes_are_ignored_in_monitor_only(hass: HomeAssistant, hass_storage: Storage) -> None:
+    _shed_seed(hass_storage)
+    hass.states.async_set("switch.heater", "off")
+    coordinator = await _setup(hass, _entry([_grid(), _tier(("battery",)), _load()], monitor_only=True))
+    for _ in range(3):
+        hass.states.async_set("switch.heater", "on", context=_ctx(None))
+        hass.states.async_set("switch.heater", "off", context=_ctx(None))
+    hass.states.async_set("switch.heater", "on", context=_ctx("u1"))
+    assert coordinator.fights == set()
+    assert coordinator.runtime.overrides == {}
+    assert coordinator.runtime.shed == ["l1"]
+
+
+async def test_monitor_only_generator_command_is_reported_as_would(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set("sensor.gen_status", "off")
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    coordinator = await _setup(hass, _entry([_gen()], monitor_only=True))
+    await coordinator.async_generator_request("gen", "start", "admin", None)
+    await _advance(hass, freezer, 1.5)
+    assert turn_on == []
+    assert coordinator.data.decisions[-1]["action"] == "gen_start"
+    assert coordinator.data.decisions[-1]["outcome"] == "would_start"
+
+
+async def test_monitor_only_generator_never_latches_a_failure(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set("sensor.gen_status", "off")
+    coordinator = await _setup(hass, _entry([_gen()], monitor_only=True))
+    await coordinator.async_generator_request("gen", "start", "admin", None)
+    await _advance(hass, freezer, 1.5)
+    await _boot_wait(hass, freezer, 200, "sensor.gen_status")
+    assert coordinator.data.generators["gen"].alarm is None
+    assert coordinator.data.generators["gen"].state == "idle"
+
+
+async def test_forget_from_the_first_refresh_is_carried_out(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    _seed(
+        hass_storage,
+        {
+            "shed": ["l1"],
+            "release": ["l1"],
+            "snapshots": {"l1": _snapshot_json()},
+            "overrides": {"l1": {"mode": "keep_off", "until": None, "user_id": None, "until_supply_changes": False}},
+        },
+    )
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.heater", "off")
+    calls = [*async_mock_service(hass, "switch", "turn_off"), *async_mock_service(hass, "switch", "turn_on")]
+    coordinator = await _setup(hass, _entry([_grid(), _tier(("battery",)), _load()]))
+    await _advance(hass, freezer, 1.5)
+    assert coordinator.runtime.snapshots == {}
+    assert calls == []
+
+
+async def test_refresh_after_the_first_only_schedules_an_evaluation(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hass.states.async_set("switch.heater", "on")
+    calls = _count_evaluations(monkeypatch)
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    await _advance(hass, freezer, 1.5)
+    baseline = len(calls)
+    await coordinator.async_refresh()
+    assert len(calls) == baseline
+    await _advance(hass, freezer, 1.5)
+    assert len(calls) == baseline + 1

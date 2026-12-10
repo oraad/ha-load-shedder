@@ -130,7 +130,7 @@ def make(
     tiers = (tier("t1", 1), tier("t2", 2)) if tiers is None else tiers
     loads = (load("l1", order=0), load("l2", order=1), load("l3", "t2")) if loads is None else loads
     config = SiteConfig(
-        site=SiteSpec(name="Home", monitor_only=False, house_load=house, **site),
+        site=SiteSpec(**{"name": "Home", "monitor_only": False, "house_load": house, **site}),
         sources={source.id: source for source in sources},
         groups={group.id: group for group in groups},
         tiers=tiers,
@@ -1136,3 +1136,35 @@ def test_would_shed_for_a_load_already_shed_changes_nothing() -> None:
     engine.dump_runtime()
     assert data.last_on_change["l1"] == at(-500).isoformat()
     assert data.lockouts["counts"] == {}
+
+
+def test_monitor_only_generator_never_latches_failed_start() -> None:
+    engine, world, _ = make(sources=(grid(), generator()), monitor_only=True)
+    world.put("sensor.gen_status", "off")
+    assert engine.generator_request("gen", "start", "admin", at(0)) == "accepted"
+    _, actions = run(engine, world, 0)
+    assert ("gen_start", "gen") in kinds(actions)
+    snapshot, _ = run(engine, world, 500)
+    assert snapshot.generators["gen"].alarm is None
+    assert snapshot.generators["gen"].state == "idle"
+
+
+def test_generators_reset_when_the_monitor_only_flag_changed() -> None:
+    stored = {"state": "running", "external": False, "alarm": None, "connected_at": at(-100).isoformat()}
+    for last, expected in ((False, "idle"), (True, "running"), (None, "running")):
+        data = RuntimeData(generators={"gen": dict(stored)}, monitor_only_last=last)
+        engine, _, _ = make(sources=(grid(), generator()), monitor_only=True, data=data)
+        engine.dump_runtime()
+        assert data.generators["gen"]["state"] == expected
+        assert data.monitor_only_last is True
+        assert RuntimeData.from_json(data.to_json()).monitor_only_last is True
+
+
+def test_reanchor_generators_restarts_the_failure_timers() -> None:
+    engine, world, _ = make(sources=(grid(), generator(fail_start_s=30)))
+    world.put("sensor.gen_status", "off")
+    assert engine.generator_request("gen", "start", "admin", at(0)) == "accepted"
+    run(engine, world, 0)
+    engine.reanchor_generators()
+    snapshot, _ = run(engine, world, 10000)
+    assert snapshot.generators["gen"].alarm is None

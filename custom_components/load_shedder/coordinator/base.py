@@ -74,6 +74,10 @@ def referenced_entities(config: SiteConfig) -> set[str]:
     return found
 
 
+_GENERATOR_KINDS = ("gen_start", "gen_stop")
+_CARRIED = (*_GENERATOR_KINDS, "forget")
+
+
 class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
     """Own the engine of one site; nothing is polled from a device."""
 
@@ -123,6 +127,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self._hass_started = False
         self._grace_over = False
         self._evaluated = False
+        self._first_refresh_done = False
         self._stopped = False
         self._last_errors: dict[str, str] = {}
 
@@ -132,16 +137,22 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
 
     async def _async_update_data(self) -> EngineSnapshot:
         """
-        Run one evaluation without executing anything; the first refresh uses it.
+        Run one evaluation without executing anything; only the first refresh does.
+
+        Later refreshes schedule the normal debounced evaluation, which holds the lock and carries out actions.
 
         Returns:
-            The snapshot of that evaluation.
+            The snapshot of that evaluation, or the current one.
 
         """
+        if self._first_refresh_done:
+            self._debouncer.async_schedule_call()
+            return self.data
+        self._first_refresh_done = True
         snapshot, actions = self.engine.evaluate(self.hass.states.get, dt_util.utcnow(), dt_util.now())
         self._evaluated = True
-        # A generator command is not planned again once the controller moved on, so keep it for the first real pass.
-        self._carried = [action for action in actions if action.kind in ("gen_start", "gen_stop")]
+        # Neither a generator command nor a forget is planned again once the engine moved on: keep them.
+        self._carried = [action for action in actions if action.kind in _CARRIED]
         return snapshot
 
     @callback
@@ -201,13 +212,16 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self._debouncer.async_schedule_call()
 
     def _route_foreign_change(self, load_id: str, event: Event[EventStateChangedData]) -> None:
-        """Tell the engine what another actor did to a load."""
+        """Tell the engine what another actor did to a load; only a real change of its target counts."""
         new_state = event.data["new_state"]
-        if new_state is None or event.data["old_state"] is None:
+        old_state = event.data["old_state"]
+        if self.actuator.monitor_only or new_state is None or old_state is None:
             return
-        reached = shed_target_reached(self.site.loads[load_id], new_state)
+        load = self.site.loads[load_id]
+        reached = shed_target_reached(load, new_state)
+        before = shed_target_reached(load, old_state)
         context = new_state.context
-        if reached is None or self.actuator.is_own_context(context):
+        if reached is None or before is None or reached == before or self.actuator.is_own_context(context):
             return
         now = dt_util.utcnow()
         verdict = self._foreign.on_change(
@@ -257,6 +271,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             if self._stopped:
                 return
             now = dt_util.utcnow()
+            if not (self._hass_started and self._grace_over):
+                # Commands cannot be sent yet, so a failure timeout must not run while they wait.
+                self.engine.reanchor_generators()
             snapshot, actions = self.engine.evaluate(self.hass.states.get, now, dt_util.now())
             self._evaluated = True
             actions = [*self._carried, *actions]
@@ -268,15 +285,18 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
 
     async def _async_execute(self, actions: Iterable[PlannedAction], snapshot: EngineSnapshot, now: datetime) -> None:
         acting = self._may_act(snapshot, now)
+        deferred: dict[str, PlannedAction] = {}
         for action in actions:
             if action.kind == "forget":
                 self.actuator.forget(action.target_id)
-            elif not acting:
-                continue
-            elif action.kind in ("shed", "restore"):
+            elif action.kind in _GENERATOR_KINDS:
+                if acting:
+                    await self._async_run_generator_action(action, snapshot)
+                else:
+                    deferred[action.target_id] = action  # the newest command per generator wins
+            elif acting:
                 await self._async_run_load_action(action)
-            else:
-                await self._async_run_generator_action(action, snapshot)
+        self._carried = list(deferred.values())
 
     async def _async_run_load_action(self, action: PlannedAction) -> None:
         load = self.site.loads[action.target_id]
@@ -294,11 +314,15 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
 
     async def _async_run_generator_action(self, action: PlannedAction, snapshot: EngineSnapshot) -> None:
         spec = self.site.sources[action.target_id].generator
-        if self.actuator.monitor_only or spec is None or spec.output_entity is None:
+        if spec is None or spec.output_entity is None:
+            return
+        starting = action.kind == "gen_start"
+        if self.actuator.monitor_only:
+            self.engine.apply_result(action, "would_start" if starting else "would_stop", dt_util.utcnow())
             return
         outcome = "applied"
         try:
-            await self._output.async_send(spec, "start" if action.kind == "gen_start" else "stop")
+            await self._output.async_send(spec, "start" if starting else "stop")
         except HomeAssistantError as err:
             outcome = "error"
             LOGGER.warning("Could not %s generator %s: %s", action.kind, action.target_id, err)

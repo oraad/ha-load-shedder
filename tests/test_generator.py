@@ -36,6 +36,7 @@ def _in(
     permission: bool | None = None,
     preferred: bool = False,
     local_now: datetime | None = None,
+    monitor_only: bool = False,
 ) -> GenInputs:
     now = T0 + timedelta(seconds=t)
     return GenInputs(
@@ -46,6 +47,7 @@ def _in(
         house_load_w=load,
         permission_on=permission,
         preferred_available=preferred,
+        monitor_only=monitor_only,
     )
 
 
@@ -512,11 +514,13 @@ def test_dump_restore_roundtrip() -> None:
     assert json.loads(json.dumps(data)) == data  # JSON-safe
     restored = GeneratorController.restore(spec, data)
     assert restored.dump() == data
+    # the cool-down counts from the first step after a restore, the original from its own start
     step = restored.step(_in(t + 61 + 100, ON, soc=90))
-    assert (step.state, step.command) == ("idle", "stop")
-    # same timers as the original
+    assert (step.state, step.command) == ("cooldown", None)
     orig = ctrl.step(_in(t + 61 + 100, ON, soc=90))
-    assert (orig.state, orig.command) == (step.state, step.command)
+    assert (orig.state, orig.command) == ("idle", "stop")
+    step = restored.step(_in(t + 61 + 200, ON, soc=90))
+    assert (step.state, step.command) == ("idle", "stop")
 
 
 def test_dump_restore_keeps_failed_latch() -> None:
@@ -548,3 +552,52 @@ def test_restore_malformed_gives_fresh_idle() -> None:
         {"state": "failed", "alarm": "x"},
     ):
         assert GeneratorController.restore(spec, data).dump()["state"] == "idle"
+
+
+def test_reanchor_restarts_the_failure_timers() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=30))
+    ctrl.request("start", "admin", _at(0))
+    assert ctrl.step(_in(0, soc=50)).command == "start"
+    ctrl.reanchor()
+    assert ctrl.step(_in(10000, OFF, soc=50)).state == "starting"
+    assert ctrl.step(_in(10029, OFF, soc=50)).state == "starting"
+    assert ctrl.step(_in(10031, OFF, soc=50)).alarm == "failed_start"
+
+
+def test_reanchor_restarts_the_cooldown() -> None:
+    spec = _spec(min_run_s=0, cooldown_s=180)
+    ctrl = GeneratorController(spec)
+    t = _run_until_started(ctrl)
+    ctrl.step(_in(t, ON, soc=90))
+    ctrl.step(_in(t + 61, ON, soc=90))
+    assert ctrl.step(_in(t + 71, ON, soc=90)).state == "cooldown"
+    restored = GeneratorController.restore(spec, json.loads(json.dumps(ctrl.dump())))
+    assert restored.step(_in(t + 5000, ON, soc=90)).command is None
+    assert restored.step(_in(t + 5179, ON, soc=90)).command is None
+    assert restored.step(_in(t + 5181, ON, soc=90)).command == "stop"
+
+
+def test_monitor_only_start_timeout_does_not_latch() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=90))
+    ctrl.step(_in(0, soc=20, monitor_only=True))
+    assert ctrl.step(_in(61, soc=20, monitor_only=True)).command == "start"
+    step = ctrl.step(_in(200, OFF, soc=20, monitor_only=True))
+    assert (step.state, step.command, step.alarm) == ("idle", None, None)
+
+
+def test_monitor_only_stop_timeout_does_not_latch() -> None:
+    ctrl = GeneratorController(_spec(min_run_s=0, cooldown_s=10, fail_stop_s=300))
+    t = _run_until_started(ctrl)
+    ctrl.step(_in(t, ON, soc=90, monitor_only=True))
+    ctrl.step(_in(t + 61, ON, soc=90, monitor_only=True))
+    assert ctrl.step(_in(t + 71, ON, soc=90, monitor_only=True)).command == "stop"
+    step = ctrl.step(_in(t + 500, ON, soc=90, monitor_only=True))
+    assert step.alarm is None
+    assert step.state != "failed"
+
+
+def test_monitor_only_lost_power_does_not_latch() -> None:
+    ctrl = GeneratorController(_spec())
+    t = _run_until_started(ctrl)
+    step = ctrl.step(_in(t + 100, OFF, soc=20, monitor_only=True))
+    assert (step.state, step.command, step.alarm) == ("idle", None, None)
