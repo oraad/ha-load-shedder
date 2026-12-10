@@ -172,6 +172,29 @@ def test_headroom_delta_added_to_measured_amps() -> None:
     assert result.watts == pytest.approx(1800 - 6.0 * 220 - 500)
 
 
+def test_headroom_negative_delta_on_measured_amps_conservative() -> None:
+    """A negative delta is converted at nominal voltage and PF 1, so the drop is not overstated."""
+    cap = CapSpec(max_current_a=10, max_power_w=None)
+    result = compute_headroom(cap, Flow(None, 6.0, True, T0, -500.0), VOLTAGE, 230.0, 0)
+    assert result.amps == pytest.approx(9.0 - (6.0 - 500 / 230))
+    no_live = compute_headroom(cap, Flow(None, 6.0, True, T0, -500.0), VOLTAGE, None, 0)
+    assert no_live.amps == pytest.approx(9.0 - (6.0 - 500 / 220))
+
+
+def test_none_reading_is_ignored() -> None:
+    """A reading with neither watts nor amps keeps the last reading, deltas and pending sheds."""
+    est = FlowEstimator()
+    est.on_reading("grid", 1000.0, None, _t(0))
+    est.on_restore("grid", 500.0, _t(1))
+    est.on_shed("grid", "boiler", 2000.0, _t(2))
+    est.on_reading("grid", None, None, _t(5))
+    flow = est.estimate("grid", _t(6), 60)
+    assert (flow.watts, flow.last_reading) == (1500.0, _t(0))
+    assert est.pending_sheds("grid") == ["boiler"]
+    assert est.update_interval_s("grid") is None
+    assert est.estimate("grid", _t(100), 60).fresh is False
+
+
 def test_headroom_margin_applied_in_both_units() -> None:
     """The margin shrinks the headroom in watts and in amps."""
     cap = CapSpec(max_current_a=10, max_power_w=2000)

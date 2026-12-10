@@ -59,6 +59,8 @@ class FlowEstimator:
 
     def on_reading(self, source_id: str, watts: float | None, amps: float | None, ts: datetime) -> None:
         """Take a new sensor reading; deltas and sheds older than it are already in the reading."""
+        if watts is None and amps is None:
+            return
         state = self._state(source_id)
         if state.reading is not None and ts < state.reading.ts:
             return
@@ -141,7 +143,11 @@ def compute_headroom(
         assert flow.amps is not None
         flow_w = watts_from_amps(flow.amps, live or voltage.nominal_v) + flow.delta_w
     if flow.amps is not None:
-        flow_a = flow.amps + amps_from_watts(flow.delta_w, low_v, pf)
+        if flow.delta_w >= 0:
+            delta_a = amps_from_watts(flow.delta_w, low_v, pf)
+        else:
+            delta_a = amps_from_watts(flow.delta_w, live or voltage.nominal_v, 1.0)
+        flow_a = flow.amps + delta_a
     else:
         assert flow.watts is not None
         flow_a = amps_from_watts(flow.watts, low_v, pf)
