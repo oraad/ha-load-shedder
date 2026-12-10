@@ -1,0 +1,96 @@
+"""Household overrides and pause, kept inside ``RuntimeData``."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from .store import RuntimeData
+
+type OverrideMode = Literal["keep_on", "keep_off"]
+type SetResult = Literal["granted", "refused_locked", "refused_not_allowed", "refused_floor"]
+
+
+@dataclass(slots=True)
+class Override:
+    """A household request to keep a load on or off."""
+
+    mode: OverrideMode
+    until: datetime | None
+    user_id: str | None
+    until_supply_changes: bool = False
+
+
+class OverrideManager:
+    """Read and write overrides and the pause in ``RuntimeData``; the caller saves."""
+
+    def __init__(self, data: RuntimeData) -> None:
+        """Bind to the runtime data."""
+        self._data = data
+
+    def set(
+        self,
+        load_id: str,
+        mode: OverrideMode,
+        until: datetime | None,
+        user_id: str | None,
+        *,
+        override_allowed: bool,
+        locked: bool,
+        floor_active: bool,
+        until_supply_changes: bool = False,
+    ) -> SetResult:
+        """Grant an override unless the admin or a safety rule forbids it."""
+        if not override_allowed:
+            return "refused_not_allowed"
+        if mode == "keep_on":
+            if locked:
+                return "refused_locked"
+            if floor_active:
+                return "refused_floor"
+        self._data.overrides[load_id] = {
+            "mode": mode,
+            "until": None if until is None else until.isoformat(),
+            "user_id": user_id,
+            "until_supply_changes": until_supply_changes,
+        }
+        return "granted"
+
+    def clear(self, load_id: str) -> None:
+        """Remove a load's override."""
+        self._data.overrides.pop(load_id, None)
+
+    def active(self, load_id: str, now: datetime) -> Override | None:
+        """Return the load's override; an expired one is removed."""
+        raw = self._data.overrides.get(load_id)
+        if raw is None:
+            return None
+        until = None if raw["until"] is None else datetime.fromisoformat(raw["until"])
+        if until is not None and until <= now:
+            del self._data.overrides[load_id]
+            return None
+        return Override(raw["mode"], until, raw["user_id"], bool(raw["until_supply_changes"]))
+
+    def on_supply_change(self) -> None:
+        """Remove overrides that last only until the supply changes."""
+        for load_id in [lid for lid, raw in self._data.overrides.items() if raw["until_supply_changes"]]:
+            del self._data.overrides[load_id]
+
+    def set_pause(self, until: datetime | None) -> None:
+        """Pause shedding until a time, or clear the pause with None."""
+        self._data.pause_until = None if until is None else until.isoformat()
+
+    def paused(self, now: datetime) -> bool:
+        """Return whether the household pause is in force; an expired pause is cleared."""
+        if self._data.pause_until is None:
+            return False
+        if datetime.fromisoformat(self._data.pause_until) <= now:
+            self._data.pause_until = None
+            return False
+        return True
+
+    def end_all(self) -> list[str]:
+        """End every override and the pause (battery floor); return the load ids that had an override."""
+        ended = list(self._data.overrides)
+        self._data.overrides.clear()
+        self._data.pause_until = None
+        return ended

@@ -1,0 +1,122 @@
+"""Tests for household overrides and pause."""
+
+from datetime import UTC, datetime, timedelta
+
+from custom_components.load_shedder.coordinator.overrides import Override, OverrideManager
+from custom_components.load_shedder.coordinator.store import RuntimeData
+
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def _set(manager, mode="keep_on", until=None, *, allowed=True, locked=False, floor=False, supply=False):
+    return manager.set(
+        "l1",
+        mode,
+        until,
+        "user1",
+        override_allowed=allowed,
+        locked=locked,
+        floor_active=floor,
+        until_supply_changes=supply,
+    )
+
+
+def test_override_granted_and_expires() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert _set(manager, until=NOW + timedelta(minutes=30)) == "granted"
+    assert manager.active("l1", NOW) == Override("keep_on", NOW + timedelta(minutes=30), "user1", False)
+    assert manager.active("l1", NOW + timedelta(minutes=31)) is None
+    assert manager.active("l1", NOW) is None
+
+
+def test_override_without_expiry_stays() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager, "keep_off")
+    assert manager.active("l1", NOW + timedelta(days=365)) is not None
+
+
+def test_override_refused_when_not_allowed() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    assert _set(manager, "keep_on", allowed=False) == "refused_not_allowed"
+    assert _set(manager, "keep_off", allowed=False) == "refused_not_allowed"
+    assert data.overrides == {}
+
+
+def test_override_refused_when_locked() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert _set(manager, "keep_on", locked=True) == "refused_locked"
+    assert manager.active("l1", NOW) is None
+    assert _set(manager, "keep_off", locked=True) == "granted"
+
+
+def test_override_refused_below_floor() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert _set(manager, "keep_on", floor=True) == "refused_floor"
+    assert manager.active("l1", NOW) is None
+
+
+def test_keep_off_granted_during_floor() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert _set(manager, "keep_off", floor=True) == "granted"
+
+
+def test_replace_override() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager, "keep_on")
+    _set(manager, "keep_off")
+    override = manager.active("l1", NOW)
+    assert override is not None
+    assert override.mode == "keep_off"
+
+
+def test_clear() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager)
+    manager.clear("l1")
+    manager.clear("l1")
+    assert manager.active("l1", NOW) is None
+
+
+def test_until_supply_changes_cleared_by_supply_change() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager, "keep_on", supply=True)
+    manager.set("l2", "keep_on", None, None, override_allowed=True, locked=False, floor_active=False)
+    manager.on_supply_change()
+    assert manager.active("l1", NOW) is None
+    assert manager.active("l2", NOW) is not None
+
+
+def test_end_all_on_floor() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    _set(manager, "keep_on")
+    manager.set("l2", "keep_off", None, None, override_allowed=True, locked=False, floor_active=False)
+    manager.set_pause(NOW + timedelta(hours=1))
+    assert sorted(manager.end_all()) == ["l1", "l2"]
+    assert data.overrides == {}
+    assert data.pause_until is None
+    assert manager.paused(NOW) is False
+    assert manager.end_all() == []
+
+
+def test_pause_expires() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert manager.paused(NOW) is False
+    manager.set_pause(NOW + timedelta(minutes=10))
+    assert manager.paused(NOW) is True
+    assert manager.paused(NOW + timedelta(minutes=11)) is False
+    assert manager.paused(NOW) is False
+    manager.set_pause(NOW + timedelta(hours=1))
+    manager.set_pause(None)
+    assert manager.paused(NOW) is False
+
+
+def test_round_trip_through_runtime_data() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    _set(manager, "keep_on", NOW + timedelta(hours=1), supply=True)
+    manager.set_pause(NOW + timedelta(hours=2))
+    restored = OverrideManager(RuntimeData.from_json(data.to_json()))
+    assert restored.active("l1", NOW) == Override("keep_on", NOW + timedelta(hours=1), "user1", True)
+    assert restored.paused(NOW) is True
