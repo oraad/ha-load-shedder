@@ -9,7 +9,102 @@
         "data_description": {
           "name": "A name for the house or building whose power you want to protect."
         }
+      },
+      "energy": {
+        "title": "Use your Energy dashboard",
+        "description": "Your Energy dashboard already describes some power sources. Choose which ones Load Shedder should start with; you can change them later. {skipped}",
+        "data": {
+          "import": "Sources to import"
+        },
+        "data_description": {
+          "import": "One source is created per kind. The grid is read as consumption when positive; export is ignored for a two-sensor grid."
+        }
       }
+    },
+    "error": {
+      "name_required": "Enter a name for the site."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Site settings",
+        "description": "Monitor only watches and reports what Load Shedder would do, without switching anything.",
+        "data": {
+          "monitor_only": "Monitor only",
+          "margin_w": "Safety margin",
+          "nominal_v": "Nominal voltage",
+          "battery_floor_pct": "Battery floor",
+          "notify_targets": "Notify",
+          "override_durations_min": "Override durations",
+          "pause_durations_min": "Pause durations"
+        },
+        "data_description": {
+          "monitor_only": "Nothing is switched while this is on. Turn it off once you trust the plan.",
+          "margin_w": "Extra watts kept free below the supply limit.",
+          "nominal_v": "Mains voltage of the site; used to turn amps into watts.",
+          "battery_floor_pct": "Loads are shed before the battery falls below this charge.",
+          "notify_targets": "Notify services that receive alerts.",
+          "override_durations_min": "Choices offered when a load is overridden, in minutes. You can type your own.",
+          "pause_durations_min": "Choices offered when shedding is paused, in minutes. You can type your own."
+        },
+        "sections": {
+          "house_load": {
+            "name": "House load",
+            "description": "How Load Shedder learns the total house load.",
+            "data": {
+              "mode": "Source",
+              "entity_id": "House load sensor"
+            },
+            "data_description": {
+              "mode": "Measured needs a sensor; derived and sum of loads work from other data.",
+              "entity_id": "A sensor reporting the whole house power."
+            }
+          },
+          "advanced": {
+            "name": "Timings",
+            "description": "Change these only if you know you need to.",
+            "data": {
+              "restore_gap_s": "Restore gap",
+              "settle_s": "Settle time",
+              "slow_sensor_warn_s": "Slow sensor warning",
+              "notify_rate_limit_s": "Notification rate limit"
+            },
+            "data_description": {
+              "restore_gap_s": "Seconds between restoring one load and the next.",
+              "settle_s": "Seconds to wait for a reading to settle after switching a load.",
+              "slow_sensor_warn_s": "Warn when a sensor takes longer than this to update.",
+              "notify_rate_limit_s": "Minimum seconds between two notifications of the same type."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "invalid_duration": "Enter whole minutes greater than 0.",
+      "house_load_entity_required": "Choose the house load sensor."
+    }
+  },
+  "selector": {
+    "energy_import": {
+      "options": {
+        "grid": "Grid",
+        "battery": "Battery",
+        "solar": "Solar"
+      }
+    },
+    "house_load_mode": {
+      "options": {
+        "none": "Not used",
+        "measured": "Measured by a sensor",
+        "derived": "Derived from the supply",
+        "sum_of_loads": "Sum of the managed loads"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_configuration": {
+      "message": "The configuration cannot be read ({error}). Check the sources, tiers and loads of this site."
     }
   }
 }

@@ -1,13 +1,15 @@
-"""Config flow for load_shedder: one site, named by the user."""
+"""Config flow for load_shedder: one site, named by the user, optionally prefilled from the Energy dashboard."""
 
 from typing import Any
-
-import probatio
 
 from custom_components.load_shedder.const import DOMAIN
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
-from homeassistant.helpers import selector
+from homeassistant.core import callback
+
+from .handler import EnergyProposal, async_propose_energy_sources
+from .options_flow import LoadShedderOptionsFlow
+from .schemas.config import CONF_IMPORT, energy_schema, user_schema
 
 
 class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -15,30 +17,88 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        """Initialise the flow."""
+        self._name = ""
+        self._proposal = EnergyProposal()
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> LoadShedderOptionsFlow:
+        """
+        Return the options flow of a site.
+
+        Returns:
+            The options flow.
+
+        """
+        return LoadShedderOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: config_entries.ConfigEntry) -> dict[str, Any]:
+        """
+        Return the subentry flows of a site; the source, group, tier and load flows come later.
+
+        Returns:
+            An empty mapping.
+
+        """
+        return {}
+
     async def async_step_user(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> config_entries.ConfigFlowResult:
         """
-        Handle a flow started by the user.
+        Handle a flow started by the user: ask for the site name.
+
+        Returns:
+            The form, the energy step, or the created config entry.
+
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._name = str(user_input[CONF_NAME]).strip()
+            if not self._name:
+                errors[CONF_NAME] = "name_required"
+            else:
+                self._proposal = await async_propose_energy_sources(self.hass)
+                if self._proposal.sources:
+                    return await self.async_step_energy()
+                return self._create()
+
+        return self.async_show_form(step_id="user", data_schema=user_schema(self._name), errors=errors)
+
+    async def async_step_energy(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """
+        Offer the sources found in the Energy dashboard.
 
         Returns:
             The form, or the created config entry.
 
         """
         if user_input is not None:
-            return self.async_create_entry(
-                title=user_input[CONF_NAME],
-                data={CONF_NAME: user_input[CONF_NAME]},
-            )
+            return self._create(user_input[CONF_IMPORT])
 
+        skipped = ", ".join(self._proposal.skipped)
         return self.async_show_form(
-            step_id="user",
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required(CONF_NAME): selector.TextSelector(),
-                },
-            ),
+            step_id="energy",
+            data_schema=energy_schema(list(self._proposal.sources)),
+            description_placeholders={
+                "skipped": f"Skipped (not Home Assistant entities): {skipped}." if skipped else ""
+            },
+        )
+
+    def _create(self, chosen: list[str] | None = None) -> config_entries.ConfigFlowResult:
+        return self.async_create_entry(
+            title=self._name,
+            data={CONF_NAME: self._name},
+            options={"monitor_only": True},
+            subentries=[self._proposal.sources[kind] for kind in chosen or ()],
         )
 
 

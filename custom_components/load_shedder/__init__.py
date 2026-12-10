@@ -9,6 +9,7 @@ from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import Platform
+from homeassistant.exceptions import ConfigEntryError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.debounce import Debouncer
 
@@ -52,7 +53,15 @@ async def async_setup_entry(
 
     """
     store = RuntimeStore(hass, entry.entry_id)
-    coordinator = LoadShedderCoordinator(hass, entry, parse_entry(entry), store, await store.async_load())
+    try:
+        site = parse_entry(entry)
+    except (KeyError, ValueError, TypeError) as err:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_configuration",
+            translation_placeholders={"error": f"{type(err).__name__}: {err}"},
+        ) from err
+    coordinator = LoadShedderCoordinator(hass, entry, site, store, await store.async_load())
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
