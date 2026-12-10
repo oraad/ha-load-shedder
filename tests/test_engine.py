@@ -1,6 +1,7 @@
 """Tests for the pure decision engine."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1051,3 +1052,76 @@ def test_restart_with_debounced_evidence_keeps_stored_lockouts() -> None:
     run(engine, world, 80)
     engine.dump_runtime()
     assert data.lockouts["locked"] == ["l1"]
+
+
+def _number_load() -> LoadSpec:
+    return replace(load("l1", entity_id="number.l1", override_allowed=False), action=ShedAction("set_number", 0.0))
+
+
+def test_refused_value_load_at_its_shed_value_is_left_alone() -> None:
+    engine, world, _ = make(
+        tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)),
+        loads=(_number_load(), load("l2", "t2")),
+        data=RuntimeData(shed=["l1"]),
+    )
+    world.put("number.l1", "0")
+    engine.on_foreign_change("l1", "override_request", "user1", at(0))
+    for seconds in range(5):
+        flow(world, 100, seconds)
+        snapshot, actions = run(engine, world, seconds)
+        assert actions == []
+        assert snapshot.loads["l1"].reason.key == Reason.OVERRIDE_REFUSED
+    flow(world, 1000, 10)
+    _, actions = run(engine, world, 10)
+    assert kinds(actions) == [("shed", "l2")]
+    assert list(engine.evaluate(world, at(11), at(11))[0].decisions) == []
+    world.put("number.l1", "50")
+    flow(world, 100, 12)
+    _, actions = run(engine, world, 12)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERRIDE_REFUSED))]
+
+
+def test_already_off_for_a_shed_load_changes_nothing() -> None:
+    engine, world, data = make(data=RuntimeData(shed=["l1"], last_on_change={"l1": at(-500).isoformat()}))
+    action = PlannedAction("shed", "l1", StatusReason(Reason.OVERRIDE_REFUSED))
+    engine.apply_result(action, "already_off", at(0))
+    engine.apply_result(action, "already_off", at(1))
+    engine.dump_runtime()
+    assert data.last_on_change["l1"] == at(-500).isoformat()
+    flow(world, 1000)
+    _, actions = run(engine, world, 2)
+    assert kinds(actions) == [("shed", "l2")]
+
+
+def _release_guard_engine(data: RuntimeData) -> tuple[Engine, World]:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"),), data=data)
+    world.put("switch.l1", "off")
+    return engine, world
+
+
+def test_release_never_bypasses_a_lockout() -> None:
+    data = RuntimeData(shed=["l1"], release=["l1"], lockouts={"locked": ["l1"]})
+    engine, world = _release_guard_engine(data)
+    flow(world, 100)
+    snapshot, actions = run(engine, world)
+    assert actions == []
+    assert snapshot.loads["l1"].state == "locked_out"
+
+
+def test_a_guard_shed_ends_the_release_of_that_load() -> None:
+    engine, world = _release_guard_engine(RuntimeData(shed=["l1"]))
+    engine.release_all()
+    flow(world, 100)
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "l1")]
+    applied(engine, actions)
+    world.put("switch.l1", "on")
+    flow(world, 1000, 1)
+    _, actions = run(engine, world, 1)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))]
+    applied(engine, actions, 1)
+    world.put("switch.l1", "off")
+    for seconds in (40, 80, 120):
+        flow(world, 100, seconds)
+        _, actions = run(engine, world, seconds)
+        assert actions == []

@@ -12,6 +12,7 @@ import logging
 from typing import Any, Literal
 
 from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, DEFAULT_MIN_VOLTAGE_PCT
+from custom_components.load_shedder.coordinator.actuator import shed_target_reached
 from custom_components.load_shedder.coordinator.budget import (
     FlowEstimator,
     Headroom,
@@ -315,6 +316,10 @@ class Engine:
         if load is None:
             return
         if action.kind == "shed" and outcome in _APPLIED_SHED:
+            if outcome == "already_off" and load.id in self._shed:
+                return
+            if action.reason.key in (Reason.OVERLOAD, Reason.LOCKED_OUT):
+                self._release.discard(load.id)
             if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed"):
                 self._lockouts.record_guard_shed(load.id, now)
             self._shed.add(load.id)
@@ -619,7 +624,7 @@ class Engine:
             load.tier_id in self._tiers
             and state is not None
             and state.state not in (*_UNREADABLE, "off")
-            and (load.id not in self._shed or load.id in self._refused)
+            and (load.id not in self._shed or (load.id in self._refused and shed_target_reached(load, state) is False))
             and load.id not in ctx.planned
         )
 
@@ -735,9 +740,9 @@ class Engine:
             if ctx.paused and not bypass:
                 ctx.notes[load.id] = StatusReason(Reason.PAUSED)
                 continue
+            if self._lockouts.is_locked(load.id):
+                continue
             if not bypass:
-                if self._lockouts.is_locked(load.id):
-                    continue
                 override = self._overrides.active(load.id, ctx.now)
                 if override is not None and override.mode == "keep_off":
                     continue

@@ -98,8 +98,16 @@ def _same_number(left: Any, right: Any) -> bool:
         return False
 
 
-def _target_reached(load: LoadSpec, state: State) -> bool:
-    """Say whether the shed action would change nothing."""
+def shed_target_reached(load: LoadSpec, state: State | None) -> bool | None:
+    """
+    Say whether the load sits at its shed target; None when the state cannot tell.
+
+    Returns:
+        True when shedding would change nothing, False when the load is back on, None when unreadable.
+
+    """
+    if _readable(state) is None or state is None:
+        return None
     kind, value = load.action.kind, load.action.value
     if kind == "turn_off":
         return state.state == STATE_OFF
@@ -161,7 +169,7 @@ class Actuator:
         state = _readable(self._hass.states.get(load.entity_id))
         if state is None:
             return ActionResult(load.id, "shed", "snapshot_unavailable")
-        reached = _target_reached(load, state)
+        reached = bool(shed_target_reached(load, state))
         if load.id not in self.data.snapshots:
             self.data.snapshots[load.id] = self._snapshot(load, state, was_on=False if reached else None)
             self._store.async_save(self.data)
