@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_integration_domain.api import IntegrationBlueprintApiClientError
-from custom_components.ha_integration_domain.const import CONF_FILTER_REPLACEMENT_THRESHOLD
+from custom_components.load_shedder.api import LoadShedderApiClientError
+from custom_components.load_shedder.const import CONF_FILTER_REPLACEMENT_THRESHOLD
 from homeassistant.components.fan import DOMAIN as FAN_DOMAIN, SERVICE_SET_PERCENTAGE
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -62,7 +62,7 @@ async def test_write_failure_raises_translated_error(
     mock_api: AsyncMock,
 ) -> None:
     """A failing device call surfaces as a translated HomeAssistantError."""
-    mock_api.side_effect = IntegrationBlueprintApiClientError("boom")
+    mock_api.side_effect = LoadShedderApiClientError("boom")
 
     with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
@@ -81,7 +81,7 @@ async def test_entities_go_unavailable_when_the_poll_fails(
     mock_api: AsyncMock,
 ) -> None:
     """A failed refresh makes the entities unavailable rather than stale."""
-    mock_api.side_effect = IntegrationBlueprintApiClientError("boom")
+    mock_api.side_effect = LoadShedderApiClientError("boom")
 
     await init_integration.runtime_data.coordinator.async_refresh()
     await hass.async_block_till_done()
