@@ -21,7 +21,7 @@ type StateView = Callable[[str], State | None]
 class PlannedAction:
     """One thing the coordinator should do; ``target_id`` is a load id or a generator source id."""
 
-    kind: Literal["shed", "restore", "gen_start", "gen_stop"]
+    kind: Literal["shed", "restore", "forget", "gen_start", "gen_stop"]
     target_id: str
     reason: StatusReason
 

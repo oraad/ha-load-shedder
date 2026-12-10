@@ -172,8 +172,7 @@ class Engine:
             lid: parsed for lid, raw in data.last_on_change.items() if (parsed := _parse_time(raw)) is not None
         }
         self._shed: set[str] = set(data.shed)
-        self._release: set[str] = set()
-        self._released: set[str] = set()
+        self._release: set[str] = set(data.release)
         self._refused: set[str] = set()
         self._last_supply: tuple[str, frozenset[str]] | None = None
         self._fed: dict[str, datetime] = {}
@@ -209,6 +208,7 @@ class Engine:
         data.floor_latched = self._floor_latched
         data.last_on_change = {lid: ts.isoformat() for lid, ts in self._last_on_change.items()}
         data.shed = sorted(self._shed)
+        data.release = sorted(self._release)
 
     def set_override(
         self,
@@ -267,6 +267,10 @@ class Engine:
         if controller is not None:
             controller.clear_failed()
 
+    def cancel_release(self) -> None:
+        """End a release in force; normal policy applies again."""
+        self._release.clear()
+
     def release_all(self) -> None:
         """Ask every shed load to come back through the normal restore path, ignoring policy."""
         self._release |= self._shed
@@ -311,15 +315,14 @@ class Engine:
         if load is None:
             return
         if action.kind == "shed" and outcome in _APPLIED_SHED:
+            if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed"):
+                self._lockouts.record_guard_shed(load.id, now)
             self._shed.add(load.id)
             self._last_on_change[load.id] = now
             for source_id in self._plan_sources.get(load.id) or self._active_sources:
                 self._estimator.on_shed(source_id, load.id, self._known_w(load), now)
         elif action.kind == "restore" and outcome in _APPLIED_RESTORE:
             self._shed.discard(load.id)
-            if load.id in self._release:
-                self._release.discard(load.id)
-                self._released.add(load.id)
             self._refused.discard(load.id)
             self._last_on_change[load.id] = now
             self._lockouts.record_restore(load.id, now)
@@ -336,9 +339,6 @@ class Engine:
         self, states: StateView, now: datetime, local_now: datetime
     ) -> tuple[EngineSnapshot, list[PlannedAction]]:
         """Run one full decision pass and return the snapshot and the actions to carry out."""
-        if not self._shed:
-            self._release.clear()
-            self._released.clear()
         ctx = _Context(states, now, local_now)
         self._read_supply(ctx)
         self._read_flows(ctx)
@@ -346,7 +346,9 @@ class Engine:
         self._battery_floor(ctx)
         self._policy(ctx)
         self._step_generators(ctx)
+        self._release_step(ctx)
         self._guard(ctx)
+        self._reshed_refused(ctx)
         self._policy_sheds(ctx)
         self._restores(ctx)
         self._active_sources = list(ctx.connected)
@@ -389,11 +391,13 @@ class Engine:
             members = {member: ctx.presences[member] for member in group.members if member in ctx.presences}
             groups[gid] = infer_group(group, present if isinstance(present, bool) else None, members, position)
         ctx.supply = resolve_supply(self._config, ctx.presences, groups)
-        current = (ctx.supply.state, ctx.supply.candidates)
-        if self._last_supply is not None and current != self._last_supply:
-            self._lockouts.on_supply_change()
-            self._overrides.on_supply_change()
-        self._last_supply = current
+        if ctx.supply.state != "unknown":
+            current = (ctx.supply.state, ctx.supply.candidates)
+            if self._last_supply is not None and current != self._last_supply:
+                self._lockouts.on_supply_change()
+                self._overrides.on_supply_change()
+                self._release.clear()
+            self._last_supply = current
         if ctx.supply.state == "ambiguous":
             ctx.connected = sorted(ctx.supply.candidates)
         elif ctx.supply.state == _BATTERY or ctx.supply.state in self._config.sources:
@@ -615,9 +619,31 @@ class Engine:
             load.tier_id in self._tiers
             and state is not None
             and state.state not in (*_UNREADABLE, "off")
-            and load.id not in self._shed
+            and (load.id not in self._shed or load.id in self._refused)
             and load.id not in ctx.planned
         )
+
+    def _release_step(self, ctx: _Context) -> None:
+        """Keep the release only for loads whose tier is still held off; end episodes of keep-off loads."""
+        for load_id in sorted(self._release):
+            load = self._config.loads.get(load_id)
+            decision = None if load is None else ctx.tiers.get(load.tier_id)
+            if load is None or decision is None or decision.allowed:
+                self._release.discard(load_id)
+                continue
+            override = self._overrides.active(load_id, ctx.now)
+            if load_id in self._shed and override is not None and override.mode == "keep_off":
+                self._shed.discard(load_id)
+                self._release.discard(load_id)
+                ctx.actions.append(PlannedAction("forget", load_id, StatusReason(Reason.OVERRIDE_OFF)))
+
+    def _reshed_refused(self, ctx: _Context) -> None:
+        """Shed again a load the household turned on although its override was refused."""
+        for load in self._ordered_loads():
+            if load.id in self._shed and load.id in self._refused and self._is_on(load, ctx):
+                override = self._overrides.active(load.id, ctx.now)
+                if override is None or override.mode != "keep_on":
+                    self._plan(ctx, "shed", load, StatusReason(Reason.OVERRIDE_REFUSED))
 
     def _ordered_loads(self, *, descending: bool = False) -> list[LoadSpec]:
         def key(load: LoadSpec) -> tuple[int, int]:
@@ -642,7 +668,7 @@ class Engine:
             deficit = -(headroom.watts or 0.0)
         known = {load.id: self._known_w(load) for load in candidates}
         for load_id in select_sheds(candidates, deficit, known):
-            locked = self._lockouts.record_guard_shed(load_id, ctx.now)
+            locked = self._lockouts.is_locked(load_id)
             reason = StatusReason(Reason.LOCKED_OUT if locked else Reason.OVERLOAD)
             self._plan(ctx, "shed", self._config.loads[load_id], reason)
 
@@ -658,14 +684,14 @@ class Engine:
 
     def _policy_sheds(self, ctx: _Context) -> None:
         for load in self._ordered_loads():
-            if not self._is_on(load, ctx):
+            if load.id in self._shed or not self._is_on(load, ctx):
                 continue
             override = self._overrides.active(load.id, ctx.now)
             if override is not None and override.mode == "keep_off":
                 self._plan(ctx, "shed", load, StatusReason(Reason.OVERRIDE_OFF))
                 continue
             decision = ctx.tiers[load.tier_id]
-            if decision.allowed or override is not None or load.id in self._released:
+            if decision.allowed or override is not None or load.id in self._release:
                 continue
             if ctx.paused:
                 ctx.notes[load.id] = StatusReason(Reason.PAUSED)
@@ -737,6 +763,12 @@ class Engine:
     def _restore_blocker(self, ctx: _Context, load: LoadSpec, source: str) -> StatusReason | None:
         """Stagger and admission checks for the next restore on a source."""
         flow = self._estimator.estimate(source, ctx.now, self._max_age_for(source))
+        headroom = ctx.headroom.get(source)
+        has_input = source in self._own_flow or self._config.site.house_load.mode != "none"
+        if self._cap_for(source) is not None and has_input:
+            unknown = headroom is None or (headroom.watts is None and headroom.amps is None)
+            if not flow.fresh or unknown:
+                return StatusReason(Reason.STALE_HOLD)
         ready = self._scheduler.ready(
             source,
             ctx.now,
@@ -747,7 +779,6 @@ class Engine:
         )
         if not ready:
             return StatusReason(Reason.WAITING_RESTORE)
-        headroom = ctx.headroom.get(source)
         room = None if headroom is None else _room_w(headroom, self._voltage_for(source).nominal_v)
         if not admission_ok(room, self._known_w(load), load.surge_factor, self._config.site.margin_w):
             return StatusReason(Reason.ADMISSION)
@@ -773,7 +804,8 @@ class Engine:
         if load.id in self._shed:
             return self._shed_status(load, tier, ctx, override is not None and override.mode == "keep_off", until)
         if override is not None:
-            return LoadStatus("override", StatusReason(Reason.OVERRIDE_ON), tier.id, until)
+            reason = Reason.OVERRIDE_OFF if override.mode == "keep_off" else Reason.OVERRIDE_ON
+            return LoadStatus("override", StatusReason(reason), tier.id, until)
         if state.state in _UNREADABLE:
             return LoadStatus("unknown", StatusReason(Reason.SNAPSHOT_UNAVAILABLE), tier.id, None)
         return LoadStatus("on", ctx.notes.get(load.id, StatusReason(Reason.ON)), tier.id, None)

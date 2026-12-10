@@ -241,15 +241,28 @@ def test_third_guard_shed_after_restore_locks_the_load_out() -> None:
     reasons = []
     for index in range(3):
         flow(world, 1000, 10 * index + 1)
-        snapshot, actions = run(engine, world, 10 * index + 1)
+        _, actions = run(engine, world, 10 * index + 1)
         reasons.append(actions[0].reason.key)
         applied(engine, actions, 10 * index + 1)
-        engine.apply_result(PlannedAction("restore", "l1", StatusReason(Reason.ON)), "applied", at(10 * index + 2))
-    assert reasons == [Reason.OVERLOAD, Reason.OVERLOAD, Reason.LOCKED_OUT]
+        if index < 2:
+            engine.apply_result(PlannedAction("restore", "l1", StatusReason(Reason.ON)), "applied", at(10 * index + 2))
+    assert reasons == [Reason.OVERLOAD] * 3
+    snapshot, _ = run(engine, world, 40)
     assert snapshot.loads["l1"].state == "locked_out"
     assert engine.set_override("l1", "keep_on", 60, "user", at(40)) == "refused_locked"
     engine.clear_lockout("l1")
     assert engine.set_override("l1", "keep_on", 60, "user", at(40)) == "granted"
+
+
+def test_failed_guard_sheds_never_lock_a_load_out() -> None:
+    engine, world, _ = make(loads=(load("l1"),))
+    engine.apply_result(PlannedAction("restore", "l1", StatusReason(Reason.ON)), "applied", at(0))
+    for index in range(5):
+        flow(world, 1000, index + 1)
+        _, actions = run(engine, world, index + 1)
+        assert kinds(actions) == [("shed", "l1")]
+        applied(engine, actions, index + 1, "error")
+    assert engine.set_override("l1", "keep_on", 60, "user", at(10)) == "granted"
 
 
 def test_battery_supply_uses_inverter_limit() -> None:
@@ -371,6 +384,7 @@ def test_paused_skips_policy_sheds_and_restores() -> None:
     assert actions == []
     assert snapshot.loads["l1"].state == "on"
     assert snapshot.loads["l3"].reason.key == Reason.PAUSED
+    flow(world, 100, 3601)
     _, actions = run(engine, world, 3601)
     assert kinds(actions) == [("shed", "l1"), ("shed", "l2"), ("restore", "l3")]
 
@@ -544,30 +558,85 @@ def test_generator_without_output_still_warms_up() -> None:
     assert kinds(actions) == [("restore", "l1")]
 
 
-def test_release_all_restores_staggered_ignoring_policy() -> None:
+def _release_engine() -> tuple[Engine, World, RuntimeData]:
     sources = (grid(), battery())
     tiers = (tier("t1", 1, ("battery",), shed_below=25, restore_above=40),)
-    data = RuntimeData(shed=["l1", "l2"], tier_allowed={"t1": False})
-    engine, world, _ = make(sources=sources, tiers=tiers, loads=(load("l1"), load("l2", order=1)), data=data)
-    engine.set_override("l1", "keep_off", None, "user", at(0))
+    data = RuntimeData(shed=["l1", "l2", "l3"], tier_allowed={"t1": False})
+    loads = (load("l1"), load("l2", order=1), load("l3", order=2))
+    engine, world, data = make(sources=sources, tiers=tiers, loads=loads, data=data)
     world.put("sensor.soc", 30, "%")
     world.put("sensor.grid_status", "off")
+    for load_id in ("l1", "l2", "l3"):
+        world.put(f"switch.{load_id}", "off")
+    return engine, world, data
+
+
+def test_release_all_restores_staggered_ignoring_policy_and_does_not_flap() -> None:
+    engine, world, data = _release_engine()
+    engine.set_override("l1", "keep_off", None, "user", at(0))
     snapshot, actions = run(engine, world)
     assert actions == []
-    assert snapshot.loads["l2"].reason.key == Reason.BATTERY_BAND
+    assert snapshot.loads["l3"].reason.key == Reason.BATTERY_BAND
     engine.release_all()
     _, actions = run(engine, world, 1)
-    assert kinds(actions) == [("restore", "l2")]
-    applied(engine, actions, 1)
+    assert kinds(actions) == [("forget", "l1"), ("restore", "l3")]
+    applied(engine, actions[1:], 1)
+    world.put("switch.l3", "on")
     _, actions = run(engine, world, 2)
-    assert actions == []  # the released load is not shed again while the release runs
+    assert actions == []
     _, actions = run(engine, world, 40)
-    assert kinds(actions) == [("restore", "l1")]
+    assert kinds(actions) == [("restore", "l2")]
     applied(engine, actions, 40)
+    world.put("switch.l2", "on")
     engine.dump_runtime()
     assert data.shed == []
-    _, actions = run(engine, world, 41)
-    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]  # normal policy resumes once all are back
+    assert data.release == ["l2", "l3"]
+    for seconds in (41, 100, 500):
+        snapshot, actions = run(engine, world, seconds)
+        assert actions == []
+        assert snapshot.loads["l2"].state == "on"
+    restored = RuntimeData.from_json(data.to_json())
+    engine2, world2, _ = make(
+        sources=(grid(), battery()),
+        tiers=(tier("t1", 1, ("battery",), shed_below=25, restore_above=40),),
+        loads=(load("l1"), load("l2", order=1), load("l3", order=2)),
+        data=restored,
+    )
+    world2.states = dict(world.states)
+    _, actions = run(engine2, world2, 600)
+    assert actions == []
+
+
+def test_cancel_release_resumes_policy() -> None:
+    engine, world, data = _release_engine()
+    engine.release_all()
+    run(engine, world)
+    engine.cancel_release()
+    engine.dump_runtime()
+    assert data.release == []
+    _, actions = run(engine, world, 1)
+    assert "restore" not in [action.kind for action in actions]
+
+
+def test_release_ends_when_the_supply_changes() -> None:
+    engine, world, data = _release_engine()
+    engine.release_all()
+    run(engine, world)
+    world.put("sensor.grid_status", "connected", when=at(5))
+    snapshot, _ = run(engine, world, 5)
+    assert snapshot.supply.state == "grid"
+    engine.dump_runtime()
+    assert data.release == []
+
+
+def test_release_ends_for_a_load_whose_tier_is_allowed_again() -> None:
+    engine, world, data = _release_engine()
+    engine.release_all()
+    run(engine, world)
+    world.put("sensor.soc", 90, "%", at(5))
+    run(engine, world, 5)
+    engine.dump_runtime()
+    assert data.release == []
 
 
 # --- battery floor ---------------------------------------------------------------------------------------------------
@@ -773,16 +842,35 @@ def test_foreign_override_request_grants_keep_on() -> None:
     assert snapshot.loads["l1"].reason.key == Reason.OVERRIDE_ON
 
 
-def test_foreign_override_request_refused_keeps_the_load_shed() -> None:
-    engine, world, data = make(loads=(load("l1", override_allowed=False),), data=RuntimeData(shed=["l1"]))
-    flow(world, 950)
+def test_foreign_override_request_refused_is_reshed() -> None:
+    engine, world, data = make(
+        tiers=(tier("t1", 1, ("battery",)),),
+        loads=(load("l1", override_allowed=False),),
+        data=RuntimeData(shed=["l1"]),
+    )
+    flow(world, 100)
     engine.on_foreign_change("l1", "override_request", "user1", at(0))
     engine.dump_runtime()
     assert data.shed == ["l1"]
     snapshot, actions = run(engine, world)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERRIDE_REFUSED))]
     assert snapshot.loads["l1"].state == "shed"
     assert snapshot.loads["l1"].reason.key == Reason.OVERRIDE_REFUSED
+    world.put("switch.l1", "off")
+    snapshot, actions = run(engine, world, 1)
     assert actions == []
+    assert snapshot.loads["l1"].reason.key == Reason.OVERRIDE_REFUSED
+
+
+def test_refused_load_that_draws_power_counts_for_the_guard() -> None:
+    engine, world, _ = make(
+        loads=(load("l1", override_allowed=False), load("l2", order=1)), data=RuntimeData(shed=["l1"])
+    )
+    engine.on_foreign_change("l1", "override_request", "user1", at(0))
+    world.put("switch.l2", "off")
+    flow(world, 1000)
+    _, actions = run(engine, world)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))]
 
 
 def test_foreign_episode_end_and_fight_verdicts() -> None:
@@ -890,3 +978,76 @@ def test_mapping_inputs_are_not_mutated() -> None:
     before: Mapping[str, Any] = data.to_json()
     run(engine, world)
     assert data.to_json() == before
+
+
+def _stale_grid(**kwargs: Any) -> SourceSpec:
+    return SourceSpec(
+        id="grid",
+        kind="grid",
+        name="grid",
+        evidence=(EvidenceSpec("sensor.grid_status", "status", max_age_s=FOREVER),),
+        flow=EvidenceSpec("sensor.grid_w", "flow", max_age_s=30),
+        cap=CapSpec(None, 1000),
+        **kwargs,
+    )
+
+
+def test_stale_flow_never_restores() -> None:
+    engine, world, _ = make(sources=(_stale_grid(),), data=RuntimeData(shed=["l1"]))
+    flow(world, 100)
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "l1")]
+    engine, world, _ = make(sources=(_stale_grid(),), data=RuntimeData(shed=["l1"]))
+    flow(world, 100)
+    snapshot, actions = run(engine, world, 100)
+    assert actions == []
+    assert snapshot.loads["l1"].reason.key == Reason.STALE_HOLD
+    flow(world, 100, 101)
+    _, actions = run(engine, world, 101)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_no_flow_reading_at_all_never_restores_but_uncapped_sources_stay_policy_only() -> None:
+    engine, world, _ = make(data=RuntimeData(shed=["l1"]))
+    snapshot, actions = run(engine, world)
+    assert actions == []
+    assert snapshot.loads["l1"].reason.key == Reason.STALE_HOLD
+    engine, world, _ = make(sources=(grid(None, flow=False),), data=RuntimeData(shed=["l1"]))
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "l1")]
+    engine, world, _ = make(sources=(grid(flow=False),), data=RuntimeData(shed=["l1"]))
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "l1")]  # cap but no flow input at all: policy-only
+
+
+def test_house_load_fallback_must_be_fresh_to_restore() -> None:
+    engine, world, _ = make(
+        sources=(grid(flow=False),), house=HouseLoadSpec("measured", "sensor.house"), data=RuntimeData(shed=["l1"])
+    )
+    _, actions = run(engine, world)
+    assert actions == []
+    world.put("sensor.house", 100, "W", at(5))
+    _, actions = run(engine, world, 5)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_restart_with_debounced_evidence_keeps_stored_lockouts() -> None:
+    source = SourceSpec(
+        id="grid", kind="grid", name="grid", evidence=(EvidenceSpec("binary_sensor.grid", "line_live"),)
+    )
+    data = RuntimeData(lockouts={"locked": ["l1"], "counts": {"l1": 3}})
+    engine, world, _ = make(sources=(source,), data=data)
+    world.put("binary_sensor.grid", "on")
+    snapshot, _ = run(engine, world)
+    assert snapshot.supply.state == "unknown"
+    world.put("binary_sensor.grid", "on", when=at(31))
+    snapshot, _ = run(engine, world, 31)
+    assert snapshot.supply.state == "grid"
+    world.put("binary_sensor.grid", "unavailable", when=at(40))
+    snapshot, _ = run(engine, world, 40)
+    assert snapshot.supply.state == "unknown"
+    world.put("binary_sensor.grid", "on", when=at(41))
+    run(engine, world, 41)
+    run(engine, world, 80)
+    engine.dump_runtime()
+    assert data.lockouts["locked"] == ["l1"]

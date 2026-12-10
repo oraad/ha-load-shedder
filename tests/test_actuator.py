@@ -468,6 +468,7 @@ async def test_store_roundtrip(hass: HomeAssistant, hass_storage: dict[str, Any]
         floor_latched=True,
         last_on_change={"l1": T0.isoformat()},
         shed=["l1", "l2"],
+        release=["l2"],
     )
     store.async_save(data)
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))

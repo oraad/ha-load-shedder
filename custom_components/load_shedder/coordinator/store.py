@@ -63,6 +63,7 @@ class RuntimeData:
     floor_latched: bool = False
     last_on_change: dict[str, str] = field(default_factory=dict)
     shed: list[str] = field(default_factory=list)
+    release: list[str] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-safe form."""
@@ -77,6 +78,7 @@ class RuntimeData:
             "floor_latched": self.floor_latched,
             "last_on_change": self.last_on_change,
             "shed": self.shed,
+            "release": self.release,
         }
 
     @classmethod
@@ -93,6 +95,7 @@ class RuntimeData:
             "floor_latched": bool,
             "last_on_change": dict,
             "shed": lambda v: [str(load_id) for load_id in v],
+            "release": lambda v: [str(load_id) for load_id in v],
         }
         values: dict[str, Any] = {}
         for section, parse in parsers.items():
