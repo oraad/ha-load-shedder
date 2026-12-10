@@ -10,7 +10,9 @@ from custom_components.load_shedder.data import GeneratorSpec
 
 GenState = Literal["idle", "start_requested", "starting", "running", "cooldown", "failed"]
 GenCommand = Literal["start", "stop"]
-GenAlarm = Literal["failed_start", "failed_stop"]
+GenAlarm = Literal["failed_start", "failed_stop", "failed_run"]
+RequestRole = Literal["admin", "household", "automation"]
+RequestResult = Literal["accepted", "refused_failed", "refused_rest", "refused_quiet_hours"]
 
 _STATES = frozenset(get_args(GenState))
 _ALARMS = frozenset(get_args(GenAlarm))
@@ -27,7 +29,6 @@ class GenInputs:
     house_load_w: float | None
     permission_on: bool | None
     preferred_available: bool
-    manual_request: Literal["start", "stop"] | None
 
 
 @dataclass
@@ -74,6 +75,26 @@ class GeneratorController:
         self._cooldown_at: datetime | None = None
         self._stop_cmd_at: datetime | None = None
         self._stop_pending = False
+        self._pending: Literal["start", "stop"] | None = None
+        self._pending_at: datetime | None = None
+        self._last: GenInputs | None = None
+        self._reanchor = False
+
+    def request(self, kind: Literal["start", "stop"], role: RequestRole, now: datetime) -> RequestResult:
+        """Store one pending manual request (newest wins); a start can be refused."""
+        if kind == "start":
+            if self._state == "failed":
+                return "refused_failed"
+            rest_s = self._spec.rest_s
+            if self._stop_cmd_at is not None and (now - self._stop_cmd_at).total_seconds() < rest_s:
+                return "refused_rest"
+            last = self._last
+            if role == "household" and self._quiet(last.local_now if last else now):
+                if last is None or not self._start_wanted(last):
+                    return "refused_quiet_hours"
+        self._pending = kind
+        self._pending_at = now
+        return "accepted"
 
     def clear_failed(self) -> None:
         """Release the failed latch and return to idle."""
@@ -89,10 +110,19 @@ class GeneratorController:
         connected = inputs.presence.connected
         command: GenCommand | None = None
         reason = self._state
+        self._last = inputs
+        if self._reanchor:
+            self._reanchor = False
+            if self._start_cmd_at is not None:
+                self._start_cmd_at = now
+            if self._stop_pending and self._stop_cmd_at is not None:
+                self._stop_cmd_at = now
+        if self._state in ("idle", "failed") and self._pending == "stop":
+            self._pending = None
 
         if self._state == "failed":
             reason = f"latched: {self._alarm}"
-            if connected is True and self._alarm == "failed_start":
+            if connected is True and self._alarm in ("failed_start", "failed_run"):
                 self._alarm = None
                 self._enter_running(now, external=True)
                 reason = "started without our request"
@@ -104,6 +134,12 @@ class GeneratorController:
             command, reason = self._step_running(inputs)
         if self._state == "cooldown":
             command, reason = self._step_cooldown(inputs, reason)
+        if (self._pending == "start" and self._state != "idle") or (
+            self._pending == "stop" and self._state in ("idle", "failed", "cooldown")
+        ):
+            self._pending = None
+        if self._pending is None:
+            self._pending_at = None
         return GenStep(self._state, command, self._alarm, reason, self._ready(now))
 
     def _ready(self, now: datetime) -> bool:
@@ -177,9 +213,11 @@ class GeneratorController:
             self._start_cmd_at = None
             return None, "generator starting externally"
         if not self._can_command():
+            self._pending = None
             return None, "idle"
-        manual = inputs.manual_request == "start"
-        self._start_since, held = self._hold(self._start_since, self._start_wanted(inputs), now)
+        manual = self._pending == "start"
+        wanted = self._start_wanted(inputs) and not self._stop_wanted(inputs)
+        self._start_since, held = self._hold(self._start_since, wanted, now)
         if not (manual or held):
             return None, "idle"
         if self._stop_cmd_at is not None and (now - self._stop_cmd_at).total_seconds() < self._spec.rest_s:
@@ -212,13 +250,14 @@ class GeneratorController:
         now = inputs.now
         if inputs.presence.connected is False:
             release = self._can_command() and not self._external
-            self._state = "idle"
             self._stop_since = None
             self._connected_at = None
             self._external = False
             if release:
-                self._stop_cmd_at = now
-                return "stop", "generator power lost; output released"
+                self._state = "failed"
+                self._alarm = "failed_run"
+                return "stop", "generator lost power without a stop command; output released"
+            self._state = "idle"
             return None, "generator power lost"
         if not self._can_command():
             return None, "running"
@@ -226,7 +265,7 @@ class GeneratorController:
         spec = self._spec
         if not self._external and spec.max_run_s is not None and run_s >= spec.max_run_s:
             return None, self._begin_cooldown(now, "maximum run time reached")
-        if inputs.manual_request == "stop" and run_s >= spec.min_run_s:
+        if self._pending == "stop" and run_s >= spec.min_run_s:
             return None, self._begin_cooldown(now, "manual stop")
         wanted = not self._external and self._stop_wanted(inputs)
         self._stop_since, held = self._hold(self._stop_since, wanted, now)
@@ -265,6 +304,8 @@ class GeneratorController:
             "cooldown_at": _iso(self._cooldown_at),
             "stop_cmd_at": _iso(self._stop_cmd_at),
             "stop_pending": self._stop_pending,
+            "pending_request": self._pending,
+            "pending_at": _iso(self._pending_at),
         }
 
     @classmethod
@@ -286,6 +327,11 @@ class GeneratorController:
             ctrl._cooldown_at = _parse(data.get("cooldown_at"))
             ctrl._stop_cmd_at = _parse(data.get("stop_cmd_at"))
             ctrl._stop_pending = bool(data.get("stop_pending"))
+            pending = data.get("pending_request")
+            if pending in ("start", "stop"):
+                ctrl._pending = pending
+                ctrl._pending_at = _parse(data.get("pending_at"))
+            ctrl._reanchor = True
         except Exception:  # noqa: BLE001 - any malformed snapshot restarts idle
             return cls(spec)
         return ctrl

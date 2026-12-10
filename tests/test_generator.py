@@ -35,7 +35,6 @@ def _in(
     load: float | None = None,
     permission: bool | None = None,
     preferred: bool = False,
-    manual: str | None = None,
     local_now: datetime | None = None,
 ) -> GenInputs:
     now = T0 + timedelta(seconds=t)
@@ -47,7 +46,6 @@ def _in(
         house_load_w=load,
         permission_on=permission,
         preferred_available=preferred,
-        manual_request=manual,  # type: ignore[arg-type]
     )
 
 
@@ -144,8 +142,8 @@ def test_quiet_hours_dst_day() -> None:
     def started_at(utc: datetime) -> bool:
         ctrl = GeneratorController(spec)
         local = utc.astimezone(BEIRUT)
-        first = GenInputs(utc, local, OFF, 25, None, None, False, None)
-        later = GenInputs(utc + timedelta(seconds=61), local, OFF, 25, None, None, False, None)
+        first = GenInputs(utc, local, OFF, 25, None, None, False)
+        later = GenInputs(utc + timedelta(seconds=61), local, OFF, 25, None, None, False)
         ctrl.step(first)
         return ctrl.step(later).command == "start"
 
@@ -284,39 +282,168 @@ def test_stop_confirmed_clears_pending() -> None:
     assert (step.state, step.alarm) == ("running", None)
 
 
+def _at(t: float) -> datetime:
+    return T0 + timedelta(seconds=t)
+
+
 def test_manual_request_obeys_safeties() -> None:
     ctrl = GeneratorController(_spec(min_run_s=600, rest_s=300, cooldown_s=10))
-    # manual start: immediate, even in quiet hours and with a healthy battery
-    quiet_spec = _spec(quiet_start=time(22), quiet_end=time(6), quiet_start_soc_below=None)
-    quiet_ctrl = GeneratorController(quiet_spec)
-    night = datetime(2026, 12, 10, 23, 0, tzinfo=UTC)
-    assert quiet_ctrl.step(_in(0, soc=90, manual="start", local_now=night)).command == "start"
-
-    step = ctrl.step(_in(0, soc=90, manual="start"))
+    assert ctrl.request("start", "admin", _at(0)) == "accepted"
+    step = ctrl.step(_in(0, soc=50))
     assert (step.state, step.command) == ("start_requested", "start")
-    ctrl.step(_in(5, STARTING, soc=90, manual="start"))
-    assert ctrl.step(_in(10, ON, soc=90, manual="start")).state == "running"
+    ctrl.step(_in(5, STARTING, soc=50))
+    assert ctrl.step(_in(10, ON, soc=50)).state == "running"
     # manual stop obeys min run
-    assert ctrl.step(_in(300, ON, soc=90, manual="stop")).state == "running"
-    assert ctrl.step(_in(611, ON, soc=90, manual="stop")).state == "cooldown"
-    step = ctrl.step(_in(621, ON, soc=90, manual="stop"))
+    assert ctrl.request("stop", "admin", _at(300)) == "accepted"
+    assert ctrl.step(_in(300, ON, soc=50)).state == "running"
+    assert ctrl.step(_in(611, ON, soc=50)).state == "cooldown"
+    step = ctrl.step(_in(621, ON, soc=50))
     assert (step.state, step.command) == ("idle", "stop")
     # manual start obeys rest
-    assert ctrl.step(_in(700, OFF, soc=90, manual="start")).command is None
-    assert ctrl.step(_in(922, OFF, soc=90, manual="start")).command == "start"
+    assert ctrl.request("start", "admin", _at(700)) == "refused_rest"
+    assert ctrl.step(_in(700, OFF, soc=50)).command is None
+    assert ctrl.request("start", "admin", _at(922)) == "accepted"
+    assert ctrl.step(_in(922, OFF, soc=50)).command == "start"
 
 
 def test_manual_start_blocked_while_failed() -> None:
     ctrl = GeneratorController(_spec(fail_start_s=30))
-    ctrl.step(_in(0, soc=90, manual="start"))
-    assert ctrl.step(_in(31, OFF, soc=90, manual="start")).state == "failed"
-    assert ctrl.step(_in(100, OFF, soc=90, manual="start")).command is None
+    assert ctrl.request("start", "admin", _at(0)) == "accepted"
+    ctrl.step(_in(0, soc=50))
+    assert ctrl.step(_in(31, OFF, soc=50)).state == "failed"
+    for role in ("admin", "household", "automation"):
+        assert ctrl.request("start", role, _at(100)) == "refused_failed"  # type: ignore[arg-type]
+    assert ctrl.step(_in(100, OFF, soc=50)).command is None
 
 
 def test_manual_stop_in_idle_is_noop() -> None:
     ctrl = GeneratorController(_spec())
-    step = ctrl.step(_in(0, manual="stop"))
+    ctrl.request("stop", "admin", _at(0))
+    step = ctrl.step(_in(0))
     assert (step.state, step.command) == ("idle", None)
+
+
+def test_start_request_does_not_restart_after_stop() -> None:
+    ctrl = GeneratorController(_spec(min_run_s=0, cooldown_s=10, rest_s=0))
+    ctrl.request("start", "admin", _at(0))
+    assert ctrl.step(_in(0, soc=50)).command == "start"
+    ctrl.step(_in(5, ON, soc=50))
+    ctrl.request("start", "admin", _at(6))  # asked again while running
+    ctrl.step(_in(10, ON, soc=90))
+    assert ctrl.step(_in(71, ON, soc=90)).state == "cooldown"
+    assert ctrl.step(_in(81, ON, soc=90)).command == "stop"
+    for t in range(100, 3000, 10):
+        assert ctrl.step(_in(t, OFF, soc=50)).command is None
+
+
+def test_stop_request_does_not_cut_later_run() -> None:
+    ctrl = GeneratorController(_spec(min_run_s=0))
+    ctrl.request("stop", "admin", _at(0))
+    ctrl.step(_in(0, OFF, soc=20))
+    ctrl.step(_in(1, OFF, soc=20))
+    assert ctrl.step(_in(61, OFF, soc=20)).command == "start"
+    ctrl.step(_in(65, ON, soc=20))
+    for t in range(100, 3000, 100):
+        assert ctrl.step(_in(t, ON, soc=20)).state == "running"
+
+
+def test_newest_request_wins() -> None:
+    ctrl = GeneratorController(_spec())
+    ctrl.request("start", "admin", _at(0))
+    ctrl.request("stop", "admin", _at(1))
+    assert ctrl.step(_in(2, soc=50)).command is None
+
+
+def test_household_refused_in_quiet_hours() -> None:
+    spec = _spec(start_soc_below=30, quiet_start=time(22), quiet_end=time(6), quiet_start_soc_below=15)
+    night = datetime(2026, 12, 10, 23, 0, tzinfo=UTC)
+    day = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    ctrl = GeneratorController(spec)
+    ctrl.step(_in(0, soc=25, local_now=night))
+    assert ctrl.request("start", "household", _at(1)) == "refused_quiet_hours"
+    assert ctrl.request("start", "admin", _at(1)) == "accepted"
+    assert ctrl.request("start", "automation", _at(1)) == "accepted"
+    ctrl.step(_in(2, soc=10, local_now=night))  # quiet start condition now holds
+    assert ctrl.request("start", "household", _at(3)) == "accepted"
+    ctrl.step(_in(4, soc=25, local_now=day))
+    assert ctrl.request("start", "household", _at(5)) == "accepted"
+
+
+def test_pending_request_dump_restore() -> None:
+    spec = _spec()
+    ctrl = GeneratorController(spec)
+    ctrl.request("start", "admin", _at(0))
+    data = ctrl.dump()
+    assert json.loads(json.dumps(data)) == data
+    restored = GeneratorController.restore(spec, data)
+    assert restored.dump() == data
+    assert restored.step(_in(1, soc=50)).command == "start"
+
+
+def test_request_without_output_is_dropped() -> None:
+    ctrl = GeneratorController(_spec(output_entity=None))
+    ctrl.request("start", "admin", _at(0))
+    assert ctrl.step(_in(0, soc=50)).command is None
+    assert ctrl.dump()["pending_request"] is None
+
+
+def test_restore_does_not_fail_start_on_stale_timer() -> None:
+    spec = _spec(fail_start_s=30)
+    ctrl = GeneratorController(spec)
+    ctrl.request("start", "admin", _at(0))
+    ctrl.step(_in(0, soc=50))
+    restored = GeneratorController.restore(spec, json.loads(json.dumps(ctrl.dump())))
+    assert restored.step(_in(10000, OFF, soc=50)).state == "starting"
+    assert restored.step(_in(10029, OFF, soc=50)).state == "starting"
+    step = restored.step(_in(10031, OFF, soc=50))
+    assert (step.state, step.alarm) == ("failed", "failed_start")
+
+
+def test_restore_does_not_fail_stop_on_stale_timer() -> None:
+    spec = _spec(min_run_s=0, cooldown_s=10, fail_stop_s=300)
+    ctrl = GeneratorController(spec)
+    t = _run_until_started(ctrl)
+    ctrl.step(_in(t, ON, soc=90))
+    ctrl.step(_in(t + 61, ON, soc=90))
+    assert ctrl.step(_in(t + 71, ON, soc=90)).command == "stop"
+    restored = GeneratorController.restore(spec, json.loads(json.dumps(ctrl.dump())))
+    assert restored.step(_in(t + 100000, ON, soc=90)).state == "idle"
+    assert restored.step(_in(t + 100299, ON, soc=90)).alarm is None
+    assert restored.step(_in(t + 100301, ON, soc=90)).alarm == "failed_stop"
+
+
+def test_uncommanded_loss_never_cranks_again() -> None:
+    ctrl = GeneratorController(_spec())
+    t = _run_until_started(ctrl)
+    step = ctrl.step(_in(t + 50, OFF, soc=20))
+    assert (step.state, step.command, step.alarm) == ("failed", "stop", "failed_run")
+    assert step.reason
+    commands = []
+    for sec in range(t + 60, t + 3000, 10):
+        step = ctrl.step(_in(sec, OFF, soc=20))
+        commands.append(step.command)
+        assert (step.state, step.alarm) == ("failed", "failed_run")
+    assert not any(commands)
+    ctrl.clear_failed()
+    ctrl.step(_in(t + 3000, OFF, soc=20))
+    assert ctrl.step(_in(t + 3061, OFF, soc=20)).command == "start"
+
+
+def test_failed_run_readopts_external_start() -> None:
+    ctrl = GeneratorController(_spec())
+    t = _run_until_started(ctrl)
+    ctrl.step(_in(t + 50, OFF, soc=20))
+    step = ctrl.step(_in(t + 100, ON, soc=20))
+    assert (step.state, step.alarm) == ("running", None)
+
+
+def test_no_start_while_stop_condition_active() -> None:
+    ctrl = GeneratorController(_spec(stop_soc_above=None, stop_when_source_available="grid"))
+    for t in range(0, 600, 10):
+        assert ctrl.step(_in(t, OFF, soc=20, preferred=True)).command is None
+    ctrl = GeneratorController(_spec(stop_soc_above=None, start_permission_entity="input_boolean.ok"))
+    for t in range(0, 600, 10):
+        assert ctrl.step(_in(t, OFF, soc=20, permission=False)).command is None
 
 
 def test_external_start_is_not_stopped() -> None:
@@ -341,7 +468,7 @@ def test_generator_lost_while_running_releases_output() -> None:
     ctrl = GeneratorController(_spec())
     t = _run_until_started(ctrl)
     step = ctrl.step(_in(t + 50, OFF, soc=20))
-    assert (step.state, step.command) == ("idle", "stop")
+    assert (step.state, step.command) == ("failed", "stop")
 
 
 def test_unknown_presence_while_running_holds_state() -> None:
@@ -354,11 +481,13 @@ def test_unknown_presence_while_running_holds_state() -> None:
 def test_no_output_entity_never_commands() -> None:
     ctrl = GeneratorController(_spec(output_entity=None, min_run_s=0, max_run_s=10))
     for t in (0, 61, 200):
-        step = ctrl.step(_in(t, soc=5, manual="start"))
+        ctrl.request("start", "admin", _at(t))
+        step = ctrl.step(_in(t, soc=5))
         assert (step.state, step.command) == ("idle", None)
     assert ctrl.step(_in(300, STARTING, soc=95)).state == "starting"
     assert ctrl.step(_in(310, ON, soc=95)).state == "running"
-    step = ctrl.step(_in(2000, ON, soc=95, manual="stop"))
+    ctrl.request("stop", "admin", _at(2000))
+    step = ctrl.step(_in(2000, ON, soc=95))
     assert (step.state, step.command) == ("running", None)
     assert ctrl.step(_in(2100, OFF, soc=95)).state == "idle"
 
@@ -393,7 +522,8 @@ def test_dump_restore_roundtrip() -> None:
 def test_dump_restore_keeps_failed_latch() -> None:
     spec = _spec(fail_start_s=30)
     ctrl = GeneratorController(spec)
-    ctrl.step(_in(0, soc=90, manual="start"))
+    ctrl.request("start", "admin", _at(0))
+    ctrl.step(_in(0, soc=90))
     assert ctrl.step(_in(31, OFF, soc=90)).alarm == "failed_start"
     restored = GeneratorController.restore(spec, json.loads(json.dumps(ctrl.dump())))
     step = restored.step(_in(100, OFF, soc=5))
