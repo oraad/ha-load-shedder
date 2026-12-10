@@ -6,7 +6,8 @@ import logging
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.load_shedder.const import CONF_NAME, DOMAIN
+from custom_components.load_shedder.const import DOMAIN
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 

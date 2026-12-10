@@ -9,11 +9,10 @@ from typing import TYPE_CHECKING
 
 from homeassistant.const import Platform
 import homeassistant.helpers.config_validation as cv
-from homeassistant.loader import async_get_loaded_integration
 
 from .const import DOMAIN
 from .coordinator import LoadShedderDataUpdateCoordinator
-from .data import LoadShedderData
+from .data import LoadShedderRuntime
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -48,10 +47,7 @@ async def async_setup_entry(
 
     """
     coordinator = LoadShedderDataUpdateCoordinator(hass, entry)
-    entry.runtime_data = LoadShedderData(
-        integration=async_get_loaded_integration(hass, entry.domain),
-        coordinator=coordinator,
-    )
+    entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
     await coordinator.async_config_entry_first_refresh()
 

@@ -4,8 +4,9 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.const import CONF_NAME, DOMAIN
+from custom_components.load_shedder.const import DOMAIN
 from homeassistant import config_entries
+from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
 

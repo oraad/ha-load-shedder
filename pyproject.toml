@@ -80,6 +80,7 @@ exclude_lines = [
 required-version = ">=0.16.0"
 target-version = "py314"
 line-length = 120
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 select = [
