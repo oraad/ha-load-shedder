@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from custom_components.load_shedder.coordinator.overrides import Override, OverrideManager
 from custom_components.load_shedder.coordinator.store import RuntimeData
 
@@ -120,3 +122,37 @@ def test_round_trip_through_runtime_data() -> None:
     restored = OverrideManager(RuntimeData.from_json(data.to_json()))
     assert restored.active("l1", NOW) == Override("keep_on", NOW + timedelta(hours=1), "user1", True)
     assert restored.paused(NOW) is True
+
+
+def test_on_supply_change_returns_ended_ids() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager, "keep_on", supply=True)
+    manager.set("l2", "keep_on", None, None, override_allowed=True, locked=False, floor_active=False)
+    assert manager.on_supply_change() == ["l1"]
+    assert manager.on_supply_change() == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"mode": "keep_on", "until": "not-a-date", "user_id": None, "until_supply_changes": False},
+        {"mode": "keep_on", "until": "2026-12-10T13:00:00", "user_id": None, "until_supply_changes": False},
+        {"mode": "keep_on", "until": None, "user_id": None},
+        {"until": None},
+    ],
+)
+def test_unparseable_override_is_dropped_and_logged(bad, caplog: pytest.LogCaptureFixture) -> None:
+    data = RuntimeData(overrides={"l1": bad})
+    manager = OverrideManager(data)
+    assert manager.active("l1", NOW) is None
+    assert data.overrides == {}
+    assert "l1" in caplog.text
+
+
+@pytest.mark.parametrize("bad", ["not-a-date", "2026-12-10T13:00:00"])
+def test_unparseable_pause_is_dropped_and_logged(bad, caplog: pytest.LogCaptureFixture) -> None:
+    data = RuntimeData(pause_until=bad)
+    manager = OverrideManager(data)
+    assert manager.paused(NOW) is False
+    assert data.pause_until is None
+    assert "pause" in caplog.text

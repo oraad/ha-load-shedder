@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+import logging
 from typing import Literal
 
 from .store import RuntimeData
+
+_LOGGER = logging.getLogger(__name__)
 
 type OverrideMode = Literal["keep_on", "keep_off"]
 type SetResult = Literal["granted", "refused_locked", "refused_not_allowed", "refused_floor"]
@@ -18,6 +21,16 @@ class Override:
     until: datetime | None
     user_id: str | None
     until_supply_changes: bool = False
+
+
+def _parse_until(value: str | None) -> datetime | None:
+    """Parse a stored end time; a naive time cannot be compared with now and is rejected."""
+    if value is None:
+        return None
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError(f"naive datetime {value!r}")
+    return parsed
 
 
 class OverrideManager:
@@ -64,16 +77,30 @@ class OverrideManager:
         raw = self._data.overrides.get(load_id)
         if raw is None:
             return None
-        until = None if raw["until"] is None else datetime.fromisoformat(raw["until"])
+        try:
+            until = _parse_until(raw["until"])
+            override = Override(raw["mode"], until, raw["user_id"], bool(raw["until_supply_changes"]))
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Dropping unreadable override of %s: %s", load_id, err)
+            del self._data.overrides[load_id]
+            return None
         if until is not None and until <= now:
             del self._data.overrides[load_id]
             return None
-        return Override(raw["mode"], until, raw["user_id"], bool(raw["until_supply_changes"]))
+        return override
 
-    def on_supply_change(self) -> None:
-        """Remove overrides that last only until the supply changes."""
-        for load_id in [lid for lid, raw in self._data.overrides.items() if raw["until_supply_changes"]]:
+    def on_supply_change(self) -> list[str]:
+        """
+        Remove overrides that last only until the supply changes.
+
+        Returns:
+            The ids of the loads whose override ended.
+
+        """
+        ended = [lid for lid, raw in self._data.overrides.items() if raw.get("until_supply_changes")]
+        for load_id in ended:
             del self._data.overrides[load_id]
+        return ended
 
     def set_pause(self, until: datetime | None) -> None:
         """Pause shedding until a time, or clear the pause with None."""
@@ -83,7 +110,13 @@ class OverrideManager:
         """Return whether the household pause is in force; an expired pause is cleared."""
         if self._data.pause_until is None:
             return False
-        if datetime.fromisoformat(self._data.pause_until) <= now:
+        try:
+            until = _parse_until(self._data.pause_until)
+        except (TypeError, ValueError) as err:
+            _LOGGER.warning("Dropping unreadable pause %r: %s", self._data.pause_until, err)
+            self._data.pause_until = None
+            return False
+        if until is not None and until <= now:
             self._data.pause_until = None
             return False
         return True

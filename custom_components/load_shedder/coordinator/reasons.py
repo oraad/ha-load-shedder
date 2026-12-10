@@ -33,6 +33,7 @@ class Reason(StrEnum):
     UNMANAGED = "unmanaged"
     TIER_MISSING = "tier_missing"
     SNAPSHOT_UNAVAILABLE = "snapshot_unavailable"
+    OVERRIDE_REFUSED = "override_refused"
 
 
 @dataclass
