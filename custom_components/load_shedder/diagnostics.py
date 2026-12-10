@@ -6,7 +6,6 @@ https://contributors.home-assistant.io/core/integrations/diagnostics/
 
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.helpers.redact import async_redact_data
 
 if TYPE_CHECKING:
@@ -14,13 +13,7 @@ if TYPE_CHECKING:
 
     from .data import LoadShedderConfigEntry
 
-TO_REDACT = {
-    CONF_PASSWORD,
-    CONF_USERNAME,
-    "api_key",
-    "serial_number",
-    "token",
-}
+TO_REDACT: set[str] = set()
 
 
 async def async_get_config_entry_diagnostics(

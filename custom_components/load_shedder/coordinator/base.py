@@ -1,33 +1,17 @@
-"""Data update coordinator for load_shedder."""
+"""Data coordinator for load_shedder."""
 
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from custom_components.load_shedder.api import (
-    LoadShedderApiClientAuthenticationError,
-    LoadShedderApiClientCommunicationError,
-    LoadShedderApiClientError,
-    LoadShedderApiClientRateLimitError,
-)
-from custom_components.load_shedder.const import (
-    CONF_FILTER_REPLACEMENT_THRESHOLD,
-    DEFAULT_FILTER_REPLACEMENT_THRESHOLD,
-    DOMAIN,
-    LOGGER,
-)
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed, UpdateFailedUnreachable
+from custom_components.load_shedder.const import DOMAIN, LOGGER
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.data import LoadShedderConfigEntry
     from homeassistant.core import HomeAssistant
 
-MIN_RETRY_AFTER = 10.0
-UPDATE_INTERVAL = timedelta(hours=1)
-
 
 class LoadShedderDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Fetch the device state once per interval and hand it to every entity."""
+    """Hold the computed state of one site; nothing is polled from a device."""
 
     config_entry: LoadShedderConfigEntry
 
@@ -38,62 +22,16 @@ class LoadShedderDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             LOGGER,
             name=DOMAIN,
             config_entry=config_entry,
-            update_interval=UPDATE_INTERVAL,
+            update_interval=None,
             always_update=False,
         )
 
     async def _async_update_data(self) -> dict[str, Any]:
         """
-        Fetch the current device state and add the values derived from the entry's options.
+        Return the current computed state.
 
         Returns:
             The payload entities read by key.
 
-        Raises:
-            ConfigEntryAuthFailed: If the credentials were rejected; triggers reauth.
-            UpdateFailedUnreachable: If nothing answered, which Home Assistant logs as information rather than an
-                error.
-            UpdateFailed: If the fetch failed for any other reason; after a rate limit, it carries the wait the API
-                asked for.
-
         """
-        try:
-            data = await self.config_entry.runtime_data.client.async_get_data()
-        except LoadShedderApiClientAuthenticationError as exception:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN,
-                translation_key="authentication_failed",
-            ) from exception
-        except LoadShedderApiClientRateLimitError as exception:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                retry_after=self._bounded_retry_after(exception.retry_after),
-            ) from exception
-        except LoadShedderApiClientCommunicationError as exception:
-            raise UpdateFailedUnreachable(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-            ) from exception
-        except LoadShedderApiClientError as exception:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-            ) from exception
-        else:
-            threshold = self.config_entry.options.get(
-                CONF_FILTER_REPLACEMENT_THRESHOLD, DEFAULT_FILTER_REPLACEMENT_THRESHOLD
-            )
-            return {**data, "filter_replacement": data["filter_life"] < threshold}
-
-    def _bounded_retry_after(self, seconds: float) -> float:
-        """
-        Keep the wait a rate limit asks for between MIN_RETRY_AFTER and the regular update interval.
-
-        Returns:
-            The seconds until the next poll.
-
-        """
-        if self.update_interval:
-            seconds = min(seconds, self.update_interval.total_seconds())
-        return max(seconds, MIN_RETRY_AFTER)
+        return {}

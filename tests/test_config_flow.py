@@ -1,60 +1,33 @@
-"""Tests that a changed config entry is set up again exactly once."""
+"""Tests for the config flow and the entry lifecycle."""
 
-from unittest.mock import patch
-
-import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.load_shedder import async_setup_entry
-from custom_components.load_shedder.const import CONF_FILTER_REPLACEMENT_THRESHOLD
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from custom_components.load_shedder.const import CONF_NAME, DOMAIN
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-SETUP_ENTRY = "custom_components.load_shedder.async_setup_entry"
 
+async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
+    """The user step asks for a name and creates an entry without a unique ID."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
 
-async def test_options_change_reloads_once(
-    init_integration: MockConfigEntry,
-    hass: HomeAssistant,
-) -> None:
-    """New options take effect through one reload."""
-    with patch(SETUP_ENTRY, wraps=async_setup_entry) as setup_entry:
-        result = await hass.config_entries.options.async_init(init_integration.entry_id)
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"],
-            {CONF_FILTER_REPLACEMENT_THRESHOLD: 25},
-        )
-        await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_NAME: "Home"})
+    await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert init_integration.options[CONF_FILTER_REPLACEMENT_THRESHOLD] == 25
-    assert setup_entry.call_count == 1
+    assert result["title"] == "Home"
+    assert result["data"] == {CONF_NAME: "Home"}
+    assert result["result"].unique_id is None
 
 
-@pytest.mark.parametrize(
-    ("start_flow", "reason"),
-    [
-        ("start_reauth_flow", "reauth_successful"),
-        ("start_reconfigure_flow", "reconfigure_successful"),
-    ],
-)
-async def test_new_credentials_reload_once(
-    init_integration: MockConfigEntry,
-    hass: HomeAssistant,
-    start_flow: str,
-    reason: str,
-) -> None:
-    """New credentials take effect through the flow's own reload, not a second one from an update listener."""
-    with patch(SETUP_ENTRY, wraps=async_setup_entry) as setup_entry:
-        result = await getattr(init_integration, start_flow)(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {CONF_USERNAME: "demo", CONF_PASSWORD: "new-secret"},
-        )
-        await hass.async_block_till_done()
+async def test_setup_and_unload_entry(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The entry loads, then unloads cleanly."""
+    assert init_integration.state is ConfigEntryState.LOADED
 
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == reason
-    assert init_integration.data[CONF_PASSWORD] == "new-secret"
-    assert setup_entry.call_count == 1
+    assert await hass.config_entries.async_unload(init_integration.entry_id)
+    await hass.async_block_till_done()
+
+    assert init_integration.state is ConfigEntryState.NOT_LOADED
