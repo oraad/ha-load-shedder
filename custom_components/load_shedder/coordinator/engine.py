@@ -211,6 +211,10 @@ class Engine:
         data.shed = sorted(self._shed)
         data.release = sorted(self._release)
 
+    def recent_decisions(self) -> deque[dict[str, Any]]:
+        """Return a copy of the decision log, including outcomes reported after the last evaluation."""
+        return deque(self._decisions, maxlen=_DECISIONS_KEPT)
+
     def set_override(
         self,
         load_id: str,

@@ -5,14 +5,17 @@ For more details about this integration, please refer to:
 https://github.com/oraad/ha-load-shedder
 """
 
-from typing import TYPE_CHECKING
+from collections.abc import Coroutine
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import Platform
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.debounce import Debouncer
 
-from .const import DOMAIN
-from .coordinator import LoadShedderDataUpdateCoordinator
-from .data import LoadShedderRuntime
+from .const import DOMAIN, LOGGER
+from .coordinator import LoadShedderCoordinator
+from .coordinator.store import RuntimeStore
+from .data import LoadShedderRuntime, parse_entry
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -20,6 +23,8 @@ if TYPE_CHECKING:
     from .data import LoadShedderConfigEntry
 
 PLATFORMS: list[Platform] = []
+
+RELOAD_DEBOUNCE_S = 2.0
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -40,18 +45,33 @@ async def async_setup_entry(
     entry: LoadShedderConfigEntry,
 ) -> bool:
     """
-    Set up a config entry and forward its platforms.
+    Set up a config entry: load the stored runtime data, evaluate once, then start listening.
 
     Returns:
         True once the entry is set up.
 
     """
-    coordinator = LoadShedderDataUpdateCoordinator(hass, entry)
+    store = RuntimeStore(hass, entry.entry_id)
+    coordinator = LoadShedderCoordinator(hass, entry, parse_entry(entry), store, await store.async_load())
+    await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
-    await coordinator.async_config_entry_first_refresh()
-
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    coordinator.async_start()
+
+    async def _reload() -> None:
+        LOGGER.debug("Reloading %s after its configuration changed", entry.title)
+        await hass.config_entries.async_reload(entry.entry_id)
+
+    reload_debouncer: Debouncer[Coroutine[Any, Any, None]] = Debouncer(
+        hass, LOGGER, cooldown=RELOAD_DEBOUNCE_S, immediate=False, function=_reload
+    )
+
+    async def _async_entry_updated(_hass: HomeAssistant, _entry: LoadShedderConfigEntry) -> None:
+        reload_debouncer.async_schedule_call()
+
+    entry.async_on_unload(reload_debouncer.async_shutdown)
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
@@ -60,10 +80,14 @@ async def async_unload_entry(
     entry: LoadShedderConfigEntry,
 ) -> bool:
     """
-    Unload a config entry.
+    Unload a config entry: stop everything, save the runtime data and leave the loads as they are.
 
     Returns:
-        True when every platform unloaded.
+        True once the entry is unloaded.
 
     """
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    coordinator = entry.runtime_data.coordinator
+    await coordinator.async_shutdown()
+    await coordinator.async_save_now()
+    return True

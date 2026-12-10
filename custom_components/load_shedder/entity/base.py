@@ -3,14 +3,14 @@
 from typing import TYPE_CHECKING
 
 from custom_components.load_shedder.const import ATTRIBUTION
-from custom_components.load_shedder.coordinator import LoadShedderDataUpdateCoordinator
+from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity import EntityDescription
 
 
-class LoadShedderEntity(CoordinatorEntity[LoadShedderDataUpdateCoordinator]):
+class LoadShedderEntity(CoordinatorEntity[LoadShedderCoordinator]):
     """Base entity providing the unique ID and attribution; device info is added per platform."""
 
     _attr_attribution = ATTRIBUTION
@@ -18,7 +18,7 @@ class LoadShedderEntity(CoordinatorEntity[LoadShedderDataUpdateCoordinator]):
 
     def __init__(
         self,
-        coordinator: LoadShedderDataUpdateCoordinator,
+        coordinator: LoadShedderCoordinator,
         entity_description: EntityDescription,
     ) -> None:
         """Initialize the entity."""

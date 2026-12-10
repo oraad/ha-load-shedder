@@ -43,7 +43,7 @@ from .const import (
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
-    from .coordinator import LoadShedderDataUpdateCoordinator
+    from .coordinator import LoadShedderCoordinator
 
 
 type EvidenceRole = Literal["flow", "position", "line_live", "status", "hint"]
@@ -478,4 +478,4 @@ type LoadShedderConfigEntry = ConfigEntry[LoadShedderRuntime]
 class LoadShedderRuntime:
     """Runtime data stored on the config entry after a successful setup."""
 
-    coordinator: LoadShedderDataUpdateCoordinator
+    coordinator: LoadShedderCoordinator
