@@ -8,7 +8,7 @@ and its subentries. Access pattern: entry.runtime_data.coordinator
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import time
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.const import CONF_NAME
 from homeassistant.util import dt as dt_util
@@ -21,6 +21,7 @@ from .const import (
     DEFAULT_GENERATOR_COOLDOWN_S,
     DEFAULT_GENERATOR_FAIL_START_S,
     DEFAULT_GENERATOR_FAIL_STOP_S,
+    DEFAULT_GENERATOR_MAX_RUN_S,
     DEFAULT_GENERATOR_MIN_RUN_S,
     DEFAULT_GENERATOR_REST_S,
     DEFAULT_GENERATOR_WARMUP_S,
@@ -251,6 +252,23 @@ class SiteConfig:
     loads: Mapping[str, LoadSpec]
 
 
+def _sign(value: Any, field: str) -> Literal[1, -1]:
+    """
+    Check a sign field.
+
+    Returns:
+        1 or -1.
+
+    Raises:
+        ValueError: The value is anything else.
+
+    """
+    if isinstance(value, bool) or value not in (1, -1):
+        msg = f"{field} must be 1 or -1, got {value!r}"
+        raise ValueError(msg)
+    return 1 if value == 1 else -1
+
+
 def _evidence(data: Mapping[str, Any] | None) -> EvidenceSpec | None:
     if not data:
         return None
@@ -261,12 +279,16 @@ def _evidence(data: Mapping[str, Any] | None) -> EvidenceSpec | None:
         on_states=tuple(data.get("on_states", ())),
         state_map=dict(data["state_map"]) if data.get("state_map") else None,
         max_age_s=data.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S),
-        sign=data.get("sign", 1),
+        sign=_sign(data.get("sign", 1), "sign"),
     )
 
 
-def _required_evidence(data: Mapping[str, Any]) -> EvidenceSpec:
-    return cast("EvidenceSpec", _evidence(data))
+def _required_evidence(data: Mapping[str, Any] | None) -> EvidenceSpec:
+    spec = _evidence(data)
+    if spec is None:
+        msg = "evidence is required but empty"
+        raise ValueError(msg)
+    return spec
 
 
 def _cap(data: Mapping[str, Any] | None) -> CapSpec | None:
@@ -299,11 +321,15 @@ def _voltage(data: Mapping[str, Any] | None) -> VoltageSpec | None:
 def _time(value: str | time | None) -> time | None:
     if value is None or isinstance(value, time):
         return value
-    return dt_util.parse_time(value)
+    parsed = dt_util.parse_time(value)
+    if parsed is None:
+        msg = f"invalid time {value!r}"
+        raise ValueError(msg)
+    return parsed
 
 
 def _generator(data: Mapping[str, Any] | None) -> GeneratorSpec | None:
-    if data is None:
+    if not data:
         return None
     return GeneratorSpec(
         starting=_evidence(data.get("starting")),
@@ -321,7 +347,7 @@ def _generator(data: Mapping[str, Any] | None) -> GeneratorSpec | None:
         quiet_start_soc_below=data.get("quiet_start_soc_below"),
         quiet_start_load_above_w=data.get("quiet_start_load_above_w"),
         min_run_s=data.get("min_run_s", DEFAULT_GENERATOR_MIN_RUN_S),
-        max_run_s=data.get("max_run_s"),
+        max_run_s=data.get("max_run_s", DEFAULT_GENERATOR_MAX_RUN_S),
         cooldown_s=data.get("cooldown_s", DEFAULT_GENERATOR_COOLDOWN_S),
         rest_s=data.get("rest_s", DEFAULT_GENERATOR_REST_S),
         fail_start_s=data.get("fail_start_s", DEFAULT_GENERATOR_FAIL_START_S),
@@ -331,13 +357,13 @@ def _generator(data: Mapping[str, Any] | None) -> GeneratorSpec | None:
 
 
 def _battery(data: Mapping[str, Any] | None) -> BatterySpec | None:
-    if data is None:
+    if not data:
         return None
     return BatterySpec(
         soc_entity=data.get("soc_entity"),
         voltage_entity=data.get("voltage_entity"),
         power_entity=data.get("power_entity"),
-        power_sign=data.get("power_sign", 1),
+        power_sign=_sign(data.get("power_sign", 1), "power_sign"),
         capacity_kwh=data.get("capacity_kwh"),
         capacity_entity=data.get("capacity_entity"),
         inverter_limit_w=data.get("inverter_limit_w"),
