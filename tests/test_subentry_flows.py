@@ -2068,3 +2068,29 @@ async def test_tier_and_load_validators_are_pure() -> None:
         )
 
     assert (err.value.key, err.value.field) == ("tier_missing", "tier_id")
+
+
+# --- reload --------------------------------------------------------------------------------------------------------
+
+
+async def test_reload_once_for_many_subentry_changes(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Several real subentry changes in a row reload the entry once, after the debounce."""
+    with patch.object(hass.config_entries, "async_reload", AsyncMock(return_value=True)) as reload:
+        tier = ConfigSubentry(
+            data=MappingProxyType({"name": "T", "level": 1, "allowed_sources": ["grid1"]}),
+            subentry_type=SUBENTRY_TIER,
+            title="T",
+            unique_id=None,
+            subentry_id="tierA",
+        )
+        hass.config_entries.async_add_subentry(init_integration, tier)
+        hass.config_entries.async_update_subentry(
+            init_integration, tier, data={"name": "T", "level": 2, "allowed_sources": ["grid1"]}
+        )
+        hass.config_entries.async_update_subentry(init_integration, tier, title="T2")
+        reload.assert_not_called()
+
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+        await hass.async_block_till_done()
+
+    reload.assert_awaited_once_with(init_integration.entry_id)
