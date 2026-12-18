@@ -954,6 +954,80 @@
       }
     }
   },
+  "issues": {
+    "source_removed_referenced": {
+      "title": "A tier uses a power source that was removed",
+      "description": "The tier {tier} still allows the source {source}, which no longer exists. Edit the tier and choose the sources it should allow."
+    },
+    "tier_missing": {
+      "title": "A load has lost its tier",
+      "description": "The tier of {name} was deleted. The load stays in its current state until you move it to another tier."
+    },
+    "entity_missing": {
+      "title": "A managed entity is missing",
+      "description": "{name} cannot be managed because {entity_id} does not exist. Load Shedder leaves it alone and keeps managing the other loads. Bring the entity back or edit the load."
+    },
+    "unit_unusable": {
+      "title": "A sensor reports a unit Load Shedder cannot read",
+      "description": "{entity_id} reports its value in {unit}. Its readings are ignored until it reports power in W or kW, current in A or mA, voltage in V, or a charge in %."
+    },
+    "evidence_conflict": {
+      "title": "The sensors of an input group disagree",
+      "description": "The sensors of {name} contradict each other, so Load Shedder cannot tell which source supplies the house. Check the input and the flow sensors of its sources."
+    },
+    "lockout": {
+      "title": "A load is locked out",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the lockout",
+            "description": "{name} was shed three times in a row soon after it was restored, so it stays off. Clear the lockout to let it come back, or use the action \"Clear the lockout of a load\". Clear it now?"
+          }
+        }
+      }
+    },
+    "failed_start": {
+      "title": "A generator failed to start",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} did not connect in time after the start command. It will not be started again until you have checked it and cleared the failure, or used the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "failed_run": {
+      "title": "A generator lost power without being stopped",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} lost power while it was meant to run and its output was released. Check it, then clear the failure or use the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "failed_stop": {
+      "title": "A generator did not stop",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} is still connected after the stop command. Check it, then clear the failure or use the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "controller_fight": {
+      "title": "Another automation fights Load Shedder",
+      "description": "Another automation or device keeps turning {name} back on after Load Shedder shed it. Load Shedder keeps shedding it. Check your automations."
+    },
+    "house_load_unavailable": {
+      "title": "The house load has no value",
+      "description": "The house load is set up but never produced a value, and a supply limit depends on it. The limit cannot be watched until the sensor works. Check the house load setting in the site's options."
+    }
+  },
   "common": {
     "logbook_shed": "shed: {reason}",
     "logbook_shed_would": "would shed: {reason}",

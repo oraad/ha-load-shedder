@@ -24,6 +24,7 @@ from custom_components.load_shedder.coordinator.overrides import OverrideMode
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore
 from custom_components.load_shedder.data import SiteConfig
+from custom_components.load_shedder.repairs import async_sync_issues, desired_issues
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -120,6 +121,8 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.notifier = Notifier(hass, config, config_entry.entry_id)
         self._alerts = AlertTracker(self.notifier, config)
         self._notices: list[tuple[str, Level, str, dict[str, Any]]] = []
+        self._issues: set[str] = set()
+        self._house_seen = False
         self._foreign = ForeignChangeTracker(self.actuator.is_own_context)
         self._output = GeneratorOutput(hass, self.actuator.new_context)
         self._debouncer: Debouncer[Coroutine[Any, Any, None]] = Debouncer(
@@ -193,6 +196,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             self._unsub_stop = None
         self._debouncer.async_shutdown()
         self._output.cancel()
+        self._issues = async_sync_issues(self.hass, self._issues, {})
         async with self._lock:
             await super().async_shutdown()
 
@@ -306,8 +310,22 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             snapshot.decisions = self.engine.recent_decisions()
             self._persist()
             self.fights.intersection_update(self.runtime.shed)
+            self._sync_issues(snapshot)
             self.async_set_updated_data(snapshot)
         await self._async_send_notices(snapshot, now)
+
+    def _sync_issues(self, snapshot: EngineSnapshot) -> None:
+        self._house_seen = self._house_seen or snapshot.house_w is not None
+        desired = desired_issues(
+            self.config_entry.entry_id,
+            self.site,
+            snapshot,
+            self.hass.states.get,
+            fights=self.fights,
+            house_seen=self._house_seen,
+            grace_over=self._grace_over,
+        )
+        self._issues = async_sync_issues(self.hass, self._issues, desired)
 
     def _notify(self, kind: str, level: Level, key: str, params: dict[str, Any]) -> None:
         """Queue a notification; it is sent once the evaluation released its lock."""

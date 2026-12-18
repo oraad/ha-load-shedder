@@ -38,6 +38,28 @@ def _read_scaled(state: State | None, factors: Mapping[str, float], sign: int = 
     return value * factors[unit] * sign
 
 
+_ACCEPTED_UNITS: Mapping[str, Mapping[str, float]] = {
+    "power": _POWER_TO_W,
+    "current": _CURRENT_TO_A,
+    "voltage": _VOLTAGE_TO_V,
+    "percent": _PERCENT,
+}
+
+
+def has_unusable_unit(state: State | None, *kinds: str) -> bool:
+    """
+    Say whether a sensor reports a number in a unit none of the readers of ``kinds`` accepts.
+
+    Returns:
+        True for a finite reading with a missing or unsupported unit; a missing reading is a different problem.
+
+    """
+    if state is None or _finite_state(state) is None:
+        return False
+    unit = state.attributes.get("unit_of_measurement")
+    return not any(isinstance(unit, str) and unit in _ACCEPTED_UNITS[kind] for kind in kinds)
+
+
 def read_power_w(state: State | None, sign: int = 1) -> float | None:
     """Read a power sensor in watts, multiplied by ``sign`` to correct an inverted sensor."""
     return _read_scaled(state, _POWER_TO_W, sign)

@@ -67,3 +67,5 @@ class EngineSnapshot:
     paused_until: datetime | None = None
     flow_w: dict[str, float | None] = field(default_factory=dict)
     active_headroom: ActiveHeadroom | None = None
+    house_w: float | None = None
+    conflict_groups: list[str] = field(default_factory=list)

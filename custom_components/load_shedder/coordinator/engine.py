@@ -143,6 +143,7 @@ class _Context:
     warnings: list[str] = field(default_factory=list)
     gen_actions: list[PlannedAction] = field(default_factory=list)
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
 
 
 def _drop_soc_when_unknown(decision: TierDecision) -> TierDecision:
@@ -470,6 +471,7 @@ class Engine:
             members = {member: ctx.presences[member] for member in group.members if member in ctx.presences}
             groups[gid] = infer_group(group, present if isinstance(present, bool) else None, members, position)
         ctx.supply = resolve_supply(self._config, ctx.presences, groups)
+        ctx.conflicts = sorted(gid for gid, group in groups.items() if group.conflict)
         if ctx.supply.state != "unknown":
             current = (ctx.supply.state, ctx.supply.candidates)
             if self._last_supply is not None and current != self._last_supply:
@@ -956,4 +958,6 @@ class Engine:
             warnings=ctx.warnings,
             decisions=deque(self._decisions, maxlen=_DECISIONS_KEPT),
             new_alarms=ctx.new_alarms,
+            house_w=ctx.house_w,
+            conflict_groups=ctx.conflicts,
         )
