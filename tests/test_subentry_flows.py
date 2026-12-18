@@ -10,12 +10,19 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.load_shedder.config_flow_handler import live
-from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE, SUBENTRY_TIER
+from custom_components.load_shedder.const import (
+    DOMAIN,
+    SUBENTRY_INPUT_GROUP,
+    SUBENTRY_LOAD,
+    SUBENTRY_SOURCE,
+    SUBENTRY_TIER,
+)
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 EXTERNAL_EMPTY: dict[str, Any] = {"flow": {}, "line_live": {}, "status": {}, "hint": {}}
@@ -867,6 +874,7 @@ async def test_input_group_reload_loaded(hass: HomeAssistant, init_integration: 
 
 
 def _make_subentry(subentry_id: str, kind: str) -> Any:
+    from homeassistant.config_entries import ConfigSubentry  # noqa: PLC0415
 
     return ConfigSubentry(
         subentry_id=subentry_id,
@@ -1042,7 +1050,7 @@ async def test_supported_subentry_types(config_entry: MockConfigEntry) -> None:
 
     types = LoadShedderConfigFlowHandler.async_get_supported_subentry_types(config_entry)
 
-    assert set(types) == {"source", "input_group", "tier"}
+    assert set(types) == {"source", "input_group", "tier", "load"}
 
 
 # --- live helpers ---------------------------------------------------------------------------------------------------
@@ -1617,3 +1625,446 @@ async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     assert (subentry.data["shed_below"], subentry.data["restore_above"]) == (30, 45)
     assert subentry.data["stale_policy"] == "shed"
     assert "permission_entity" not in subentry.data
+
+
+# --- loads ----------------------------------------------------------------------------------------------------------
+
+HEATER = "switch.heater"
+AC = "climate.ac"
+
+
+def _load(subentry_id: str = "load1", entity_id: str = HEATER, **data: Any) -> ConfigSubentryData:
+    return _sub(
+        subentry_id,
+        SUBENTRY_LOAD,
+        "Heater",
+        {
+            "entity_id": entity_id,
+            "tier_id": "tier1",
+            "order": 1,
+            "action": {"kind": "turn_off"},
+            "rated_w": 1500,
+            "surge_factor": 1.0,
+            "min_on_s": 0,
+            "min_off_s": 0,
+            **data,
+        },
+    )
+
+
+def _load_site(*extra: ConfigSubentryData) -> MockConfigEntry:
+    return _site(_tier(), *extra)
+
+
+async def _load_to_action(
+    hass: HomeAssistant, entry: MockConfigEntry, entity_id: str = HEATER, **changes: Any
+) -> dict[str, Any]:
+    result = await _begin(hass, entry, SUBENTRY_LOAD)
+    assert result["step_id"] == "user"
+    result = await _next(hass, result, {"name": "Heater", "entity_id": entity_id, "tier_id": "tier1", **changes})
+    assert result["step_id"] == "action", result
+    return result
+
+
+async def _create_load(hass: HomeAssistant, entry: MockConfigEntry, power: dict[str, Any] | None = None) -> Any:
+    result = await _load_to_action(hass, entry)
+    result = await _next(hass, result, {"kind": "turn_off"})
+    assert result["step_id"] == "power", result
+    return await _next(hass, result, {"rated_w": 1500, **(power or {})})
+
+
+async def test_load_no_tiers_aborts(hass: HomeAssistant) -> None:
+    """A load needs a tier, so the flow aborts when the site has none."""
+    entry = _site()
+    entry.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_LOAD)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_tiers"
+
+
+async def test_load_created_and_parsed(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A switch load is stored under the LoadSpec field names, parses, and the entry reloads LOADED."""
+    hass.config_entries.async_add_subentry(
+        init_integration, ConfigSubentry(**{**_tier(), "data": MappingProxyType(_tier()["data"])})
+    )
+    hass.states.async_set(HEATER, "on")
+
+    result = await _create_load(hass, init_integration, {"min_on_s": 60, "override_allowed": False})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (subentry,) = init_integration.get_subentries_of_type(SUBENTRY_LOAD)
+    assert subentry.title == "Heater"
+    assert dict(subentry.data) == {
+        "name": "Heater",
+        "entity_id": HEATER,
+        "tier_id": "tier1",
+        "order": 1,
+        "action": {"kind": "turn_off"},
+        "rated_w": 1500,
+        "surge_factor": 1.0,
+        "min_on_s": 60,
+        "min_off_s": 0,
+        "related_entities": [],
+        "override_allowed": False,
+    }
+    spec = parse_entry(init_integration).loads[subentry.subentry_id]
+    assert spec.action.kind == "turn_off"
+    assert spec.override_allowed is False
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert init_integration.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "kinds"),
+    [
+        ("switch.a", ["turn_off"]),
+        ("input_boolean.a", ["turn_off"]),
+        ("light.a", ["turn_off"]),
+        ("fan.a", ["turn_off"]),
+        ("humidifier.a", ["turn_off"]),
+        ("climate.a", ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]),
+        ("water_heater.a", ["turn_off", "set_operation_mode", "set_water_temperature"]),
+        ("number.a", ["set_number"]),
+        ("input_number.a", ["set_number"]),
+        ("select.a", ["set_option"]),
+        ("input_select.a", ["set_option"]),
+    ],
+)
+async def test_load_action_filtered_by_domain(hass: HomeAssistant, entity_id: str, kinds: list[str]) -> None:
+    """The shed actions offered depend on the target entity's domain."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+
+    result = await _load_to_action(hass, entry, entity_id)
+
+    assert _options(result, "kind") == kinds
+
+
+async def test_load_entity_domains_and_tier_choices(hass: HomeAssistant) -> None:
+    """The first form offers the supported domains and the tiers as "level · name"."""
+    entry = _load_site(_tier("tier2", level=2, name="Comfort"))
+    entry.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_LOAD)
+
+    schema = result["data_schema"].schema
+    entity_key = next(key for key in schema if key == "entity_id")
+    assert set(schema[entity_key].config["domain"]) == {
+        "switch",
+        "input_boolean",
+        "light",
+        "fan",
+        "climate",
+        "water_heater",
+        "humidifier",
+        "number",
+        "input_number",
+        "select",
+        "input_select",
+    }
+    assert _options(result, "tier_id") == [
+        {"value": "tier1", "label": "1 · Essentials"},
+        {"value": "tier2", "label": "2 · Comfort"},
+    ]
+
+
+async def test_load_order_defaults_to_next_in_tier(hass: HomeAssistant) -> None:
+    """An empty order becomes the next one in the chosen tier; a given one is kept."""
+    entry = _load_site(_load("load1", "switch.a", order=3), _load("load2", "switch.b", order=1, tier_id="tier2"))
+    entry.add_to_hass(hass)
+
+    result = await _load_to_action(hass, entry, "switch.c")
+    result = await _next(hass, result, {"kind": "turn_off"})
+    await _next(hass, result, {"rated_w": 100})
+    result = await _load_to_action(hass, entry, "switch.d", order=9)
+    result = await _next(hass, result, {"kind": "turn_off"})
+    await _next(hass, result, {"rated_w": 100})
+
+    orders = {sub.data["entity_id"]: sub.data["order"] for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)}
+    assert orders["switch.c"] == 4
+    assert orders["switch.d"] == 9
+
+
+async def test_load_entity_used_twice_refused(hass: HomeAssistant) -> None:
+    """An entity may be managed by one load only, in this site or in any other load_shedder entry."""
+    entry = _load_site(_load("load1", HEATER))
+    entry.add_to_hass(hass)
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        title="Cabin",
+        data={CONF_NAME: "Cabin"},
+        entry_id="site2",
+        subentries_data=[_tier("tierx"), _load("loadx", "switch.cabin")],
+    )
+    other.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_LOAD)
+    same = await _next(hass, result, {"name": "Again", "entity_id": HEATER, "tier_id": "tier1"})
+    elsewhere = await _next(hass, result, {"name": "Cabin", "entity_id": "switch.cabin", "tier_id": "tier1"})
+    free = await _next(hass, result, {"name": "Free", "entity_id": "switch.free", "tier_id": "tier1"})
+
+    assert same["errors"] == {"entity_id": "entity_in_use"}
+    assert elsewhere["errors"] == {"entity_id": "entity_in_use"}
+    assert free["step_id"] == "action"
+
+
+async def test_load_name_required(hass: HomeAssistant) -> None:
+    """A blank name is refused."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_LOAD)
+    result = await _next(hass, result, {"name": " ", "entity_id": HEATER, "tier_id": "tier1"})
+
+    assert result["errors"] == {"name": "name_required"}
+
+
+async def test_load_value_required_for_option_kinds(hass: HomeAssistant) -> None:
+    """Every action but turn_off needs a value; turn_off asks for none."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool", "heat"]})
+
+    result = await _load_to_action(hass, entry, AC)
+    result = await _next(hass, result, {"kind": "set_hvac_mode"})
+    assert result["step_id"] == "value"
+    bad = await _next(hass, result, {})
+    assert bad["errors"] == {"value": "value_required"}
+    good = await _next(hass, result, {"value": "off"})
+    assert good["step_id"] == "power"
+
+
+async def test_load_value_options_come_from_entity_attributes(hass: HomeAssistant) -> None:
+    """Option kinds offer the entity's own modes, presets, operations and options."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"], "preset_modes": ["eco", "away"]})
+    hass.states.async_set("water_heater.tank", "eco", {"operation_list": ["off", "eco", "performance"]})
+    hass.states.async_set("select.mode", "a", {"options": ["a", "b"]})
+    hass.states.async_set("input_select.mode", "x", {"options": ["x", "y"]})
+
+    expected = [
+        (AC, "set_hvac_mode", ["off", "cool"]),
+        (AC, "set_preset", ["eco", "away"]),
+        ("water_heater.tank", "set_operation_mode", ["off", "eco", "performance"]),
+        ("select.mode", "set_option", ["a", "b"]),
+        ("input_select.mode", "set_option", ["x", "y"]),
+    ]
+    for entity_id, kind, options in expected:
+        result = await _load_to_action(hass, entry, entity_id)
+        result = await _next(hass, result, {"kind": kind})
+        assert result["step_id"] == "value"
+        assert _options(result, "value") == options, (entity_id, kind)
+        result = await _next(hass, result, {"value": options[-1]})
+        assert result["step_id"] == "power"
+
+
+async def test_load_value_number_bounds_from_entity(hass: HomeAssistant) -> None:
+    """Numeric kinds are bounded by the entity's min/max or min_temp/max_temp."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set("input_number.limit", "10", {"min": 5, "max": 50, "step": 5})
+    hass.states.async_set(AC, "cool", {"min_temp": 16, "max_temp": 30})
+    hass.states.async_set("water_heater.tank", "eco", {"min_temp": 30, "max_temp": 65})
+
+    for entity_id, kind, low, high in (
+        ("input_number.limit", "set_number", 5, 50),
+        (AC, "set_temperature", 16, 30),
+        ("water_heater.tank", "set_water_temperature", 30, 65),
+    ):
+        result = await _load_to_action(hass, entry, entity_id)
+        result = await _next(hass, result, {"kind": kind})
+        schema = result["data_schema"].schema
+        config = schema[next(key for key in schema if key == "value")].config
+        assert (config["min"], config["max"]) == (low, high), entity_id
+        done = await _next(hass, result, {"value": high})
+        assert done["step_id"] == "power"
+
+
+async def test_load_numeric_value_stored(hass: HomeAssistant) -> None:
+    """A numeric action value is stored as a number and option values as text."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"hvac_modes": ["off"], "min_temp": 16, "max_temp": 30})
+
+    result = await _load_to_action(hass, entry, AC)
+    result = await _next(hass, result, {"kind": "set_temperature"})
+    result = await _next(hass, result, {"value": 26})
+    await _next(hass, result, {"rated_w": 1200})
+
+    (subentry,) = entry.get_subentries_of_type(SUBENTRY_LOAD)
+    assert subentry.data["action"] == {"kind": "set_temperature", "value": 26}
+    assert parse_entry(entry).loads[subentry.subentry_id].action.value == 26
+
+
+async def test_load_rated_required(hass: HomeAssistant) -> None:
+    """The rated power is mandatory and must be above zero."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    result = await _load_to_action(hass, entry)
+    result = await _next(hass, result, {"kind": "turn_off"})
+
+    missing = await _next(hass, result, {})
+    zero = await _next(hass, result, {"rated_w": 0})
+
+    assert missing["errors"] == {"rated_w": "rated_required"}
+    assert zero["errors"] == {"rated_w": "rated_required"}
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "surge", "min_off"),
+    [
+        (AC, 3.0, 300),
+        ("humidifier.a", 3.0, 0),
+        ("water_heater.a", 1.0, 300),
+        ("switch.a", 1.0, 0),
+    ],
+)
+async def test_load_power_defaults_by_domain(hass: HomeAssistant, entity_id: str, surge: float, min_off: int) -> None:
+    """Surge factor and minimum off time default by the kind of load."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    result = await _load_to_action(hass, entry, entity_id)
+    result = await _next(hass, result, {"kind": "turn_off"})
+
+    fields = _fields(result["data_schema"])
+
+    assert fields["surge_factor"].default() == surge
+    assert fields["min_on_s"].default() == 0
+    assert fields["min_off_s"].default() == min_off
+    assert fields["override_allowed"].default() is True
+
+
+async def test_load_surge_below_one_refused(hass: HomeAssistant) -> None:
+    """A surge factor under 1 is refused by the form's own bound."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    result = await _load_to_action(hass, entry)
+    result = await _next(hass, result, {"kind": "turn_off"})
+
+    with pytest.raises(InvalidData):
+        await _next(hass, result, {"rated_w": 100, "surge_factor": 0.5})
+
+
+async def test_load_related_entities_suggested_from_device(hass: HomeAssistant) -> None:
+    """Entities on the target's device are suggested as related entities, without the target itself."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hardware = MockConfigEntry(domain="test", entry_id="hw")
+    hardware.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "heater")})
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "switch", "test", "heater", suggested_object_id="heater", device_id=device.id, config_entry=hardware
+    )
+    registry.async_get_or_create(
+        "sensor",
+        "test",
+        "heater_power",
+        suggested_object_id="heater_power",
+        device_id=device.id,
+        config_entry=hardware,
+        original_device_class="power",
+    )
+    registry.async_get_or_create(
+        "sensor", "test", "heater_temp", suggested_object_id="heater_temp", device_id=device.id, config_entry=hardware
+    )
+    result = await _load_to_action(hass, entry)
+    result = await _next(hass, result, {"kind": "turn_off"})
+
+    fields = _fields(result["data_schema"])
+
+    assert sorted(fields["related_entities"].description["suggested_value"]) == [
+        "sensor.heater_power",
+        "sensor.heater_temp",
+    ]
+    assert fields["power_entity"].description == {"suggested_value": "sensor.heater_power"}
+
+
+async def test_load_power_placeholders_show_live_state(hass: HomeAssistant) -> None:
+    """The power step describes the target's state and its power reading."""
+    entry = _load_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(HEATER, "on")
+    _power_state(hass, "sensor.heater_w", "950")
+    result = await _load_to_action(hass, entry)
+    result = await _next(hass, result, {"kind": "turn_off"})
+
+    again = await _next(hass, result, {"power_entity": "sensor.heater_w"})
+
+    assert again["errors"] == {"rated_w": "rated_required"}
+    assert again["description_placeholders"]["entity_now"] == "on"
+    assert again["description_placeholders"]["power_now"] == "950 W"
+
+
+async def test_load_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
+    """Reconfigure pre-fills every step, lets the entity change, and keeps its own entity valid."""
+    entry = _load_site(
+        _load("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"], override_allowed=False),
+        _load("load2", "switch.other", order=2),
+    )
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"]})
+
+    result = await _reconfigure(hass, entry, "load1")
+    assert result["step_id"] == "reconfigure"
+    fields = _fields(result["data_schema"])
+    assert fields["name"].description == {"suggested_value": "Heater"}
+    assert fields["entity_id"].description == {"suggested_value": HEATER}
+    assert fields["tier_id"].description == {"suggested_value": "tier1"}
+    assert fields["order"].description == {"suggested_value": 1}
+
+    taken = await _next(hass, result, {"name": "Heater", "entity_id": "switch.other", "tier_id": "tier1"})
+    assert taken["errors"] == {"entity_id": "entity_in_use"}
+    result = await _next(hass, taken, {"name": "AC", "entity_id": AC, "tier_id": "tier1", "order": 1})
+    assert result["step_id"] == "action"
+    assert _options(result, "kind") == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
+    result = await _next(hass, result, {"kind": "set_hvac_mode"})
+    assert result["step_id"] == "value"
+    result = await _next(hass, result, {"value": "off"})
+    assert result["step_id"] == "power"
+    fields = _fields(result["data_schema"])
+    assert fields["power_entity"].description == {"suggested_value": "sensor.heater_w"}
+    assert fields["related_entities"].description == {"suggested_value": ["sensor.t"]}
+    assert fields["rated_w"].description == {"suggested_value": 1500}
+    assert fields["override_allowed"].default() is False
+    done = await _next(hass, result, {"rated_w": 1100, "power_entity": "sensor.heater_w", "override_allowed": True})
+
+    assert done["type"] is FlowResultType.ABORT
+    assert done["reason"] == "reconfigure_successful"
+    subentry = entry.subentries["load1"]
+    assert subentry.title == "AC"
+    assert subentry.data["entity_id"] == AC
+    assert subentry.data["action"] == {"kind": "set_hvac_mode", "value": "off"}
+    assert subentry.data["rated_w"] == 1100
+    assert subentry.data["override_allowed"] is True
+
+
+async def test_load_reconfigure_keeps_own_entity(hass: HomeAssistant) -> None:
+    """A load may be saved again with the entity it already manages."""
+    entry = _load_site(_load("load1", HEATER))
+    entry.add_to_hass(hass)
+
+    result = await _reconfigure(hass, entry, "load1")
+    result = await _next(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+
+    assert result["step_id"] == "action"
+
+
+async def test_tier_and_load_validators_are_pure() -> None:
+    """The validators raise an error key and field without Home Assistant."""
+    from custom_components.load_shedder.config_flow_handler.validators.load import build_basics  # noqa: PLC0415
+    from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid  # noqa: PLC0415
+
+    with pytest.raises(SourceInvalid) as err:
+        build_basics(
+            {"name": "x", "entity_id": HEATER, "tier_id": "gone"},
+            tier_ids={"tier1"},
+            used_entities=set(),
+            next_order=lambda _tier_id: 1,
+        )
+
+    assert (err.value.key, err.value.field) == ("tier_missing", "tier_id")

@@ -146,6 +146,18 @@
         "hold": "Hold the loads as they are",
         "shed": "Shed the loads"
       }
+    },
+    "shed_action": {
+      "options": {
+        "turn_off": "Turn off",
+        "set_hvac_mode": "Set the HVAC mode",
+        "set_preset": "Set the preset",
+        "set_temperature": "Set the temperature",
+        "set_operation_mode": "Set the operation mode",
+        "set_water_temperature": "Set the water temperature",
+        "set_number": "Set the number",
+        "set_option": "Select an option"
+      }
     }
   },
   "exceptions": {
@@ -659,6 +671,101 @@
         "allowed_sources_required": "Choose at least one source.",
         "band_incomplete": "Enter both values or neither.",
         "band_hysteresis": "Restore above must be higher than shed below."
+      }
+    },
+    "load": {
+      "initiate_flow": {
+        "user": "Add load",
+        "reconfigure": "Edit load"
+      },
+      "entry_type": "Load",
+      "step": {
+        "user": {
+          "title": "Add a load",
+          "description": "Choose what to manage and in which tier.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Target entity",
+            "tier_id": "Tier",
+            "order": "Order"
+          },
+          "data_description": {
+            "name": "For example \"Water heater\".",
+            "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
+            "tier_id": "Shown as level · name.",
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a load",
+          "description": "Choose what to manage and in which tier.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Target entity",
+            "tier_id": "Tier",
+            "order": "Order"
+          },
+          "data_description": {
+            "name": "For example \"Water heater\".",
+            "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
+            "tier_id": "Shown as level · name.",
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+          }
+        },
+        "action": {
+          "title": "What to do when shedding",
+          "description": "The choices depend on the type of the target entity.",
+          "data": {
+            "kind": "Action"
+          },
+          "data_description": {
+            "kind": "Turn off, or move the entity to a lower setting."
+          }
+        },
+        "value": {
+          "title": "Value for the action",
+          "description": "The choices come from the target entity itself.",
+          "data": {
+            "value": "Value"
+          },
+          "data_description": {
+            "value": "What the entity is set to while the load is shed."
+          }
+        },
+        "power": {
+          "title": "Power and timing",
+          "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available.",
+          "data": {
+            "power_entity": "Power sensor",
+            "current_entity": "Current sensor",
+            "rated_w": "Rated power",
+            "surge_factor": "Surge factor",
+            "min_on_s": "Minimum on time",
+            "min_off_s": "Minimum off time",
+            "related_entities": "Related entities",
+            "override_allowed": "Allow manual override"
+          },
+          "data_description": {
+            "power_entity": "A power sensor for this load.",
+            "current_entity": "A current sensor, used when there is no power sensor.",
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading.",
+            "surge_factor": "How many times the rated power the load draws when it starts. 3 for a compressor, 1 for a heating element.",
+            "min_on_s": "Seconds the load stays on before it may be shed again.",
+            "min_off_s": "Seconds the load stays off before it may be restored. Protects compressors.",
+            "related_entities": "Entities that belong to this load, such as the device's other sensors.",
+            "override_allowed": "Let people keep this load on or off by hand."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "entity_in_use": "Another load already manages this entity.",
+        "tier_missing": "This tier no longer exists.",
+        "value_required": "Choose a value.",
+        "rated_required": "Enter the rated power, above 0 W."
+      },
+      "abort": {
+        "no_tiers": "Add a priority tier first, then add loads to it."
       }
     }
   }

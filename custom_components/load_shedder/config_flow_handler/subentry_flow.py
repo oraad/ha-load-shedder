@@ -8,6 +8,7 @@ from custom_components.load_shedder.const import (
     DEFAULT_PF_AMPS_FROM_WATTS,
     DEFAULT_SLOW_SENSOR_WARN_S,
     SUBENTRY_INPUT_GROUP,
+    SUBENTRY_LOAD,
     SUBENTRY_SOURCE,
     SUBENTRY_TIER,
 )
@@ -32,6 +33,7 @@ from .live import (
     live_text,
     summed_power_text,
 )
+from .load_flow import LoadSubentryFlow
 from .schemas.input_group import input_group_schema
 from .schemas.source import (
     MIN_VOLTAGE_RATIO,
@@ -490,4 +492,5 @@ def supported_subentry_types() -> dict[str, type[ConfigSubentryFlow]]:
         SUBENTRY_SOURCE: SourceSubentryFlow,
         SUBENTRY_INPUT_GROUP: InputGroupSubentryFlow,
         SUBENTRY_TIER: TierSubentryFlow,
+        SUBENTRY_LOAD: LoadSubentryFlow,
     }
