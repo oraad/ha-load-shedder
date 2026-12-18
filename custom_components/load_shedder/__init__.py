@@ -17,13 +17,14 @@ from .const import DOMAIN, LOGGER
 from .coordinator import LoadShedderCoordinator
 from .coordinator.store import RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
+from .entity_utils.setup import register_site_device
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .data import LoadShedderConfigEntry
 
-PLATFORMS: list[Platform] = []
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SELECT, Platform.SENSOR]
 
 RELOAD_DEBOUNCE_S = 2.0
 
@@ -65,6 +66,7 @@ async def async_setup_entry(
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
+    register_site_device(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start()
 

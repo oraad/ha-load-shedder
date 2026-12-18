@@ -121,6 +121,12 @@ class OverrideManager:
             return False
         return True
 
+    def pause_end(self, now: datetime) -> datetime | None:
+        """Return when the household pause ends, or None when none is in force."""
+        if not self.paused(now) or self._data.pause_until is None:
+            return None
+        return _parse_until(self._data.pause_until)
+
     def end_all(self) -> list[str]:
         """End every override and the pause (battery floor); return the load ids that had an override."""
         ended = list(self._data.overrides)

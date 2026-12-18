@@ -53,3 +53,5 @@ class EngineSnapshot:
     warnings: list[str]
     decisions: deque[dict[str, Any]]
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
+    paused_until: datetime | None = None
+    flow_w: dict[str, float | None] = field(default_factory=dict)

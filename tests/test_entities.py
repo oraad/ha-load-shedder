@@ -1,0 +1,452 @@
+"""Tests for the site, source and load entities: which exist, what they show and what they ask the coordinator."""
+
+import asyncio
+from datetime import timedelta
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.coordinator import LoadShedderCoordinator
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
+from homeassistant.components.select import ATTR_OPTION, DOMAIN as SELECT_DOMAIN, SERVICE_SELECT_OPTION
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
+from homeassistant.const import ATTR_ENTITY_ID, EntityCategory
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
+
+ENTRY_ID = "01LOADSHEDDER"
+
+pytestmark = pytest.mark.usefixtures("entity_registry_enabled_by_default")
+
+
+def _sub(kind: str, sid: str, data: dict[str, Any], title: str | None = None) -> ConfigSubentryData:
+    return ConfigSubentryData(data=data, subentry_id=sid, subentry_type=kind, title=title or sid, unique_id=None)
+
+
+def _grid(**extra: Any) -> ConfigSubentryData:
+    data = {"kind": "grid", "name": "Grid", "evidence": [{"entity_id": "sensor.grid_status", "role": "status"}]}
+    return _sub("source", "grid", data | extra, "Mains")
+
+
+def _gen(**spec: Any) -> ConfigSubentryData:
+    generator = {"starting": None, "output_entity": "switch.gen_out", "min_run_s": 0, "cooldown_s": 0} | spec
+    data = {
+        "kind": "generator",
+        "name": "Gen",
+        "evidence": [{"entity_id": "sensor.gen_status", "role": "status"}],
+        "generator": generator,
+    }
+    return _sub("source", "gen", data, "Generator")
+
+
+def _tier() -> ConfigSubentryData:
+    return _sub("tier", "t1", {"name": "T1", "level": 1, "allowed_sources": ["grid"]}, "Essentials")
+
+
+def _load(load_id: str = "l1", **extra: Any) -> ConfigSubentryData:
+    data = {
+        "name": load_id,
+        "entity_id": "switch.heater",
+        "tier_id": "t1",
+        "order": 1,
+        "action": {"kind": "turn_off"},
+        "power_entity": None,
+        "current_entity": None,
+        "rated_w": 500,
+        "surge_factor": 1,
+        "min_on_s": 0,
+        "min_off_s": 0,
+    }
+    return _sub("load", load_id, data | extra, "Heater")
+
+
+def _entry(subentries: list[ConfigSubentryData], **data: Any) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        entry_id=ENTRY_ID,
+        title="Home",
+        data={"name": "Home", "monitor_only": False} | data,
+        subentries_data=subentries,
+    )
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> LoadShedderCoordinator:
+    hass.states.async_set("switch.heater", "on")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.LOADED
+    return entry.runtime_data.coordinator
+
+
+async def _yield() -> None:
+    for _ in range(100):
+        await asyncio.sleep(0)
+
+
+async def _evaluate(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Let the debounced evaluation run."""
+    freezer.tick(2)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await _yield()
+
+
+def _entity_id(hass: HomeAssistant, platform: str, subentry_id: str | None, key: str) -> str | None:
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{ENTRY_ID}_{subentry_id or 'site'}_{key}")
+
+
+def _entity(hass: HomeAssistant, platform: str, subentry_id: str | None, key: str) -> str:
+    entity_id = _entity_id(hass, platform, subentry_id, key)
+    assert entity_id is not None, f"no {platform} {subentry_id or 'site'}_{key}"
+    return entity_id
+
+
+def _site_keys(hass: HomeAssistant) -> set[str]:
+    prefix = f"{ENTRY_ID}_site_"
+    return {
+        entry.unique_id.removeprefix(prefix)
+        for entry in er.async_entries_for_config_entry(er.async_get(hass), ENTRY_ID)
+        if entry.unique_id.startswith(prefix)
+    }
+
+
+async def _select(
+    hass: HomeAssistant, entity_id: str, option: str, user_id: str | None = None, *, blocking: bool = True
+) -> None:
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {ATTR_ENTITY_ID: entity_id, ATTR_OPTION: option},
+        blocking=blocking,
+        context=Context(user_id=user_id),
+    )
+
+
+# --- which entities exist --------------------------------------------------------------------------------------------
+
+
+async def test_site_entities_only_for_configured_sources(hass: HomeAssistant) -> None:
+    """A grid without a cap, battery or solar gets no headroom, runtime or surplus sensor."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+    assert _site_keys(hass) == {"supply_state", "shed_level", "overload", "pause"}
+
+
+async def test_site_entities_for_caps_battery_and_solar(hass: HomeAssistant) -> None:
+    """Caps, a battery with a capacity and a house load, and solar each add their site entities."""
+    sources = [
+        _grid(cap={"max_current_a": 40, "max_power_w": None}),
+        _sub(
+            "source",
+            "bat",
+            {"kind": "battery", "name": "Bat", "battery": {"soc_entity": "sensor.soc", "capacity_kwh": 10}},
+        ),
+        _sub("source", "pv", {"kind": "solar", "name": "PV", "solar_entities": ["sensor.pv"]}),
+    ]
+    await _setup(
+        hass, _entry([*sources, _tier(), _load()], house_load={"mode": "measured", "entity_id": "sensor.house"})
+    )
+
+    assert _site_keys(hass) == {
+        "supply_state",
+        "shed_level",
+        "overload",
+        "pause",
+        "headroom_power",
+        "headroom_current",
+        "active_cap",
+        "battery_runtime",
+        "solar_surplus",
+    }
+
+
+async def test_battery_without_load_measurement_has_no_runtime(hass: HomeAssistant) -> None:
+    """The runtime needs a load measurement as well as a capacity."""
+    battery = _sub(
+        "source", "bat", {"kind": "battery", "name": "Bat", "battery": {"soc_entity": "sensor.soc", "capacity_kwh": 10}}
+    )
+    await _setup(hass, _entry([_grid(), battery, _tier(), _load()]))
+
+    assert "battery_runtime" not in _site_keys(hass)
+
+
+async def test_supply_state_options_dynamic(hass: HomeAssistant) -> None:
+    """The supply options are the configured grid and generator ids plus the fixed ones; names ride along."""
+    await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+
+    state = hass.states.get(_entity(hass, "sensor", None, "supply_state"))
+    assert state is not None
+    assert state.attributes["options"] == ["grid", "gen", "battery", "off", "unknown", "ambiguous"]
+    assert state.attributes["source_names"] == {"grid": "Mains", "gen": "Generator"}
+    assert "evidence" in state.attributes
+    assert "candidates" in state.attributes
+
+
+async def test_entity_states_follow_the_evaluation(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The entities show the coordinator's newest snapshot after an evaluation."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "sensor", None, "supply_state")
+
+    hass.states.async_set("sensor.grid_status", "connected")
+    await _evaluate(hass, freezer)
+
+    assert hass.states.get(entity_id).state == "grid"  # type: ignore[union-attr]
+
+
+# --- site sensors ------------------------------------------------------------------------------------------------------
+
+
+async def test_headroom_sensors_read_the_tightest_source(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Headroom and the active cap come from the capped source with the least room."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "1000", {"unit_of_measurement": "W"})
+    grid = _grid(
+        flow={"entity_id": "sensor.grid_w", "role": "flow"},
+        cap={"max_current_a": None, "max_power_w": 4000, "target_pct": 90},
+    )
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    assert float(hass.states.get(_entity(hass, "sensor", None, "headroom_power")).state) == pytest.approx(2600)  # type: ignore[union-attr]
+    assert float(hass.states.get(_entity(hass, "sensor", None, "active_cap")).state) == pytest.approx(4000)  # type: ignore[union-attr]
+    assert hass.states.get(_entity(hass, "sensor", None, "headroom_current")) is not None
+
+
+# --- sources -----------------------------------------------------------------------------------------------------------
+
+
+async def test_source_entities(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A generator with an output gets presence flags, a state sensor and a hidden button; a grid has no 'starting'."""
+    hass.states.async_set("sensor.gen_status", "connected")
+    await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    for key in ("available", "connected"):
+        assert _entity_id(hass, "binary_sensor", "grid", key)
+    assert _entity_id(hass, "binary_sensor", "grid", "starting") is None
+    assert _entity_id(hass, "binary_sensor", "gen", "starting")
+    assert _entity_id(hass, "sensor", "grid", "flow") is None
+    assert _entity_id(hass, "sensor", "grid", "generator_state") is None
+    state = hass.states.get(_entity(hass, "sensor", "gen", "generator_state"))
+    assert state is not None
+    assert state.attributes["options"] == ["idle", "start_requested", "starting", "running", "cooldown", "failed"]
+    assert "alarm" in state.attributes
+    registry = er.async_get(hass)
+    button = registry.async_get(_entity(hass, "button", "gen", "clear_failed_start"))
+    assert button is not None
+    assert button.entity_category is EntityCategory.CONFIG
+
+
+async def test_flow_sensor_only_with_a_flow_sensor(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The flow sensor exists when the source has a flow entity and shows its estimate."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "750", {"unit_of_measurement": "W"})
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"})
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    state = hass.states.get(_entity(hass, "sensor", "grid", "flow"))
+    assert state is not None
+    assert float(state.state) == pytest.approx(750)
+    assert hass.states.get(_entity(hass, "binary_sensor", "grid", "connected")).state == "on"  # type: ignore[union-attr]
+
+
+# --- loads -------------------------------------------------------------------------------------------------------------
+
+
+async def test_load_status_reason_attributes(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """The status sensor carries the reason key, its parameters, the override end and the tier title."""
+    until = dt_util.utcnow() + timedelta(hours=1)
+    hass_storage[f"{DOMAIN}.{ENTRY_ID}"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{ENTRY_ID}",
+        "data": {
+            "overrides": {
+                "l1": {"mode": "keep_off", "until": until.isoformat(), "user_id": None, "until_supply_changes": False}
+            }
+        },
+    }
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+    status = coordinator.data.loads["l1"]
+    state = hass.states.get(_entity(hass, "sensor", "l1", "status"))
+    assert state is not None
+    assert state.state == status.state
+    assert state.attributes["options"] == ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "unknown"]
+    assert state.attributes["reason"] == status.reason.key.value
+    assert state.attributes["reason_params"] == status.reason.params
+    assert state.attributes["override_until"] == until.isoformat()
+    assert state.attributes["tier"] == "Essentials"
+    assert state.attributes["eta"] is None
+
+
+async def test_override_select_absent_when_not_allowed(hass: HomeAssistant) -> None:
+    """A load whose admin forbids overrides has no override select."""
+    await _setup(
+        hass, _entry([_grid(), _tier(), _load("l1", override_allowed=False), _load("l2", entity_id="switch.b")])
+    )
+
+    assert _entity_id(hass, "select", "l1", "override") is None
+    assert _entity_id(hass, "select", "l2", "override")
+
+
+async def test_override_select_sets_override_with_user(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Picking an option asks the coordinator for the override and passes the calling user."""
+    user = await hass.auth.async_create_user("Household", group_ids=["system-users"])
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "select", "l1", "override")
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["options"] == ["automatic", "keep_on_60", "keep_on_120", "keep_off"]
+    assert state.state == "automatic"
+
+    await _select(hass, entity_id, "keep_on_60", user.id)
+    override = coordinator.runtime.overrides["l1"]
+    assert override["mode"] == "keep_on"
+    assert override["user_id"] == user.id
+    await _evaluate(hass, freezer)
+    assert hass.states.get(entity_id).state == "keep_on_60"  # type: ignore[union-attr]
+
+    await _select(hass, entity_id, "keep_off")
+    assert coordinator.runtime.overrides["l1"]["mode"] == "keep_off"
+    assert coordinator.runtime.overrides["l1"]["until"] is None
+    await _evaluate(hass, freezer)
+    assert hass.states.get(entity_id).state == "keep_off"  # type: ignore[union-attr]
+
+    await _select(hass, entity_id, "automatic")
+    assert "l1" not in coordinator.runtime.overrides
+
+
+@pytest.mark.parametrize("result", ["refused_locked", "refused_not_allowed", "refused_floor"])
+async def test_override_refusal_raises_translated_error(hass: HomeAssistant, result: str) -> None:
+    """A refused override raises a service validation error with a translation key per result."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "select", "l1", "override")
+
+    with (
+        patch.object(coordinator, "async_set_override", AsyncMock(return_value=result)),
+        pytest.raises(ServiceValidationError) as err,
+    ):
+        await _select(hass, entity_id, "keep_on_60")
+
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == result
+
+
+# --- pause -------------------------------------------------------------------------------------------------------------
+
+
+async def test_pause_select(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The pause select offers the configured durations and starts or ends the pause."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "select", None, "pause")
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["options"] == ["automatic", "pause_60", "pause_120"]
+    assert state.state == "automatic"
+
+    await _select(hass, entity_id, "pause_120")
+    assert coordinator.runtime.pause_until is not None
+    await _evaluate(hass, freezer)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "pause_120"
+    assert state.attributes["paused_until"] == coordinator.runtime.pause_until
+
+    await _select(hass, entity_id, "automatic")
+    assert coordinator.runtime.pause_until is None
+    await _evaluate(hass, freezer)
+    assert hass.states.get(entity_id).state == "automatic"  # type: ignore[union-attr]
+
+
+async def test_pause_refusal_raises_translated_error(hass: HomeAssistant) -> None:
+    """A pause refused by the battery floor raises a service validation error."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    with (
+        patch.object(coordinator, "async_set_pause", AsyncMock(return_value="refused_floor")),
+        pytest.raises(ServiceValidationError) as err,
+    ):
+        await _select(hass, _entity(hass, "select", None, "pause"), "pause_60")
+
+    assert err.value.translation_key == "refused_floor"
+
+
+# --- devices -----------------------------------------------------------------------------------------------------------
+
+
+async def test_devices_via_site(hass: HomeAssistant) -> None:
+    """Sources and loads are devices reached through the site device; tiers have none."""
+    await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    registry = dr.async_get(hass)
+
+    site = registry.async_get_device_by_identifier((DOMAIN, ENTRY_ID), ENTRY_ID)
+    assert site is not None
+    assert site.name == "Home"
+    assert site.entry_type is dr.DeviceEntryType.SERVICE
+    for subentry_id, name in (("grid", "Mains"), ("gen", "Generator"), ("l1", "Heater")):
+        device = registry.async_get_device_by_identifier((DOMAIN, subentry_id), ENTRY_ID)
+        assert device is not None
+        assert device.name == name
+        assert device.via_device_id == site.id
+    assert registry.async_get_device_by_identifier((DOMAIN, "t1"), ENTRY_ID) is None
+
+
+async def test_entities_attached_to_subentries(hass: HomeAssistant) -> None:
+    """Entities of a source or load belong to its subentry; site entities to none."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    registry = er.async_get(hass)
+
+    status = registry.async_get(_entity(hass, "sensor", "l1", "status"))
+    connected = registry.async_get(_entity(hass, "binary_sensor", "grid", "connected"))
+    supply = registry.async_get(_entity(hass, "sensor", None, "supply_state"))
+    assert status is not None
+    assert connected is not None
+    assert supply is not None
+    assert status.config_subentry_id == "l1"
+    assert connected.config_subentry_id == "grid"
+    assert supply.config_subentry_id is None
+
+
+# --- admin buttons -----------------------------------------------------------------------------------------------------
+
+
+async def _press(hass: HomeAssistant, entity_id: str, user_id: str | None) -> None:
+    await hass.services.async_call(
+        BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: entity_id}, blocking=True, context=Context(user_id=user_id)
+    )
+
+
+async def test_admin_buttons(hass: HomeAssistant, hass_admin_user: Any) -> None:
+    """The admin buttons accept an admin and an automation and reject another user."""
+    household = await hass.auth.async_create_user("Household", group_ids=["system-users"])
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    lockout = _entity(hass, "button", "l1", "clear_lockout")
+    failed = _entity(hass, "button", "gen", "clear_failed_start")
+    registry = er.async_get(hass)
+    for entity_id in (lockout, failed):
+        entry = registry.async_get(entity_id)
+        assert entry is not None
+        assert entry.entity_category is EntityCategory.CONFIG
+
+    with (
+        patch.object(coordinator, "async_clear_lockout", AsyncMock()) as clear_lockout,
+        patch.object(coordinator, "async_clear_failed_start", AsyncMock()) as clear_failed,
+    ):
+        with pytest.raises(Unauthorized):
+            await _press(hass, lockout, household.id)
+        with pytest.raises(Unauthorized):
+            await _press(hass, failed, household.id)
+        clear_lockout.assert_not_awaited()
+        clear_failed.assert_not_awaited()
+
+        await _press(hass, lockout, hass_admin_user.id)
+        await _press(hass, failed, None)
+
+        clear_lockout.assert_awaited_once_with("l1")
+        clear_failed.assert_awaited_once_with("gen")

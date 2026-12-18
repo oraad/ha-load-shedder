@@ -868,6 +868,12 @@ class Engine:
             runtime_h=runtime,
             surplus_w=solar_surplus_w(solar_w(self._config, ctx.states), ctx.house_w),
             shed_level=max(blocked, default=0),
+            paused_until=self._overrides.pause_end(ctx.now),
+            flow_w={
+                sid: self._estimator.estimate(sid, ctx.now, self._max_age_for(sid)).watts
+                for sid, source in self._config.sources.items()
+                if source.flow is not None
+            },
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),
             tiers=ctx.tiers,
             loads={load.id: self._status(load, ctx) for load in self._config.loads.values()},

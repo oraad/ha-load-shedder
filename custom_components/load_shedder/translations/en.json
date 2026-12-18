@@ -160,9 +160,157 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "supply_state": {
+        "name": "Supply",
+        "state": {
+          "battery": "Battery",
+          "off": "Off",
+          "unknown": "Unknown",
+          "ambiguous": "Ambiguous"
+        },
+        "state_attributes": {
+          "evidence": {
+            "name": "Evidence"
+          },
+          "candidates": {
+            "name": "Candidates"
+          },
+          "source_names": {
+            "name": "Source names"
+          }
+        }
+      },
+      "headroom_power": {
+        "name": "Headroom power"
+      },
+      "headroom_current": {
+        "name": "Headroom current"
+      },
+      "active_cap": {
+        "name": "Active cap"
+      },
+      "battery_runtime": {
+        "name": "Battery runtime"
+      },
+      "solar_surplus": {
+        "name": "Solar surplus"
+      },
+      "shed_level": {
+        "name": "Shed level"
+      },
+      "flow": {
+        "name": "Flow"
+      },
+      "generator_state": {
+        "name": "Generator state",
+        "state": {
+          "idle": "Idle",
+          "start_requested": "Start requested",
+          "starting": "Starting",
+          "running": "Running",
+          "cooldown": "Cooling down",
+          "failed": "Failed"
+        },
+        "state_attributes": {
+          "alarm": {
+            "name": "Alarm"
+          }
+        }
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "on": "On",
+          "shed": "Shed",
+          "restoring": "Restoring",
+          "override": "Override",
+          "locked_out": "Locked out",
+          "unmanaged": "Unmanaged",
+          "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason"
+          },
+          "reason_params": {
+            "name": "Reason parameters"
+          },
+          "eta": {
+            "name": "Expected at"
+          },
+          "override_until": {
+            "name": "Override until"
+          },
+          "tier": {
+            "name": "Tier"
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "overload": {
+        "name": "Overload"
+      },
+      "available": {
+        "name": "Available"
+      },
+      "connected": {
+        "name": "Connected"
+      },
+      "starting": {
+        "name": "Starting"
+      }
+    },
+    "select": {
+      "pause": {
+        "name": "Pause",
+        "state": {
+          "automatic": "Automatic",
+          "pause_60": "Pause for 1 hour",
+          "pause_120": "Pause for 2 hours"
+        },
+        "state_attributes": {
+          "paused_until": {
+            "name": "Paused until"
+          }
+        }
+      },
+      "override": {
+        "name": "Override",
+        "state": {
+          "automatic": "Automatic",
+          "keep_on_60": "Keep on for 1 hour",
+          "keep_on_120": "Keep on for 2 hours",
+          "keep_off": "Keep off"
+        }
+      }
+    },
+    "button": {
+      "clear_lockout": {
+        "name": "Clear lockout"
+      },
+      "clear_failed_start": {
+        "name": "Clear failed start"
+      }
+    }
+  },
   "exceptions": {
     "invalid_configuration": {
       "message": "The configuration cannot be read ({error}). Check the sources, tiers and loads of this site."
+    },
+    "refused_locked": {
+      "message": "This load is locked out after repeated overloads. An administrator must clear the lockout first."
+    },
+    "refused_not_allowed": {
+      "message": "Overrides are not allowed for this load."
+    },
+    "refused_floor": {
+      "message": "The battery is at its floor, so this request is refused."
+    },
+    "refused_unknown_load": {
+      "message": "This load is not configured."
     }
   },
   "config_subentries": {
