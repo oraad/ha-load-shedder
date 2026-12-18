@@ -267,7 +267,7 @@ async def test_headroom_sensors_amps_only_cap(hass: HomeAssistant, freezer: Froz
     room_a = 40 * 0.9 - 1000 / (230 * 0.85 * 0.85)
     power, current, cap = await _states(hass, "headroom_power", "headroom_current", "active_cap")
     assert current == pytest.approx(room_a)
-    assert power == pytest.approx(room_a * 230)
+    assert power == pytest.approx(room_a * 230 * 0.85 * 0.85)
     assert cap == pytest.approx(40 * 230)
 
 
@@ -282,7 +282,7 @@ async def test_headroom_sensors_show_the_binding_room(hass: HomeAssistant, freez
     room_a = 10 * 0.9 - 1000 / (230 * 0.85 * 0.85)
     power, current, cap = await _states(hass, "headroom_power", "headroom_current", "active_cap")
     assert current == pytest.approx(room_a)
-    assert power == pytest.approx(room_a * 230)
+    assert power == pytest.approx(room_a * 230 * 0.85 * 0.85)
     assert cap == pytest.approx(10000)
 
 

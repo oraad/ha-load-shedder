@@ -19,6 +19,7 @@ from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 ENTRY_ID = "01LOADSHEDDER"
@@ -351,10 +352,9 @@ async def test_generator_commands_are_skipped_in_monitor_only(
 
 async def test_generator_pulse_button(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     hass.states.async_set("sensor.gen_status", "off")
+    assert await async_setup_component(hass, "button", {})
+    press = async_mock_service(hass, "button", "press")  # before setup, so a press during setup is captured
     coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
-    press = async_mock_service(
-        hass, "button", "press"
-    )  # after setup: this integration's button platform owns the service
     await coordinator.async_generator_request("gen", "start", "admin", None)
     await _advance(hass, freezer, 1.5)
     assert [call.data["entity_id"] for call in press] == ["button.gen"]
@@ -875,10 +875,9 @@ async def test_carried_start_is_dropped_when_the_generator_connected_during_grac
 ) -> None:
     hass.set_state(CoreState.not_running)
     hass.states.async_set("sensor.gen_status", "off")
+    assert await async_setup_component(hass, "button", {})
+    press = async_mock_service(hass, "button", "press")  # before setup, so a press during setup is captured
     coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
-    press = async_mock_service(
-        hass, "button", "press"
-    )  # after setup: this integration's button platform owns the service
     assert await coordinator.async_generator_request("gen", "start", "admin", None) == "accepted"
     await _advance(hass, freezer, 1.5)
     hass.states.async_set("sensor.gen_status", "running")
@@ -910,10 +909,9 @@ async def test_carried_stop_is_dropped_when_the_generator_stopped_during_grace(
     )
     hass.set_state(CoreState.not_running)
     hass.states.async_set("sensor.gen_status", "running")
+    assert await async_setup_component(hass, "button", {})
+    press = async_mock_service(hass, "button", "press")  # before setup, so a press during setup is captured
     coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
-    press = async_mock_service(
-        hass, "button", "press"
-    )  # after setup: this integration's button platform owns the service
     hass.states.async_set("sensor.gen_status", "off")
     await _boot_wait(hass, freezer, 30, "sensor.gen_status")
     await _finish_boot(hass, freezer)

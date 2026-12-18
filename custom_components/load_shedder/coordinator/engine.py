@@ -163,6 +163,12 @@ def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
     room_a: float | None = None
     if headroom.binding == "a":
         room_a = headroom.amps
+        if room_a is not None:
+            # Spare amps are worth fewer watts at a low voltage and the estimated pf; a shortfall is worth more.
+            if room_a >= 0:
+                room_w = room_a * active.low_v * active.pf
+            else:
+                room_w = watts_from_amps(room_a, active.live_v or active.nominal_v)
     elif room_w is not None:
         # Spare watts are worth fewer amps at a high voltage and unity power factor; a shortfall is worth more.
         if room_w >= 0:
