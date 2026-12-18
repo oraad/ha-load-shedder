@@ -1,0 +1,1152 @@
+"""Tests for the source and input group subentry flows."""
+
+from datetime import datetime, timedelta
+from types import MappingProxyType
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import probatio
+import pytest
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.load_shedder.config_flow_handler import live
+from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
+from custom_components.load_shedder.data import parse_entry
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
+
+EXTERNAL_EMPTY: dict[str, Any] = {"flow": {}, "line_live": {}, "status": {}, "hint": {}}
+LIMITS_EMPTY: dict[str, Any] = {"cap": {}, "voltage": {}}
+GRID_POWER = "sensor.grid_power"
+MAINS = "binary_sensor.mains"
+
+
+def _power_state(hass: HomeAssistant, entity_id: str, value: str, unit: str = "W", device_class: str = "power") -> None:
+    hass.states.async_set(entity_id, value, {"unit_of_measurement": unit, "device_class": device_class})
+
+
+async def _begin(hass: HomeAssistant, entry: MockConfigEntry, subentry_type: str = SUBENTRY_SOURCE) -> dict[str, Any]:
+    return await hass.config_entries.subentries.async_init((entry.entry_id, subentry_type), context={"source": "user"})
+
+
+async def _reconfigure(hass: HomeAssistant, entry: MockConfigEntry, subentry_id: str) -> dict[str, Any]:
+    return await hass.config_entries.subentries.async_init(
+        (entry.entry_id, entry.subentries[subentry_id].subentry_type),
+        context={"source": "reconfigure", "subentry_id": subentry_id},
+    )
+
+
+async def _next(hass: HomeAssistant, result: dict[str, Any], user_input: dict[str, Any]) -> dict[str, Any]:
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+
+
+async def _to_step(hass: HomeAssistant, entry: MockConfigEntry, name: str, kind: str, expected: str) -> dict[str, Any]:
+    result = await _begin(hass, entry)
+    assert result["step_id"] == "user"
+    result = await _next(hass, result, {CONF_NAME: name, "kind": kind})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == expected, result
+    return result
+
+
+def _external(**sections: dict[str, Any]) -> dict[str, Any]:
+    return {**EXTERNAL_EMPTY, **sections}
+
+
+def _only_source(entry: MockConfigEntry, kind: str | None = None) -> Any:
+    subentries = [
+        subentry
+        for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)
+        if kind is None or subentry.data["kind"] == kind
+    ]
+    assert len(subentries) == 1
+    return subentries[0]
+
+
+async def _create_grid(hass: HomeAssistant, entry: MockConfigEntry, name: str = "Grid") -> dict[str, Any]:
+    """Create a grid source from a binary presence sensor and return the final result."""
+    result = await _to_step(hass, entry, name, "grid", "external")
+    result = await _next(hass, result, _external(line_live={"entity_id": MAINS}))
+    assert result["step_id"] == "limits"
+    result = await _next(hass, result, LIMITS_EMPTY)
+    assert result["step_id"] == "confirm"
+    return await _next(hass, result, {})
+
+
+# --- grid / generator: external evidence ---------------------------------------------------------------------------
+
+
+async def test_source_grid_binary_presence(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A grid source from a binary presence sensor stores line_live evidence with the default on-state."""
+    hass.states.async_set(MAINS, "on")
+
+    result = await _create_grid(hass, init_integration)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Grid"
+    subentry = _only_source(init_integration, "grid")
+    assert subentry.data["name"] == "Grid"
+    assert subentry.data["evidence"] == [
+        {"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}
+    ]
+    assert "cap" not in subentry.data
+    assert "voltage" not in subentry.data
+    config = parse_entry(init_integration)
+    source = config.sources[subentry.subentry_id]
+    assert source.kind == "grid"
+    assert source.evidence[0].role == "line_live"
+    assert source.evidence[0].on_states == ("on",)
+
+
+async def test_source_created_entry_reloads_loaded(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The entry reloads after a source is added and ends LOADED with the parsed source."""
+    hass.states.async_set(MAINS, "on")
+    await _create_grid(hass, init_integration)
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+
+    assert init_integration.state is ConfigEntryState.LOADED
+    assert len(parse_entry(init_integration).sources) == 1
+
+
+async def test_source_flow_sensor_with_sign_and_defaults(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """A flow sensor stores its sign as an integer and defaults the threshold by unit (50 W)."""
+    _power_state(hass, GRID_POWER, "-820")
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER, "sign": "inverted"}))
+    result = await _next(hass, result, LIMITS_EMPTY)
+    await _next(hass, result, {})
+
+    assert _only_source(init_integration, "grid").data["flow"] == {
+        "entity_id": GRID_POWER,
+        "role": "flow",
+        "threshold": 50,
+        "sign": -1,
+        "max_age_s": 120,
+    }
+
+
+async def test_source_flow_threshold_default_for_amps(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The threshold of a current sensor defaults to 0.2 A; an explicit value is kept."""
+    _power_state(hass, "sensor.amps", "3", "A", "current")
+    result = await _to_step(hass, init_integration, "Gen", "generator", "external")
+    result = await _next(hass, result, _external(flow={"entity_id": "sensor.amps"}))
+    result = await _next(hass, result, LIMITS_EMPTY)
+    assert result["step_id"] == "generator"
+    result = await _next(hass, result, _GENERATOR_EMPTY)
+    result = await _next(hass, result, {})
+
+    flow = _only_source(init_integration, "generator").data["flow"]
+    assert flow["threshold"] == 0.2
+    assert flow["sign"] == 1
+
+
+async def test_source_line_live_numeric_needs_threshold(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A voltage sensor as line-live evidence needs a threshold."""
+    _power_state(hass, "sensor.line_v", "229", "V", "voltage")
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+
+    bad = await _next(hass, result, _external(line_live={"entity_id": "sensor.line_v"}))
+    assert bad["type"] is FlowResultType.FORM
+    assert bad["step_id"] == "external"
+    assert bad["errors"] == {"line_live": "threshold_required"}
+
+    good = await _next(hass, result, _external(line_live={"entity_id": "sensor.line_v", "threshold": 180}))
+    assert good["step_id"] == "limits"
+
+
+async def test_source_evidence_required(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A grid or generator needs flow, line-live or status evidence; a hint alone is refused."""
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+
+    bad = await _next(hass, result, _external(hint={"entity_id": "sensor.hint"}))
+
+    assert bad["errors"] == {"base": "evidence_required"}
+
+
+async def test_source_status_and_hint_state_maps(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Status and hint evidence keep their state maps; only the four engine values are allowed."""
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+
+    bad = await _next(
+        hass, result, _external(status={"entity_id": "sensor.st", "state_map": {"on": "connected", "x": "bogus"}})
+    )
+    assert bad["errors"] == {"status": "invalid_state_map"}
+    bad = await _next(hass, result, _external(status={"entity_id": "sensor.st", "state_map": ["not", "a", "dict"]}))
+    assert bad["errors"] == {"status": "invalid_state_map"}
+    bad = await _next(
+        hass,
+        result,
+        _external(status={"entity_id": "sensor.st"}, hint={"entity_id": "sensor.h", "state_map": {"a": "nope"}}),
+    )
+    assert bad["errors"] == {"hint": "invalid_state_map"}
+
+    good = await _next(
+        hass,
+        result,
+        _external(
+            status={"entity_id": "sensor.st", "state_map": {"grid": "connected", "gen": "off"}},
+            hint={"entity_id": "sensor.h", "state_map": {"grid": "connected"}},
+        ),
+    )
+    assert good["step_id"] == "limits"
+    good = await _next(hass, good, LIMITS_EMPTY)
+    await _next(hass, good, {})
+    evidence = _only_source(init_integration).data["evidence"]
+    assert evidence == [
+        {
+            "entity_id": "sensor.st",
+            "role": "status",
+            "state_map": {"grid": "connected", "gen": "off"},
+            "max_age_s": 120,
+        },
+        {"entity_id": "sensor.h", "role": "hint", "state_map": {"grid": "connected"}},
+    ]
+
+
+# --- limits ---------------------------------------------------------------------------------------------------------
+
+
+async def _to_limits(hass: HomeAssistant, entry: MockConfigEntry, kind: str = "grid") -> dict[str, Any]:
+    hass.states.async_set(MAINS, "on")
+    result = await _to_step(hass, entry, "Src", kind, "external")
+    result = await _next(hass, result, _external(line_live={"entity_id": MAINS}))
+    assert result["step_id"] == "limits"
+    return result
+
+
+async def test_source_cap_needs_a_limit(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Turning the cap on without a current or power limit is refused."""
+    result = await _to_limits(hass, init_integration)
+
+    bad = await _next(hass, result, {"cap": {"enabled": True}, "voltage": {}})
+
+    assert bad["errors"] == {"cap": "cap_required"}
+
+
+@pytest.mark.parametrize(
+    "cap",
+    [
+        {"profile": "tolerant"},
+        {"profile": "tolerant", "tolerant_over_pct": 10},
+        {"profile": "tolerant", "tolerant_duration_s": 30},
+    ],
+)
+async def test_source_tolerant_cap_needs_both_allowances(
+    hass: HomeAssistant, init_integration: MockConfigEntry, cap: dict[str, Any]
+) -> None:
+    """A tolerant cap needs both the over-limit percentage and the duration, with no pre-filled defaults."""
+    result = await _to_limits(hass, init_integration)
+    cap_key = next(key for key in result["data_schema"].schema if key == "cap")
+    cap_fields = {str(key): key for key in result["data_schema"].schema[cap_key].schema.schema}
+    for field in ("tolerant_over_pct", "tolerant_duration_s"):
+        assert cap_fields[field].default is probatio.UNDEFINED
+
+    bad = await _next(hass, result, {"cap": {"enabled": True, "max_current_a": 32, **cap}, "voltage": {}})
+
+    assert bad["errors"] == {"cap": "tolerant_incomplete"}
+
+
+async def test_source_generator_amps_and_watts_caps(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A generator can have both an amp and a watt cap; limits, voltage and generator settings are stored."""
+    _power_state(hass, "sensor.gen_amps", "5", "A", "current")
+    result = await _to_step(hass, init_integration, "Genset", "generator", "external")
+    result = await _next(
+        hass, result, _external(flow={"entity_id": "sensor.gen_amps", "threshold": 1, "max_age_s": 60})
+    )
+    assert result["step_id"] == "limits"
+    result = await _next(
+        hass,
+        result,
+        {
+            "cap": {
+                "enabled": True,
+                "max_current_a": 16,
+                "max_power_w": 3500,
+                "target_pct": 85,
+                "profile": "tolerant",
+                "tolerant_over_pct": 10,
+                "tolerant_duration_s": 20,
+                "inverter_enforced": True,
+                "inverter_limit_entity": "number.gen_limit",
+            },
+            "voltage": {
+                "current_entity": "sensor.gen_amps",
+                "voltage_entity": "sensor.gen_volts",
+                "nominal_v": 220,
+                "min_v": 190,
+                "pf_estimate": 0.8,
+            },
+        },
+    )
+    assert result["step_id"] == "generator"
+    result = await _next(
+        hass,
+        result,
+        {
+            **_GENERATOR_EMPTY,
+            "output": {"output_entity": "switch.gen_start", "output_mode": "hold"},
+            "starting": {
+                "entity_id": "sensor.gen_state",
+                "state_map": {"cranking": "starting"},
+                "warmup_s": {"seconds": 45},
+            },
+            "start_conditions": {"start_soc_below": 30, "start_load_above_w": 2000},
+            "stop_conditions": {"stop_soc_above": 90},
+            "quiet_hours": {"quiet_start": "22:00:00", "quiet_end": "07:00:00", "quiet_start_soc_below": 10},
+            "timings": {"max_run_s": {"hours": 2}, "rest_s": {"minutes": 10}},
+            "household_may_start": True,
+        },
+    )
+    assert result["step_id"] == "confirm"
+    result = await _next(hass, result, {})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    data = _only_source(init_integration, "generator").data
+    assert data["cap"] == {
+        "max_current_a": 16,
+        "max_power_w": 3500,
+        "target_pct": 85,
+        "profile": "tolerant",
+        "tolerant_over_pct": 10,
+        "tolerant_duration_s": 20,
+        "inverter_enforced": True,
+        "inverter_limit_entity": "number.gen_limit",
+    }
+    assert data["voltage"] == {
+        "current_entity": "sensor.gen_amps",
+        "voltage_entity": "sensor.gen_volts",
+        "nominal_v": 220,
+        "min_v": 190,
+        "pf_estimate": 0.8,
+    }
+    generator = parse_entry(init_integration).sources[_only_source(init_integration).subentry_id].generator
+    assert generator is not None
+    assert generator.output_entity == "switch.gen_start"
+    assert generator.output_mode == "hold"
+    assert generator.starting is not None
+    assert generator.starting.state_map == {"cranking": "starting"}
+    assert generator.starting.role == "status"
+    assert generator.warmup_s == 45
+    assert generator.start_soc_below == 30
+    assert generator.start_load_above_w == 2000
+    assert generator.stop_soc_above == 90
+    assert generator.quiet_start is not None
+    assert generator.quiet_start.hour == 22
+    assert generator.quiet_start_soc_below == 10
+    assert generator.max_run_s == 7200
+    assert generator.rest_s == 600
+    assert generator.min_run_s == 1800
+    assert generator.cooldown_s == 180
+    assert generator.fail_start_s == 90
+    assert generator.fail_stop_s == 300
+    assert generator.household_may_start is True
+    cap = parse_entry(init_integration).sources[_only_source(init_integration).subentry_id].cap
+    assert cap is not None
+    assert cap.max_current_a == 16
+    assert cap.max_power_w == 3500
+
+
+async def test_source_voltage_defaults_follow_site_nominal(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """The voltage form defaults to the site's nominal voltage, 85 % of it for the minimum, and PF 0.85."""
+    hass.config_entries.async_update_entry(init_integration, options={"nominal_v": 120})
+    result = await _to_limits(hass, init_integration)
+
+    voltage_key = next(key for key in result["data_schema"].schema if key == "voltage")
+    fields = {str(key): key for key in result["data_schema"].schema[voltage_key].schema.schema}
+    assert fields["nominal_v"].default() == 120
+    assert fields["min_v"].default() == 102
+    assert fields["pf_estimate"].default() == 0.85
+
+
+async def test_source_slow_sensor_warning(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A slow flow sensor under a strict cap shows the warning once; the second submit goes on."""
+    _power_state(hass, GRID_POWER, "820")
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}))
+    now = dt_util.utcnow()
+    times = [now + timedelta(seconds=10 * index) for index in range(5)]
+    cap = {"cap": {"enabled": True, "max_current_a": 32}, "voltage": {}}
+
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+        warned = await _next(hass, result, cap)
+        assert warned["type"] is FlowResultType.FORM
+        assert warned["step_id"] == "limits"
+        assert warned["errors"] == {"base": "slow_sensor"}
+        assert warned["description_placeholders"]["interval_s"] == "10"
+        assert warned["description_placeholders"]["warn_s"] == "5"
+        accepted = await _next(hass, warned, cap)
+
+    assert accepted["step_id"] == "confirm"
+
+
+async def test_source_slow_sensor_no_warning_cases(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """No warning for a tolerant cap, a fast sensor, an unknown interval or a source without a cap."""
+    _power_state(hass, GRID_POWER, "820")
+    now = dt_util.utcnow()
+    slow = [now + timedelta(seconds=10 * index) for index in range(5)]
+    fast = [now + timedelta(seconds=index) for index in range(5)]
+    strict = {"cap": {"enabled": True, "max_current_a": 32}, "voltage": {}}
+    tolerant = {
+        "cap": {
+            "enabled": True,
+            "max_current_a": 32,
+            "profile": "tolerant",
+            "tolerant_over_pct": 10,
+            "tolerant_duration_s": 30,
+        },
+        "voltage": {},
+    }
+    cases = [(slow, tolerant), (fast, strict), ([], strict), (slow, LIMITS_EMPTY)]
+    for times, limits in cases:
+        result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+        result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}))
+        with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+            result = await _next(hass, result, limits)
+        assert result["step_id"] == "confirm", (times, limits)
+        hass.config_entries.subentries.async_abort(result["flow_id"])
+
+
+async def test_source_live_value_placeholder(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The next step shows the interpreted live reading (sign applied) and the measured update interval."""
+    _power_state(hass, GRID_POWER, "-820")
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+    now = dt_util.utcnow()
+    times = [now + timedelta(seconds=2 * index) for index in range(4)]
+
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+        result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER, "sign": "inverted"}))
+
+    assert result["step_id"] == "limits"
+    placeholders = result["description_placeholders"]
+    assert placeholders["flow_now"] == "820 W"
+    assert placeholders["flow_interval"] == "2"
+    assert placeholders["line_now"] == "-"
+
+
+async def test_source_live_value_unreadable_sensor(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A sensor that reads unknown, or has an unsupported unit, shows a dash instead of a number."""
+    _power_state(hass, GRID_POWER, "unknown")
+    hass.states.async_set("sensor.amps_odd", "5", {"unit_of_measurement": "A"})
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}))
+
+    assert result["description_placeholders"]["flow_now"] == "-"
+    assert result["description_placeholders"]["flow_interval"] == "-"
+
+
+# --- generator step -------------------------------------------------------------------------------------------------
+
+_GENERATOR_EMPTY: dict[str, Any] = {
+    "output": {},
+    "starting": {},
+    "start_conditions": {},
+    "stop_conditions": {},
+    "quiet_hours": {},
+    "timings": {},
+}
+
+
+async def _to_generator(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
+    result = await _to_limits(hass, entry, "generator")
+    result = await _next(hass, result, LIMITS_EMPTY)
+    assert result["step_id"] == "generator"
+    return result
+
+
+async def test_generator_hold_needs_switch(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Hold mode needs a switch or input boolean output; a script or button must pulse."""
+    result = await _to_generator(hass, init_integration)
+
+    for entity in ("script.start_gen", "button.start_gen", "input_button.start_gen"):
+        bad = await _next(
+            hass, result, {**_GENERATOR_EMPTY, "output": {"output_entity": entity, "output_mode": "hold"}}
+        )
+        assert bad["errors"] == {"output": "hold_needs_switch"}, entity
+    good = await _next(
+        hass, result, {**_GENERATOR_EMPTY, "output": {"output_entity": "script.start_gen", "output_mode": "pulse"}}
+    )
+    assert good["step_id"] == "confirm"
+
+
+async def test_generator_stop_when_source_available_lists_other_sources(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """The stop-when-available choice lists the site's other grid and generator sources by name."""
+    hass.states.async_set(MAINS, "on")
+    await _create_grid(hass, init_integration, "Mains")
+    grid = _only_source(init_integration, "grid")
+    result = await _to_generator(hass, init_integration)
+
+    stop_key = next(key for key in result["data_schema"].schema if key == "stop_conditions")
+    fields = {str(key): value for key, value in result["data_schema"].schema[stop_key].schema.schema.items()}
+    options = fields["stop_when_source_available"].config["options"]
+    assert options == [{"value": grid.subentry_id, "label": "Mains"}]
+    result = await _next(
+        hass, result, {**_GENERATOR_EMPTY, "stop_conditions": {"stop_when_source_available": grid.subentry_id}}
+    )
+    result = await _next(hass, result, {})
+    generator = next(s for s in init_integration.get_subentries_of_type(SUBENTRY_SOURCE) if s.title == "Src")
+    assert generator.data["generator"]["stop_when_source_available"] == grid.subentry_id
+
+
+# --- battery and solar ----------------------------------------------------------------------------------------------
+
+
+async def test_source_battery(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A battery source stores its measurements, with the live readings on the confirm step."""
+    hass.states.async_set("sensor.soc", "64", {"unit_of_measurement": "%", "device_class": "battery"})
+    _power_state(hass, "sensor.batt_power", "-300")
+    result = await _to_step(hass, init_integration, "Battery", "battery", "battery")
+
+    result = await _next(
+        hass,
+        result,
+        {
+            "soc_entity": "sensor.soc",
+            "power_entity": "sensor.batt_power",
+            "power_sign": "inverted",
+            "capacity_kwh": 10,
+            "inverter_limit_w": 5000,
+            "inverter_output_entity": "sensor.inv_out",
+        },
+    )
+
+    assert result["step_id"] == "confirm"
+    assert result["description_placeholders"]["soc_now"] == "64 %"
+    assert result["description_placeholders"]["battery_power_now"] == "300 W"
+    result = await _next(hass, result, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    battery = parse_entry(init_integration).sources[_only_source(init_integration).subentry_id].battery
+    assert battery is not None
+    assert battery.soc_entity == "sensor.soc"
+    assert battery.voltage_entity is None
+    assert battery.power_sign == -1
+    assert battery.capacity_kwh == 10
+    assert battery.inverter_limit_w == 5000
+    assert battery.inverter_output_entity == "sensor.inv_out"
+
+
+@pytest.mark.parametrize(
+    "levels",
+    [{}, {"soc_entity": "sensor.soc", "voltage_entity": "sensor.volts"}],
+)
+async def test_source_battery_needs_exactly_one_level_sensor(
+    hass: HomeAssistant, init_integration: MockConfigEntry, levels: dict[str, str]
+) -> None:
+    """A battery needs a state-of-charge sensor or a voltage sensor, not both and not neither."""
+    result = await _to_step(hass, init_integration, "Battery", "battery", "battery")
+
+    bad = await _next(hass, result, {"power_sign": "normal", **levels})
+
+    assert bad["errors"] == {"base": "battery_level_required"}
+
+
+async def test_source_battery_by_voltage_with_capacity_entity(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """A battery can be read by voltage and take its capacity from a sensor."""
+    result = await _to_step(hass, init_integration, "Battery", "battery", "battery")
+
+    result = await _next(
+        hass, result, {"voltage_entity": "sensor.volts", "capacity_entity": "sensor.cap", "power_sign": "normal"}
+    )
+    await _next(hass, result, {})
+
+    data = _only_source(init_integration).data["battery"]
+    assert data["voltage_entity"] == "sensor.volts"
+    assert data["capacity_entity"] == "sensor.cap"
+    assert data["power_sign"] == 1
+    assert "soc_entity" not in data
+
+
+async def test_source_battery_exists_aborts(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Only one battery per site: choosing the battery kind a second time aborts."""
+    result = await _to_step(hass, init_integration, "Battery", "battery", "battery")
+    result = await _next(hass, result, {"soc_entity": "sensor.soc", "power_sign": "normal"})
+    await _next(hass, result, {})
+
+    second = await _begin(hass, init_integration)
+    second = await _next(hass, second, {CONF_NAME: "Battery 2", "kind": "battery"})
+
+    assert second["type"] is FlowResultType.ABORT
+    assert second["reason"] == "battery_exists"
+
+
+async def test_source_solar(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A solar source stores its power sensors and shows their summed live reading."""
+    _power_state(hass, "sensor.pv1", "1.2", "kW")
+    _power_state(hass, "sensor.pv2", "300")
+    result = await _to_step(hass, init_integration, "Solar", "solar", "solar")
+
+    result = await _next(hass, result, {"solar_entities": ["sensor.pv1", "sensor.pv2"]})
+
+    assert result["step_id"] == "confirm"
+    assert result["description_placeholders"]["solar_now"] == "1500 W"
+    result = await _next(hass, result, {})
+    assert _only_source(init_integration).data["solar_entities"] == ["sensor.pv1", "sensor.pv2"]
+
+
+async def test_source_name_required(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A blank name stays on the first form."""
+    result = await _begin(hass, init_integration)
+
+    bad = await _next(hass, result, {CONF_NAME: "  ", "kind": "grid"})
+
+    assert bad["step_id"] == "user"
+    assert bad["errors"] == {CONF_NAME: "name_required"}
+
+
+# --- reconfigure ----------------------------------------------------------------------------------------------------
+
+
+def _grid_subentry(subentry_id: str = "grid1") -> ConfigSubentryData:
+    return ConfigSubentryData(
+        subentry_id=subentry_id,
+        subentry_type=SUBENTRY_SOURCE,
+        title="Grid",
+        unique_id=None,
+        data={
+            "kind": "grid",
+            "name": "Grid",
+            "flow": {"entity_id": GRID_POWER, "role": "flow", "threshold": 75, "sign": -1, "max_age_s": 90},
+            "evidence": [{"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
+            "cap": {"max_current_a": 32, "target_pct": 80, "profile": "strict"},
+            "group_id": "group9",
+        },
+    )
+
+
+async def test_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
+    """Reconfigure shows the stored values, cannot change the kind, keeps the group link, and saves in place."""
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[_grid_subentry()])
+    entry.add_to_hass(hass)
+    _power_state(hass, GRID_POWER, "500")
+    hass.states.async_set(MAINS, "on")
+
+    result = await _reconfigure(hass, entry, "grid1")
+    assert result["step_id"] == "reconfigure"
+    assert "kind" not in result["data_schema"].schema
+    result = await _next(hass, result, {CONF_NAME: "Main grid"})
+    assert result["step_id"] == "external"
+    flow_key = next(key for key in result["data_schema"].schema if key == "flow")
+    flow_fields = {str(key): key for key in result["data_schema"].schema[flow_key].schema.schema}
+    assert flow_fields["entity_id"].description == {"suggested_value": GRID_POWER}
+    assert flow_fields["threshold"].description == {"suggested_value": 75}
+    assert flow_fields["sign"].default() == "inverted"
+
+    result = await _next(
+        hass,
+        result,
+        _external(flow={"entity_id": GRID_POWER, "threshold": 60, "sign": "inverted"}, line_live={"entity_id": MAINS}),
+    )
+    assert result["step_id"] == "limits"
+    cap_key = next(key for key in result["data_schema"].schema if key == "cap")
+    cap_fields = {str(key): key for key in result["data_schema"].schema[cap_key].schema.schema}
+    assert cap_fields["enabled"].default() is True
+    assert cap_fields["max_current_a"].description == {"suggested_value": 32}
+    result = await _next(hass, result, {"cap": {"enabled": True, "max_current_a": 40}, "voltage": {}})
+    assert result["step_id"] == "confirm"
+    result = await _next(hass, result, {})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    subentry = entry.subentries["grid1"]
+    assert subentry.title == "Main grid"
+    assert subentry.data["name"] == "Main grid"
+    assert subentry.data["kind"] == "grid"
+    assert subentry.data["group_id"] == "group9"
+    assert subentry.data["flow"]["threshold"] == 60
+    assert subentry.data["cap"]["max_current_a"] == 40
+
+
+async def test_reconfigure_battery_does_not_abort_on_itself(hass: HomeAssistant) -> None:
+    """Reconfiguring the only battery is not blocked by the one-battery rule."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data={CONF_NAME: "Home"},
+        subentries_data=[
+            ConfigSubentryData(
+                subentry_id="bat1",
+                subentry_type=SUBENTRY_SOURCE,
+                title="Battery",
+                unique_id=None,
+                data={"kind": "battery", "name": "Battery", "battery": {"soc_entity": "sensor.soc", "power_sign": 1}},
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    result = await _reconfigure(hass, entry, "bat1")
+    result = await _next(hass, result, {CONF_NAME: "Battery"})
+
+    assert result["step_id"] == "battery"
+    soc = next(key for key in result["data_schema"].schema if key == "soc_entity")
+    assert soc.description == {"suggested_value": "sensor.soc"}
+    result = await _next(hass, result, {"soc_entity": "sensor.soc2", "power_sign": "normal"})
+    result = await _next(hass, result, {})
+    assert entry.subentries["bat1"].data["battery"]["soc_entity"] == "sensor.soc2"
+
+
+async def test_reconfigure_generator_prefills_sections(hass: HomeAssistant) -> None:
+    """Reconfiguring a generator pre-fills its generator step from the stored data (durations as dicts)."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data={CONF_NAME: "Home"},
+        subentries_data=[
+            ConfigSubentryData(
+                subentry_id="gen1",
+                subentry_type=SUBENTRY_SOURCE,
+                title="Gen",
+                unique_id=None,
+                data={
+                    "kind": "generator",
+                    "name": "Gen",
+                    "evidence": [{"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
+                    "generator": {
+                        "output_entity": "switch.gen",
+                        "output_mode": "hold",
+                        "warmup_s": 90,
+                        "max_run_s": 7200,
+                        "quiet_start": "22:00:00",
+                    },
+                },
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    result = await _reconfigure(hass, entry, "gen1")
+    result = await _next(hass, result, {CONF_NAME: "Gen"})
+    result = await _next(hass, result, _external(line_live={"entity_id": MAINS}))
+    result = await _next(hass, result, LIMITS_EMPTY)
+
+    assert result["step_id"] == "generator"
+    schema = result["data_schema"].schema
+    starting = {str(key): key for key in schema[next(k for k in schema if k == "starting")].schema.schema}
+    assert starting["warmup_s"].default() == {"hours": 0, "minutes": 1, "seconds": 30}
+    timings = {str(key): key for key in schema[next(k for k in schema if k == "timings")].schema.schema}
+    assert timings["max_run_s"].description == {"suggested_value": {"hours": 2, "minutes": 0, "seconds": 0}}
+    quiet = {str(key): key for key in schema[next(k for k in schema if k == "quiet_hours")].schema.schema}
+    assert quiet["quiet_start"].description == {"suggested_value": "22:00:00"}
+    output = {str(key): key for key in schema[next(k for k in schema if k == "output")].schema.schema}
+    assert output["output_entity"].description == {"suggested_value": "switch.gen"}
+
+
+# --- input groups ---------------------------------------------------------------------------------------------------
+
+
+def _source_entry(*sources: tuple[str, str, str], extra: dict[str, Any] | None = None) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data={CONF_NAME: "Home"},
+        subentries_data=[
+            ConfigSubentryData(
+                subentry_id=sid,
+                subentry_type=SUBENTRY_SOURCE,
+                title=name,
+                unique_id=None,
+                data={"kind": kind, "name": name, **(extra or {})},
+            )
+            for sid, kind, name in sources
+        ],
+    )
+
+
+GROUP_PRESENT = {"entity_id": "binary_sensor.input_live"}
+
+
+async def test_input_group_requires_two_members(hass: HomeAssistant) -> None:
+    """A group needs at least two member sources."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    assert result["step_id"] == "user"
+
+    bad = await _next(
+        hass, result, {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"}
+    )
+
+    assert bad["type"] is FlowResultType.FORM
+    assert bad["errors"] == {"members": "members_required"}
+
+
+async def test_input_group_members_list_only_external_sources(hass: HomeAssistant) -> None:
+    """The member choice offers grid and generator sources, not batteries or solar."""
+    entry = _source_entry(
+        ("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("bat1", "battery", "Bat"), ("pv", "solar", "PV")
+    )
+    entry.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+
+    members = next(key for key in result["data_schema"].schema if key == "members")
+    options = result["data_schema"].schema[members].config["options"]
+    assert options == [{"value": "grid1", "label": "Mains"}, {"value": "gen1", "label": "Genset"}]
+
+
+async def test_input_group_created_links_members(hass: HomeAssistant) -> None:
+    """Saving a group stores it, sets group_id on both members, and the entry reloads once and parses."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    hass.states.async_set("binary_sensor.input_live", "on")
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+
+    result = await _next(
+        hass,
+        result,
+        {
+            CONF_NAME: "Input",
+            "members": ["grid1", "gen1"],
+            "input_present": GROUP_PRESENT,
+            "mode": "ats",
+            "preferred": "grid1",
+            "position": {"entity_id": "sensor.ats_pos", "state_map": {"Utility": "grid1", "Generator": "gen1"}},
+        },
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "group_created"
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.title == "Input"
+    assert group.data["members"] == ["grid1", "gen1"]
+    assert group.data["mode"] == "ats"
+    assert group.data["preferred"] == "grid1"
+    assert group.data["input_present"] == {
+        "entity_id": "binary_sensor.input_live",
+        "role": "line_live",
+        "on_states": ["on"],
+        "max_age_s": 120,
+    }
+    assert group.data["position"] == {
+        "entity_id": "sensor.ats_pos",
+        "role": "position",
+        "state_map": {"Utility": "grid1", "Generator": "gen1"},
+        "max_age_s": 120,
+    }
+    assert entry.subentries["grid1"].data["group_id"] == group.subentry_id
+    assert entry.subentries["gen1"].data["group_id"] == group.subentry_id
+    config = parse_entry(entry)
+    assert config.groups[group.subentry_id].members == ("grid1", "gen1")
+    assert config.groups[group.subentry_id].position is not None
+    assert config.sources["grid1"].group_id == group.subentry_id
+
+
+async def test_input_group_reload_loaded(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Adding a group to a loaded entry reloads it to LOADED."""
+    for sid, kind in (("grid1", "grid"), ("gen1", "generator")):
+        hass.config_entries.async_add_subentry(
+            init_integration,
+            _make_subentry(sid, kind),
+        )
+    result = await _begin(hass, init_integration, SUBENTRY_INPUT_GROUP)
+    await _next(
+        hass,
+        result,
+        {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+
+    assert init_integration.state is ConfigEntryState.LOADED
+    (group,) = parse_entry(init_integration).groups.values()
+    assert group.mode == "manual"
+
+
+def _make_subentry(subentry_id: str, kind: str) -> Any:
+    from homeassistant.config_entries import ConfigSubentry  # noqa: PLC0415
+
+    return ConfigSubentry(
+        subentry_id=subentry_id,
+        subentry_type=SUBENTRY_SOURCE,
+        title=kind,
+        unique_id=None,
+        data=MappingProxyType(
+            {
+                "kind": kind,
+                "name": kind,
+                "evidence": [{"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
+            }
+        ),
+    )
+
+
+async def test_input_group_member_in_other_group(hass: HomeAssistant) -> None:
+    """A source may be in only one group."""
+    entry = _source_entry(
+        ("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Genset 2")
+    )
+    entry.add_to_hass(hass)
+    first = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    await _next(
+        hass,
+        first,
+        {CONF_NAME: "A", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+
+    second = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    bad = await _next(
+        hass,
+        second,
+        {CONF_NAME: "B", "members": ["gen1", "gen2"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+
+    assert bad["errors"] == {"members": "member_in_other_group"}
+
+
+async def test_input_group_preferred_required_for_ats(hass: HomeAssistant) -> None:
+    """ATS mode needs a preferred member that is one of the members."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Spare"))
+    entry.add_to_hass(hass)
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "ats"}
+
+    missing = await _next(hass, result, base)
+    stranger = await _next(hass, result, {**base, "preferred": "gen2"})
+
+    assert missing["errors"] == {"preferred": "preferred_required"}
+    assert stranger["errors"] == {"preferred": "preferred_required"}
+
+
+async def test_input_group_position_map_must_name_members(hass: HomeAssistant) -> None:
+    """A position state must map to a member of the group."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"}
+
+    bad = await _next(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": {"a": "nobody"}}})
+    bad_type = await _next(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": "text"}})
+
+    assert bad["errors"] == {"position": "invalid_position_map"}
+    assert bad_type["errors"] == {"position": "invalid_position_map"}
+
+
+async def test_input_group_numeric_presence_needs_threshold(hass: HomeAssistant) -> None:
+    """A voltage sensor as the group's input evidence needs a threshold; with one it is stored."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    _power_state(hass, "sensor.input_v", "230", "V", "voltage")
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "mode": "manual"}
+
+    bad = await _next(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v"}})
+    assert bad["errors"] == {"input_present": "threshold_required"}
+    await _next(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v", "threshold": 150}})
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.data["input_present"]["threshold"] == 150
+    assert "on_states" not in group.data["input_present"]
+
+
+async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> None:
+    """Reconfiguring a group pre-fills it, links new members and unlinks removed ones."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data={CONF_NAME: "Home"},
+        subentries_data=[
+            ConfigSubentryData(
+                subentry_id="grid1",
+                subentry_type=SUBENTRY_SOURCE,
+                title="Mains",
+                unique_id=None,
+                data={"kind": "grid", "name": "Mains", "group_id": "grp"},
+            ),
+            ConfigSubentryData(
+                subentry_id="gen1",
+                subentry_type=SUBENTRY_SOURCE,
+                title="Gen",
+                unique_id=None,
+                data={"kind": "generator", "name": "Gen", "group_id": "grp"},
+            ),
+            ConfigSubentryData(
+                subentry_id="gen2",
+                subentry_type=SUBENTRY_SOURCE,
+                title="Gen2",
+                unique_id=None,
+                data={"kind": "generator", "name": "Gen2"},
+            ),
+            ConfigSubentryData(
+                subentry_id="grp",
+                subentry_type=SUBENTRY_INPUT_GROUP,
+                title="Input",
+                unique_id=None,
+                data={
+                    "name": "Input",
+                    "members": ["grid1", "gen1"],
+                    "mode": "manual",
+                    "input_present": {
+                        "entity_id": "binary_sensor.input_live",
+                        "role": "line_live",
+                        "on_states": ["on"],
+                        "max_age_s": 120,
+                    },
+                },
+            ),
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    result = await _reconfigure(hass, entry, "grp")
+    assert result["step_id"] == "reconfigure"
+    members = next(key for key in result["data_schema"].schema if key == "members")
+    assert members.description == {"suggested_value": ["grid1", "gen1"]}
+    result = await _next(
+        hass,
+        result,
+        {CONF_NAME: "Input", "members": ["grid1", "gen2"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["grp"].data["members"] == ["grid1", "gen2"]
+    assert entry.subentries["grid1"].data["group_id"] == "grp"
+    assert entry.subentries["gen2"].data["group_id"] == "grp"
+    assert "group_id" not in entry.subentries["gen1"].data
+
+
+async def test_input_group_name_required(hass: HomeAssistant) -> None:
+    """A blank group name is refused."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+
+    bad = await _next(
+        hass,
+        result,
+        {CONF_NAME: " ", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+
+    assert bad["errors"] == {CONF_NAME: "name_required"}
+
+
+# --- supported types -----------------------------------------------------------------------------------------------
+
+
+async def test_supported_subentry_types(config_entry: MockConfigEntry) -> None:
+    """The source and input group flows are registered; tier and load come with Task 14b."""
+    from custom_components.load_shedder.config_flow_handler import LoadShedderConfigFlowHandler  # noqa: PLC0415
+
+    types = LoadShedderConfigFlowHandler.async_get_supported_subentry_types(config_entry)
+
+    assert set(types) == {"source", "input_group"}
+
+
+# --- live helpers ---------------------------------------------------------------------------------------------------
+
+
+async def test_update_interval_unknown_without_recorder(hass: HomeAssistant) -> None:
+    """Without the recorder the measured update interval is unknown."""
+    assert await live.async_recent_update_times(hass, GRID_POWER) == []
+    assert await live.async_update_interval_s(hass, GRID_POWER) is None
+
+
+async def test_update_times_come_from_recorder_history(hass: HomeAssistant) -> None:
+    """With the recorder loaded, the update times are the last_updated of the last state changes."""
+    base = datetime(2026, 1, 1, tzinfo=dt_util.UTC)
+    states = [MagicMock(last_updated=base + timedelta(seconds=3 * index)) for index in range(4)]
+    instance = MagicMock()
+    instance.async_add_executor_job = AsyncMock(return_value={GRID_POWER: states})
+    hass.config.components.add("recorder")
+
+    with patch.object(live, "get_instance", return_value=instance):
+        assert await live.async_update_interval_s(hass, GRID_POWER) == 3
+        instance.async_add_executor_job.return_value = {}
+        assert await live.async_recent_update_times(hass, GRID_POWER) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "attributes", "sign", "expected"),
+    [
+        ("820", {"unit_of_measurement": "W"}, 1, "820 W"),
+        ("-820", {"unit_of_measurement": "W"}, -1, "820 W"),
+        ("1.5", {"unit_of_measurement": "kW"}, 1, "1500 W"),
+        ("1500", {"unit_of_measurement": "mA"}, 1, "1.5 A"),
+        ("229.4", {"unit_of_measurement": "V"}, 1, "229.4 V"),
+        ("64", {"unit_of_measurement": "%"}, 1, "64 %"),
+        ("on", {}, 1, "on"),
+        ("nan", {"unit_of_measurement": "W"}, 1, "-"),
+        ("unavailable", {}, 1, "-"),
+        ("5", {"unit_of_measurement": "bananas"}, 1, "-"),
+    ],
+)
+async def test_live_text(hass: HomeAssistant, state: str, attributes: dict[str, Any], sign: int, expected: str) -> None:
+    """Live text interprets the sensor with the Task 3 readers; bad input is a dash, never 0."""
+    hass.states.async_set("sensor.x", state, attributes)
+
+    assert live.live_text(hass, "sensor.x", sign) == expected
+
+
+async def test_live_text_missing_entity(hass: HomeAssistant) -> None:
+    """An entity that does not exist reads as a dash."""
+    assert live.live_text(hass, "sensor.nope") == "-"
+    assert live.live_text(hass, None) == "-"
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "state", "attributes", "expected"),
+    [
+        ("sensor.nope", None, {}, True),
+        ("sensor.unit", "5", {"unit_of_measurement": "V"}, True),
+        ("sensor.cls", "5", {"state_class": "measurement"}, True),
+        ("sensor.bare_number", "5", {}, True),
+        ("sensor.text", "online", {}, False),
+        ("binary_sensor.mains", "on", {}, False),
+    ],
+)
+async def test_is_numeric_entity(
+    hass: HomeAssistant, entity_id: str, state: str | None, attributes: dict[str, Any], expected: bool
+) -> None:
+    """A sensor with a unit, a state class or a numeric state is compared with a threshold; text and binary ones are not."""
+    if state is not None:
+        hass.states.async_set(entity_id, state, attributes)
+
+    assert live.is_numeric_entity(hass, entity_id) is expected
+
+
+async def test_input_group_without_input_entity_is_refused() -> None:
+    """The validator refuses a group whose input section has no entity (the form requires one)."""
+    from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, validate_group  # noqa: PLC0415
+
+    with pytest.raises(SourceInvalid) as err:
+        validate_group({"members": ["a", "b"], "input_present": {}}, is_numeric=lambda _: False, taken=())
+
+    assert (err.value.key, err.value.field) == ("evidence_required", "input_present")
+
+
+async def test_reconfigure_prefills_voltage(hass: HomeAssistant) -> None:
+    """Reconfigure suggests the stored voltage entities."""
+    data = dict(_grid_subentry()["data"])
+    data["voltage"] = {"current_entity": "sensor.amps", "nominal_v": 230, "min_v": 195.5, "pf_estimate": 0.85}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data={CONF_NAME: "Home"},
+        subentries_data=[
+            ConfigSubentryData(subentry_id="g", subentry_type=SUBENTRY_SOURCE, title="Grid", unique_id=None, data=data)
+        ],
+    )
+    entry.add_to_hass(hass)
+    _power_state(hass, GRID_POWER, "500")
+
+    result = await _reconfigure(hass, entry, "g")
+    result = await _next(hass, result, {CONF_NAME: "Grid"})
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}))
+
+    voltage_key = next(key for key in result["data_schema"].schema if key == "voltage")
+    fields = {str(key): key for key in result["data_schema"].schema[voltage_key].schema.schema}
+    assert fields["current_entity"].description == {"suggested_value": "sensor.amps"}

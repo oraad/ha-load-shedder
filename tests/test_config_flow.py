@@ -371,13 +371,6 @@ async def test_options_flow_rejects_bad_duration(hass: HomeAssistant) -> None:
     assert result["errors"] == {"override_durations_min": "invalid_duration"}
 
 
-async def test_no_subentry_types_yet(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
-    """Task 14 adds the subentry flows; until then none are supported."""
-    from custom_components.load_shedder.config_flow_handler import LoadShedderConfigFlowHandler  # noqa: PLC0415
-
-    assert LoadShedderConfigFlowHandler.async_get_supported_subentry_types(config_entry) == {}
-
-
 async def test_unparseable_entry_raises_config_entry_error(hass: HomeAssistant) -> None:
     """A stored configuration parse_entry cannot read ends setup with an error instead of a crash."""
     entry = MockConfigEntry(

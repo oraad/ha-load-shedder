@@ -100,11 +100,455 @@
         "derived": "Derived from the supply",
         "sum_of_loads": "Sum of the managed loads"
       }
+    },
+    "source_kind": {
+      "options": {
+        "grid": "Grid",
+        "generator": "Generator",
+        "battery": "Battery",
+        "solar": "Solar"
+      }
+    },
+    "sign": {
+      "options": {
+        "normal": "Normal",
+        "inverted": "Reversed"
+      }
+    },
+    "cap_profile": {
+      "options": {
+        "strict": "Strict",
+        "tolerant": "Tolerant"
+      }
+    },
+    "output_mode": {
+      "options": {
+        "hold": "Hold",
+        "pulse": "Pulse"
+      }
+    },
+    "group_mode": {
+      "options": {
+        "manual": "Manual",
+        "ats": "Automatic transfer switch"
+      }
     }
   },
   "exceptions": {
     "invalid_configuration": {
       "message": "The configuration cannot be read ({error}). Check the sources, tiers and loads of this site."
+    }
+  },
+  "config_subentries": {
+    "source": {
+      "initiate_flow": {
+        "user": "Add power source",
+        "reconfigure": "Edit power source"
+      },
+      "entry_type": "Power source",
+      "step": {
+        "user": {
+          "title": "Add a power source",
+          "description": "Name the source and say what it is. A site has at most one battery.",
+          "data": {
+            "name": "Name",
+            "kind": "Kind"
+          },
+          "data_description": {
+            "name": "For example \"Mains\" or \"Generator\".",
+            "kind": "Grid and generator are the sources Load Shedder protects with a limit."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a power source",
+          "description": "The kind of a source cannot be changed.",
+          "data": {
+            "name": "Name"
+          },
+          "data_description": {
+            "name": "The name shown for this source."
+          }
+        },
+        "external": {
+          "title": "How to tell the source is working",
+          "description": "Choose at least one of power flow, line voltage or status. Readings appear on the next step so you can check signs and units.",
+          "sections": {
+            "flow": {
+              "name": "Power flow",
+              "description": "A power or current sensor on this source. The source counts as carrying load above the threshold.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "sign": "Direction",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A power (W, kW) or current (A) sensor.",
+                "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
+                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while importing.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            },
+            "line_live": {
+              "name": "Line voltage or presence",
+              "description": "A sensor that shows the line is energised: a voltage sensor with a threshold, or a binary sensor.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor: the line counts as live above this value.",
+                "on_states": "For a binary or text sensor: the states that mean the line is live.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            },
+            "status": {
+              "name": "Status",
+              "description": "A sensor that reports the source's state, such as a transfer switch or generator controller.",
+              "data": {
+                "entity_id": "Entity",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the entity to connected, running, starting or off. Leave empty when the entity already reports those words.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            },
+            "hint": {
+              "name": "Hint",
+              "description": "A weaker clue. A hint never raises a limit by itself.",
+              "data": {
+                "entity_id": "Entity",
+                "state_map": "State map"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the entity to connected, running, starting or off."
+              }
+            }
+          }
+        },
+        "limits": {
+          "title": "Limits",
+          "description": "Grid now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s. Line: {line_now}. Status: {status_now}.",
+          "sections": {
+            "cap": {
+              "name": "Breaker cap",
+              "description": "Turn this on to keep the load under the source's limit.",
+              "data": {
+                "enabled": "Has a cap",
+                "max_current_a": "Maximum current",
+                "max_power_w": "Maximum power",
+                "target_pct": "Target",
+                "profile": "Profile",
+                "tolerant_over_pct": "Allowed overload",
+                "tolerant_duration_s": "Allowed for",
+                "inverter_enforced": "Inverter enforces the limit",
+                "inverter_limit_entity": "Inverter limit entity"
+              },
+              "data_description": {
+                "enabled": "Needs a current or a power limit.",
+                "max_current_a": "Breaker rating in amps.",
+                "max_power_w": "Limit in watts.",
+                "target_pct": "Load Shedder keeps the load below this share of the limit.",
+                "profile": "Strict reacts at once. Tolerant allows a short overload.",
+                "tolerant_over_pct": "Tolerant only: how far over the limit is allowed.",
+                "tolerant_duration_s": "Tolerant only: how long that overload is allowed, in seconds.",
+                "inverter_enforced": "The inverter already limits the draw by itself.",
+                "inverter_limit_entity": "A number entity that holds the inverter limit."
+              }
+            },
+            "voltage": {
+              "name": "Voltage",
+              "description": "Used to turn amps into watts. Voltage now: {voltage_now}. Current now: {current_now}.",
+              "data": {
+                "current_entity": "Current sensor",
+                "voltage_entity": "Voltage sensor",
+                "nominal_v": "Nominal voltage",
+                "min_v": "Lowest voltage",
+                "pf_estimate": "Power factor"
+              },
+              "data_description": {
+                "current_entity": "Used when the flow sensor reports watts.",
+                "voltage_entity": "Live voltage; the nominal voltage is used when this is empty.",
+                "nominal_v": "Defaults to the site's voltage.",
+                "min_v": "Defaults to 85 % of the nominal voltage.",
+                "pf_estimate": "Used to estimate amps from watts."
+              }
+            }
+          }
+        },
+        "generator": {
+          "title": "Generator",
+          "description": "How the generator is started and stopped. Flow now: {flow_now}; status: {status_now}.",
+          "data": {
+            "household_may_start": "Household may start it"
+          },
+          "data_description": {
+            "household_may_start": "Allow starting from the household instead of only from the plan."
+          },
+          "sections": {
+            "output": {
+              "name": "Start output",
+              "data": {
+                "output_entity": "Output",
+                "output_mode": "Mode"
+              },
+              "data_description": {
+                "output_entity": "A switch, input boolean, button, input button or script that starts the generator.",
+                "output_mode": "Hold keeps the output on while running and needs a switch or input boolean. Pulse presses it once."
+              }
+            },
+            "starting": {
+              "name": "Starting state",
+              "data": {
+                "entity_id": "Starting sensor",
+                "state_map": "State map",
+                "warmup_s": "Warm-up"
+              },
+              "data_description": {
+                "entity_id": "An entity that shows the generator is starting.",
+                "state_map": "Map its states to starting, running, connected or off.",
+                "warmup_s": "Time before the generator carries load."
+              }
+            },
+            "start_conditions": {
+              "name": "Start conditions",
+              "data": {
+                "start_soc_below": "Battery below",
+                "start_load_above_w": "House load above",
+                "start_permission_entity": "Permission"
+              },
+              "data_description": {
+                "start_soc_below": "Start when the battery falls below this charge.",
+                "start_load_above_w": "Start when the house load rises above this.",
+                "start_permission_entity": "Start only while this entity is on."
+              }
+            },
+            "stop_conditions": {
+              "name": "Stop conditions",
+              "data": {
+                "stop_soc_above": "Battery above",
+                "stop_load_below_w": "House load below",
+                "stop_when_source_available": "Stop when this is back"
+              },
+              "data_description": {
+                "stop_soc_above": "Stop when the battery rises above this charge.",
+                "stop_load_below_w": "Stop when the house load falls below this.",
+                "stop_when_source_available": "Stop when this source is connected again."
+              }
+            },
+            "quiet_hours": {
+              "name": "Quiet hours",
+              "data": {
+                "quiet_start": "From",
+                "quiet_end": "Until",
+                "quiet_start_soc_below": "Battery below",
+                "quiet_start_load_above_w": "House load above"
+              },
+              "data_description": {
+                "quiet_start": "Start of the quiet period.",
+                "quiet_end": "End of the quiet period.",
+                "quiet_start_soc_below": "During quiet hours start only below this charge.",
+                "quiet_start_load_above_w": "During quiet hours start only above this load."
+              }
+            },
+            "timings": {
+              "name": "Timings",
+              "data": {
+                "min_run_s": "Minimum run",
+                "max_run_s": "Maximum run",
+                "cooldown_s": "Cool-down",
+                "rest_s": "Rest",
+                "fail_start_s": "Failed start after",
+                "fail_stop_s": "Failed stop after"
+              },
+              "data_description": {
+                "min_run_s": "Once started, run at least this long.",
+                "max_run_s": "Stop after this long; empty means no limit.",
+                "cooldown_s": "Run unloaded before stopping.",
+                "rest_s": "Wait this long before starting again.",
+                "fail_start_s": "Report a failed start after this long.",
+                "fail_stop_s": "Report a failed stop after this long."
+              }
+            }
+          }
+        },
+        "battery": {
+          "title": "Battery",
+          "description": "Choose a state-of-charge sensor or a voltage sensor, not both. Readings appear on the next step.",
+          "data": {
+            "soc_entity": "State of charge",
+            "voltage_entity": "Voltage",
+            "power_entity": "Power",
+            "power_sign": "Power direction",
+            "capacity_kwh": "Capacity",
+            "capacity_entity": "Capacity sensor",
+            "inverter_limit_w": "Inverter limit",
+            "inverter_output_entity": "Inverter output"
+          },
+          "data_description": {
+            "soc_entity": "A battery sensor in %.",
+            "voltage_entity": "Use this when there is no state of charge.",
+            "power_entity": "Positive means discharging unless reversed.",
+            "power_sign": "Choose \"Reversed\" when the sensor shows negative numbers while discharging.",
+            "capacity_kwh": "Usable capacity in kWh.",
+            "capacity_entity": "A sensor that reports the capacity.",
+            "inverter_limit_w": "Most the inverter can deliver.",
+            "inverter_output_entity": "A sensor with the inverter's output power."
+          }
+        },
+        "solar": {
+          "title": "Solar",
+          "description": "Choose the sensors that report solar power. Readings appear on the next step.",
+          "data": {
+            "solar_entities": "Solar power sensors"
+          },
+          "data_description": {
+            "solar_entities": "Their readings are added up."
+          }
+        },
+        "confirm": {
+          "title": "Check the readings",
+          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel and edit the source to fix it."
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "evidence_required": "Choose a flow, line voltage or status sensor.",
+        "threshold_required": "A voltage sensor needs a threshold.",
+        "invalid_state_map": "Use only connected, running, starting or off as values, in a list of state: value pairs.",
+        "cap_required": "Enter a maximum current or a maximum power.",
+        "tolerant_incomplete": "A tolerant cap needs both the allowed overload and how long it is allowed.",
+        "hold_needs_switch": "Hold mode needs a switch or input boolean output. Choose one, or switch to pulse.",
+        "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
+        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, or choose a faster sensor."
+      },
+      "abort": {
+        "battery_exists": "This site already has a battery source. Edit it instead."
+      }
+    },
+    "input_group": {
+      "initiate_flow": {
+        "user": "Add input group",
+        "reconfigure": "Edit input group"
+      },
+      "entry_type": "Input group",
+      "step": {
+        "user": {
+          "title": "Add an input group",
+          "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
+          "data": {
+            "name": "Name",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "name": "For example \"House input\".",
+            "members": "At least two grid or generator sources. A source can be in one group only.",
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Input present",
+              "description": "A sensor that shows power reaches the shared input.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor.",
+                "on_states": "For a binary or text sensor: the states that mean power is present.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            },
+            "position": {
+              "name": "Switch position",
+              "description": "An optional sensor that shows which source the switch is on.",
+              "data": {
+                "entity_id": "Position sensor",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the sensor to the source it means.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Edit an input group",
+          "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
+          "data": {
+            "name": "Name",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "name": "For example \"House input\".",
+            "members": "At least two grid or generator sources. A source can be in one group only.",
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Input present",
+              "description": "A sensor that shows power reaches the shared input.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor.",
+                "on_states": "For a binary or text sensor: the states that mean power is present.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            },
+            "position": {
+              "name": "Switch position",
+              "description": "An optional sensor that shows which source the switch is on.",
+              "data": {
+                "entity_id": "Position sensor",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the sensor to the source it means.",
+                "max_age_s": "Seconds after which a reading counts as stale."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "members_required": "Choose at least two sources.",
+        "member_in_other_group": "A source can be in only one group.",
+        "preferred_required": "Choose the preferred source from the members.",
+        "threshold_required": "A voltage sensor needs a threshold.",
+        "evidence_required": "Choose the sensor that shows the input is present.",
+        "invalid_position_map": "Map each state to one of the members."
+      },
+      "abort": {
+        "group_created": "The input group was saved."
+      }
     }
   }
 }

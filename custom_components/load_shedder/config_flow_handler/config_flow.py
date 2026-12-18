@@ -11,6 +11,7 @@ from homeassistant.core import callback
 from .handler import EnergyProposal, async_propose_energy_sources
 from .options_flow import LoadShedderOptionsFlow
 from .schemas.config import CONF_IMPORT, energy_schema, user_schema
+from .subentry_flow import supported_subentry_types
 
 
 class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -39,13 +40,13 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_supported_subentry_types(cls, config_entry: config_entries.ConfigEntry) -> dict[str, Any]:
         """
-        Return the subentry flows of a site; the source, group, tier and load flows come later.
+        Return the subentry flows of a site; the tier and load flows come with the next task.
 
         Returns:
-            An empty mapping.
+            The source and input group flows.
 
         """
-        return {}
+        return supported_subentry_types()
 
     async def async_step_user(
         self,

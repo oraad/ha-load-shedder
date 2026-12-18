@@ -2,7 +2,8 @@
   "domain": "load_shedder",
   "name": "Load Shedder",
   "after_dependencies": [
-    "energy"
+    "energy",
+    "recorder"
   ],
   "categories": [
     "energy.backup_power",
