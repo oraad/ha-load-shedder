@@ -34,6 +34,10 @@ class Reason(StrEnum):
     TIER_MISSING = "tier_missing"
     SNAPSHOT_UNAVAILABLE = "snapshot_unavailable"
     OVERRIDE_REFUSED = "override_refused"
+    GENERATOR_START_CONDITION = "generator_start_condition"
+    GENERATOR_STOP_CONDITION = "generator_stop_condition"
+    GENERATOR_MANUAL = "generator_manual"
+    GENERATOR_FAILED = "generator_failed"
 
 
 @dataclass

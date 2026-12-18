@@ -95,6 +95,16 @@ _UNREADABLE = ("unavailable", "unknown")
 _APPLIED_SHED = frozenset({"applied", "would_shed", "already_off"})
 _APPLIED_RESTORE = frozenset({"applied", "would_restore", "was_off", "no_snapshot"})
 _RESTORE_DREW_POWER = frozenset({"applied", "would_restore"})
+_GENERATOR_REASONS = {
+    "manual start": Reason.GENERATOR_MANUAL,
+    "manual stop": Reason.GENERATOR_MANUAL,
+    "start condition held": Reason.GENERATOR_START_CONDITION,
+    "stop condition held": Reason.GENERATOR_STOP_CONDITION,
+    "maximum run time reached": Reason.GENERATOR_STOP_CONDITION,
+    "cool-down finished": Reason.GENERATOR_STOP_CONDITION,
+    "generator did not connect after the start command": Reason.GENERATOR_FAILED,
+    "generator lost power without a stop command; output released": Reason.GENERATOR_FAILED,
+}
 
 
 @dataclass
@@ -321,6 +331,10 @@ class Engine:
     def clear_lockout(self, load_id: str) -> None:
         """Unlock a load."""
         self._lockouts.clear(load_id)
+
+    def is_locked(self, load_id: str) -> bool:
+        """Say whether a load is locked out."""
+        return self._lockouts.is_locked(load_id)
 
     def clear_failed_start(self, source_id: str) -> None:
         """Release a generator's failed latch."""
@@ -664,7 +678,10 @@ class Engine:
             ctx.gen_steps[sid] = step
             if step.command is not None:
                 kind = "gen_start" if step.command == "start" else "gen_stop"
-                ctx.gen_actions.append(PlannedAction(kind, sid, StatusReason(Reason.ON, {"detail": step.reason})))
+                key = _GENERATOR_REASONS.get(step.reason) or (
+                    Reason.GENERATOR_START_CONDITION if step.command == "start" else Reason.GENERATOR_STOP_CONDITION
+                )
+                ctx.gen_actions.append(PlannedAction(kind, sid, StatusReason(key, {"detail": step.reason})))
             if step.alarm is not None and step.alarm != self._last_alarm.get(sid):
                 ctx.new_alarms.append((sid, step.alarm))
             self._last_alarm[sid] = step.alarm

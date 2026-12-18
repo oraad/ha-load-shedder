@@ -7,6 +7,7 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "load_shedder"
 ATTRIBUTION = "Calculated by the Load Shedder integration"
+EVENT_ACTION = "load_shedder_action"
 
 SUBENTRY_SOURCE = "source"
 SUBENTRY_INPUT_GROUP = "input_group"

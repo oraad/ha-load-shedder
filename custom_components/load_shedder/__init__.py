@@ -19,6 +19,7 @@ from .coordinator.store import RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
+from .utils.texts import async_load_texts
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -64,6 +65,7 @@ async def async_setup_entry(
             translation_key="invalid_configuration",
             translation_placeholders={"error": f"{type(err).__name__}: {err}"},
         ) from err
+    await async_load_texts(hass)
     coordinator = LoadShedderCoordinator(hass, entry, site, store, await store.async_load())
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
