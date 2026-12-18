@@ -18,6 +18,7 @@ from .coordinator import LoadShedderCoordinator
 from .coordinator.store import RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
+from .service_actions import async_setup_services
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -33,12 +34,13 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
-    Set up the integration; service actions are registered here once there are any.
+    Set up the integration and register its service actions.
 
     Returns:
         True always.
 
     """
+    async_setup_services(hass)
     return True
 
 

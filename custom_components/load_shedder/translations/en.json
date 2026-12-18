@@ -158,6 +158,12 @@
         "set_number": "Set the number",
         "set_option": "Select an option"
       }
+    },
+    "override_mode": {
+      "options": {
+        "keep_on": "Keep on",
+        "keep_off": "Keep off"
+      }
     }
   },
   "entity": {
@@ -311,6 +317,27 @@
     },
     "refused_unknown_load": {
       "message": "This load is not configured."
+    },
+    "invalid_target": {
+      "message": "Choose a load or generator of Load Shedder that matches this action."
+    },
+    "entry_not_loaded": {
+      "message": "This Load Shedder site is not loaded. Check its status under Integrations."
+    },
+    "household_start_not_allowed": {
+      "message": "Only an administrator may start or stop this generator. Ask the administrator to allow the household to do it."
+    },
+    "refused_no_output": {
+      "message": "This generator has no output to switch, so it cannot be started or stopped by hand."
+    },
+    "refused_failed": {
+      "message": "The generator failed to start. An administrator must clear the failed start first."
+    },
+    "refused_rest": {
+      "message": "The generator has only just stopped and must rest before it starts again."
+    },
+    "refused_quiet_hours": {
+      "message": "It is quiet hours for this generator, so the household cannot start it now."
     }
   },
   "config_subentries": {
@@ -918,6 +945,104 @@
       },
       "abort": {
         "no_tiers": "Add a priority tier first, then add loads to it."
+      }
+    }
+  },
+  "services": {
+    "override": {
+      "name": "Override a load",
+      "description": "Keep a load on or off for a while, whatever the shedding plan says.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "Keep the load on or keep it off."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long the override lasts. Leave empty to use the site's first override duration."
+        },
+        "until_supply_changes": {
+          "name": "Until the supply changes",
+          "description": "End the override when the power source changes instead of after a duration."
+        }
+      }
+    },
+    "clear_override": {
+      "name": "Clear the override of a load",
+      "description": "Return a load to automatic control."
+    },
+    "pause": {
+      "name": "Pause shedding",
+      "description": "Stop shedding loads for a while. Refused while the battery is at its floor.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long shedding stays paused."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume shedding",
+      "description": "End a pause so loads are shed again when needed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        }
+      }
+    },
+    "generator_start": {
+      "name": "Start a generator",
+      "description": "Ask a generator to start through its usual safeties. Households may do this only when the administrator allowed it."
+    },
+    "generator_stop": {
+      "name": "Stop a generator",
+      "description": "Ask a generator to stop through its usual safeties. Households may do this only when the administrator allowed it."
+    },
+    "clear_lockout": {
+      "name": "Clear the lockout of a load",
+      "description": "Let a load that was locked out after repeated overloads come back. Administrators only."
+    },
+    "clear_failed_start": {
+      "name": "Clear a failed generator start",
+      "description": "Release the failed-start latch of a generator so it can be started again. Administrators only."
+    },
+    "set_monitor_only": {
+      "name": "Set monitor only",
+      "description": "Watch and report what Load Shedder would do, without switching anything. The site reloads to apply it. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        },
+        "enabled": {
+          "name": "Monitor only",
+          "description": "Turn monitor-only mode on or off."
+        }
+      }
+    },
+    "release_all": {
+      "name": "Release all shed loads",
+      "description": "Bring every shed load back, one at a time, whatever the plan says. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        }
+      }
+    },
+    "cancel_release": {
+      "name": "Cancel the release",
+      "description": "End a release in progress so the normal plan applies again. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        }
       }
     }
   }

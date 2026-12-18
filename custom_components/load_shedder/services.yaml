@@ -1,0 +1,100 @@
+override:
+  target:
+    entity:
+      integration: load_shedder
+  fields:
+    mode:
+      required: true
+      example: keep_on
+      selector:
+        select:
+          translation_key: override_mode
+          options:
+            - keep_on
+            - keep_off
+    duration:
+      required: false
+      example: "02:00:00"
+      selector:
+        duration:
+          enable_day: false
+    until_supply_changes:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+clear_override:
+  target:
+    entity:
+      integration: load_shedder
+
+pause:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: load_shedder
+    duration:
+      required: true
+      example: "01:00:00"
+      selector:
+        duration:
+          enable_day: false
+
+resume:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: load_shedder
+
+generator_start:
+  target:
+    entity:
+      integration: load_shedder
+
+generator_stop:
+  target:
+    entity:
+      integration: load_shedder
+
+clear_lockout:
+  target:
+    entity:
+      integration: load_shedder
+
+clear_failed_start:
+  target:
+    entity:
+      integration: load_shedder
+
+set_monitor_only:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: load_shedder
+    enabled:
+      required: true
+      selector:
+        boolean:
+
+release_all:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: load_shedder
+
+cancel_release:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: load_shedder
