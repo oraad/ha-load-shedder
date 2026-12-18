@@ -85,12 +85,27 @@ class LoadSubentryFlow(ConfigSubentryFlow):
         ]
         return max(orders, default=0) + 1
 
+    def _order_unchanged_in_new_tier(self, user_input: Mapping[str, Any]) -> bool:
+        """
+        Tell whether a load moved to another tier and kept the order it had in the old one.
+
+        Returns:
+            True when the order should become the next one in the new tier.
+
+        """
+        return user_input.get("tier_id") != self._stored.get("tier_id") and user_input.get("order") in (
+            None,
+            self._stored.get("order"),
+        )
+
     async def _basics(self, step_id: str, user_input: dict[str, Any] | None) -> SubentryFlowResult:
         tier_options = self._tier_options()
         if not tier_options:
             return self.async_abort(reason="no_tiers")
         errors: dict[str, str] = {}
         if user_input is not None:
+            if self._reconfiguring and self._order_unchanged_in_new_tier(user_input):
+                user_input = {key: value for key, value in user_input.items() if key != "order"}
             try:
                 basics = build_basics(
                     user_input,
@@ -175,6 +190,16 @@ class LoadSubentryFlow(ConfigSubentryFlow):
             current: Mapping[str, Any] = user_input
         elif self._reconfiguring:
             current = self._stored
+            if self._stored.get("entity_id") != self._data["entity_id"]:
+                suggested = self._suggestions()
+                current = {
+                    **{
+                        key: value
+                        for key, value in self._stored.items()
+                        if key not in ("power_entity", "related_entities")
+                    },
+                    **suggested,
+                }
         else:
             current = self._suggestions()
         target = self.hass.states.get(self._data["entity_id"])

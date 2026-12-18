@@ -590,7 +590,7 @@
       "step": {
         "user": {
           "title": "Add a priority tier",
-          "description": "A tier groups loads that are shed together. A lower level is shed last.",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
           "data": {
             "name": "Name",
             "level": "Level",
@@ -600,8 +600,8 @@
             "stale_policy": "When readings go stale"
           },
           "data_description": {
-            "name": "For example \"Essentials\".",
-            "level": "1 is shed last. Each tier has its own level.",
+            "name": "For example \"Comfort\".",
+            "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
             "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
             "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
@@ -628,7 +628,7 @@
         },
         "reconfigure": {
           "title": "Edit a priority tier",
-          "description": "A tier groups loads that are shed together. A lower level is shed last.",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
           "data": {
             "name": "Name",
             "level": "Level",
@@ -638,8 +638,8 @@
             "stale_policy": "When readings go stale"
           },
           "data_description": {
-            "name": "For example \"Essentials\".",
-            "level": "1 is shed last. Each tier has its own level.",
+            "name": "For example \"Comfort\".",
+            "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
             "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
             "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
@@ -670,7 +670,11 @@
         "level_in_use": "Another tier already has this level.",
         "allowed_sources_required": "Choose at least one source.",
         "band_incomplete": "Enter both values or neither.",
-        "band_hysteresis": "Restore above must be higher than shed below."
+        "band_hysteresis": "Restore above must be higher than shed below.",
+        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts."
+      },
+      "abort": {
+        "no_sources": "Add a grid, generator or battery source first, then add tiers."
       }
     },
     "load": {

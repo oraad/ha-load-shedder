@@ -13,7 +13,7 @@ STALE_POLICIES = ("hold", "shed")
 _PRESET_BANDS = dict(zip(TIER_PRESETS[1:], TIER_PRESET_BANDS_PCT, strict=True))
 
 
-def _band(band: Mapping[str, Any], applies_choices: Collection[str]) -> dict[str, Any]:
+def _band(band: Mapping[str, Any], applies_choices: Collection[str], band_unit: str) -> dict[str, Any]:
     """
     Read the battery band: fill it from a preset when empty and check it.
 
@@ -21,9 +21,11 @@ def _band(band: Mapping[str, Any], applies_choices: Collection[str]) -> dict[str
         The thresholds (both or neither) and the sources the band applies on.
 
     Raises:
-        SourceInvalid: Only one threshold is given, or restore is not above shed.
+        SourceInvalid: A percent preset on a volt band, only one threshold, or restore not above shed.
 
     """
+    if band_unit != "%" and band.get("preset", "none") != "none":
+        raise SourceInvalid("preset_needs_percent", BAND)
     shed = band.get("shed_below")
     restore = band.get("restore_above")
     preset = _PRESET_BANDS.get(band.get("preset", "none"))
@@ -49,11 +51,13 @@ def build_tier(
     allowed_choices: Collection[str],
     has_battery: bool,
     has_solar: bool,
+    band_unit: str = "%",
 ) -> dict[str, Any]:
     """
     Check the tier form and build the stored data.
 
     ``allowed_choices`` are the source ids a tier may allow (grid and generator ids, ``battery`` when there is one).
+    ``band_unit`` is the unit of the battery band, "%" or "V"; presets are percent only.
 
     Returns:
         The stored tier, under the ``TierSpec`` field names.
@@ -73,7 +77,7 @@ def build_tier(
         raise SourceInvalid("allowed_sources_required", "allowed_sources")
     data: dict[str, Any] = {"name": name, "level": level, "allowed_sources": allowed}
     if has_battery:
-        data.update(_band(user_input.get(BAND) or {}, allowed_choices))
+        data.update(_band(user_input.get(BAND) or {}, allowed_choices, band_unit))
     if user_input.get("permission_entity"):
         data["permission_entity"] = user_input["permission_entity"]
     if has_solar and user_input.get("surplus_min_w") is not None:

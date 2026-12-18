@@ -55,9 +55,12 @@ class TierSubentryFlow(ConfigSubentryFlow):
         own_id = None if subentry is None else subentry.subentry_id
         options = self._source_options(entry)
         choices = {option["value"] for option in options}
+        if not options:
+            return self.async_abort(reason="no_sources")
         battery = source_of_kind(entry, BATTERY)
         has_solar = source_of_kind(entry, "solar") is not None
         levels = [level for sid, level in self._levels(entry) if sid != own_id]
+        band_unit = None if battery is None else self._band_unit(battery)
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -67,6 +70,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
                     allowed_choices=choices,
                     has_battery=battery is not None,
                     has_solar=has_solar,
+                    band_unit=band_unit or "%",
                 )
             except SourceInvalid as err:
                 errors[err.field] = err.key
@@ -81,7 +85,6 @@ class TierSubentryFlow(ConfigSubentryFlow):
             stored = dict(subentry.data)
             stored["allowed_sources"] = [source for source in stored.get("allowed_sources", ()) if source in choices]
             current = _form_shaped(stored)
-        band_unit = None if battery is None else self._band_unit(battery)
         return self.async_show_form(
             step_id=step_id,
             data_schema=tier_schema(

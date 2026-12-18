@@ -49,7 +49,11 @@ def tier_schema(
         fields[probatio.Required(BAND)] = section(
             probatio.Schema(
                 {
-                    defaulted("preset", band.get("preset"), "none"): choice(list(TIER_PRESETS), "tier_preset"),
+                    **(
+                        {defaulted("preset", band.get("preset"), "none"): choice(list(TIER_PRESETS), "tier_preset")}
+                        if band_unit == "%"
+                        else {}
+                    ),
                     suggested("shed_below", band.get("shed_below")): number(
                         0, BAND_MAX[band_unit], band_unit, step="any"
                     ),
