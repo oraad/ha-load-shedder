@@ -1,4 +1,4 @@
-"""Subentry flows: sources and input groups. Each form shows live readings of what was chosen before it."""
+"""Subentry flows: sources and input groups (tiers and loads have their own modules). Forms show live readings."""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -9,6 +9,7 @@ from custom_components.load_shedder.const import (
     DEFAULT_SLOW_SENSOR_WARN_S,
     SUBENTRY_INPUT_GROUP,
     SUBENTRY_SOURCE,
+    SUBENTRY_TIER,
 )
 from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant.config_entries import (
@@ -20,7 +21,6 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import SelectOptionDict
 from homeassistant.util.ulid import ulid_now
 
 from .live import (
@@ -47,6 +47,8 @@ from .schemas.source import (
     solar_schema,
     user_schema,
 )
+from .site import EXTERNAL_KINDS, external_options
+from .tier_flow import TierSubentryFlow
 from .validators.source import (
     SourceInvalid,
     build_battery,
@@ -55,25 +57,6 @@ from .validators.source import (
     build_limits,
     validate_group,
 )
-
-EXTERNAL_KINDS = ("grid", "generator")
-
-
-def _external_options(entry: ConfigEntry, *, exclude: str | None = None) -> list[SelectOptionDict]:
-    """
-    List the site's grid and generator sources.
-
-    Returns:
-        Select options by subentry id and title.
-
-    """
-    return [
-        SelectOptionDict(value=subentry_id, label=subentry.title)
-        for subentry_id, subentry in entry.subentries.items()
-        if subentry.subentry_type == SUBENTRY_SOURCE
-        and subentry.data.get("kind") in EXTERNAL_KINDS
-        and subentry_id != exclude
-    ]
 
 
 class SourceSubentryFlow(ConfigSubentryFlow):
@@ -294,7 +277,7 @@ class SourceSubentryFlow(ConfigSubentryFlow):
                 self._data["generator"] = generator
                 return await self.async_step_confirm()
         current = user_input if user_input is not None else generator_current(self._stored)
-        others = _external_options(self._get_entry(), exclude=self._stored_id())
+        others = external_options(self._get_entry(), exclude=self._stored_id())
         return await self._show("generator", generator_schema(current, other_sources=others), errors)
 
     def _stored_id(self) -> str | None:
@@ -417,7 +400,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             current = {**stored, "members": self._existing_members(entry, stored.get("members", ()))}
         return self.async_show_form(
             step_id=step_id,
-            data_schema=input_group_schema(current, _external_options(entry)),
+            data_schema=input_group_schema(current, external_options(entry)),
             errors=errors,
         )
 
@@ -430,7 +413,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             The ids, in their given order.
 
         """
-        valid = {option["value"] for option in _external_options(entry)}
+        valid = {option["value"] for option in external_options(entry)}
         return [source_id for source_id in member_ids if source_id in valid]
 
     @staticmethod
@@ -503,4 +486,8 @@ def supported_subentry_types() -> dict[str, type[ConfigSubentryFlow]]:
         The flow class by subentry type.
 
     """
-    return {SUBENTRY_SOURCE: SourceSubentryFlow, SUBENTRY_INPUT_GROUP: InputGroupSubentryFlow}
+    return {
+        SUBENTRY_SOURCE: SourceSubentryFlow,
+        SUBENTRY_INPUT_GROUP: InputGroupSubentryFlow,
+        SUBENTRY_TIER: TierSubentryFlow,
+    }
