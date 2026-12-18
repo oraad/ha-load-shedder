@@ -141,7 +141,7 @@ def limits_schema(current: Mapping[str, Any], *, nominal_v: float) -> probatio.S
                     probatio.Optional(
                         "inverter_enforced", default=bool(cap.get("inverter_enforced", False))
                     ): selector.BooleanSelector(),
-                    suggested("inverter_limit_entity", cap.get("inverter_limit_entity")): entity("number"),
+                    suggested("inverter_limit_entity", cap.get("inverter_limit_entity")): entity(["number", "sensor"]),
                 }
             ),
             probatio.Required("voltage"): _section(

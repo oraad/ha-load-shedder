@@ -6,7 +6,7 @@ and its subentries. Access pattern: entry.runtime_data.coordinator
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import time
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_RESTORE_GAP_S,
     DEFAULT_SETTLE_S,
     DEFAULT_SLOW_SENSOR_WARN_S,
+    LOGGER,
     NOMINAL_VOLTAGE_BY_COUNTRY,
     SUBENTRY_INPUT_GROUP,
     SUBENTRY_LOAD,
@@ -380,7 +381,7 @@ def _source(subentry_id: str, data: Mapping[str, Any]) -> SourceSpec:
         flow=_evidence(data.get("flow")),
         cap=_cap(data.get("cap")),
         voltage=_voltage(data.get("voltage")),
-        group_id=data.get("group_id"),
+        group_id=None,
         generator=_generator(data.get("generator")),
         battery=_battery(data.get("battery")),
         solar_entities=tuple(data.get("solar_entities", ())),
@@ -453,6 +454,30 @@ def _site(data: Mapping[str, Any]) -> SiteSpec:
     )
 
 
+def _membership(groups: Mapping[str, InputGroupSpec]) -> dict[str, str]:
+    """
+    Map each source to the group that lists it; the groups' ``members`` are the only truth.
+
+    Returns:
+        Group id by source id. A source listed by two groups keeps the first (a warning is logged).
+
+    """
+    membership: dict[str, str] = {}
+    for group_id, group in groups.items():
+        for source_id in group.members:
+            if source_id in membership:
+                LOGGER.warning(
+                    "Source %s is listed by groups %s and %s; keeping %s",
+                    source_id,
+                    membership[source_id],
+                    group_id,
+                    membership[source_id],
+                )
+            else:
+                membership[source_id] = group_id
+    return membership
+
+
 def parse_entry(entry: ConfigEntry) -> SiteConfig:
     """
     Build the typed site configuration from a config entry and its subentries.
@@ -477,6 +502,8 @@ def parse_entry(entry: ConfigEntry) -> SiteConfig:
         elif subentry_type == SUBENTRY_LOAD:
             loads[subentry_id] = _load(subentry_id, data)
     tiers.sort(key=lambda tier: tier.level)
+    membership = _membership(groups)
+    sources = {sid: replace(source, group_id=membership.get(sid)) for sid, source in sources.items()}
     return SiteConfig(
         site=_site({**entry.data, **entry.options}),
         sources=sources,

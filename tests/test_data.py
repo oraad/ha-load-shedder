@@ -273,3 +273,50 @@ def test_sign_must_be_plus_or_minus_one(sign: object) -> None:
         parse_entry(_source({"flow": {"entity_id": "sensor.f", "role": "flow", "sign": sign}}))
     with pytest.raises(ValueError, match="sign"):
         parse_entry(_source({"battery": {"soc_entity": "sensor.s", "power_sign": sign}}))
+
+
+def _group(subentry_id: str, members: list[str]) -> ConfigSubentryData:
+    return _subentry(
+        "input_group",
+        subentry_id,
+        {
+            "name": subentry_id,
+            "members": members,
+            "input_present": {"entity_id": "binary_sensor.m", "role": "line_live"},
+        },
+    )
+
+
+def _grid(subentry_id: str, group_id: str | None = None) -> ConfigSubentryData:
+    data: dict = {"kind": "grid", "name": subentry_id}
+    if group_id is not None:
+        data["group_id"] = group_id
+    return _subentry("source", subentry_id, data)
+
+
+def test_group_id_is_derived_from_the_groups() -> None:
+    """A source's group is the group that lists it, whatever its stored group_id says."""
+    config = parse_entry(_entry(_grid("a", "stale"), _grid("b"), _group("g1", ["a", "b"])))
+    assert config.sources["a"].group_id == "g1"
+    assert config.sources["b"].group_id == "g1"
+
+
+def test_deleted_group_leaves_members_ungrouped() -> None:
+    """A stored group_id that no existing group backs is ignored."""
+    config = parse_entry(_entry(_grid("a", "gone"), _grid("b", "gone")))
+    assert config.sources["a"].group_id is None
+    assert config.sources["b"].group_id is None
+
+
+def test_group_not_listing_source_does_not_claim_it() -> None:
+    """A group that exists but does not list the source does not keep the stored link alive."""
+    config = parse_entry(_entry(_grid("a", "g1"), _group("g1", ["x", "y"])))
+    assert config.sources["a"].group_id is None
+
+
+def test_source_in_two_groups_keeps_the_first_and_warns(caplog: pytest.LogCaptureFixture) -> None:
+    """A source listed by two groups belongs to the first; the clash is logged."""
+    config = parse_entry(_entry(_grid("a"), _group("g1", ["a", "b"]), _group("g2", ["a", "c"])))
+    assert config.sources["a"].group_id == "g1"
+    assert "a" in caplog.text
+    assert "g2" in caplog.text

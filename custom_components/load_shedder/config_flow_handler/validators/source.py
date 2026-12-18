@@ -3,7 +3,12 @@
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_CAP_PROFILE, DEFAULT_CAP_TARGET_PCT, DEFAULT_EVIDENCE_MAX_AGE_S
+from custom_components.load_shedder.const import (
+    DEFAULT_CAP_PROFILE,
+    DEFAULT_CAP_TARGET_PCT,
+    DEFAULT_EVIDENCE_MAX_AGE_S,
+    DEFAULT_MIN_VOLTAGE_PCT,
+)
 from custom_components.load_shedder.utils.duration import duration_to_s
 
 STATUS_VALUES = ("connected", "running", "starting", "off")
@@ -185,11 +190,13 @@ def build_limits(user_input: Mapping[str, Any], *, nominal_v: float, min_v: floa
         data["cap"] = stored
     voltage = user_input.get("voltage") or {}
     chosen = _clean({key: voltage.get(key) for key in ("current_entity", "voltage_entity")})
-    values = {
-        "nominal_v": voltage.get("nominal_v", nominal_v),
-        "min_v": voltage.get("min_v", min_v),
-        "pf_estimate": voltage.get("pf_estimate", pf),
-    }
+    nominal = voltage.get("nominal_v", nominal_v)
+    lowest = voltage.get("min_v", min_v)
+    if nominal != nominal_v and lowest == min_v:
+        lowest = round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)
+    if lowest > nominal:
+        raise SourceInvalid("min_v_above_nominal", "voltage")
+    values = {"nominal_v": nominal, "min_v": lowest, "pf_estimate": voltage.get("pf_estimate", pf)}
     if chosen or values != {"nominal_v": nominal_v, "min_v": min_v, "pf_estimate": pf}:
         data["voltage"] = chosen | values
     return data

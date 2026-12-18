@@ -627,7 +627,7 @@ def _grid_subentry(subentry_id: str = "grid1") -> ConfigSubentryData:
 
 
 async def test_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
-    """Reconfigure shows the stored values, cannot change the kind, keeps the group link, and saves in place."""
+    """Reconfigure shows the stored values, cannot change the kind, drops a stale group link, and saves in place."""
     entry = MockConfigEntry(domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[_grid_subentry()])
     entry.add_to_hass(hass)
     _power_state(hass, GRID_POWER, "500")
@@ -655,7 +655,7 @@ async def test_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     assert cap_fields["enabled"].default() is True
     assert cap_fields["max_current_a"].description == {"suggested_value": 32}
     result = await _next(hass, result, {"cap": {"enabled": True, "max_current_a": 40}, "voltage": {}})
-    assert result["step_id"] == "confirm"
+    assert result["step_id"] == "confirm_reconfigure"
     result = await _next(hass, result, {})
 
     assert result["type"] is FlowResultType.ABORT
@@ -664,7 +664,7 @@ async def test_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     assert subentry.title == "Main grid"
     assert subentry.data["name"] == "Main grid"
     assert subentry.data["kind"] == "grid"
-    assert subentry.data["group_id"] == "group9"
+    assert "group_id" not in subentry.data  # the group no longer exists
     assert subentry.data["flow"]["threshold"] == 60
     assert subentry.data["cap"]["max_current_a"] == 40
 
@@ -1150,3 +1150,138 @@ async def test_reconfigure_prefills_voltage(hass: HomeAssistant) -> None:
     voltage_key = next(key for key in result["data_schema"].schema if key == "voltage")
     fields = {str(key): key for key in result["data_schema"].schema[voltage_key].schema.schema}
     assert fields["current_entity"].description == {"suggested_value": "sensor.amps"}
+
+
+# --- review round 1 --------------------------------------------------------------------------------------------------
+
+
+async def _reconfigure_grid(hass: HomeAssistant, entry: MockConfigEntry) -> Any:
+    _power_state(hass, GRID_POWER, "500")
+    hass.states.async_set(MAINS, "on")
+    result = await _reconfigure(hass, entry, "grid1")
+    result = await _next(hass, result, {CONF_NAME: "Grid"})
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}, line_live={"entity_id": MAINS}))
+    result = await _next(hass, result, {"cap": {"enabled": False}, "voltage": {}})
+    assert result["step_id"] == "confirm_reconfigure"
+    return await _next(hass, result, {})
+
+
+async def test_reconfigure_keeps_group_id_when_group_lists_source(hass: HomeAssistant) -> None:
+    """A group that still exists and lists the source keeps its link through a reconfigure."""
+    group = ConfigSubentryData(
+        subentry_id="group9",
+        subentry_type=SUBENTRY_INPUT_GROUP,
+        title="G",
+        unique_id=None,
+        data={"name": "G", "members": ["grid1", "gen1"], "input_present": {"entity_id": MAINS, "role": "line_live"}},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[_grid_subentry(), group]
+    )
+    entry.add_to_hass(hass)
+
+    await _reconfigure_grid(hass, entry)
+
+    assert entry.subentries["grid1"].data["group_id"] == "group9"
+
+
+async def test_reconfigure_drops_group_id_when_group_does_not_list_source(hass: HomeAssistant) -> None:
+    """A group that exists but no longer lists the source is not carried forward."""
+    group = ConfigSubentryData(
+        subentry_id="group9",
+        subentry_type=SUBENTRY_INPUT_GROUP,
+        title="G",
+        unique_id=None,
+        data={"name": "G", "members": ["a", "b"], "input_present": {"entity_id": MAINS, "role": "line_live"}},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[_grid_subentry(), group]
+    )
+    entry.add_to_hass(hass)
+
+    await _reconfigure_grid(hass, entry)
+
+    assert "group_id" not in entry.subentries["grid1"].data
+
+
+async def test_min_v_follows_a_changed_nominal_voltage(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Changing the nominal voltage while leaving the minimum at its default recomputes it (85 %)."""
+    result = await _to_limits(hass, init_integration)
+
+    result = await _next(hass, result, {"cap": {}, "voltage": {"nominal_v": 120, "min_v": 195.5}})
+    await _next(hass, result, {})
+
+    assert _only_source(init_integration).data["voltage"]["min_v"] == 102
+
+
+async def test_min_v_above_nominal_refused(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A minimum voltage above the nominal voltage is refused."""
+    result = await _to_limits(hass, init_integration)
+
+    bad = await _next(hass, result, {"cap": {}, "voltage": {"nominal_v": 230, "min_v": 240}})
+
+    assert bad["errors"] == {"voltage": "min_v_above_nominal"}
+
+
+async def test_slow_sensor_warning_skipped_when_inverter_enforces(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """No slow-sensor warning when the inverter enforces the limit."""
+    _power_state(hass, GRID_POWER, "820")
+    result = await _to_step(hass, init_integration, "Grid", "grid", "external")
+    result = await _next(hass, result, _external(flow={"entity_id": GRID_POWER}))
+    times = [dt_util.utcnow() + timedelta(seconds=10 * index) for index in range(5)]
+
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+        result = await _next(
+            hass, result, {"cap": {"enabled": True, "max_current_a": 32, "inverter_enforced": True}, "voltage": {}}
+        )
+
+    assert result["step_id"] == "confirm"
+
+
+async def test_inverter_limit_entity_allows_number_and_sensor(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """The inverter limit may be a number or a sensor entity."""
+    result = await _to_limits(hass, init_integration)
+
+    cap_key = next(key for key in result["data_schema"].schema if key == "cap")
+    fields = {str(key): value for key, value in result["data_schema"].schema[cap_key].schema.schema.items()}
+    assert fields["inverter_limit_entity"].config["domain"] == ["number", "sensor"]
+
+
+async def test_input_group_ignores_deleted_sources(hass: HomeAssistant) -> None:
+    """A member id that is no longer a source is not offered and does not count toward the two-member rule."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    members = next(key for key in result["data_schema"].schema if key == "members")
+    assert [option["value"] for option in result["data_schema"].schema[members].config["options"]] == ["grid1", "gen1"]
+
+    ok = await _next(
+        hass,
+        result,
+        {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+    assert ok["reason"] == "group_created"
+    hass.config_entries.async_remove_subentry(entry, "gen1")
+    again = await _reconfigure(hass, entry, entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)[0].subentry_id)
+    defaults = next(key for key in again["data_schema"].schema if key == "members")
+    assert defaults.description == {"suggested_value": ["grid1"]}
+    bad = await _next(
+        hass,
+        again,
+        {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+    )
+    assert bad["errors"] == {"members": "members_required"}
+
+
+async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> None:
+    """Validation drops member ids that are not grid or generator sources of the site."""
+    from custom_components.load_shedder.config_flow_handler.subentry_flow import InputGroupSubentryFlow  # noqa: PLC0415
+
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+
+    assert InputGroupSubentryFlow._existing_members(entry, ["grid1", "gone", "gen1"]) == ["grid1", "gen1"]  # noqa: SLF001

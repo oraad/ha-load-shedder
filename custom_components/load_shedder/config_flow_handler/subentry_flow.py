@@ -169,7 +169,7 @@ class SourceSubentryFlow(ConfigSubentryFlow):
                 return self.async_abort(reason="battery_exists")
             else:
                 self._data = {"kind": kind, CONF_NAME: name}
-                if group_id := self._stored.get("group_id"):
+                if (group_id := self._live_group_id()) is not None:
                     self._data["group_id"] = group_id
                 if kind in EXTERNAL_KINDS:
                     return await self.async_step_external()
@@ -181,6 +181,22 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             data_schema=user_schema(name, kind, with_kind=not self._reconfiguring),
             errors=errors,
         )
+
+    def _live_group_id(self) -> str | None:
+        """
+        Find the stored group of the source, if that group still exists and lists it.
+
+        Returns:
+            The group id, or None.
+
+        """
+        if not self._reconfiguring:
+            return None
+        group_id = self._stored.get("group_id")
+        group = None if group_id is None else self._get_entry().subentries.get(group_id)
+        if group is None or group.subentry_type != SUBENTRY_INPUT_GROUP:
+            return None
+        return group_id if self._get_reconfigure_subentry().subentry_id in group.data.get("members", ()) else None
 
     def _battery_exists(self) -> bool:
         return any(
@@ -253,7 +269,7 @@ class SourceSubentryFlow(ConfigSubentryFlow):
         """
         cap = limits.get("cap")
         flow = self._data.get("flow")
-        if self._slow_warned or cap is None or cap["profile"] != "strict" or flow is None:
+        if self._slow_warned or cap is None or cap["profile"] != "strict" or cap["inverter_enforced"] or flow is None:
             return False
         interval = await async_update_interval_s(self.hass, flow["entity_id"])
         warn_s = self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)
@@ -317,6 +333,16 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             return await self.async_step_confirm()
         return await self._show("solar", solar_schema(self._stored))
 
+    async def async_step_confirm_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Save a reconfigured source (the same step as ``confirm``, with its own description).
+
+        Returns:
+            The form, or the updated source.
+
+        """
+        return await self.async_step_confirm(user_input)
+
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
         Show the live readings of everything chosen, then save.
@@ -326,7 +352,8 @@ class SourceSubentryFlow(ConfigSubentryFlow):
 
         """
         if user_input is None:
-            return await self._show("confirm", confirm_schema())
+            step_id = "confirm_reconfigure" if self._reconfiguring else "confirm"
+            return await self._show(step_id, confirm_schema())
         name = self._data[CONF_NAME]
         if self._reconfiguring:
             return self.async_update_and_abort(
@@ -370,6 +397,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             name = str(user_input[CONF_NAME]).strip()
+            user_input = {**user_input, "members": self._existing_members(entry, user_input.get("members", ()))}
             if not name:
                 errors[CONF_NAME] = "name_required"
             else:
@@ -383,12 +411,27 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                     errors[err.field] = err.key
                 else:
                     return self._save(entry, subentry, {CONF_NAME: name, **data}, stored)
-        current = user_input if user_input is not None else {CONF_NAME: stored.get(CONF_NAME), **stored}
+        if user_input is not None:
+            current = user_input
+        else:
+            current = {**stored, "members": self._existing_members(entry, stored.get("members", ()))}
         return self.async_show_form(
             step_id=step_id,
             data_schema=input_group_schema(current, _external_options(entry)),
             errors=errors,
         )
+
+    @staticmethod
+    def _existing_members(entry: ConfigEntry, member_ids: Any) -> list[str]:
+        """
+        Keep the ids that are still grid or generator sources of the site.
+
+        Returns:
+            The ids, in their given order.
+
+        """
+        valid = {option["value"] for option in _external_options(entry)}
+        return [source_id for source_id in member_ids if source_id in valid]
 
     @staticmethod
     def _taken(entry: ConfigEntry, own_id: str | None) -> set[str]:

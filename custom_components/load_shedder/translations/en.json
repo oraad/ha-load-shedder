@@ -235,7 +235,7 @@
         },
         "limits": {
           "title": "Limits",
-          "description": "Grid now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s. Line: {line_now}. Status: {status_now}.",
+          "description": "This source now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s. Line: {line_now}. Status: {status_now}.",
           "sections": {
             "cap": {
               "name": "Breaker cap",
@@ -415,7 +415,11 @@
         },
         "confirm": {
           "title": "Check the readings",
-          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel and edit the source to fix it."
+          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel to discard this source and start again."
+        },
+        "confirm_reconfigure": {
+          "title": "Check the readings",
+          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel; nothing is changed."
         }
       },
       "error": {
@@ -427,7 +431,8 @@
         "tolerant_incomplete": "A tolerant cap needs both the allowed overload and how long it is allowed.",
         "hold_needs_switch": "Hold mode needs a switch or input boolean output. Choose one, or switch to pulse.",
         "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
-        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, or choose a faster sensor."
+        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
+        "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage."
       },
       "abort": {
         "battery_exists": "This site already has a battery source. Edit it instead."
