@@ -31,7 +31,13 @@ from custom_components.load_shedder.coordinator.engine_inputs import (
     solar_entities,
     solar_w,
 )
-from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, LoadStatus, PlannedAction, StateView
+from custom_components.load_shedder.coordinator.engine_types import (
+    ActiveHeadroom,
+    EngineSnapshot,
+    LoadStatus,
+    PlannedAction,
+    StateView,
+)
 from custom_components.load_shedder.coordinator.evidence import (
     DebouncedFlag,
     Presence,
@@ -71,7 +77,13 @@ from custom_components.load_shedder.data import (
     TierSpec,
     VoltageSpec,
 )
-from custom_components.load_shedder.utils.units import read_percent, read_power_w, read_voltage_v, watts_from_amps
+from custom_components.load_shedder.utils.units import (
+    amps_from_watts,
+    read_percent,
+    read_power_w,
+    read_voltage_v,
+    watts_from_amps,
+)
 
 __all__ = ["Engine", "EngineSnapshot", "LoadStatus", "PlannedAction", "StateView"]
 
@@ -93,6 +105,9 @@ class _Active:
     cap: CapSpec
     headroom: Headroom
     nominal_v: float
+    low_v: float
+    live_v: float | None
+    pf: float
 
 
 @dataclass
@@ -133,6 +148,28 @@ def _room_w(headroom: Headroom, nominal_v: float) -> float | None:
     if headroom.binding == "a" and headroom.amps is not None:
         return watts_from_amps(headroom.amps, nominal_v)
     return None
+
+
+def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
+    """Express the binding room of the active cap in watts and amps, converting conservatively."""
+    if active is None:
+        return None
+    headroom = active.headroom
+    cap = active.cap
+    cap_w = cap.max_power_w
+    if cap_w is None and cap.max_current_a is not None:
+        cap_w = watts_from_amps(cap.max_current_a, active.nominal_v)
+    room_w = _room_w(headroom, active.nominal_v)
+    room_a: float | None = None
+    if headroom.binding == "a":
+        room_a = headroom.amps
+    elif room_w is not None:
+        # Spare watts are worth fewer amps at a high voltage and unity power factor; a shortfall is worth more.
+        if room_w >= 0:
+            room_a = amps_from_watts(room_w, active.live_v or active.nominal_v, 1.0)
+        else:
+            room_a = amps_from_watts(room_w, active.low_v, active.pf)
+    return ActiveHeadroom(active.source_id, room_w, room_a, cap_w)
 
 
 def _parse_time(value: str) -> datetime | None:
@@ -553,7 +590,9 @@ class Engine:
             else:
                 self._over_since.pop(sid, None)
             room = _room_w(headroom, voltage.nominal_v)
-            candidates.append((float("inf") if room is None else room, _Active(sid, cap, headroom, voltage.nominal_v)))
+            low_v = live if live is not None and live > 0 else voltage.min_v
+            active = _Active(sid, cap, headroom, voltage.nominal_v, low_v, live, voltage.pf_estimate)
+            candidates.append((float("inf") if room is None else room, active))
         for sid in [sid for sid in self._over_since if sid not in ctx.headroom]:
             del self._over_since[sid]
         ctx.active = min(candidates, key=lambda item: item[0])[1] if candidates else None
@@ -818,37 +857,53 @@ class Engine:
             return LoadStatus("unmanaged", StatusReason(Reason.UNMANAGED), tier.id, None)
         override = self._overrides.active(load.id, ctx.now)
         until = None if override is None else override.until
+        mode = None if override is None else override.mode
         action = ctx.planned.get(load.id)
         if action is not None:
             if action.kind == "restore":
-                return LoadStatus("restoring", action.reason, tier.id, until)
+                return LoadStatus("restoring", action.reason, tier.id, until, mode)
             locked = action.reason.key == Reason.LOCKED_OUT
-            return LoadStatus("locked_out" if locked else "shed", action.reason, tier.id, until)
+            return LoadStatus("locked_out" if locked else "shed", action.reason, tier.id, until, mode)
         if load.id in self._shed:
-            return self._shed_status(load, tier, ctx, override is not None and override.mode == "keep_off", until)
+            return self._shed_status(load, tier, ctx, override is not None and override.mode == "keep_off", until, mode)
         if override is not None:
             reason = Reason.OVERRIDE_OFF if override.mode == "keep_off" else Reason.OVERRIDE_ON
-            return LoadStatus("override", StatusReason(reason), tier.id, until)
+            return LoadStatus("override", StatusReason(reason), tier.id, until, mode)
         if state.state in _UNREADABLE:
             return LoadStatus("unknown", StatusReason(Reason.SNAPSHOT_UNAVAILABLE), tier.id, None)
         return LoadStatus("on", ctx.notes.get(load.id, StatusReason(Reason.ON)), tier.id, None)
 
     def _shed_status(
-        self, load: LoadSpec, tier: TierSpec, ctx: _Context, keep_off: bool, until: datetime | None
+        self,
+        load: LoadSpec,
+        tier: TierSpec,
+        ctx: _Context,
+        keep_off: bool,
+        until: datetime | None,
+        mode: OverrideMode | None,
     ) -> LoadStatus:
         if self._lockouts.is_locked(load.id):
-            return LoadStatus("locked_out", StatusReason(Reason.LOCKED_OUT), tier.id, until)
+            return LoadStatus("locked_out", StatusReason(Reason.LOCKED_OUT), tier.id, until, mode)
         if load.id in self._refused:
-            return LoadStatus("shed", StatusReason(Reason.OVERRIDE_REFUSED), tier.id, until)
+            return LoadStatus("shed", StatusReason(Reason.OVERRIDE_REFUSED), tier.id, until, mode)
         if keep_off:
-            return LoadStatus("override", StatusReason(Reason.OVERRIDE_OFF), tier.id, until)
+            return LoadStatus("override", StatusReason(Reason.OVERRIDE_OFF), tier.id, until, mode)
         note = ctx.notes.get(load.id)
         if note is None:
             decision = ctx.tiers[tier.id]
             note = StatusReason(Reason.WAITING_RESTORE)
             if not decision.allowed:
                 note = StatusReason(Reason(decision.reason), dict(decision.params))
-        return LoadStatus("shed", note, tier.id, until)
+        return LoadStatus("shed", note, tier.id, until, mode)
+
+    def _fresh_flows(self, ctx: _Context) -> dict[str, float | None]:
+        """Return the estimated flow of each source with a flow sensor; None when it is not fresh."""
+        flows: dict[str, float | None] = {}
+        for sid, source in self._config.sources.items():
+            if source.flow is not None:
+                flow = self._estimator.estimate(sid, ctx.now, self._max_age_for(sid))
+                flows[sid] = flow.watts if flow.fresh else None
+        return flows
 
     def _snapshot(self, ctx: _Context) -> EngineSnapshot:
         battery = self._battery.battery if self._battery is not None else None
@@ -869,11 +924,8 @@ class Engine:
             surplus_w=solar_surplus_w(solar_w(self._config, ctx.states), ctx.house_w),
             shed_level=max(blocked, default=0),
             paused_until=self._overrides.pause_end(ctx.now),
-            flow_w={
-                sid: self._estimator.estimate(sid, ctx.now, self._max_age_for(sid)).watts
-                for sid, source in self._config.sources.items()
-                if source.flow is not None
-            },
+            flow_w=self._fresh_flows(ctx),
+            active_headroom=_active_headroom(ctx.active),
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),
             tiers=ctx.tiers,
             loads={load.id: self._status(load, ctx) for load in self._config.loads.values()},

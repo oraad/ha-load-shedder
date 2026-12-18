@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
-from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.entity import LoadShedderEntity
 from custom_components.load_shedder.entity_utils.site import closest_option
 from homeassistant.components.select import SelectEntity
@@ -43,9 +42,9 @@ class LoadShedderOverrideSelect(SelectEntity, LoadShedderEntity):
     def current_option(self) -> str:
         """Return the override in force, or automatic."""
         status = self.coordinator.data.loads.get(self._load_id)
-        if status is None or status.reason.key not in (Reason.OVERRIDE_ON, Reason.OVERRIDE_OFF):
+        if status is None or status.override_mode is None:
             return AUTOMATIC
-        if status.reason.key == Reason.OVERRIDE_OFF:
+        if status.override_mode == "keep_off":
             return KEEP_OFF
         if status.override_until is None:
             minutes = max(self._durations, default=None)

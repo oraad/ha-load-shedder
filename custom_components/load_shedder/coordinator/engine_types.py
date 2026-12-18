@@ -34,6 +34,17 @@ class LoadStatus:
     reason: StatusReason
     tier_id: str
     override_until: datetime | None
+    override_mode: Literal["keep_on", "keep_off"] | None = None
+
+
+@dataclass
+class ActiveHeadroom:
+    """The room under the cap that limits the house now, in both units; None where it is unknown."""
+
+    source_id: str
+    room_w: float | None
+    room_a: float | None
+    cap_w: float | None
 
 
 @dataclass
@@ -55,3 +66,4 @@ class EngineSnapshot:
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
     paused_until: datetime | None = None
     flow_w: dict[str, float | None] = field(default_factory=dict)
+    active_headroom: ActiveHeadroom | None = None

@@ -22,7 +22,12 @@ from homeassistant.util import dt as dt_util
 
 ENTRY_ID = "01LOADSHEDDER"
 
-pytestmark = pytest.mark.usefixtures("entity_registry_enabled_by_default")
+
+@pytest.fixture(autouse=True)
+def _enable_all_entities(request: pytest.FixtureRequest) -> None:
+    """Enable the disabled-by-default entities, except in the test that checks the defaults."""
+    if "disabled_by_default" not in request.node.name:
+        request.getfixturevalue("entity_registry_enabled_by_default")
 
 
 def _sub(kind: str, sid: str, data: dict[str, Any], title: str | None = None) -> ConfigSubentryData:
@@ -215,6 +220,118 @@ async def test_headroom_sensors_read_the_tightest_source(hass: HomeAssistant, fr
     assert float(hass.states.get(_entity(hass, "sensor", None, "headroom_power")).state) == pytest.approx(2600)  # type: ignore[union-attr]
     assert float(hass.states.get(_entity(hass, "sensor", None, "active_cap")).state) == pytest.approx(4000)  # type: ignore[union-attr]
     assert hass.states.get(_entity(hass, "sensor", None, "headroom_current")) is not None
+
+
+async def _states(hass: HomeAssistant, *keys: str) -> list[float | str]:
+    out: list[float | str] = []
+    for key in keys:
+        state = hass.states.get(_entity(hass, "sensor", None, key))
+        assert state is not None
+        out.append(state.state if state.state in {"unknown", "unavailable"} else float(state.state))
+    return out
+
+
+async def test_headroom_sensors_with_a_battery_inverter_cap_only(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """During an outage the inverter limit is the only cap and the sensors show its room."""
+    hass.states.async_set("sensor.grid_status", "off")
+    hass.states.async_set("sensor.inv_w", "1000", {"unit_of_measurement": "W"})
+    battery = _sub(
+        "source",
+        "bat",
+        {
+            "kind": "battery",
+            "name": "Bat",
+            "battery": {"soc_entity": "sensor.soc", "inverter_limit_w": 3000, "inverter_output_entity": "sensor.inv_w"},
+        },
+    )
+    await _setup(hass, _entry([_grid(), battery, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    assert hass.states.get(_entity(hass, "sensor", None, "supply_state")).state == "battery"  # type: ignore[union-attr]
+    power, current, cap = await _states(hass, "headroom_power", "headroom_current", "active_cap")
+    assert power == pytest.approx(1700)
+    assert cap == pytest.approx(3000)
+    assert current == pytest.approx(1700 / 230)
+
+
+async def test_headroom_sensors_amps_only_cap(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """An amps-only cap gives its room in amps and, converted at the nominal voltage, in watts."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "1000", {"unit_of_measurement": "W"})
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"}, cap={"max_current_a": 40, "max_power_w": None})
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    room_a = 40 * 0.9 - 1000 / (230 * 0.85 * 0.85)
+    power, current, cap = await _states(hass, "headroom_power", "headroom_current", "active_cap")
+    assert current == pytest.approx(room_a)
+    assert power == pytest.approx(room_a * 230)
+    assert cap == pytest.approx(40 * 230)
+
+
+async def test_headroom_sensors_show_the_binding_room(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """With both caps, the sensors show the room of the cap that binds first, in both units."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "1000", {"unit_of_measurement": "W"})
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"}, cap={"max_current_a": 10, "max_power_w": 10000})
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    room_a = 10 * 0.9 - 1000 / (230 * 0.85 * 0.85)
+    power, current, cap = await _states(hass, "headroom_power", "headroom_current", "active_cap")
+    assert current == pytest.approx(room_a)
+    assert power == pytest.approx(room_a * 230)
+    assert cap == pytest.approx(10000)
+
+
+async def test_headroom_current_from_a_power_cap(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A power-only cap gives a current room converted conservatively at the nominal voltage."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "1000", {"unit_of_measurement": "W"})
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"}, cap={"max_current_a": None, "max_power_w": 4000})
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+
+    assert (await _states(hass, "headroom_current"))[0] == pytest.approx(2600 / 230)
+
+
+async def test_flow_sensor_unknown_when_stale(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A flow estimate older than its maximum age is shown as unknown."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", "750", {"unit_of_measurement": "W"})
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"})
+    await _setup(hass, _entry([grid, _tier(), _load()]))
+    await _evaluate(hass, freezer)
+    entity_id = _entity(hass, "sensor", "grid", "flow")
+    assert hass.states.get(entity_id).state == "750.0"  # type: ignore[union-attr]
+
+    freezer.tick(200)
+    async_fire_time_changed(hass, dt_util.utcnow())  # the 10 s timer schedules an evaluation
+    await _yield()
+    await _evaluate(hass, freezer)
+
+    assert hass.states.get(entity_id).state == "unknown"  # type: ignore[union-attr]
+
+
+async def test_override_select_shows_a_stored_override(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """The select reads the override mode of the snapshot and buckets the time left."""
+    until = dt_util.utcnow() + timedelta(minutes=90)
+    hass_storage[f"{DOMAIN}.{ENTRY_ID}"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{ENTRY_ID}",
+        "data": {
+            "overrides": {
+                "l1": {"mode": "keep_on", "until": until.isoformat(), "user_id": None, "until_supply_changes": False}
+            }
+        },
+    }
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+    assert coordinator.data.loads["l1"].override_mode == "keep_on"
+    assert hass.states.get(_entity(hass, "select", "l1", "override")).state == "keep_on_120"  # type: ignore[union-attr]
 
 
 # --- sources -----------------------------------------------------------------------------------------------------------
@@ -450,3 +567,16 @@ async def test_admin_buttons(hass: HomeAssistant, hass_admin_user: Any) -> None:
 
         clear_lockout.assert_awaited_once_with("l1")
         clear_failed.assert_awaited_once_with("gen")
+
+
+async def test_admin_buttons_disabled_by_default(hass: HomeAssistant) -> None:
+    """Both admin buttons are registered but disabled by the integration."""
+    await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    registry = er.async_get(hass)
+
+    for uid in (f"{ENTRY_ID}_l1_clear_lockout", f"{ENTRY_ID}_gen_clear_failed_start"):
+        entity_id = registry.async_get_entity_id("button", DOMAIN, uid)
+        assert entity_id is not None
+        entry = registry.async_get(entity_id)
+        assert entry is not None
+        assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION

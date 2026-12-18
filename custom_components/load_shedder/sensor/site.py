@@ -3,14 +3,7 @@
 from typing import Any
 
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
-from custom_components.load_shedder.entity_utils.site import (
-    cap_w,
-    has_battery_runtime,
-    has_cap,
-    has_solar,
-    supply_options,
-    tightest,
-)
+from custom_components.load_shedder.entity_utils.site import has_battery_runtime, has_cap, has_solar, supply_options
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import UnitOfElectricCurrent, UnitOfPower, UnitOfTime
 
@@ -32,18 +25,18 @@ def _supply_attributes(coordinator: LoadShedderCoordinator, _target: str | None)
 
 
 def _headroom_w(coordinator: LoadShedderCoordinator, _target: str | None) -> float | None:
-    best = tightest(coordinator)
-    return None if best is None else best[1].watts
+    active = coordinator.data.active_headroom
+    return None if active is None else active.room_w
 
 
 def _headroom_a(coordinator: LoadShedderCoordinator, _target: str | None) -> float | None:
-    best = tightest(coordinator)
-    return None if best is None else best[1].amps
+    active = coordinator.data.active_headroom
+    return None if active is None else active.room_a
 
 
 def _active_cap(coordinator: LoadShedderCoordinator, _target: str | None) -> float | None:
-    best = tightest(coordinator)
-    return None if best is None else cap_w(coordinator.site, best[0])
+    active = coordinator.data.active_headroom
+    return None if active is None else active.cap_w
 
 
 SITE_DESCRIPTIONS: tuple[LoadShedderSensorEntityDescription, ...] = (
