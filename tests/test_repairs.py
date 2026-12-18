@@ -1,17 +1,19 @@
 """Tests for the repair issues."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant.common import async_mock_service
 
-from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.const import DOMAIN, EVENT_ACTION
 from custom_components.load_shedder.repairs import async_create_fix_flow, desired_issues
 from custom_components.load_shedder.utils.units import has_unusable_unit
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.http import current_request
 
 from .site_builders import (  # noqa: TID251 - shared test builders
     ENTRY_ID,
@@ -23,6 +25,7 @@ from .site_builders import (  # noqa: TID251 - shared test builders
     gen,
     grid,
     load,
+    record_events,
     setup,
     tier,
     yield_loop,
@@ -73,6 +76,7 @@ async def test_repair_entity_missing_load_unmanaged(hass: HomeAssistant, freezer
     assert issue.translation_key == "entity_missing"
     assert issue.translation_placeholders == {"name": "l1", "entity_id": "switch.l1"}
     assert issue.severity is ir.IssueSeverity.WARNING
+    assert (issue.config_entry_id, issue.config_subentry_id) == (ENTRY_ID, "l1")
     assert turn_off == []
 
 
@@ -91,7 +95,43 @@ async def test_repair_cleared_when_fixed(hass: HomeAssistant, freezer: FrozenDat
     await advance(hass, freezer, 1.5)
     assert _keys(hass) == {"entity_missing"}
     await hass.config_entries.async_unload(config_entry.entry_id)
-    assert _keys(hass) == set()
+    assert _keys(hass) == {"entity_missing"}
+
+
+async def test_ignored_issue_stays_ignored_across_a_reload(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The user's "ignore" survives an unload and a reload; nothing is deleted on the way."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    config_entry = entry([grid(), tier(), load()])
+    await setup(hass, config_entry)
+    await _settle(hass, freezer)
+    issue_id = f"{ENTRY_ID}_entity_missing_l1"
+    ir.async_ignore_issue(hass, DOMAIN, issue_id, True)
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    assert _issues(hass)[issue_id].dismissed_version is not None
+    await _settle(hass, freezer)
+    assert _issues(hass)[issue_id].dismissed_version is not None
+
+
+async def test_reconciliation_after_the_grace_removes_stale_issues(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An issue of this entry that is no longer true is removed once, after start-up."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    config_entry = entry([grid(), tier(), load()])
+    await setup(hass, config_entry)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        "stale",
+        config_entry_id=ENTRY_ID,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="entity_missing",
+    )
+    assert "stale" in _issues(hass)
+    await _settle(hass, freezer)
+    assert "stale" not in _issues(hass)
 
 
 async def test_no_entity_issue_before_the_start_up_grace_is_over(hass: HomeAssistant) -> None:
@@ -278,6 +318,62 @@ async def test_repair_controller_fight(
     await advance(hass, freezer, 2)
     assert "controller_fight" not in _keys(hass)
     await yield_loop()
+
+
+async def test_fix_flow_clears_as_the_user_who_confirmed(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """The person confirming the fix is named on the lockout-cleared event."""
+    _shed_seed(hass_storage, {"lockouts": {"restored": {}, "counts": {}, "locked": ["l1"]}})
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "off")
+    events = record_events(hass, EVENT_ACTION)
+    await setup(hass, entry([grid(), tier(("battery",)), load()]))
+    await advance(hass, freezer, 1.5)
+    issue = _issues(hass)[f"{ENTRY_ID}_lockout_l1"]
+    flow = await async_create_fix_flow(hass, issue.issue_id, issue.data)
+    flow.hass = hass
+    token = current_request.set({"hass_user": SimpleNamespace(id="admin-1")})  # type: ignore[arg-type]
+    try:
+        await flow.async_step_confirm({})
+    finally:
+        current_request.reset(token)
+    cleared = next(event for event in events if event.data["kind"] == "lockout_cleared")
+    assert cleared.context.user_id == "admin-1"
+
+
+async def test_fix_flow_without_a_request_clears_without_a_user(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """Outside an HTTP request there is no user to name."""
+    _shed_seed(hass_storage, {"lockouts": {"restored": {}, "counts": {}, "locked": ["l1"]}})
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "off")
+    events = record_events(hass, EVENT_ACTION)
+    await setup(hass, entry([grid(), tier(("battery",)), load()]))
+    await advance(hass, freezer, 1.5)
+    issue = _issues(hass)[f"{ENTRY_ID}_lockout_l1"]
+    flow = await async_create_fix_flow(hass, issue.issue_id, issue.data)
+    flow.hass = hass
+    await flow.async_step_confirm({})
+    cleared = next(event for event in events if event.data["kind"] == "lockout_cleared")
+    assert cleared.context.user_id is None
+
+
+async def test_unmanaged_load_does_not_stop_the_others_from_being_shed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Review focus 3: with l1's entity gone, l2 is still shed when its tier must shed."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    hass.states.async_set("switch.l2", "on")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    coordinator = await setup(hass, entry([grid(), tier(("battery",)), load("l1"), load("l2", order=2)]))
+    hass.states.async_remove("switch.l1")
+    await _settle(hass, freezer)
+    assert coordinator.data.loads["l1"].state == "unmanaged"
+    assert coordinator.data.loads["l2"].state == "shed"
+    assert [call.data["entity_id"] for call in turn_off] == ["switch.l2"]
 
 
 def test_every_issue_has_a_translation() -> None:

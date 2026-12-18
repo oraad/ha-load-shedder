@@ -8,7 +8,8 @@ https://github.com/oraad/ha-load-shedder
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import Platform
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, Platform
+from homeassistant.core import Event, callback
 from homeassistant.exceptions import ConfigEntryError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.debounce import Debouncer
@@ -85,6 +86,12 @@ async def async_setup_entry(
     async def _async_entry_updated(_hass: HomeAssistant, _entry: LoadShedderConfigEntry) -> None:
         reload_debouncer.async_schedule_call()
 
+    @callback
+    def _async_config_updated(event: Event) -> None:
+        if "language" in event.data:
+            entry.async_create_background_task(hass, async_load_texts(hass), "load_shedder_texts")
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, _async_config_updated))
     entry.async_on_unload(reload_debouncer.async_shutdown)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True

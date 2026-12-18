@@ -6,6 +6,7 @@ from typing import Any, Literal, Self, cast, get_args
 
 from custom_components.load_shedder.const import DEFAULT_GENERATOR_CONDITION_HOLD_S
 from custom_components.load_shedder.coordinator.evidence import Presence
+from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.data import GeneratorSpec
 
 GenState = Literal["idle", "start_requested", "starting", "running", "cooldown", "failed"]
@@ -41,6 +42,7 @@ class GenStep:
     alarm: GenAlarm | None
     reason: str
     ready: bool = False
+    reason_key: Reason = Reason.ON
 
 
 def _in_window(local: time, start: time | None, end: time | None) -> bool:
@@ -80,6 +82,7 @@ class GeneratorController:
         self._pending_at: datetime | None = None
         self._last: GenInputs | None = None
         self._reanchor = False
+        self._manual = False
 
     def request(self, kind: Literal["start", "stop"], role: RequestRole, now: datetime) -> RequestResult:
         """Store one pending manual request (newest wins); a start can be refused."""
@@ -153,7 +156,17 @@ class GeneratorController:
             self._pending = None
         if self._pending is None:
             self._pending_at = None
-        return GenStep(self._state, command, self._alarm, reason, self._ready(now))
+        return GenStep(self._state, command, self._alarm, reason, self._ready(now), self._reason_key(command))
+
+    def _reason_key(self, command: GenCommand | None) -> Reason:
+        """Say why a command is sent: a person asked, a condition held, or a failure is being released."""
+        if command is None:
+            return Reason.ON
+        if command == "start":
+            return Reason.GENERATOR_MANUAL if self._manual else Reason.GENERATOR_START_CONDITION
+        if self._state == "failed":
+            return Reason.GENERATOR_FAILED
+        return Reason.GENERATOR_MANUAL if self._manual else Reason.GENERATOR_STOP_CONDITION
 
     def _ready(self, now: datetime) -> bool:
         if self._state != "running" or self._connected_at is None:
@@ -241,6 +254,7 @@ class GeneratorController:
             return None, "resting after stop"
         self._state = "start_requested"
         self._external = False
+        self._manual = manual
         self._start_cmd_at = now
         self._start_since = None
         return "start", "manual start" if manual else "start condition held"
@@ -285,17 +299,18 @@ class GeneratorController:
         run_s = (now - (self._connected_at or now)).total_seconds()
         spec = self._spec
         if not self._external and spec.max_run_s is not None and run_s >= spec.max_run_s:
-            return None, self._begin_cooldown(now, "maximum run time reached")
+            return None, self._begin_cooldown(now, "maximum run time reached", manual=False)
         if self._pending == "stop" and run_s >= spec.min_run_s:
-            return None, self._begin_cooldown(now, "manual stop")
+            return None, self._begin_cooldown(now, "manual stop", manual=True)
         wanted = not self._external and self._stop_wanted(inputs)
         self._stop_since, held = self._hold(self._stop_since, wanted, now)
         if held and run_s >= spec.min_run_s:
-            return None, self._begin_cooldown(now, "stop condition held")
+            return None, self._begin_cooldown(now, "stop condition held", manual=False)
         return None, "running"
 
-    def _begin_cooldown(self, now: datetime, reason: str) -> str:
+    def _begin_cooldown(self, now: datetime, reason: str, *, manual: bool) -> str:
         self._state = "cooldown"
+        self._manual = manual
         self._cooldown_at = now
         self._stop_since = None
         return reason
@@ -327,6 +342,7 @@ class GeneratorController:
             "stop_pending": self._stop_pending,
             "pending_request": self._pending,
             "pending_at": _iso(self._pending_at),
+            "manual": self._manual,
         }
 
     @classmethod
@@ -348,6 +364,7 @@ class GeneratorController:
             ctrl._cooldown_at = _parse(data.get("cooldown_at"))
             ctrl._stop_cmd_at = _parse(data.get("stop_cmd_at"))
             ctrl._stop_pending = bool(data.get("stop_pending"))
+            ctrl._manual = bool(data.get("manual"))
             pending = data.get("pending_request")
             if pending in ("start", "stop"):
                 ctrl._pending = pending

@@ -242,7 +242,10 @@ async def test_failed_start_notifies_and_resolves_when_cleared(
     for _ in range(4):
         await advance(hass, freezer, 3)
     assert coordinator.data.generators["gen"].alarm == "failed_start"
-    assert _messages(calls) == ["The generator Gen did not start in time. Check it, then clear the failed start."]
+    assert _messages(calls) == [
+        "The generator Gen started.",
+        "The generator Gen did not start in time. Check it, then clear the failed start.",
+    ]
     await hass.services.async_call(DOMAIN, "clear_failed_start", {"device_id": device_id(hass, "gen")}, blocking=True)
     await advance(hass, freezer, 1.5)
     assert _messages(calls)[-1] == "The generator Gen is no longer in a failed state."
@@ -384,3 +387,100 @@ async def test_notify_failure_does_not_break_the_evaluation(
     await advance(hass, freezer, 11)
     await yield_loop()
     assert coordinator.last_update_success
+
+
+async def test_alarm_after_a_resolved_followup_is_sent_when_the_window_ends(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A new alarm inside the window must not stay silent while the phone shows "resolved"."""
+    notifier, _ = await _notifier(hass, **MOBILE)
+    calls = async_mock_service(hass, "notify", "mobile")
+    await notifier.send("overload_shed", "alarm", "overload_shed", {"name": "Water heater"})
+    await notifier.resolved("overload_shed")
+    await notifier.send("overload_shed", "alarm", "overload_shed", {"name": "Water heater"})
+    assert len(calls) == 2
+    await notifier.flush()
+    assert len(calls) == 2
+    freezer.tick(timedelta(hours=1, seconds=1))
+    await notifier.flush()
+    assert len(calls) == 3
+    assert calls[2].data["message"] == "Water heater was shed because the supply limit was exceeded."
+    await notifier.flush()
+    assert len(calls) == 3
+    await notifier.resolved("overload_shed")
+    assert len(calls) == 4
+
+
+async def test_pending_alarm_is_dropped_when_it_clears_before_the_window_ends(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An alarm that ended again inside the window is neither sent nor followed up."""
+    notifier, _ = await _notifier(hass, **MOBILE)
+    calls = async_mock_service(hass, "notify", "mobile")
+    await notifier.send("overload_shed", "alarm", "overload_shed", {"name": "x"})
+    await notifier.resolved("overload_shed")
+    await notifier.send("overload_shed", "alarm", "overload_shed", {"name": "x"})
+    await notifier.resolved("overload_shed")
+    freezer.tick(timedelta(hours=2))
+    await notifier.flush()
+    assert len(calls) == 2
+
+
+async def test_unresolved_suppressed_alarm_stays_silent(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Without a follow-up the phone still shows the alarm, so a repeat is not queued."""
+    notifier, _ = await _notifier(hass, **MOBILE)
+    calls = async_mock_service(hass, "notify", "mobile")
+    await notifier.send("lockout", "alarm", "lockout", {"name": "x"})
+    await notifier.send("lockout", "alarm", "lockout", {"name": "x"})
+    freezer.tick(timedelta(hours=2))
+    await notifier.flush()
+    assert len(calls) == 1
+
+
+async def test_the_evaluation_sends_the_pending_alarm(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The coordinator checks the window on its tick."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    calls = _mobile(hass)
+    coordinator = await setup(hass, entry([grid(), tier(), load()], options=MOBILE))
+    await coordinator.notifier.send("lockout", "alarm", "lockout", {"name": "Water heater"})
+    await coordinator.notifier.resolved("lockout")
+    await coordinator.notifier.send("lockout", "alarm", "lockout", {"name": "Water heater"})
+    assert len(calls) == 2
+    await advance(hass, freezer, 3601)
+    await advance(hass, freezer, 2)
+    assert len(calls) == 3
+
+
+async def test_paired_info_kinds_share_a_tag(hass: HomeAssistant) -> None:
+    """Grid lost and back replace each other on the phone, as do a generator's start and stop."""
+    notifier, _ = await _notifier(hass, **MOBILE)
+    calls = async_mock_service(hass, "notify", "mobile")
+    await notifier.send("grid_lost", "info", "grid_lost", {}, tag="grid")
+    await notifier.send("grid_back", "info", "grid_back", {}, tag="grid")
+    await notifier.send("generator_started", "info", "generator_started", {"name": "Gen"}, tag="generator_gen")
+    await notifier.send("generator_stopped", "info", "generator_stopped", {"name": "Gen"}, tag="generator_gen")
+    assert [call.data["data"]["tag"] for call in calls] == [
+        f"{TAG}_grid",
+        f"{TAG}_grid",
+        f"{TAG}_generator_gen",
+        f"{TAG}_generator_gen",
+    ]
+
+
+async def test_grid_and_generator_notifications_use_the_shared_tags(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The conditions pass the shared tags, and a manual start is announced when the output switches."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "off")
+    async_mock_service(hass, "switch", "turn_on")
+    calls = _mobile(hass)
+    coordinator = await setup(hass, entry([grid(), gen(), tier(), load()], options=MOBILE))
+    await advance(hass, freezer, 11)
+    hass.states.async_set("sensor.grid_status", "off")
+    await advance(hass, freezer, 11)
+    await coordinator.async_generator_request("gen", "start", "admin", "user-1")
+    await advance(hass, freezer, 1.5)
+    assert [call.data["data"]["tag"] for call in calls] == [f"{TAG}_grid", f"{TAG}_generator_gen"]
+    assert _messages(calls)[1] == "The generator Gen started."

@@ -1049,6 +1049,8 @@
     "logbook_generator_stop": "stopped: {reason}",
     "logbook_generator_stop_would": "would stop: {reason}",
     "logbook_generator_failed": "failed: {reason}",
+    "logbook_generator_request_start": "start requested",
+    "logbook_generator_request_stop": "stop requested",
     "logbook_failed_cleared": "failure cleared",
     "alarm_failed_start": "it did not start in time",
     "alarm_failed_run": "it lost power without being stopped",

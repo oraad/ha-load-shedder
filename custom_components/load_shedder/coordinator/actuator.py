@@ -64,6 +64,7 @@ class ActionResult:
     kind: Literal["shed", "restore"]
     outcome: Outcome
     error: str | None = None
+    context: Context | None = None
 
 
 def _domain(entity_id: str) -> str:
@@ -143,6 +144,7 @@ class Actuator:
         self.monitor_only = monitor_only
         self.data = data
         self._own: deque[str] = deque(maxlen=OWN_CONTEXTS_KEPT)
+        self._last_context: Context | None = None
 
     def new_context(self) -> Context:
         """Create and remember a context for one service call."""
@@ -160,7 +162,9 @@ class Actuator:
             self._clear(load_id)
 
     async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
-        await self._hass.services.async_call(domain, service, data, blocking=True, context=self.new_context())
+        context = self.new_context()
+        self._last_context = context
+        await self._hass.services.async_call(domain, service, data, blocking=True, context=context)
 
     async def shed(self, load: LoadSpec) -> ActionResult:
         """Shed a load, taking a snapshot first when the episode has none."""
@@ -183,7 +187,7 @@ class Actuator:
             await self._call(*_shed_call(load))
         except HomeAssistantError as err:
             return ActionResult(load.id, "shed", "error", str(err))
-        return ActionResult(load.id, "shed", "applied")
+        return ActionResult(load.id, "shed", "applied", context=self._last_context)
 
     def _snapshot(self, load: LoadSpec, state: State, *, was_on: bool | None) -> Snapshot:
         domain = _domain(load.entity_id)
@@ -228,7 +232,7 @@ class Actuator:
             self._store.async_save(self.data)
             return ActionResult(load.id, "restore", "error", "; ".join(failures))
         self._clear(load.id)
-        return ActionResult(load.id, "restore", "applied")
+        return ActionResult(load.id, "restore", "applied", context=self._last_context)
 
     def _clear(self, load_id: str) -> None:
         self.data.snapshots.pop(load_id, None)

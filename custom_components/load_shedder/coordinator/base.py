@@ -24,7 +24,7 @@ from custom_components.load_shedder.coordinator.overrides import OverrideMode
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore
 from custom_components.load_shedder.data import SiteConfig
-from custom_components.load_shedder.repairs import async_sync_issues, desired_issues
+from custom_components.load_shedder.repairs import async_reconcile_issues, async_sync_issues, desired_issues
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -120,8 +120,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.fights: set[str] = set()
         self.notifier = Notifier(hass, config, config_entry.entry_id)
         self._alerts = AlertTracker(self.notifier, config)
-        self._notices: list[tuple[str, Level, str, dict[str, Any]]] = []
+        self._notices: list[tuple[str, Level, str, dict[str, Any], str | None]] = []
         self._issues: set[str] = set()
+        self._issues_reconciled = False
         self._house_seen = False
         self._foreign = ForeignChangeTracker(self.actuator.is_own_context)
         self._output = GeneratorOutput(hass, self.actuator.new_context)
@@ -196,7 +197,6 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             self._unsub_stop = None
         self._debouncer.async_shutdown()
         self._output.cancel()
-        self._issues = async_sync_issues(self.hass, self._issues, {})
         async with self._lock:
             await super().async_shutdown()
 
@@ -325,17 +325,25 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             house_seen=self._house_seen,
             grace_over=self._grace_over,
         )
-        self._issues = async_sync_issues(self.hass, self._issues, desired)
+        if not self._grace_over:
+            return
+        entry_id = self.config_entry.entry_id
+        if self._issues_reconciled:
+            self._issues = async_sync_issues(self.hass, entry_id, self._issues, desired)
+        else:
+            self._issues = async_reconcile_issues(self.hass, entry_id, desired)
+            self._issues_reconciled = True
 
-    def _notify(self, kind: str, level: Level, key: str, params: dict[str, Any]) -> None:
+    def _notify(self, kind: str, level: Level, key: str, params: dict[str, Any], tag: str | None = None) -> None:
         """Queue a notification; it is sent once the evaluation released its lock."""
-        self._notices.append((kind, level, key, params))
+        self._notices.append((kind, level, key, params, tag))
 
     async def _async_send_notices(self, snapshot: EngineSnapshot, now: datetime) -> None:
         notices, self._notices = self._notices, []
-        for kind, level, key, params in notices:
-            await self.notifier.send(kind, level, key, params)
+        for kind, level, key, params, tag in notices:
+            await self.notifier.send(kind, level, key, params, tag)
         await self._alerts.update(snapshot, now, self.fights)
+        await self.notifier.flush()
 
     async def _async_execute(
         self, actions: Iterable[PlannedAction], snapshot: EngineSnapshot, now: datetime, waiting: set[int]
@@ -373,11 +381,17 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         was_locked = self.engine.is_locked(load.id)
         self.engine.apply_result(action, result.outcome, dt_util.utcnow())
         if result.outcome in _ANNOUNCED_OUTCOMES:
-            self._fire(action.kind, load_id=load.id, reason=action.reason.key, params=action.reason.params)
+            self._fire(
+                action.kind,
+                load_id=load.id,
+                reason=action.reason.key,
+                params=action.reason.params,
+                context=result.context,
+            )
         if action.kind == "shed" and action.reason.key == Reason.OVERLOAD and result.outcome == "applied":
             self._notify("overload_shed", "alarm", "overload_shed", {"name": load.name})
         if not was_locked and self.engine.is_locked(load.id):
-            self._fire("lockout", load_id=load.id, reason=Reason.LOCKED_OUT)
+            self._fire("lockout", load_id=load.id, reason=Reason.LOCKED_OUT, context=result.context)
             self._notify("lockout", "alarm", "lockout", {"name": load.name})
 
     async def _async_run_generator_action(self, action: PlannedAction, snapshot: EngineSnapshot) -> None:
@@ -386,22 +400,30 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             return
         starting = action.kind == "gen_start"
         outcome = "applied"
+        context: Context | None = None
         if self.actuator.monitor_only:
             outcome = "would_start" if starting else "would_stop"
         else:
             try:
-                await self._output.async_send(spec, "start" if starting else "stop")
+                context = await self._output.async_send(spec, "start" if starting else "stop")
             except HomeAssistantError as err:
                 outcome = "error"
                 LOGGER.warning("Could not %s generator %s: %s", action.kind, action.target_id, err)
                 snapshot.warnings.append(f"generator_command_failed:{action.target_id}")
         self.engine.apply_result(action, outcome, dt_util.utcnow())
-        # A manual request was announced when it was accepted; a failure is announced by its alarm.
-        if outcome != "error" and action.reason.key not in (Reason.GENERATOR_MANUAL, Reason.GENERATOR_FAILED):
+        # A failure is announced by its alarm; the person's request was announced when it was accepted.
+        if outcome != "error" and action.reason.key != Reason.GENERATOR_FAILED:
             kind = "generator_start" if starting else "generator_stop"
-            self._fire(kind, source_id=action.target_id, reason=action.reason.key, params=action.reason.params)
+            self._fire(
+                kind,
+                source_id=action.target_id,
+                reason=action.reason.key,
+                params=action.reason.params,
+                context=context,
+            )
             info = "generator_started" if starting else "generator_stopped"
-            self._notify(info, "info", info, {"name": self.site.sources[action.target_id].name})
+            name = self.site.sources[action.target_id].name
+            self._notify(info, "info", info, {"name": name}, f"generator_{action.target_id}")
 
     # ---------------------------------------------------------------------------------------------------------------
     # Requests from entities and actions
@@ -420,8 +442,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         reason: str | None = None,
         params: dict[str, Any] | None = None,
         user_id: str | None = None,
+        context: Context | None = None,
     ) -> None:
-        """Announce an action on the event bus; the context names the person who asked, if any."""
+        """Announce an action on the event bus; the context names the person who asked or links the switch it caused."""
         data: dict[str, Any] = {"entry_id": self.config_entry.entry_id, "kind": kind}
         if load_id is not None:
             if (load := self.site.loads.get(load_id)) is None:
@@ -437,7 +460,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             data["reason"] = str(reason)
         data["reason_params"] = dict(params or {})
         data["monitor_only"] = self.actuator.monitor_only
-        self.hass.bus.async_fire(EVENT_ACTION, data, context=Context(user_id=user_id))
+        self.hass.bus.async_fire(EVENT_ACTION, data, context=context or Context(user_id=user_id))
 
     def _announce_override(self, load_id: str, mode: OverrideMode, result: str, user_id: str | None) -> None:
         if result == "granted":
@@ -506,7 +529,13 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         LOGGER.info("Generator %s: %s requested by %s (user %s)", source_id, kind, role, user_id)
         result = self.engine.generator_request(source_id, kind, role, dt_util.utcnow())
         if result == "accepted":
-            self._fire(f"generator_{kind}", source_id=source_id, reason=Reason.GENERATOR_MANUAL, user_id=user_id)
+            self._fire(
+                "generator_request",
+                source_id=source_id,
+                reason=Reason.GENERATOR_MANUAL,
+                params={"command": kind},
+                user_id=user_id,
+            )
         self._changed()
         return result
 

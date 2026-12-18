@@ -67,7 +67,7 @@ class AlertTracker:
         up = state in self._grid_ids
         if self._grid_up is not None and up != self._grid_up:
             kind = "grid_back" if up else "grid_lost"
-            await self._notifier.send(kind, "info", kind, {})
+            await self._notifier.send(kind, "info", kind, {}, tag="grid")
         self._grid_up = up
 
     async def _fights_changed(self, fights: set[str]) -> None:

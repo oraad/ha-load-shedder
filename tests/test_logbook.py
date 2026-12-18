@@ -11,8 +11,9 @@ from pytest_homeassistant.common import async_mock_service
 from custom_components.load_shedder import logbook
 from custom_components.load_shedder.const import DOMAIN, EVENT_ACTION
 from custom_components.load_shedder.coordinator.reasons import Reason
-from homeassistant.core import Context, Event, HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import Context, Event, HomeAssistant, ServiceCall
+from homeassistant.helpers import entity_registry as er, translation
 
 from .site_builders import (  # noqa: TID251 - shared test builders
     ENTRY_ID,
@@ -158,22 +159,87 @@ async def test_pause_resume_and_generator_requests_fire_events(hass: HomeAssista
     kinds = [(event.data["kind"], event.data.get("reason")) for event in events]
     assert ("pause", None) in kinds
     assert ("resume", None) in kinds
-    assert ("generator_start", "generator_manual") in kinds
+    assert ("generator_request", "generator_manual") in kinds
 
 
-async def test_generator_start_by_condition_fires_once(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    """A generator start the plan ordered carries the condition reason; a manual one is not announced twice."""
+async def test_manual_generator_start_announces_the_request_and_the_real_switch(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The request is one entry naming the person; the real switch is another, reported as requested by hand."""
     hass.states.async_set("sensor.grid_status", "connected")
     hass.states.async_set("sensor.gen_status", "off")
     async_mock_service(hass, "switch", "turn_on")
     events = record_events(hass, EVENT_ACTION)
     coordinator = await setup(hass, entry([gen()]))
-    assert await coordinator.async_generator_request("gen", "start", "admin", None) == "accepted"
+    assert await coordinator.async_generator_request("gen", "start", "admin", "user-4") == "accepted"
     await advance(hass, freezer, 1.5)
+    requests = [event for event in events if event.data["kind"] == "generator_request"]
     starts = [event for event in events if event.data["kind"] == "generator_start"]
+    assert [event.context.user_id for event in requests] == ["user-4"]
+    assert requests[0].data["reason_params"] == {"command": "start"}
     assert len(starts) == 1
     assert starts[0].data["source_id"] == "gen"
     assert starts[0].data["reason"] == "generator_manual"
+
+
+async def test_engine_event_shares_the_context_of_the_switch_change(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The shed event and the load's state change carry the same context, so the logbook links them."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 1200, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.l1", "on")
+
+    async def turn_off(call: ServiceCall) -> None:
+        hass.states.async_set("switch.l1", "off", context=call.context)
+
+    hass.services.async_register("switch", "turn_off", turn_off)
+    events = record_events(hass, EVENT_ACTION)
+    changes = record_events(hass, EVENT_STATE_CHANGED)
+    await setup(hass, entry([capped_grid(), tier(), load()]))
+    hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
+    await advance(hass, freezer, 1.5)
+    switched = next(
+        event for event in changes if event.data["entity_id"] == "switch.l1" and event.data["new_state"].state == "off"
+    )
+    shed = next(event for event in events if event.data["kind"] == "shed")
+    assert shed.context.id == switched.data["new_state"].context.id
+
+
+async def test_generator_event_shares_the_context_of_the_output_change(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The generator start event carries the context of the call that switched the output."""
+    hass.states.async_set("sensor.gen_status", "off")
+
+    async def turn_on(call: ServiceCall) -> None:
+        hass.states.async_set("switch.gen_out", "on", context=call.context)
+
+    hass.services.async_register("switch", "turn_on", turn_on)
+    events = record_events(hass, EVENT_ACTION)
+    changes = record_events(hass, EVENT_STATE_CHANGED)
+    coordinator = await setup(hass, entry([gen()]))
+    await coordinator.async_generator_request("gen", "start", "admin", None)
+    await advance(hass, freezer, 1.5)
+    switched = next(event for event in changes if event.data["entity_id"] == "switch.gen_out")
+    start = next(event for event in events if event.data["kind"] == "generator_start")
+    assert start.context.id == switched.data["new_state"].context.id
+
+
+async def test_logbook_falls_back_to_english_when_the_language_has_no_cache(hass: HomeAssistant) -> None:
+    """A language without cached texts still reads in English."""
+    await setup(hass, entry([capped_grid(), tier(), load()]))
+    hass.config.language = "xx"
+    described = _describer(hass)(_event("shed", load_id="l1", name="Name", reason="overload"))
+    assert described["message"] == "shed: the supply limit was exceeded"
+
+
+async def test_texts_are_reloaded_when_the_language_changes(hass: HomeAssistant) -> None:
+    """Changing the Home Assistant language loads the texts of the new language."""
+    await setup(hass, entry([capped_grid(), tier(), load()]))
+    await hass.config.async_update(language="fr")
+    await yield_loop()
+    assert translation.async_get_cached_translations(hass, "fr", "common", DOMAIN)
 
 
 async def test_new_generator_alarm_fires_generator_failed(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -247,6 +313,16 @@ async def test_logbook_monitor_only_says_would(hass: HomeAssistant) -> None:
             "failed: it did not start in time",
         ),
         ("failed_cleared", {"source_id": "gen"}, "failure cleared"),
+        (
+            "generator_request",
+            {"source_id": "gen", "reason": "generator_manual", "reason_params": {"command": "start"}},
+            "start requested",
+        ),
+        (
+            "generator_request",
+            {"source_id": "gen", "reason": "generator_manual", "reason_params": {"command": "stop"}},
+            "stop requested",
+        ),
     ],
 )
 async def test_logbook_describes_every_kind(hass: HomeAssistant, kind: str, data: dict[str, Any], message: str) -> None:

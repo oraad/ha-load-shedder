@@ -17,6 +17,7 @@ from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, Rep
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.http import current_request
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -36,6 +37,7 @@ class IssueSpec:
     placeholders: dict[str, str]
     severity: ir.IssueSeverity
     data: IssueData | None = None
+    subentry_id: str | None = None
 
 
 def _sensor_checks(site: SiteConfig) -> list[tuple[str, tuple[str, ...]]]:
@@ -106,9 +108,10 @@ def desired_issues(
         placeholders: dict[str, str],
         severity: ir.IssueSeverity = ir.IssueSeverity.WARNING,
         data: IssueData | None = None,
+        subentry_id: str | None = None,
     ) -> None:
         issue_id = f"{entry_id}_{key}_{subject}" if subject else f"{entry_id}_{key}"
-        found[issue_id] = IssueSpec(issue_id, key, placeholders, severity, data)
+        found[issue_id] = IssueSpec(issue_id, key, placeholders, severity, data, subentry_id)
 
     known = set(site.sources) | {_BATTERY}
     for tier in site.tiers:
@@ -118,18 +121,19 @@ def desired_issues(
                 f"{tier.id}_{source_id}",
                 {"tier": tier.name, "source": source_id},
                 ir.IssueSeverity.ERROR,
+                subentry_id=tier.id,
             )
     tier_ids = {tier.id for tier in site.tiers}
     for load in site.loads.values():
         if load.tier_id not in tier_ids:
-            add("tier_missing", load.id, {"name": load.name}, ir.IssueSeverity.ERROR)
+            add("tier_missing", load.id, {"name": load.name}, ir.IssueSeverity.ERROR, subentry_id=load.id)
     for load_id, status in snapshot.loads.items():
         load = site.loads[load_id]
         if status.state == "unmanaged" and status.reason.key == Reason.UNMANAGED and grace_over:
-            add("entity_missing", load_id, {"name": load.name, "entity_id": load.entity_id})
+            add("entity_missing", load_id, {"name": load.name, "entity_id": load.entity_id}, subentry_id=load_id)
         if status.state == "locked_out":
             data: IssueData = {"entry_id": entry_id, "action": "clear_lockout", "target_id": load_id}
-            add("lockout", load_id, {"name": load.name}, ir.IssueSeverity.ERROR, data)
+            add("lockout", load_id, {"name": load.name}, ir.IssueSeverity.ERROR, data, load_id)
     for entity_id, kinds in _sensor_checks(site):
         state = states(entity_id)
         if has_unusable_unit(state, *kinds) and state is not None:
@@ -137,22 +141,52 @@ def desired_issues(
             add("unit_unusable", entity_id, {"entity_id": entity_id, "unit": str(unit) if unit else "none"})
     for group_id in snapshot.conflict_groups:
         group = site.groups.get(group_id)
-        add("evidence_conflict", group_id, {"name": group.name if group else group_id})
+        add("evidence_conflict", group_id, {"name": group.name if group else group_id}, subentry_id=group_id)
     for source_id, step in snapshot.generators.items():
         if step.alarm in _GENERATOR_ALARMS:
             data = {"entry_id": entry_id, "action": "clear_failed", "target_id": source_id}
-            add(step.alarm, source_id, {"name": site.sources[source_id].name}, ir.IssueSeverity.ERROR, data)
+            add(step.alarm, source_id, {"name": site.sources[source_id].name}, ir.IssueSeverity.ERROR, data, source_id)
     for load_id in sorted(fights):
-        add("controller_fight", load_id, {"name": site.loads[load_id].name})
+        add("controller_fight", load_id, {"name": site.loads[load_id].name}, subentry_id=load_id)
     if site.site.house_load.mode != "none" and grace_over and not house_seen and _depends_on_house_load(site):
         add("house_load_unavailable", "", {})
     return found
 
 
+def _create(hass: HomeAssistant, entry_id: str, spec: IssueSpec) -> None:
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        spec.issue_id,
+        config_entry_id=entry_id,
+        config_subentry_id=spec.subentry_id,
+        is_fixable=spec.data is not None,
+        severity=spec.severity,
+        translation_key=spec.translation_key,
+        translation_placeholders=spec.placeholders,
+        data=spec.data,
+    )
+
+
 @callback
-def async_sync_issues(hass: HomeAssistant, current: set[str], desired: dict[str, IssueSpec]) -> set[str]:
+def async_reconcile_issues(hass: HomeAssistant, entry_id: str, desired: dict[str, IssueSpec]) -> set[str]:
     """
-    Raise the desired issues and remove the ones that are no longer wanted.
+    Make the issues of this entry exactly the desired ones, keeping what the user did to those that stay.
+
+    Returns:
+        The ids of the issues that exist now.
+
+    """
+    with ir.async_refresh_issues(hass, DOMAIN, config_entry_id=entry_id):
+        for spec in desired.values():
+            _create(hass, entry_id, spec)
+    return set(desired)
+
+
+@callback
+def async_sync_issues(hass: HomeAssistant, entry_id: str, current: set[str], desired: dict[str, IssueSpec]) -> set[str]:
+    """
+    Raise the desired issues and remove the ones that were raised before and are resolved now.
 
     Returns:
         The ids of the issues that exist now.
@@ -161,16 +195,7 @@ def async_sync_issues(hass: HomeAssistant, current: set[str], desired: dict[str,
     for issue_id in current - desired.keys():
         ir.async_delete_issue(hass, DOMAIN, issue_id)
     for spec in desired.values():
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            spec.issue_id,
-            is_fixable=spec.data is not None,
-            severity=spec.severity,
-            translation_key=spec.translation_key,
-            translation_placeholders=spec.placeholders,
-            data=spec.data,
-        )
+        _create(hass, entry_id, spec)
     return set(desired)
 
 
@@ -194,10 +219,13 @@ class ClearFlow(RepairsFlow):
         entry = self.hass.config_entries.async_get_entry(self._entry_id)
         if entry is not None and entry.state is ConfigEntryState.LOADED:
             coordinator = entry.runtime_data.coordinator
+            request = current_request.get()
+            user = None if request is None else request.get("hass_user")
+            user_id = None if user is None else user.id
             if self._action == "clear_lockout":
-                await coordinator.async_clear_lockout(self._target_id)
+                await coordinator.async_clear_lockout(self._target_id, user_id=user_id)
             else:
-                await coordinator.async_clear_failed_start(self._target_id)
+                await coordinator.async_clear_failed_start(self._target_id, user_id=user_id)
         return self.async_create_entry(data={})
 
 

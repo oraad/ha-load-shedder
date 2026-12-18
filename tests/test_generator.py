@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from custom_components.load_shedder.coordinator.evidence import Presence
 from custom_components.load_shedder.coordinator.generator import GeneratorController, GenInputs, GenStep
+from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.data import GeneratorSpec
 
 T0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -629,3 +630,54 @@ def test_command_still_wanted_after_a_start_timeout() -> None:
     assert ctrl.command_still_wanted("stop")
     ctrl.step(_in(50, ON, soc=50))
     assert not ctrl.command_still_wanted("stop")
+
+
+def test_reason_key_of_a_start_by_condition_and_by_request() -> None:
+    """The start carries a structured reason: the condition, or the person's request."""
+    auto = GeneratorController(_spec())
+    auto.step(_in(0, soc=20))
+    assert auto.step(_in(61, soc=20)).reason_key == Reason.GENERATOR_START_CONDITION
+    manual = GeneratorController(_spec())
+    manual.request("start", "admin", _at(0))
+    assert manual.step(_in(0, soc=50)).reason_key == Reason.GENERATOR_MANUAL
+
+
+def test_reason_key_of_the_stop_after_cooldown_remembers_the_request() -> None:
+    """The real stop after the cool-down is manual when a person asked for it, else a condition."""
+    manual = GeneratorController(_spec(min_run_s=0, cooldown_s=10))
+    manual.request("start", "admin", _at(0))
+    manual.step(_in(0, soc=50))
+    manual.step(_in(10, ON, soc=50))
+    manual.request("stop", "admin", _at(100))
+    assert manual.step(_in(100, ON, soc=50)).state == "cooldown"
+    step = manual.step(_in(111, ON, soc=50))
+    assert (step.command, step.reason_key) == ("stop", Reason.GENERATOR_MANUAL)
+    auto = GeneratorController(_spec(min_run_s=0, cooldown_s=10))
+    t = _run_until_started(auto)
+    auto.step(_in(t, ON, soc=90))
+    auto.step(_in(t + 61, ON, soc=90))
+    step = auto.step(_in(t + 71, ON, soc=90))
+    assert (step.command, step.reason_key) == ("stop", Reason.GENERATOR_STOP_CONDITION)
+
+
+def test_reason_key_of_the_stop_after_a_failed_start_is_failed() -> None:
+    """The release after a failure is not a plan decision."""
+    ctrl = GeneratorController(_spec(fail_start_s=30))
+    ctrl.request("start", "admin", _at(0))
+    ctrl.step(_in(0, soc=50))
+    step = ctrl.step(_in(31, OFF, soc=50))
+    assert (step.command, step.reason_key) == ("stop", Reason.GENERATOR_FAILED)
+
+
+def test_manual_flag_survives_a_restart() -> None:
+    """The remembered request is persisted with the controller."""
+    ctrl = GeneratorController(_spec(min_run_s=0, cooldown_s=10))
+    ctrl.request("start", "admin", _at(0))
+    ctrl.step(_in(0, soc=50))
+    ctrl.step(_in(10, ON, soc=50))
+    ctrl.request("stop", "admin", _at(100))
+    ctrl.step(_in(100, ON, soc=50))
+    restored = GeneratorController.restore(_spec(min_run_s=0, cooldown_s=10), json.loads(json.dumps(ctrl.dump())))
+    restored.step(_in(105, ON, soc=50))
+    step = restored.step(_in(116, ON, soc=50))
+    assert (step.command, step.reason_key) == ("stop", Reason.GENERATOR_MANUAL)

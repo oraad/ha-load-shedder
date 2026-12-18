@@ -37,30 +37,57 @@ class Notifier:
         self._entry_id = entry_id
         self._last_sent: dict[str, datetime] = {}
         self._open: set[str] = set()
+        self._tags: dict[str, str] = {}
+        self._followed_up: set[str] = set()
+        self._pending: dict[str, tuple[Level, str, dict[str, Any], str | None]] = {}
 
-    def _tag(self, kind: str) -> str:
-        return f"load_shedder_{self._entry_id}_{kind}"
+    def _tag(self, name: str) -> str:
+        return f"load_shedder_{self._entry_id}_{name}"
 
-    async def send(self, kind: str, level: Level, key: str, params: dict[str, Any]) -> None:
-        """Send the text of ``key`` unless this kind was sent within the rate limit; monitor-only sends nothing."""
-        spec = self._site.site
-        if spec.monitor_only:
-            return
-        now = dt_util.utcnow()
+    def _window_ended(self, kind: str, now: datetime) -> bool:
         last = self._last_sent.get(kind)
-        if last is not None and now - last < timedelta(seconds=spec.notify_rate_limit_s):
+        return last is None or now - last >= timedelta(seconds=self._site.site.notify_rate_limit_s)
+
+    async def send(self, kind: str, level: Level, key: str, params: dict[str, Any], tag: str | None = None) -> None:
+        """
+        Send the text of ``key`` unless this kind was sent within the rate limit; monitor-only sends nothing.
+
+        ``tag`` names the notification on the phone; kinds that undo each other share one. An alarm held back
+        after its follow-up said "resolved" waits for the end of the window and is then sent by ``flush``.
+        """
+        if self._site.site.monitor_only:
             return
-        self._last_sent[kind] = now
+        if not self._window_ended(kind, dt_util.utcnow()):
+            if kind in self._followed_up:
+                self._pending[kind] = (level, key, dict(params), tag)
+            return
+        await self._dispatch(kind, level, key, params, tag)
+
+    async def _dispatch(self, kind: str, level: Level, key: str, params: dict[str, Any], tag: str | None) -> None:
+        self._last_sent[kind] = dt_util.utcnow()
         self._open.add(kind)
+        self._followed_up.discard(kind)
+        self._pending.pop(kind, None)
+        self._tags[kind] = tag or kind
         await self._deliver(kind, level, f"notify_{key}", params)
+
+    async def flush(self) -> None:
+        """Send the held-back alarms whose window has ended."""
+        now = dt_util.utcnow()
+        for kind in [kind for kind in self._pending if self._window_ended(kind, now)]:
+            level, key, params, tag = self._pending[kind]
+            await self._dispatch(kind, level, key, params, tag)
 
     async def resolved(self, kind: str, params: dict[str, Any] | None = None) -> None:
         """Replace the alarm of this kind with its follow-up; nothing happens when none is open."""
+        if self._pending.pop(kind, None) is not None:
+            return
         if kind not in self._open:
             return
         self._open.discard(kind)
         if self._site.site.monitor_only:
             return
+        self._followed_up.add(kind)
         await self._deliver(kind, "info", f"notify_resolved_{kind}", params or {}, resolved=True)
 
     async def _deliver(
@@ -73,7 +100,7 @@ class Notifier:
             values["reason"] = reason_text(texts, values["reason"], {})
         message = render(texts.get(text_key, text_key.removeprefix("notify_")), values)
         title = render(texts.get("notify_title", "{site}"), {"site": self._site.site.name})
-        tag = self._tag(kind)
+        tag = self._tag(self._tags.get(kind, kind))
         delivered = False
         for target in self._site.site.notify_targets:
             delivered |= await self._send_to(target, title, message, tag, level, resolved=resolved)

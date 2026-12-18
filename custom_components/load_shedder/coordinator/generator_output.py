@@ -30,9 +30,12 @@ class GeneratorOutput:
             cancel()
         self._pulse_ends.clear()
 
-    async def async_send(self, spec: GeneratorSpec, kind: Literal["start", "stop"]) -> None:
+    async def async_send(self, spec: GeneratorSpec, kind: Literal["start", "stop"]) -> Context | None:
         """
         Send one command.
+
+        Returns:
+            The context of the call that switched the output, None when there is no output.
 
         Raises:
             HomeAssistantError: when the service call fails or the entity cannot be pulsed.
@@ -40,24 +43,24 @@ class GeneratorOutput:
         """
         entity_id = spec.output_entity
         if entity_id is None:
-            return
+            return None
         domain = entity_id.partition(".")[0]
         if spec.output_mode == "hold":
-            await self._call(domain, "turn_on" if kind == "start" else "turn_off", entity_id)
-        elif domain in _PRESS_DOMAINS:
-            await self._call(domain, "press", entity_id)
-        elif domain == "script":
-            await self._call(domain, "turn_on", entity_id)
-        elif domain == "switch":
-            await self._call(domain, "turn_on", entity_id)
+            return await self._call(domain, "turn_on" if kind == "start" else "turn_off", entity_id)
+        if domain in _PRESS_DOMAINS:
+            return await self._call(domain, "press", entity_id)
+        if domain == "script":
+            return await self._call(domain, "turn_on", entity_id)
+        if domain == "switch":
+            context = await self._call(domain, "turn_on", entity_id)
             self._schedule_pulse_end(domain, entity_id)
-        else:
-            raise HomeAssistantError(f"{entity_id} cannot be pulsed")
+            return context
+        raise HomeAssistantError(f"{entity_id} cannot be pulsed")
 
-    async def _call(self, domain: str, service: str, entity_id: str) -> None:
-        await self._hass.services.async_call(
-            domain, service, {"entity_id": entity_id}, blocking=True, context=self._new_context()
-        )
+    async def _call(self, domain: str, service: str, entity_id: str) -> Context:
+        context = self._new_context()
+        await self._hass.services.async_call(domain, service, {"entity_id": entity_id}, blocking=True, context=context)
+        return context
 
     def _schedule_pulse_end(self, domain: str, entity_id: str) -> None:
         async def _end(_now: datetime) -> None:
