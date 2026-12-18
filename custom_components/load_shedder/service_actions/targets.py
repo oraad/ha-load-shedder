@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 from custom_components.load_shedder.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 
 if TYPE_CHECKING:
@@ -52,6 +52,28 @@ def _resolve_device(hass: HomeAssistant, device_id: str, kind: Literal["load", "
     raise _invalid()
 
 
+def raise_if_refused(refused: list[tuple[Target, str]], kind: Literal["load", "generator"]) -> None:
+    """
+    Raise one error naming every target that was refused, after the others were acted on.
+
+    Raises:
+        ServiceValidationError: At least one target was refused.
+
+    """
+    if not refused:
+        return
+    names = []
+    for target, result in refused:
+        site = target.coordinator.site
+        name = site.loads[target.subentry_id].name if kind == "load" else site.sources[target.subentry_id].name
+        names.append(f"{name} ({result})")
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="refused_targets",
+        translation_placeholders={"targets": ", ".join(names)},
+    )
+
+
 def resolve_targets(hass: HomeAssistant, call: ServiceCall, kind: Literal["load", "generator"]) -> list[Target]:
     """
     Resolve the call's devices and entities to the loads or generators of this integration.
@@ -60,18 +82,30 @@ def resolve_targets(hass: HomeAssistant, call: ServiceCall, kind: Literal["load"
         The distinct targets, in the order they were named.
 
     Raises:
-        ServiceValidationError: Nothing is targeted, or a target is not a load or generator of this integration.
+        ServiceValidationError: Nothing usable is targeted, or a device or entity named directly is not a load or
+            generator of this integration.
 
     """
     selected = async_extract_referenced_entity_ids(hass, TargetSelection(call.data))
-    device_ids = list(selected.referenced_devices)
+    named_devices = set(cv.ensure_list(call.data.get("device_id")))
     registry = er.async_get(hass)
-    for entity_id in selected.referenced:
+    found: dict[Target, None] = {}
+    for device_id in selected.referenced_devices:
+        try:
+            found[_resolve_device(hass, device_id, kind)] = None
+        except ServiceValidationError:
+            if device_id in named_devices:
+                raise
+    for entity_id in selected.referenced | selected.indirectly_referenced:
         entity = registry.async_get(entity_id)
-        if entity is None or entity.platform != DOMAIN or entity.device_id is None:
-            raise _invalid()
-        device_ids.append(entity.device_id)
-    targets = list(dict.fromkeys(_resolve_device(hass, device_id, kind) for device_id in dict.fromkeys(device_ids)))
+        try:
+            if entity is None or entity.platform != DOMAIN or entity.device_id is None:
+                raise _invalid()
+            found[_resolve_device(hass, entity.device_id, kind)] = None
+        except ServiceValidationError:
+            if entity_id in selected.referenced:
+                raise
+    targets = list(found)
     if not targets:
         raise _invalid()
     return targets

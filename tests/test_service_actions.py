@@ -15,7 +15,7 @@ from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 ENTRY_ID = "01LOADSHEDDER"
@@ -127,15 +127,17 @@ async def _household_user(hass: HomeAssistant) -> Any:
 # --- household actions -----------------------------------------------------------------------------------------------
 
 
-async def test_override_action_records_user(hass: HomeAssistant) -> None:
+async def test_override_action_records_user(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """The caller's user id and the site's first override duration land on the override."""
+    freezer.move_to("2026-12-18 12:00:00+00:00")
     coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
     user = await _household_user(hass)
     await _call(hass, "override", {"device_id": _device_id(hass, "l1"), "mode": "keep_on"}, user.id)
     stored = coordinator.runtime.overrides["l1"]
     assert stored["mode"] == "keep_on"
     assert stored["user_id"] == user.id
-    assert stored["until"] is not None
+    first = coordinator.site.site.override_durations_min[0]
+    assert stored["until"] == (dt_util.utcnow() + timedelta(minutes=first)).isoformat()
     assert stored["until_supply_changes"] is False
 
 
@@ -166,7 +168,8 @@ async def test_override_action_refusal_is_translated(hass: HomeAssistant) -> Non
     with pytest.raises(ServiceValidationError) as raised:
         await _call(hass, "override", {"device_id": _device_id(hass, "l1"), "mode": "keep_on"})
     assert raised.value.translation_domain == DOMAIN
-    assert raised.value.translation_key == "refused_not_allowed"
+    assert raised.value.translation_key == "refused_targets"
+    assert raised.value.translation_placeholders == {"targets": "l1 (refused_not_allowed)"}
     assert coordinator.runtime.overrides == {}
 
 
@@ -212,7 +215,7 @@ async def test_pause_and_resume_actions(hass: HomeAssistant) -> None:
         pytest.raises(ServiceValidationError) as raised,
     ):
         await _call(hass, "pause", {"config_entry_id": ENTRY_ID, "duration": {"hours": 1}})
-    set_pause.assert_awaited_once_with(60)
+    set_pause.assert_awaited_once_with(60, user_id=None)
     assert raised.value.translation_key == "refused_floor"
 
 
@@ -275,7 +278,8 @@ async def test_generator_start_refusal_is_translated(hass: HomeAssistant) -> Non
         pytest.raises(ServiceValidationError) as raised,
     ):
         await _call(hass, "generator_start", {"device_id": _device_id(hass, "gen")})
-    assert raised.value.translation_key == "refused_rest"
+    assert raised.value.translation_key == "refused_targets"
+    assert raised.value.translation_placeholders == {"targets": "Gen (refused_rest)"}
 
 
 async def test_generator_without_output_is_refused(hass: HomeAssistant) -> None:
@@ -283,7 +287,8 @@ async def test_generator_without_output_is_refused(hass: HomeAssistant) -> None:
     await _setup(hass, _entry([_grid(), _gen(output=None), _tier(), _load()]))
     with pytest.raises(ServiceValidationError) as raised:
         await _call(hass, "generator_start", {"device_id": _device_id(hass, "gen")})
-    assert raised.value.translation_key == "refused_no_output"
+    assert raised.value.translation_key == "refused_targets"
+    assert raised.value.translation_placeholders == {"targets": "Gen (refused_no_output)"}
 
 
 # --- admin actions ---------------------------------------------------------------------------------------------------
@@ -303,6 +308,7 @@ async def test_admin_actions_reject_non_admin(hass: HomeAssistant, hass_admin_us
         ("release_all", site, "async_release_all", ()),
         ("cancel_release", site, "async_cancel_release", ()),
     ]
+    admin_id = hass_admin_user.id
     for action, data, method, args in cases:
         with patch.object(coordinator, method, AsyncMock()) as mocked:
             with pytest.raises(Unauthorized):
@@ -310,7 +316,10 @@ async def test_admin_actions_reject_non_admin(hass: HomeAssistant, hass_admin_us
             mocked.assert_not_awaited()
             await _call(hass, action, data, hass_admin_user.id)
             await _call(hass, action, data)
-            assert [call.args for call in mocked.await_args_list] == [args, args]
+            assert [(call.args, call.kwargs) for call in mocked.await_args_list] == [
+                (args, {"user_id": admin_id}),
+                (args, {"user_id": None}),
+            ]
 
 
 async def test_release_all_staggers(hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory) -> None:
@@ -348,3 +357,88 @@ async def test_release_all_staggers(hass: HomeAssistant, hass_storage: Storage, 
     assert sorted(call.data["entity_id"] for call in turn_on) == ["switch.l1", "switch.l2", "switch.l3"]
     assert all(later - earlier <= 1 for earlier, later in zip([0, *seen], seen, strict=False))
     assert coordinator.runtime.shed == []
+
+
+async def test_household_actions_pass_the_caller(hass: HomeAssistant) -> None:
+    """Clear override, pause and resume hand the caller's user id to the coordinator."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    user = await _household_user(hass)
+    with (
+        patch.object(coordinator, "async_clear_override", AsyncMock()) as clear,
+        patch.object(coordinator, "async_set_pause", AsyncMock(return_value="granted")) as pause,
+    ):
+        await _call(hass, "clear_override", {"device_id": _device_id(hass, "l1")}, user.id)
+        await _call(hass, "pause", {"config_entry_id": ENTRY_ID, "duration": {"minutes": 10}}, user.id)
+        await _call(hass, "resume", {"config_entry_id": ENTRY_ID}, user.id)
+    clear.assert_awaited_once_with("l1", user_id=user.id)
+    assert [(c.args, c.kwargs) for c in pause.await_args_list] == [
+        ((10,), {"user_id": user.id}),
+        ((None,), {"user_id": user.id}),
+    ]
+
+
+async def test_coordinator_requests_accept_the_caller(hass: HomeAssistant) -> None:
+    """Every coordinator request takes the caller's user id."""
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    await coordinator.async_clear_override("l1", user_id="u1")
+    await coordinator.async_set_pause(None, user_id="u1")
+    await coordinator.async_clear_lockout("l1", user_id="u1")
+    await coordinator.async_clear_failed_start("gen", user_id="u1")
+    await coordinator.async_release_all(user_id="u1")
+    await coordinator.async_cancel_release(user_id="u1")
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock(return_value=True)):
+        await coordinator.async_set_monitor_only(False, user_id="u1")
+
+
+async def test_multi_target_calls_apply_to_every_load_and_report_refusals(hass: HomeAssistant) -> None:
+    """One refusing load does not stop the others; one error names every refused target."""
+    coordinator = await _setup(
+        hass,
+        _entry([_grid(), _tier(), _load("l1"), _load("l2", order=2, override_allowed=False), _load("l3", order=3)]),
+    )
+    ids = [_device_id(hass, load_id) for load_id in ("l1", "l2", "l3")]
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "override", {"device_id": ids, "mode": "keep_off"})
+    assert raised.value.translation_key == "refused_targets"
+    assert raised.value.translation_placeholders == {"targets": "l2 (refused_not_allowed)"}
+    assert set(coordinator.runtime.overrides) == {"l1", "l3"}
+
+
+async def test_duration_and_until_supply_changes_conflict(hass: HomeAssistant) -> None:
+    """Giving both a duration and until-supply-changes is rejected."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(
+            hass,
+            "override",
+            {
+                "device_id": _device_id(hass, "l1"),
+                "mode": "keep_on",
+                "duration": {"hours": 1},
+                "until_supply_changes": True,
+            },
+        )
+    assert raised.value.translation_key == "duration_or_until_supply"
+    assert coordinator.runtime.overrides == {}
+
+
+async def test_area_target_skips_foreign_devices(hass: HomeAssistant) -> None:
+    """Devices that came in through an area and are not loads are skipped; named ones are refused."""
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    area = ar.async_get(hass).async_create("Kitchen")
+    device_registry = dr.async_get(hass)
+    device_registry.async_update_device(_device_id(hass, "l1"), area_id=area.id)
+    device_registry.async_update_device(_device_id(hass, "gen"), area_id=area.id)
+    other = MockConfigEntry(domain="other")
+    other.add_to_hass(hass)
+    foreign = device_registry.async_get_or_create(config_entry_id=other.entry_id, identifiers={("other", "x")})
+    device_registry.async_update_device(foreign.id, area_id=area.id)
+    await _call(hass, "override", {"area_id": area.id, "mode": "keep_off"})
+    assert set(coordinator.runtime.overrides) == {"l1"}
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "override", {"device_id": foreign.id, "mode": "keep_off"})
+    assert raised.value.translation_key == "invalid_target"
+    other_area = ar.async_get(hass).async_create("Empty")
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "override", {"area_id": other_area.id, "mode": "keep_off"})
+    assert raised.value.translation_key == "invalid_target"

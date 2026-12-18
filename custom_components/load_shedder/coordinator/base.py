@@ -366,12 +366,13 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self._changed()
         return result
 
-    async def async_clear_override(self, load_id: str) -> None:
+    async def async_clear_override(self, load_id: str, *, user_id: str | None = None) -> None:
         """End a load's override."""
+        LOGGER.debug("Override of %s cleared by user %s", load_id, user_id)
         self.engine.clear_override(load_id)
         self._changed()
 
-    async def async_set_pause(self, minutes: int | None) -> str:
+    async def async_set_pause(self, minutes: int | None, *, user_id: str | None = None) -> str:
         """
         Pause shedding for some minutes, or resume with None.
 
@@ -379,6 +380,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             ``granted`` or ``refused_floor``.
 
         """
+        LOGGER.debug("Pause set to %s minutes by user %s", minutes, user_id)
         result = self.engine.set_pause(minutes, dt_util.utcnow())
         self._changed()
         return result
@@ -400,28 +402,33 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self._changed()
         return result
 
-    async def async_clear_lockout(self, load_id: str) -> None:
+    async def async_clear_lockout(self, load_id: str, *, user_id: str | None = None) -> None:
         """Unlock a load."""
+        LOGGER.debug("Lockout of %s cleared by user %s", load_id, user_id)
         self.engine.clear_lockout(load_id)
         self._changed()
 
-    async def async_clear_failed_start(self, source_id: str) -> None:
+    async def async_clear_failed_start(self, source_id: str, *, user_id: str | None = None) -> None:
         """Release a generator's failed latch."""
+        LOGGER.debug("Failed start of %s cleared by user %s", source_id, user_id)
         self.engine.clear_failed_start(source_id)
         self._changed()
 
-    async def async_set_monitor_only(self, enabled: bool) -> None:
+    async def async_set_monitor_only(self, enabled: bool, *, user_id: str | None = None) -> None:
         """Switch monitor-only on or off; the entry reloads to apply it."""
+        LOGGER.debug("Monitor-only set to %s by user %s", enabled, user_id)
         self.hass.config_entries.async_update_entry(
             self.config_entry, options={**self.config_entry.options, "monitor_only": enabled}
         )
 
-    async def async_release_all(self) -> None:
+    async def async_release_all(self, *, user_id: str | None = None) -> None:
         """Ask every shed load to come back through the normal restore path."""
+        LOGGER.debug("Release of all shed loads requested by user %s", user_id)
         self.engine.release_all()
         self._changed()
 
-    async def async_cancel_release(self) -> None:
+    async def async_cancel_release(self, *, user_id: str | None = None) -> None:
         """End a release in force."""
+        LOGGER.debug("Release cancelled by user %s", user_id)
         self.engine.cancel_release()
         self._changed()

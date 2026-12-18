@@ -7,7 +7,7 @@ from custom_components.load_shedder.coordinator.generator import RequestRole
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 
-from .targets import resolve_targets
+from .targets import Target, raise_if_refused, resolve_targets
 
 
 async def _role(hass: HomeAssistant, user_id: str | None) -> RequestRole:
@@ -27,10 +27,12 @@ async def _request(hass: HomeAssistant, call: ServiceCall, kind: Literal["start"
             generator = target.coordinator.site.sources[target.subentry_id].generator
             if generator is None or not generator.household_may_start:
                 raise ServiceValidationError(translation_domain=DOMAIN, translation_key="household_start_not_allowed")
+    refused: list[tuple[Target, str]] = []
     for target in targets:
         result = await target.coordinator.async_generator_request(target.subentry_id, kind, role, user_id)
         if result != "accepted":
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=result)
+            refused.append((target, result))
+    raise_if_refused(refused, "generator")
 
 
 async def async_generator_start(hass: HomeAssistant, call: ServiceCall) -> None:

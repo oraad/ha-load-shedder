@@ -338,6 +338,12 @@
     },
     "refused_quiet_hours": {
       "message": "It is quiet hours for this generator, so the household cannot start it now."
+    },
+    "refused_targets": {
+      "message": "Some targets were refused: {targets}. The others were done."
+    },
+    "duration_or_until_supply": {
+      "message": "Give either a duration or \"until the supply changes\", not both."
     }
   },
   "config_subentries": {
