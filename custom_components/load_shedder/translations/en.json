@@ -1011,7 +1011,27 @@
     "reason_refused_locked": "it is locked out",
     "reason_refused_not_allowed": "overrides are not allowed for it",
     "reason_refused_floor": "the battery is at its floor",
-    "reason_refused_unknown_load": "it is not configured"
+    "reason_refused_unknown_load": "it is not configured",
+    "notify_title": "Load Shedder: {site}",
+    "notify_lockout": "{name} was locked out after repeated overloads. It stays off until the lockout is cleared.",
+    "notify_resolved_lockout": "{name} is no longer locked out.",
+    "notify_overload_shed": "{name} was shed because the supply limit was exceeded.",
+    "notify_resolved_overload_shed": "The supply is back under its limit.",
+    "notify_failed_start": "The generator {name} did not start in time. Check it, then clear the failed start.",
+    "notify_resolved_failed_start": "The generator {name} is no longer in a failed state.",
+    "notify_failed_run": "The generator {name} lost power without being stopped. Check it, then clear the failure.",
+    "notify_resolved_failed_run": "The generator {name} is no longer in a failed state.",
+    "notify_failed_stop": "The generator {name} did not stop in time. Check it, then clear the failure.",
+    "notify_resolved_failed_stop": "The generator {name} is no longer in a failed state.",
+    "notify_supply_unknown": "Load Shedder cannot tell which source supplies the house. Loads stay as they are.",
+    "notify_resolved_supply_unknown": "Load Shedder knows the supply again.",
+    "notify_override_refused": "{name} was turned on by hand but its override was refused ({reason}).",
+    "notify_controller_fight": "Another automation keeps turning {name} back on. Check your automations.",
+    "notify_resolved_controller_fight": "No automation is fighting Load Shedder any more.",
+    "notify_grid_lost": "The grid is down.",
+    "notify_grid_back": "The grid is back.",
+    "notify_generator_started": "The generator {name} started.",
+    "notify_generator_stopped": "The generator {name} stopped."
   },
   "services": {
     "override": {

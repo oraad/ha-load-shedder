@@ -14,10 +14,12 @@ from custom_components.load_shedder.const import (
     TIMER_TICK_S,
 )
 from custom_components.load_shedder.coordinator.actuator import Actuator, ForeignChangeTracker, shed_target_reached
+from custom_components.load_shedder.coordinator.alerts import AlertTracker
 from custom_components.load_shedder.coordinator.engine import Engine
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, PlannedAction
 from custom_components.load_shedder.coordinator.generator import RequestRole
 from custom_components.load_shedder.coordinator.generator_output import GeneratorOutput
+from custom_components.load_shedder.coordinator.notify import Level, Notifier
 from custom_components.load_shedder.coordinator.overrides import OverrideMode
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore
@@ -115,6 +117,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.engine = Engine(config, data)
         self.actuator = Actuator(hass, store, config.site.monitor_only, data)
         self.fights: set[str] = set()
+        self.notifier = Notifier(hass, config, config_entry.entry_id)
+        self._alerts = AlertTracker(self.notifier, config)
+        self._notices: list[tuple[str, Level, str, dict[str, Any]]] = []
         self._foreign = ForeignChangeTracker(self.actuator.is_own_context)
         self._output = GeneratorOutput(hass, self.actuator.new_context)
         self._debouncer: Debouncer[Coroutine[Any, Any, None]] = Debouncer(
@@ -245,7 +250,10 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             return
         result = self.engine.on_foreign_change(load_id, verdict, context.user_id, now)
         if verdict == "override_request":
-            self._announce_override(load_id, "keep_on", result or "refused_unknown_load", context.user_id)
+            result = result or "refused_unknown_load"
+            self._announce_override(load_id, "keep_on", result, context.user_id)
+            if result != "granted":
+                self._notify("override_refused", "alarm", "override_refused", {"name": load.name, "reason": result})
         if verdict == "episode_ended":
             self.actuator.forget(load_id)
         elif verdict == "fight":
@@ -297,7 +305,19 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
                 )
             snapshot.decisions = self.engine.recent_decisions()
             self._persist()
+            self.fights.intersection_update(self.runtime.shed)
             self.async_set_updated_data(snapshot)
+        await self._async_send_notices(snapshot, now)
+
+    def _notify(self, kind: str, level: Level, key: str, params: dict[str, Any]) -> None:
+        """Queue a notification; it is sent once the evaluation released its lock."""
+        self._notices.append((kind, level, key, params))
+
+    async def _async_send_notices(self, snapshot: EngineSnapshot, now: datetime) -> None:
+        notices, self._notices = self._notices, []
+        for kind, level, key, params in notices:
+            await self.notifier.send(kind, level, key, params)
+        await self._alerts.update(snapshot, now, self.fights)
 
     async def _async_execute(
         self, actions: Iterable[PlannedAction], snapshot: EngineSnapshot, now: datetime, waiting: set[int]
@@ -336,8 +356,11 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.engine.apply_result(action, result.outcome, dt_util.utcnow())
         if result.outcome in _ANNOUNCED_OUTCOMES:
             self._fire(action.kind, load_id=load.id, reason=action.reason.key, params=action.reason.params)
+        if action.kind == "shed" and action.reason.key == Reason.OVERLOAD and result.outcome == "applied":
+            self._notify("overload_shed", "alarm", "overload_shed", {"name": load.name})
         if not was_locked and self.engine.is_locked(load.id):
             self._fire("lockout", load_id=load.id, reason=Reason.LOCKED_OUT)
+            self._notify("lockout", "alarm", "lockout", {"name": load.name})
 
     async def _async_run_generator_action(self, action: PlannedAction, snapshot: EngineSnapshot) -> None:
         spec = self.site.sources[action.target_id].generator
@@ -359,6 +382,8 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         if outcome != "error" and action.reason.key not in (Reason.GENERATOR_MANUAL, Reason.GENERATOR_FAILED):
             kind = "generator_start" if starting else "generator_stop"
             self._fire(kind, source_id=action.target_id, reason=action.reason.key, params=action.reason.params)
+            info = "generator_started" if starting else "generator_stopped"
+            self._notify(info, "info", info, {"name": self.site.sources[action.target_id].name})
 
     # ---------------------------------------------------------------------------------------------------------------
     # Requests from entities and actions
