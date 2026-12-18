@@ -48,7 +48,7 @@ async def async_override(hass: HomeAssistant, call: ServiceCall) -> None:
         )
         if result != "granted":
             refused.append((target, result))
-    raise_if_refused(refused, "load")
+    raise_if_refused(refused, "load", len(targets))
 
 
 async def async_clear_override(hass: HomeAssistant, call: ServiceCall) -> None:

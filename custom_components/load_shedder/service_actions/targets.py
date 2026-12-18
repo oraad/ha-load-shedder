@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.utils.texts import exception_text
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
@@ -52,9 +53,12 @@ def _resolve_device(hass: HomeAssistant, device_id: str, kind: Literal["load", "
     raise _invalid()
 
 
-def raise_if_refused(refused: list[tuple[Target, str]], kind: Literal["load", "generator"]) -> None:
+def raise_if_refused(refused: list[tuple[Target, str]], kind: Literal["load", "generator"], total: int) -> None:
     """
-    Raise one error naming every target that was refused, after the others were acted on.
+    Raise the error of a call in which at least one target was refused.
+
+    A call with a single target raises that target's own reason. A call with several names every refused target and
+    why, translated into the Home Assistant language.
 
     Raises:
         ServiceValidationError: At least one target was refused.
@@ -62,11 +66,14 @@ def raise_if_refused(refused: list[tuple[Target, str]], kind: Literal["load", "g
     """
     if not refused:
         return
+    if total == 1:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key=refused[0][1])
     names = []
     for target, result in refused:
-        site = target.coordinator.site
+        coordinator = target.coordinator
+        site = coordinator.site
         name = site.loads[target.subentry_id].name if kind == "load" else site.sources[target.subentry_id].name
-        names.append(f"{name} ({result})")
+        names.append(f"{name} ({exception_text(coordinator.hass, result)})")
     raise ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key="refused_targets",

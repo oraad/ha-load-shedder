@@ -32,7 +32,7 @@ async def _request(hass: HomeAssistant, call: ServiceCall, kind: Literal["start"
         result = await target.coordinator.async_generator_request(target.subentry_id, kind, role, user_id)
         if result != "accepted":
             refused.append((target, result))
-    raise_if_refused(refused, "generator")
+    raise_if_refused(refused, "generator", len(targets))
 
 
 async def async_generator_start(hass: HomeAssistant, call: ServiceCall) -> None:

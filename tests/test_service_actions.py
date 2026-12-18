@@ -168,8 +168,8 @@ async def test_override_action_refusal_is_translated(hass: HomeAssistant) -> Non
     with pytest.raises(ServiceValidationError) as raised:
         await _call(hass, "override", {"device_id": _device_id(hass, "l1"), "mode": "keep_on"})
     assert raised.value.translation_domain == DOMAIN
-    assert raised.value.translation_key == "refused_targets"
-    assert raised.value.translation_placeholders == {"targets": "l1 (refused_not_allowed)"}
+    assert raised.value.translation_key == "refused_not_allowed"
+    assert raised.value.translation_placeholders is None
     assert coordinator.runtime.overrides == {}
 
 
@@ -278,8 +278,8 @@ async def test_generator_start_refusal_is_translated(hass: HomeAssistant) -> Non
         pytest.raises(ServiceValidationError) as raised,
     ):
         await _call(hass, "generator_start", {"device_id": _device_id(hass, "gen")})
-    assert raised.value.translation_key == "refused_targets"
-    assert raised.value.translation_placeholders == {"targets": "Gen (refused_rest)"}
+    assert raised.value.translation_key == "refused_rest"
+    assert raised.value.translation_placeholders is None
 
 
 async def test_generator_without_output_is_refused(hass: HomeAssistant) -> None:
@@ -287,8 +287,8 @@ async def test_generator_without_output_is_refused(hass: HomeAssistant) -> None:
     await _setup(hass, _entry([_grid(), _gen(output=None), _tier(), _load()]))
     with pytest.raises(ServiceValidationError) as raised:
         await _call(hass, "generator_start", {"device_id": _device_id(hass, "gen")})
-    assert raised.value.translation_key == "refused_targets"
-    assert raised.value.translation_placeholders == {"targets": "Gen (refused_no_output)"}
+    assert raised.value.translation_key == "refused_no_output"
+    assert raised.value.translation_placeholders is None
 
 
 # --- admin actions ---------------------------------------------------------------------------------------------------
@@ -400,8 +400,26 @@ async def test_multi_target_calls_apply_to_every_load_and_report_refusals(hass: 
     with pytest.raises(ServiceValidationError) as raised:
         await _call(hass, "override", {"device_id": ids, "mode": "keep_off"})
     assert raised.value.translation_key == "refused_targets"
-    assert raised.value.translation_placeholders == {"targets": "l2 (refused_not_allowed)"}
+    assert raised.value.translation_placeholders == {"targets": "l2 (Overrides are not allowed for this load.)"}
     assert set(coordinator.runtime.overrides) == {"l1", "l3"}
+    assert "The others were done" not in str(raised.value)
+
+
+async def test_every_target_refused_does_not_claim_others_were_done(hass: HomeAssistant) -> None:
+    """When several targets are all refused the message lists them and says nothing was done for others."""
+    await _setup(
+        hass,
+        _entry([_grid(), _tier(), _load("l1", override_allowed=False), _load("l2", order=2, override_allowed=False)]),
+    )
+    ids = [_device_id(hass, load_id) for load_id in ("l1", "l2")]
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "override", {"device_id": ids, "mode": "keep_off"})
+    assert raised.value.translation_key == "refused_targets"
+    message = str(raised.value)
+    assert message.startswith("Some targets were refused: ")
+    assert message.count("(Overrides are not allowed for this load.)") == 2
+    assert message.endswith("Targets that are not listed were done")
+    assert "The others were done" not in message
 
 
 async def test_duration_and_until_supply_changes_conflict(hass: HomeAssistant) -> None:
