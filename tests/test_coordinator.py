@@ -882,15 +882,31 @@ async def test_pulse_mode_stored_failed_run_sends_no_press_after_the_grace(
     _seed(hass_storage, {"generators": {"gen": {"state": "failed", "external": False, "alarm": "failed_run"}}})
     hass.set_state(CoreState.not_running)
     hass.states.async_set("sensor.gen_status", "off")
-    presses = async_mock_service(hass, "button", "press")
     turn_off = async_mock_service(hass, "switch", "turn_off")
     turn_on = async_mock_service(hass, "switch", "turn_on")
-    coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
+    coordinator = await _setup(hass, _entry([_gen(output_entity="switch.gen_out", output_mode="pulse")]))
     await _boot_wait(hass, freezer, 400, "sensor.gen_status")
     await _finish_boot(hass, freezer)
     await _boot_wait(hass, freezer, 30, "sensor.gen_status")
-    assert presses == turn_off == turn_on == []
+    assert turn_off == turn_on == []
     assert coordinator.data.generators["gen"].alarm == "failed_run"
+
+
+async def test_pulse_late_connect_after_a_failed_start_resolves_the_alarm(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """A pulse start that connected late is our run: the alarm clears and the generator is not external."""
+    _seed(hass_storage, {"generators": {"gen": {"state": "failed", "external": False, "alarm": "failed_start"}}})
+    hass.states.async_set("sensor.gen_status", "off")
+    coordinator = await _setup(hass, _entry([_gen(output_entity="switch.gen_out", output_mode="pulse")]))
+    await _advance(hass, freezer, 1.5)
+    assert coordinator.data.generators["gen"].alarm == "failed_start"
+    hass.states.async_set("sensor.gen_status", "running")
+    await _advance(hass, freezer, 1.5)
+    assert coordinator.data.generators["gen"].state == "running"
+    assert coordinator.data.generators["gen"].alarm is None
+    coordinator.engine.dump_runtime()
+    assert coordinator.runtime.generators["gen"]["external"] is False
 
 
 async def test_attribute_only_updates_are_not_a_fight(hass: HomeAssistant, hass_storage: Storage) -> None:
