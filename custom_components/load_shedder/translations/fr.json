@@ -399,7 +399,7 @@
                 "entity_id": "Un capteur de puissance (W, kW) ou de courant (A).",
                 "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
                 "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
             "line_live": {
@@ -415,7 +415,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
             "status": {
@@ -429,7 +429,7 @@
               "data_description": {
                 "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
                 "state_map": "Associez chaque état de l'entité à connected, running, starting ou off. Laissez vide si l'entité utilise déjà ces mots.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
             "hint": {
@@ -687,7 +687,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que le courant est présent.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
             "position": {
@@ -701,7 +701,7 @@
               "data_description": {
                 "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
                 "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             }
           }
@@ -735,7 +735,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que le courant est présent.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
             "position": {
@@ -749,7 +749,7 @@
               "data_description": {
                 "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
                 "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
-                "max_age_s": "Secondes après lesquelles une mesure est considérée comme périmée."
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             }
           }

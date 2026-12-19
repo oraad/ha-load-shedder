@@ -73,10 +73,25 @@ def test_position_and_status_maps() -> None:
 
 def test_stale_is_none() -> None:
     """A reading older than max age is None; missing state too."""
-    spec = EvidenceSpec("binary_sensor.x", "line_live", max_age_s=120)
-    assert evaluate_evidence(spec, _state("on", age_s=121), NOW) is None
-    assert evaluate_evidence(spec, _state("on", age_s=120), NOW) is True
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=150, max_age_s=120)
+    assert evaluate_evidence(spec, _state("190", "V", age_s=121), NOW) is None
+    assert evaluate_evidence(spec, _state("190", "V", age_s=120), NOW) is True
     assert evaluate_evidence(spec, None, NOW) is None
+    flow = EvidenceSpec("sensor.x", "flow", threshold=50, max_age_s=120)
+    assert evaluate_evidence(flow, _state("100", "W", age_s=121), NOW) is None
+
+
+def test_push_only_binary_and_enum_evidence_never_ages_out() -> None:
+    """A binary or mapped state that is not re-reported for 10 minutes is still its value."""
+    binary = EvidenceSpec("binary_sensor.x", "line_live", max_age_s=120)
+    assert evaluate_evidence(binary, _state("on", age_s=600), NOW) is True
+    assert evaluate_evidence(binary, _state("off", age_s=600), NOW) is False
+    assert evaluate_evidence(binary, _state("unavailable", age_s=1), NOW) is None
+    position = EvidenceSpec("sensor.x", "position", state_map={"1": "grid"}, max_age_s=120)
+    assert evaluate_evidence(position, _state("1", age_s=600), NOW) == "grid"
+    status = EvidenceSpec("sensor.x", "status", max_age_s=120)
+    assert evaluate_evidence(status, _state("connected", age_s=600), NOW) == "connected"
+    assert evaluate_evidence(status, _state("unknown", age_s=600), NOW) is None
 
 
 def test_debounce_on_waits_30s() -> None:
@@ -98,11 +113,22 @@ def test_debounce_off_after_2s() -> None:
 
 
 def test_debounce_none_passes_through() -> None:
-    """None is immediate and restarts the settle wait."""
-    flag = DebouncedFlag(on_delay_s=0)
-    assert flag.update(True, NOW) is True
-    assert flag.update(None, NOW + timedelta(seconds=1)) is None
-    assert flag.update(True, NOW + timedelta(seconds=2)) is True
+    """None is immediate; a different value afterwards still has to settle."""
+    flag = DebouncedFlag(on_delay_s=10)
+    assert flag.update(True, NOW) is None
+    assert flag.update(True, NOW + timedelta(seconds=10)) is True
+    assert flag.update(None, NOW + timedelta(seconds=11)) is None
+    assert flag.update(False, NOW + timedelta(seconds=12)) is True
+    assert flag.update(False, NOW + timedelta(seconds=14)) is False
+
+
+def test_debounce_accepts_the_settled_value_back_at_once_after_a_gap() -> None:
+    """One unavailable sample does not restart the presence settle wait."""
+    flag = DebouncedFlag()
+    assert flag.update(True, NOW) is None
+    assert flag.update(True, NOW + timedelta(seconds=30)) is True
+    assert flag.update(None, NOW + timedelta(seconds=31)) is None
+    assert flag.update(True, NOW + timedelta(seconds=32)) is True
 
 
 def test_presence_rank_flow_beats_status() -> None:

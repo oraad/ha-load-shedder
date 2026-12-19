@@ -40,8 +40,13 @@ def _read_numeric(spec: EvidenceSpec, state: State) -> float | None:
 
 
 def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) -> bool | str | None:
-    """Evaluate one evidence entity; stale, missing or unreadable input is None."""
-    if state is None or (now - state.last_reported).total_seconds() > spec.max_age_s:
+    """
+    Evaluate one evidence entity; missing, unreadable or (for numeric readings) stale input is None.
+
+    Binary and state-mapped evidence is pushed on change, so it never ages out: only ``unavailable`` or
+    ``unknown`` makes it unreadable. The maximum age applies to numeric readings.
+    """
+    if state is None:
         return None
     if spec.role in ("position", "status"):
         if state.state in ("unknown", "unavailable", ""):
@@ -51,6 +56,8 @@ def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) ->
             return None
         return mapped
     if spec.role in ("flow", "line_live") and spec.threshold is not None:
+        if (now - state.last_reported).total_seconds() > spec.max_age_s:
+            return None
         value = _read_numeric(spec, state)
         return None if value is None else value >= spec.threshold
     if state.state in ("unknown", "unavailable", ""):
@@ -74,9 +81,9 @@ class DebouncedFlag:
         self._since: datetime | None = None
 
     def update(self, raw: bool | None, now: datetime) -> bool | None:
-        """Feed the raw value; return the debounced value. None passes through at once."""
+        """Feed the raw value; return the debounced value. None passes through at once, keeping the settled value."""
         if raw is None:
-            self._stable = self._pending = self._since = None
+            self._pending = self._since = None
             return None
         if raw == self._stable:
             self._pending = self._since = None
