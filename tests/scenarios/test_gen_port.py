@@ -149,7 +149,7 @@ async def test_failed_start_alarms_once_and_is_not_retried(hass: HomeAssistant, 
     [failed] = home.action_events("generator_failed")
     assert failed["source_id"] == "gen"
     assert failed["reason_params"] == {"alarm": "failed_start"}
-    alarms = [call for call in notify if call.data["data"]["tag"].endswith("_failed_start")]
+    alarms = [call for call in notify if call.data["data"]["tag"].endswith("_failed_start_gen")]
     assert len(alarms) == 1
     assert "Generator" in alarms[0].data["message"]
     issue = ir.async_get(hass).async_get_issue(DOMAIN, f"{ENTRY_ID}_failed_start_gen")
@@ -159,7 +159,7 @@ async def test_failed_start_alarms_once_and_is_not_retried(hass: HomeAssistant, 
     await home.elapse(600)  # the battery is still low, yet nothing is retried
     assert home.commands("turn_on") == [OUTPUT]
     assert home.entity("sensor", "gen", "generator_state") == "failed"
-    assert len([call for call in notify if call.data["data"]["tag"].endswith("_failed_start")]) == 1
+    assert len([call for call in notify if call.data["data"]["tag"].endswith("_failed_start_gen")]) == 1
 
     await home.coordinator.async_clear_failed_start("gen")
     await home.elapse(100)

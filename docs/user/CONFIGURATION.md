@@ -24,7 +24,7 @@ Setup asks for a **site name** and offers to import sources from the Energy dash
 | Restore gap           | 30 s                        | Time between two restores. At least twice the source sensor's measured update interval.          |
 | Settle time           | 5 s                         | Wait for a fresh reading after a switch.                                                          |
 | Slow sensor warning   | 5 s                         | Warn when a flow sensor of a strict cap updates slower than this.                                 |
-| Notification rate limit | 3600 s                    | Minimum time between two notifications of one type.                                               |
+| Notification rate limit | 3600 s                    | Minimum time between two notifications of one type for the same load, source or site.                                               |
 
 ## Power sources
 

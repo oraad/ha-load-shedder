@@ -22,8 +22,8 @@ class AlertTracker:
         self._grid_up: bool | None = None
         self._unknown_since: datetime | None = None
         self._locked: dict[str, str] = {}
-        self._alarm_names: dict[str, str] = {}
         self._fights: set[str] = set()
+        self._generator_state: dict[str, str] = {}
 
     async def update(self, snapshot: EngineSnapshot, now: datetime, fights: Collection[str]) -> None:
         """Compare a snapshot with the previous ones and send what changed."""
@@ -40,18 +40,33 @@ class AlertTracker:
             for load_id, status in snapshot.loads.items()
             if status.state == "locked_out"
         }
-        if self._locked and not locked:
-            await self._notifier.resolved("lockout", {"name": ", ".join(self._locked.values())})
+        for load_id, name in self._locked.items():
+            if load_id not in locked:
+                await self._notifier.resolved("lockout", {"name": name}, load_id)
         self._locked = locked
 
     async def _generators(self, snapshot: EngineSnapshot) -> None:
         for source_id, alarm in snapshot.new_alarms:
+            await self._notifier.send(
+                alarm, "alarm", alarm, {"name": self._site.sources[source_id].name}, subject=source_id
+            )
+        for source_id, step in snapshot.generators.items():
             name = self._site.sources[source_id].name
-            self._alarm_names[alarm] = name
-            await self._notifier.send(alarm, "alarm", alarm, {"name": name})
-        for alarm in _GENERATOR_ALARMS:
-            if not any(step.alarm == alarm for step in snapshot.generators.values()):
-                await self._notifier.resolved(alarm, {"name": self._alarm_names.get(alarm, "")})
+            for alarm in _GENERATOR_ALARMS:
+                if step.alarm != alarm:
+                    await self._notifier.resolved(alarm, {"name": name}, source_id)
+            # Announce the generator when it actually connects, not when the start command goes out.
+            before = self._generator_state.get(source_id)
+            if step.state == "running" and before is not None and before != "running":
+                await self._notifier.send(
+                    "generator_started",
+                    "info",
+                    "generator_started",
+                    {"name": name},
+                    tag=f"generator_{source_id}",
+                    subject=source_id,
+                )
+            self._generator_state[source_id] = step.state
 
     async def _supply(self, snapshot: EngineSnapshot, now: datetime) -> None:
         state = snapshot.supply.state
@@ -92,8 +107,12 @@ class AlertTracker:
     async def _fights_changed(self, fights: set[str]) -> None:
         for load_id in sorted(fights - self._fights):
             await self._notifier.send(
-                "controller_fight", "alarm", "controller_fight", {"name": self._site.loads[load_id].name}
+                "controller_fight",
+                "alarm",
+                "controller_fight",
+                {"name": self._site.loads[load_id].name},
+                subject=load_id,
             )
-        if self._fights and not fights:
-            await self._notifier.resolved("controller_fight")
+        for load_id in sorted(self._fights - fights):
+            await self._notifier.resolved("controller_fight", {"name": self._site.loads[load_id].name}, load_id)
         self._fights = fights

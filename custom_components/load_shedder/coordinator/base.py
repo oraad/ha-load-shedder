@@ -19,7 +19,7 @@ from custom_components.load_shedder.coordinator.engine import Engine
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, PlannedAction
 from custom_components.load_shedder.coordinator.generator import RequestRole
 from custom_components.load_shedder.coordinator.generator_output import GeneratorOutput
-from custom_components.load_shedder.coordinator.notify import Level, Notifier
+from custom_components.load_shedder.coordinator.notify import SITE, Level, Notifier
 from custom_components.load_shedder.coordinator.overrides import OverrideMode
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore
@@ -120,7 +120,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.fights: set[str] = set()
         self.notifier = Notifier(hass, config, config_entry.entry_id)
         self._alerts = AlertTracker(self.notifier, config)
-        self._notices: list[tuple[str, Level, str, dict[str, Any], str | None]] = []
+        self._notices: list[tuple[str, Level, str, dict[str, Any], str | None, str]] = []
         self._issues: set[str] = set()
         self._issues_reconciled = False
         self._house_seen = False
@@ -257,7 +257,13 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             result = result or "refused_unknown_load"
             self._announce_override(load_id, "keep_on", result, context.user_id)
             if result != "granted":
-                self._notify("override_refused", "alarm", "override_refused", {"name": load.name, "reason": result})
+                self._notify(
+                    "override_refused",
+                    "alarm",
+                    "override_refused",
+                    {"name": load.name, "reason": result},
+                    subject=load_id,
+                )
         if verdict == "episode_ended":
             self.actuator.forget(load_id)
         elif verdict == "fight":
@@ -334,14 +340,16 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             self._issues = async_reconcile_issues(self.hass, entry_id, desired)
             self._issues_reconciled = True
 
-    def _notify(self, kind: str, level: Level, key: str, params: dict[str, Any], tag: str | None = None) -> None:
+    def _notify(
+        self, kind: str, level: Level, key: str, params: dict[str, Any], tag: str | None = None, subject: str = SITE
+    ) -> None:
         """Queue a notification; it is sent once the evaluation released its lock."""
-        self._notices.append((kind, level, key, params, tag))
+        self._notices.append((kind, level, key, params, tag, subject))
 
     async def _async_send_notices(self, snapshot: EngineSnapshot, now: datetime) -> None:
         notices, self._notices = self._notices, []
-        for kind, level, key, params, tag in notices:
-            await self.notifier.send(kind, level, key, params, tag)
+        for kind, level, key, params, tag, subject in notices:
+            await self.notifier.send(kind, level, key, params, tag, subject)
         await self._alerts.update(snapshot, now, self.fights)
         await self.notifier.flush()
 
@@ -392,7 +400,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             self._notify("overload_shed", "alarm", "overload_shed", {"name": load.name})
         if not was_locked and self.engine.is_locked(load.id):
             self._fire("lockout", load_id=load.id, reason=Reason.LOCKED_OUT, context=result.context)
-            self._notify("lockout", "alarm", "lockout", {"name": load.name})
+            self._notify("lockout", "alarm", "lockout", {"name": load.name}, subject=load.id)
 
     async def _async_run_generator_action(self, action: PlannedAction, snapshot: EngineSnapshot) -> None:
         spec = self.site.sources[action.target_id].generator
@@ -421,9 +429,16 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
                 params=action.reason.params,
                 context=context,
             )
-            info = "generator_started" if starting else "generator_stopped"
-            name = self.site.sources[action.target_id].name
-            self._notify(info, "info", info, {"name": name}, f"generator_{action.target_id}")
+            if not starting:  # a start is announced once the generator connects, see AlertTracker
+                name = self.site.sources[action.target_id].name
+                self._notify(
+                    "generator_stopped",
+                    "info",
+                    "generator_stopped",
+                    {"name": name},
+                    f"generator_{action.target_id}",
+                    action.target_id,
+                )
 
     # ---------------------------------------------------------------------------------------------------------------
     # Requests from entities and actions

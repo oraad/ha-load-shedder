@@ -27,6 +27,7 @@ from .site_builders import (  # noqa: TID251 - shared test builders
     grid,
     load,
     setup,
+    source,
     sub,
     tier,
     yield_loop,
@@ -242,10 +243,7 @@ async def test_failed_start_notifies_and_resolves_when_cleared(
     for _ in range(4):
         await advance(hass, freezer, 3)
     assert coordinator.data.generators["gen"].alarm == "failed_start"
-    assert _messages(calls) == [
-        "The generator Gen started.",
-        "The generator Gen did not start in time. Check it, then clear the failed start.",
-    ]
+    assert _messages(calls) == ["The generator Gen did not start in time. Check it, then clear the failed start."]
     await hass.services.async_call(DOMAIN, "clear_failed_start", {"device_id": device_id(hass, "gen")}, blocking=True)
     await advance(hass, freezer, 1.5)
     assert _messages(calls)[-1] == "The generator Gen is no longer in a failed state."
@@ -321,6 +319,10 @@ async def test_generator_started_and_stopped_are_info(hass: HomeAssistant, freez
     await advance(hass, freezer, 70)
     await advance(hass, freezer, 2)
     assert coordinator.data.generators["gen"].state in ("start_requested", "starting")
+    assert _messages(calls) == []  # the command alone is not news: the generator has not connected yet
+    hass.states.async_set("sensor.gen_status", "connected")
+    await advance(hass, freezer, 11)
+    assert coordinator.data.generators["gen"].state == "running"
     assert _messages(calls) == ["The generator Gen started."]
 
 
@@ -488,6 +490,64 @@ async def test_paired_info_kinds_share_a_tag(hass: HomeAssistant) -> None:
     ]
 
 
+async def test_notifications_are_keyed_per_subject(hass: HomeAssistant) -> None:
+    """The rate limit, the open alarm and the tag belong to a kind and its subject, not to the kind alone."""
+    notifier, _ = await _notifier(hass, **MOBILE)
+    calls = async_mock_service(hass, "notify", "mobile")
+    await notifier.send("failed_start", "alarm", "failed_start", {"name": "Gen A"}, subject="gen_a")
+    await notifier.send("failed_start", "alarm", "failed_start", {"name": "Gen B"}, subject="gen_b")
+    await notifier.send("failed_start", "alarm", "failed_start", {"name": "Gen B"}, subject="gen_b")
+    assert [call.data["data"]["tag"] for call in calls] == [f"{TAG}_failed_start_gen_a", f"{TAG}_failed_start_gen_b"]
+    await notifier.resolved("failed_start", {"name": "Gen A"}, subject="gen_a")
+    assert len(calls) == 3
+    assert calls[2].data["data"]["tag"] == f"{TAG}_failed_start_gen_a"
+    await notifier.resolved("failed_start", {"name": "Gen A"}, subject="gen_a")
+    assert len(calls) == 3  # Gen A's follow-up is sent once
+    await notifier.resolved("failed_start", {"name": "Gen B"}, subject="gen_b")  # Gen B was still open
+    assert len(calls) == 4
+    assert calls[3].data["data"]["tag"] == f"{TAG}_failed_start_gen_b"
+
+
+async def test_two_generators_failing_are_both_notified_and_resolved_separately(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """One generator's alarm does not hide, rate-limit or dismiss the other's."""
+    hass.states.async_set("sensor.gen_status", "off")
+    hass.states.async_set("sensor.gen2_status", "off")
+    async_mock_service(hass, "switch", "turn_on")
+    async_mock_service(hass, "switch", "turn_off")
+    calls = _mobile(hass)
+    second = source(
+        "generator",
+        "gen2",
+        "Gen2",
+        evidence=[{"entity_id": "sensor.gen2_status", "role": "status"}],
+        generator={
+            "starting": None,
+            "output_entity": "switch.gen2_out",
+            "min_run_s": 0,
+            "cooldown_s": 0,
+            "fail_start_s": 5,
+        },
+    )
+    coordinator = await setup(hass, entry([gen(fail_start_s=5), second], options=MOBILE))
+    await coordinator.async_generator_request("gen", "start", "admin", None)
+    await coordinator.async_generator_request("gen2", "start", "admin", None)
+    for _ in range(4):
+        await advance(hass, freezer, 3)
+    assert sorted(_messages(calls)) == [
+        "The generator Gen did not start in time. Check it, then clear the failed start.",
+        "The generator Gen2 did not start in time. Check it, then clear the failed start.",
+    ]
+    await hass.services.async_call(DOMAIN, "clear_failed_start", {"device_id": device_id(hass, "gen")}, blocking=True)
+    await advance(hass, freezer, 1.5)
+    assert _messages(calls)[2:] == ["The generator Gen is no longer in a failed state."]
+    assert calls[2].data["data"]["tag"] == f"{TAG}_failed_start_gen"
+    await hass.services.async_call(DOMAIN, "clear_failed_start", {"device_id": device_id(hass, "gen2")}, blocking=True)
+    await advance(hass, freezer, 1.5)
+    assert _messages(calls)[3:] == ["The generator Gen2 is no longer in a failed state."]
+
+
 async def test_grid_and_generator_notifications_use_the_shared_tags(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -502,5 +562,7 @@ async def test_grid_and_generator_notifications_use_the_shared_tags(
     await advance(hass, freezer, 11)
     await coordinator.async_generator_request("gen", "start", "admin", "user-1")
     await advance(hass, freezer, 1.5)
+    hass.states.async_set("sensor.gen_status", "connected")
+    await advance(hass, freezer, 11)
     assert [call.data["data"]["tag"] for call in calls] == [f"{TAG}_grid", f"{TAG}_generator_gen"]
     assert _messages(calls)[1] == "The generator Gen started."
