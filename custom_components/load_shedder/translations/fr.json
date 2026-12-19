@@ -57,7 +57,7 @@
               "entity_id": "Capteur de consommation de la maison"
             },
             "data_description": {
-              "mode": "« Mesurée » nécessite un capteur ; « déduite » et « somme des charges » utilisent d'autres données.",
+              "mode": "« Mesurée » nécessite un capteur ; « Déduite » et « Somme des charges » utilisent d'autres données.",
               "entity_id": "Un capteur qui indique la puissance de toute la maison."
             }
           },
@@ -400,7 +400,7 @@
               },
               "data_description": {
                 "entity_id": "Un capteur de puissance (W, kW) ou de courant (A).",
-                "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
+                "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
                 "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
@@ -451,11 +451,11 @@
         },
         "limits": {
           "title": "Limites",
-          "description": "Cette source actuellement : {flow_now} (une valeur positive signifie que cette source alimente des charges). Le capteur se met à jour toutes les {flow_interval} s. Ligne : {line_now}. Statut : {status_now}.",
+          "description": "Cette source actuellement : {flow_now} (une valeur positive signifie que cette source alimente des charges). Le capteur se met à jour toutes les {flow_interval} s. Ligne : {line_now}. Statut : {status_now}.",
           "sections": {
             "cap": {
               "name": "Limite du disjoncteur",
-              "description": "Activez ceci pour garder la charge sous la limite de la source.",
+              "description": "Activez ceci pour garder la consommation sous la limite de la source.",
               "data": {
                 "enabled": "Source limitée",
                 "max_current_a": "Courant maximal",
@@ -471,7 +471,7 @@
                 "enabled": "Nécessite une limite de courant ou de puissance.",
                 "max_current_a": "Calibre du disjoncteur en ampères.",
                 "max_power_w": "Limite en watts.",
-                "target_pct": "Load Shedder garde la charge sous cette part de la limite.",
+                "target_pct": "Load Shedder garde la consommation sous cette part de la limite.",
                 "profile": "Strict réagit aussitôt. Tolérant admet une brève surcharge.",
                 "tolerant_over_pct": "Tolérant uniquement : dépassement de la limite admis.",
                 "tolerant_duration_s": "Tolérant uniquement : durée pendant laquelle cette surcharge est admise, en secondes.",
@@ -493,7 +493,7 @@
                 "current_entity": "Utilisé lorsque le capteur de flux mesure en watts.",
                 "voltage_entity": "Tension en direct ; la tension nominale est utilisée si ce champ est vide.",
                 "nominal_v": "Par défaut, la tension du site.",
-                "min_v": "Par défaut, 85 % de la tension nominale.",
+                "min_v": "Par défaut, 85 % de la tension nominale.",
                 "pf_estimate": "Sert à estimer les ampères à partir des watts."
               }
             }
@@ -517,7 +517,7 @@
               },
               "data_description": {
                 "output_entity": "Un interrupteur, un booléen d'entrée, un bouton, un bouton d'entrée ou un script qui démarre le groupe électrogène.",
-                "output_mode": "« Maintien » garde la sortie active pendant le fonctionnement et nécessite un interrupteur ou un booléen. « Impulsion » l'actionne une seule fois."
+                "output_mode": "« Maintien » garde la sortie active pendant le fonctionnement et nécessite un interrupteur ou un booléen d'entrée. « Impulsion » l'actionne une seule fois."
               }
             },
             "starting": {
@@ -644,10 +644,10 @@
         "threshold_required": "Un capteur de tension nécessite un seuil.",
         "invalid_state_map": "Utilisez uniquement connected, running, starting ou off comme valeurs, dans une liste de paires état : valeur.",
         "cap_required": "Saisissez un courant maximal ou une puissance maximale.",
-        "tolerant_incomplete": "Une limite tolérante nécessite la surcharge admise et sa durée d'admission.",
-        "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou booléen. Choisissez-en une, ou passez en mode « Impulsion ».",
+        "tolerant_incomplete": "Une limite tolérante nécessite la surcharge admise et la durée pendant laquelle elle est admise.",
+        "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou booléen d'entrée. Choisissez-en une, ou passez en mode « Impulsion ».",
         "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
-        "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
+        "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
         "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale."
       },
       "abort": {
@@ -942,7 +942,7 @@
           "data_description": {
             "power_entity": "Un capteur de puissance pour cette charge.",
             "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
-            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la taille de la charge en l'absence de mesure.",
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure.",
             "surge_factor": "Multiple de la puissance nominale appelé par la charge au démarrage : 3 pour un compresseur, 1 pour une résistance chauffante.",
             "min_on_s": "Secondes pendant lesquelles la charge reste allumée avant de pouvoir être délestée à nouveau.",
             "min_off_s": "Secondes pendant lesquelles la charge reste éteinte avant de pouvoir être rétablie. Protège les compresseurs.",
@@ -956,7 +956,7 @@
         "entity_in_use": "Une autre charge gère déjà cette entité.",
         "tier_missing": "Ce palier n'existe plus.",
         "value_required": "Choisissez une valeur.",
-        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W."
+        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W."
       },
       "abort": {
         "no_tiers": "Ajoutez d'abord un palier de priorité, puis des charges."
@@ -1057,9 +1057,9 @@
     "logbook_monitor_only_off": "mode observation seule désactivé",
     "logbook_release_all": "toutes les charges délestées rétablies",
     "logbook_cancel_release": "rétablissement annulé",
-    "logbook_generator_start": "démarré : {reason}",
+    "logbook_generator_start": "démarrage : {reason}",
     "logbook_generator_start_would": "démarrage simulé : {reason}",
-    "logbook_generator_stop": "arrêté : {reason}",
+    "logbook_generator_stop": "arrêt : {reason}",
     "logbook_generator_stop_would": "arrêt simulé : {reason}",
     "logbook_generator_failed": "échec : {reason}",
     "logbook_generator_request_start": "démarrage demandé",
@@ -1070,11 +1070,11 @@
     "alarm_failed_stop": "il ne s'est pas arrêté à temps",
     "reason_on": "retour à la normale",
     "reason_source_not_allowed": "la source d'énergie utilisée ne lui est pas autorisée",
-    "reason_battery_band": "batterie à {soc} %, sous {shed_below} %",
-    "reason_battery_band_volts": "batterie à {level} V, sous {shed_below} V",
-    "reason_battery_floor": "batterie à {soc} %, au seuil bas de {floor} %",
+    "reason_battery_band": "batterie à {soc} %, sous {shed_below} %",
+    "reason_battery_band_volts": "batterie à {level} V, sous {shed_below} V",
+    "reason_battery_floor": "batterie à {soc} %, au seuil bas de {floor} %",
     "reason_permission_off": "son autorisation est désactivée",
-    "reason_no_surplus": "surplus solaire de {surplus_w} W, sous {min_w} W",
+    "reason_no_surplus": "surplus solaire de {surplus_w} W, sous {min_w} W",
     "reason_lower_than_shed_tier": "le palier {tier} est délesté",
     "reason_overload": "la limite d'alimentation a été dépassée",
     "reason_admission": "il n'y a pas assez de marge pour la démarrer",
@@ -1142,7 +1142,7 @@
         },
         "duration": {
           "name": "Durée",
-          "description": "Durée du forçage. Laissez vide pour maintenir une charge allumée pendant la première durée de forçage du site, ou éteinte jusqu'à ce que vous annuliez. Sans droits d'administrateur, pas plus que votre plus longue durée configurée."
+          "description": "Durée du forçage. Laissez vide pour maintenir une charge allumée pendant la première durée de forçage du site, ou éteinte jusqu'à ce que vous l'annuliez. Sans droits d'administrateur, pas plus que votre plus longue durée configurée."
         },
         "until_supply_changes": {
           "name": "Jusqu'au changement d'alimentation",
