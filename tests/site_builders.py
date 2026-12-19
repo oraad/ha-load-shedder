@@ -123,3 +123,38 @@ def record_events(hass: HomeAssistant, event_type: str) -> list[Event]:
     events: list[Event] = []
     hass.bus.async_listen(event_type, events.append)
     return events
+
+
+def tier_at(
+    tier_id: str, level: int, allowed: tuple[str, ...], *, name: str | None = None, **extra: Any
+) -> ConfigSubentryData:
+    """A tier with its own id and level."""
+    data = {"name": name or tier_id, "level": level, "allowed_sources": list(allowed)}
+    return sub("tier", tier_id, data | extra)
+
+
+def source(kind: str, source_id: str, name: str, **extra: Any) -> ConfigSubentryData:
+    """A source of any kind; the fields default to none."""
+    return sub("source", source_id, {"kind": kind, "name": name, "evidence": []} | extra)
+
+
+def group(
+    group_id: str,
+    members: tuple[str, ...],
+    input_entity: str,
+    *,
+    role: str = "line_live",
+    mode: str = "manual",
+    preferred: str | None = None,
+    position: dict[str, Any] | None = None,
+) -> ConfigSubentryData:
+    """A shared input with its input-present signal."""
+    data = {
+        "name": group_id,
+        "input_present": {"entity_id": input_entity, "role": role},
+        "members": list(members),
+        "mode": mode,
+        "preferred": preferred,
+        "position": position,
+    }
+    return sub("input_group", group_id, data)
