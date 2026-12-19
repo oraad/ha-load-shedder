@@ -387,7 +387,7 @@
         },
         "external": {
           "title": "Comment savoir que la source fonctionne",
-          "description": "Choisissez au moins un élément parmi le flux de puissance, la tension de ligne ou le statut. Les mesures s'affichent à l'étape suivante pour vérifier les signes et les unités.",
+          "description": "Choisissez au moins un élément parmi le flux de puissance, la tension de ligne ou le statut. Les mesures s'affichent à l'étape suivante pour que vous puissiez vérifier les signes et les unités.",
           "sections": {
             "flow": {
               "name": "Flux de puissance",
@@ -982,7 +982,7 @@
     },
     "unit_unusable": {
       "title": "Un capteur indique une unité que Load Shedder ne sait pas lire",
-      "description": "{entity_id} indique sa valeur en {unit}. Ses mesures sont ignorées tant qu'il n'indique pas une puissance en W ou kW, un courant en A ou mA, une tension en V ou une charge en %."
+      "description": "{entity_id} indique sa valeur en {unit}. Ses mesures sont ignorées tant qu'il n'indique pas une puissance en W ou kW, un courant en A ou mA, une tension en V ou un état de charge en %."
     },
     "evidence_conflict": {
       "title": "Les capteurs d'un groupe d'entrée se contredisent",
