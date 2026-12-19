@@ -89,7 +89,7 @@ Available on a generator with a start output. The household cannot start a gener
 
 | Section          | Options                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Start output     | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or input boolean only). **Pulse** presses it once. |
+| Start output     | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or toggle helper only). **Pulse** presses it once. |
 | Starting state   | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects. |
 | Start conditions | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.              |
 | Stop conditions  | Battery above, house load below, or another source (for example the grid) connected again.                                      |

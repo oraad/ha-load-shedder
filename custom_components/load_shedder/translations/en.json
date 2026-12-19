@@ -516,8 +516,8 @@
                 "output_mode": "Mode"
               },
               "data_description": {
-                "output_entity": "A switch, input boolean, button, input button or script that starts the generator.",
-                "output_mode": "Hold keeps the output on while running and needs a switch or input boolean. Pulse presses it once."
+                "output_entity": "A switch, toggle helper, button, button helper or script that starts the generator.",
+                "output_mode": "Hold keeps the output on while running and needs a switch or toggle helper. Pulse presses it once."
               }
             },
             "starting": {
@@ -645,7 +645,7 @@
         "invalid_state_map": "Use only connected, running, starting or off as values, in a list of state: value pairs.",
         "cap_required": "Enter a maximum current or a maximum power.",
         "tolerant_incomplete": "A tolerant cap needs both the allowed overload and how long it is allowed.",
-        "hold_needs_switch": "Hold mode needs a switch or input boolean output. Choose one, or switch to pulse.",
+        "hold_needs_switch": "Hold mode needs a switch or toggle helper output. Choose one, or switch to pulse.",
         "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
         "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
         "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage."
