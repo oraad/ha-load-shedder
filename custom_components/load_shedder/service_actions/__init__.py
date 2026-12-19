@@ -1,47 +1,48 @@
-"""Service action registration for load_shedder."""
+"""Service actions of load_shedder, registered once in ``async_setup()``."""
 
-from typing import TYPE_CHECKING
+from functools import partial
 
 import probatio
 
 from custom_components.load_shedder.const import DOMAIN
-from homeassistant.const import ATTR_CONFIG_ENTRY_ID
-from homeassistant.core import SupportsResponse, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
-from .refresh_data import async_handle_refresh_data
+from . import admin, generator, household
 
-if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
+ENTRY = {probatio.Required("config_entry_id"): cv.string}
 
-SERVICE_REFRESH_DATA = "refresh_data"
-
-REFRESH_DATA_SCHEMA = probatio.Schema(
+OVERRIDE_SCHEMA = cv.make_entity_service_schema(
     {
-        probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
-    },
+        probatio.Required("mode"): probatio.In(["keep_on", "keep_off"]),
+        probatio.Optional("duration"): cv.positive_time_period,
+        probatio.Optional("until_supply_changes", default=False): cv.boolean,
+    }
 )
+TARGET_SCHEMA = cv.make_entity_service_schema({})
+PAUSE_SCHEMA = probatio.Schema({**ENTRY, probatio.Required("duration"): cv.positive_time_period})
+ENTRY_SCHEMA = probatio.Schema(ENTRY)
+MONITOR_ONLY_SCHEMA = probatio.Schema({**ENTRY, probatio.Required("enabled"): cv.boolean})
 
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register the integration's service actions once, at component level."""
-
-    async def handle_refresh_data(call: ServiceCall) -> ServiceResponse:
-        """
-        Run the refresh_data action.
-
-        Returns:
-            The handler's response data.
-
-        """
-        return await async_handle_refresh_data(hass, call)
-
-    if not hass.services.has_service(DOMAIN, SERVICE_REFRESH_DATA):
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_REFRESH_DATA,
-            handle_refresh_data,
-            schema=REFRESH_DATA_SCHEMA,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
+    """Register the household, generator and admin actions."""
+    for name, handler, schema in (
+        ("override", household.async_override, OVERRIDE_SCHEMA),
+        ("clear_override", household.async_clear_override, TARGET_SCHEMA),
+        ("pause", household.async_pause, PAUSE_SCHEMA),
+        ("resume", household.async_resume, ENTRY_SCHEMA),
+        ("generator_start", generator.async_generator_start, TARGET_SCHEMA),
+        ("generator_stop", generator.async_generator_stop, TARGET_SCHEMA),
+    ):
+        hass.services.async_register(DOMAIN, name, partial(handler, hass), schema)
+    for name, handler, schema in (
+        ("clear_lockout", admin.async_clear_lockout, TARGET_SCHEMA),
+        ("clear_failed_start", admin.async_clear_failed_start, TARGET_SCHEMA),
+        ("set_monitor_only", admin.async_set_monitor_only, MONITOR_ONLY_SCHEMA),
+        ("release_all", admin.async_release_all, ENTRY_SCHEMA),
+        ("cancel_release", admin.async_cancel_release, ENTRY_SCHEMA),
+    ):
+        async_register_admin_service(hass, DOMAIN, name, partial(handler, hass), schema)

@@ -1,0 +1,1237 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Donnez un nom au site que ce Load Shedder protège, par exemple « Maison ». Les charges et les sources d'énergie sont ajoutées ensuite.",
+        "data": {
+          "name": "Nom du site"
+        },
+        "data_description": {
+          "name": "Un nom pour la maison ou le bâtiment dont vous voulez protéger l'alimentation."
+        }
+      },
+      "energy": {
+        "title": "Utiliser votre tableau de bord Énergie",
+        "description": "Votre tableau de bord Énergie décrit déjà certaines sources d'énergie. Choisissez celles par lesquelles Load Shedder doit commencer ; vous pourrez les modifier plus tard. Ignorées car ce ne sont pas des entités Home Assistant : {skipped}",
+        "data": {
+          "import": "Sources à importer"
+        },
+        "data_description": {
+          "import": "Une source est créée par type. Le réseau est lu comme une consommation lorsque la valeur est positive ; l'export est ignoré pour un réseau à deux capteurs."
+        }
+      }
+    },
+    "error": {
+      "name_required": "Saisissez un nom pour le site."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Paramètres du site",
+        "description": "Le mode observation seule surveille et indique ce que Load Shedder ferait, sans rien commuter.",
+        "data": {
+          "monitor_only": "Mode observation seule",
+          "margin_w": "Marge de sécurité",
+          "nominal_v": "Tension nominale",
+          "battery_floor_pct": "Seuil bas de la batterie",
+          "notify_targets": "Destinataires des notifications",
+          "override_durations_min": "Durées de forçage",
+          "pause_durations_min": "Durées de pause"
+        },
+        "data_description": {
+          "monitor_only": "Rien n'est commuté tant que ce mode est activé. Désactivez-le quand vous faites confiance au plan.",
+          "margin_w": "Watts supplémentaires laissés libres sous la limite d'alimentation.",
+          "nominal_v": "Tension secteur du site ; sert à convertir les ampères en watts.",
+          "battery_floor_pct": "Les charges sont délestées avant que la batterie descende sous ce niveau de charge.",
+          "notify_targets": "Services de notification qui reçoivent les alertes.",
+          "override_durations_min": "Choix proposés lors du forçage d'une charge, en minutes. Vous pouvez saisir votre propre valeur.",
+          "pause_durations_min": "Choix proposés lors de la mise en pause du délestage, en minutes. Vous pouvez saisir votre propre valeur."
+        },
+        "sections": {
+          "house_load": {
+            "name": "Consommation de la maison",
+            "description": "Comment Load Shedder connaît la consommation totale de la maison.",
+            "data": {
+              "mode": "Source",
+              "entity_id": "Capteur de consommation de la maison"
+            },
+            "data_description": {
+              "mode": "« Mesurée » nécessite un capteur ; « Déduite » et « Somme des charges » utilisent d'autres données.",
+              "entity_id": "Un capteur qui indique la puissance de toute la maison."
+            }
+          },
+          "advanced": {
+            "name": "Temporisations",
+            "description": "Ne modifiez ces valeurs que si vous savez que c'est nécessaire.",
+            "data": {
+              "restore_gap_s": "Délai entre rétablissements",
+              "settle_s": "Temps de stabilisation",
+              "slow_sensor_warn_s": "Alerte capteur lent",
+              "notify_rate_limit_s": "Limite de fréquence des notifications"
+            },
+            "data_description": {
+              "restore_gap_s": "Secondes entre le rétablissement d'une charge et le suivant.",
+              "settle_s": "Secondes d'attente pour qu'une mesure se stabilise après la commutation d'une charge.",
+              "slow_sensor_warn_s": "Avertir lorsqu'un capteur met plus de temps que cela à se mettre à jour.",
+              "notify_rate_limit_s": "Nombre minimal de secondes entre deux notifications du même type."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "invalid_duration": "Saisissez un nombre entier de minutes supérieur à 0.",
+      "house_load_entity_required": "Choisissez le capteur de consommation de la maison."
+    }
+  },
+  "selector": {
+    "energy_import": {
+      "options": {
+        "grid": "Réseau",
+        "battery": "Batterie",
+        "solar": "Solaire"
+      }
+    },
+    "house_load_mode": {
+      "options": {
+        "none": "Non utilisée",
+        "measured": "Mesurée par un capteur",
+        "derived": "Déduite de l'alimentation",
+        "sum_of_loads": "Somme des charges gérées"
+      }
+    },
+    "source_kind": {
+      "options": {
+        "grid": "Réseau",
+        "generator": "Groupe électrogène",
+        "battery": "Batterie",
+        "solar": "Solaire"
+      }
+    },
+    "sign": {
+      "options": {
+        "normal": "Normal",
+        "inverted": "Inversé"
+      }
+    },
+    "cap_profile": {
+      "options": {
+        "strict": "Strict",
+        "tolerant": "Tolérant"
+      }
+    },
+    "output_mode": {
+      "options": {
+        "hold": "Maintien",
+        "pulse": "Impulsion"
+      }
+    },
+    "group_mode": {
+      "options": {
+        "manual": "Manuel",
+        "ats": "Inverseur de source automatique"
+      }
+    },
+    "tier_preset": {
+      "options": {
+        "none": "Aucun préréglage",
+        "conservative": "Prudent (25 / 40)",
+        "balanced": "Équilibré (35 / 50)",
+        "aggressive": "Agressif (45 / 60)"
+      }
+    },
+    "stale_policy": {
+      "options": {
+        "hold": "Laisser les charges en l'état",
+        "shed": "Délester les charges"
+      }
+    },
+    "shed_action": {
+      "options": {
+        "turn_off": "Éteindre",
+        "set_hvac_mode": "Régler le mode CVC",
+        "set_preset": "Régler le préréglage",
+        "set_temperature": "Régler la température",
+        "set_operation_mode": "Régler le mode de fonctionnement",
+        "set_water_temperature": "Régler la température de l'eau",
+        "set_number": "Régler le nombre",
+        "set_option": "Sélectionner une option"
+      }
+    },
+    "override_mode": {
+      "options": {
+        "keep_on": "Garder allumée",
+        "keep_off": "Garder éteinte"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "supply_state": {
+        "name": "Alimentation",
+        "state": {
+          "battery": "Batterie",
+          "off": "Coupée",
+          "undetermined": "Indéterminée",
+          "ambiguous": "Ambiguë"
+        },
+        "state_attributes": {
+          "evidence": {
+            "name": "Indices"
+          },
+          "candidates": {
+            "name": "Candidats"
+          },
+          "source_names": {
+            "name": "Noms des sources"
+          }
+        }
+      },
+      "supply_source": {
+        "name": "Source d'alimentation"
+      },
+      "headroom_power": {
+        "name": "Puissance disponible"
+      },
+      "headroom_current": {
+        "name": "Courant disponible"
+      },
+      "active_cap": {
+        "name": "Limite active"
+      },
+      "battery_runtime": {
+        "name": "Autonomie de la batterie"
+      },
+      "solar_surplus": {
+        "name": "Surplus solaire"
+      },
+      "shed_level": {
+        "name": "Niveau de délestage"
+      },
+      "flow": {
+        "name": "Flux"
+      },
+      "generator_state": {
+        "name": "État du groupe électrogène",
+        "state": {
+          "idle": "À l'arrêt",
+          "start_requested": "Démarrage demandé",
+          "starting": "Démarrage",
+          "running": "En marche",
+          "cooldown": "Refroidissement",
+          "failed": "En échec"
+        },
+        "state_attributes": {
+          "alarm": {
+            "name": "Alarme"
+          }
+        }
+      },
+      "status": {
+        "name": "Statut",
+        "state": {
+          "on": "Allumée",
+          "shed": "Délestée",
+          "restoring": "Rétablissement",
+          "override": "Forçage",
+          "locked_out": "Verrouillée",
+          "unmanaged": "Non gérée",
+          "undetermined": "Indéterminée"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Raison"
+          },
+          "reason_params": {
+            "name": "Paramètres de la raison"
+          },
+          "eta": {
+            "name": "Prévu à"
+          },
+          "override_until": {
+            "name": "Forçage jusqu'à"
+          },
+          "tier": {
+            "name": "Palier"
+          },
+          "reason_text": {
+            "name": "Raison en clair"
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "overload": {
+        "name": "Surcharge"
+      },
+      "available": {
+        "name": "Disponible"
+      },
+      "connected": {
+        "name": "Connecté"
+      },
+      "starting": {
+        "name": "Démarrage"
+      }
+    },
+    "select": {
+      "pause": {
+        "name": "Pause",
+        "state": {
+          "automatic": "Automatique",
+          "pause_60": "Pause d'une heure",
+          "pause_120": "Pause de 2 heures"
+        },
+        "state_attributes": {
+          "paused_until": {
+            "name": "En pause jusqu'à"
+          }
+        }
+      },
+      "override": {
+        "name": "Forçage",
+        "state": {
+          "automatic": "Automatique",
+          "keep_on_60": "Garder allumée 1 heure",
+          "keep_on_120": "Garder allumée 2 heures",
+          "keep_off": "Garder éteinte"
+        }
+      }
+    },
+    "button": {
+      "clear_lockout": {
+        "name": "Lever le verrouillage"
+      },
+      "clear_failed_start": {
+        "name": "Effacer l'échec de démarrage"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_configuration": {
+      "message": "La configuration est illisible ({error}). Vérifiez les sources, les paliers et les charges de ce site."
+    },
+    "refused_locked": {
+      "message": "Cette charge est verrouillée après des surcharges répétées. Un administrateur doit d'abord lever le verrouillage."
+    },
+    "refused_not_allowed": {
+      "message": "Le forçage n'est pas autorisé pour cette charge."
+    },
+    "refused_floor": {
+      "message": "La batterie est à son seuil bas, la demande est donc refusée."
+    },
+    "refused_unknown_load": {
+      "message": "Cette charge n'est pas configurée."
+    },
+    "invalid_target": {
+      "message": "Choisissez une charge ou un groupe électrogène de Load Shedder adapté à cette action."
+    },
+    "entry_not_loaded": {
+      "message": "Ce site Load Shedder n'est pas chargé. Vérifiez son statut dans Intégrations."
+    },
+    "household_start_not_allowed": {
+      "message": "Seul un administrateur peut démarrer ou arrêter ce groupe électrogène. Demandez-lui d'autoriser les habitants à le faire."
+    },
+    "refused_no_output": {
+      "message": "Ce groupe électrogène n'a pas de sortie à commuter, il ne peut donc pas être démarré ni arrêté manuellement."
+    },
+    "refused_failed": {
+      "message": "Le groupe électrogène n'a pas démarré. Un administrateur doit d'abord effacer l'échec de démarrage."
+    },
+    "refused_rest": {
+      "message": "Le groupe électrogène vient de s'arrêter et doit se reposer avant de redémarrer."
+    },
+    "refused_quiet_hours": {
+      "message": "Ce sont les heures calmes de ce groupe électrogène : les habitants ne peuvent pas le démarrer maintenant."
+    },
+    "refused_targets": {
+      "message": "Certaines cibles ont été refusées : {targets}. Les cibles non listées ont été traitées."
+    },
+    "duration_or_until_supply": {
+      "message": "Indiquez soit une durée, soit « jusqu'au changement d'alimentation », pas les deux."
+    },
+    "duration_too_long": {
+      "message": "La durée dépasse la plus longue configurée pour ce site. Choisissez-en une plus courte ou demandez à un administrateur."
+    }
+  },
+  "config_subentries": {
+    "source": {
+      "initiate_flow": {
+        "user": "Ajouter une source d'énergie",
+        "reconfigure": "Modifier la source d'énergie"
+      },
+      "entry_type": "Source d'énergie",
+      "step": {
+        "user": {
+          "title": "Ajouter une source d'énergie",
+          "description": "Nommez la source et indiquez son type. Un site a au plus une batterie.",
+          "data": {
+            "name": "Nom",
+            "kind": "Type"
+          },
+          "data_description": {
+            "name": "Par exemple « Secteur » ou « Groupe électrogène ».",
+            "kind": "Le réseau et le groupe électrogène sont les sources que Load Shedder protège avec une limite."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier une source d'énergie",
+          "description": "Le type d'une source ne peut pas être modifié.",
+          "data": {
+            "name": "Nom"
+          },
+          "data_description": {
+            "name": "Le nom affiché pour cette source."
+          }
+        },
+        "external": {
+          "title": "Comment savoir que la source fonctionne",
+          "description": "Choisissez au moins un élément parmi le flux de puissance, la tension de ligne ou le statut. Les mesures s'affichent à l'étape suivante pour que vous puissiez vérifier les signes et les unités.",
+          "sections": {
+            "flow": {
+              "name": "Flux de puissance",
+              "description": "Un capteur de puissance ou de courant sur cette source. Au-dessus du seuil, la source est considérée comme alimentant des charges.",
+              "data": {
+                "entity_id": "Capteur",
+                "threshold": "Seuil",
+                "sign": "Sens",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur de puissance (W, kW) ou de courant (A).",
+                "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
+                "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "line_live": {
+              "name": "Tension de ligne ou présence",
+              "description": "Un capteur qui indique que la ligne est sous tension : un capteur de tension avec un seuil, ou un capteur binaire.",
+              "data": {
+                "entity_id": "Capteur",
+                "threshold": "Seuil",
+                "on_states": "États « actif »",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur de tension ou un capteur binaire.",
+                "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "status": {
+              "name": "Statut",
+              "description": "Un capteur qui indique l'état de la source, comme un inverseur de source ou le contrôleur d'un groupe électrogène.",
+              "data": {
+                "entity_id": "Entité",
+                "state_map": "Table des états",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
+                "state_map": "Associez chaque état de l'entité à connected, running, starting ou off. Laissez vide si l'entité utilise déjà ces mots.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "hint": {
+              "name": "Indice",
+              "description": "Un indice plus faible. Un indice ne relève jamais une limite à lui seul.",
+              "data": {
+                "entity_id": "Entité",
+                "state_map": "Table des états"
+              },
+              "data_description": {
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
+                "state_map": "Associez chaque état de l'entité à connected, running, starting ou off."
+              }
+            }
+          }
+        },
+        "limits": {
+          "title": "Limites",
+          "description": "Cette source actuellement : {flow_now} (une valeur positive signifie que cette source alimente des charges). Le capteur se met à jour toutes les {flow_interval} s. Ligne : {line_now}. Statut : {status_now}.",
+          "sections": {
+            "cap": {
+              "name": "Limite du disjoncteur",
+              "description": "Activez ceci pour garder la consommation sous la limite de la source.",
+              "data": {
+                "enabled": "Source limitée",
+                "max_current_a": "Courant maximal",
+                "max_power_w": "Puissance maximale",
+                "target_pct": "Cible",
+                "profile": "Profil",
+                "tolerant_over_pct": "Surcharge admise",
+                "tolerant_duration_s": "Admise pendant",
+                "inverter_enforced": "L'onduleur impose la limite",
+                "inverter_limit_entity": "Entité de limite de l'onduleur"
+              },
+              "data_description": {
+                "enabled": "Nécessite une limite de courant ou de puissance.",
+                "max_current_a": "Calibre du disjoncteur en ampères.",
+                "max_power_w": "Limite en watts.",
+                "target_pct": "Load Shedder garde la consommation sous cette part de la limite.",
+                "profile": "Strict réagit aussitôt. Tolérant admet une brève surcharge.",
+                "tolerant_over_pct": "Tolérant uniquement : dépassement de la limite admis.",
+                "tolerant_duration_s": "Tolérant uniquement : durée pendant laquelle cette surcharge est admise, en secondes.",
+                "inverter_enforced": "L'onduleur limite déjà lui-même le soutirage.",
+                "inverter_limit_entity": "Une entité numérique qui contient la limite de l'onduleur."
+              }
+            },
+            "voltage": {
+              "name": "Tension",
+              "description": "Sert à convertir les ampères en watts. Tension actuelle : {voltage_now}. Courant actuel : {current_now}.",
+              "data": {
+                "current_entity": "Capteur de courant",
+                "voltage_entity": "Capteur de tension",
+                "nominal_v": "Tension nominale",
+                "min_v": "Tension minimale",
+                "pf_estimate": "Facteur de puissance"
+              },
+              "data_description": {
+                "current_entity": "Utilisé lorsque le capteur de flux mesure en watts.",
+                "voltage_entity": "Tension en direct ; la tension nominale est utilisée si ce champ est vide.",
+                "nominal_v": "Par défaut, la tension du site.",
+                "min_v": "Par défaut, 85 % de la tension nominale.",
+                "pf_estimate": "Sert à estimer les ampères à partir des watts."
+              }
+            }
+          }
+        },
+        "generator": {
+          "title": "Groupe électrogène",
+          "description": "Comment le groupe électrogène est démarré et arrêté. Flux actuel : {flow_now} ; statut : {status_now}.",
+          "data": {
+            "household_may_start": "Les habitants peuvent le démarrer"
+          },
+          "data_description": {
+            "household_may_start": "Autoriser le démarrage par les habitants et pas seulement par le plan."
+          },
+          "sections": {
+            "output": {
+              "name": "Sortie de démarrage",
+              "data": {
+                "output_entity": "Sortie",
+                "output_mode": "Mode"
+              },
+              "data_description": {
+                "output_entity": "Un interrupteur, une entrée logique, un bouton, un bouton d'entrée ou un script qui démarre le groupe électrogène.",
+                "output_mode": "« Maintien » garde la sortie active pendant le fonctionnement et nécessite un interrupteur ou une entrée logique. « Impulsion » l'actionne une seule fois."
+              }
+            },
+            "starting": {
+              "name": "État de démarrage",
+              "data": {
+                "entity_id": "Capteur de démarrage",
+                "state_map": "Table des états",
+                "warmup_s": "Montée en température"
+              },
+              "data_description": {
+                "entity_id": "Une entité qui indique que le groupe électrogène démarre.",
+                "state_map": "Associez ses états à starting, running, connected ou off.",
+                "warmup_s": "Délai avant que le groupe électrogène prenne la charge."
+              }
+            },
+            "start_conditions": {
+              "name": "Conditions de démarrage",
+              "data": {
+                "start_soc_below": "Batterie sous",
+                "start_load_above_w": "Consommation de la maison au-dessus de",
+                "start_permission_entity": "Autorisation"
+              },
+              "data_description": {
+                "start_soc_below": "Démarrer lorsque la batterie descend sous ce niveau, en {battery_unit}.",
+                "start_load_above_w": "Démarrer lorsque la consommation de la maison dépasse cette valeur.",
+                "start_permission_entity": "Démarrer seulement tant que cette entité est activée."
+              }
+            },
+            "stop_conditions": {
+              "name": "Conditions d'arrêt",
+              "data": {
+                "stop_soc_above": "Batterie au-dessus de",
+                "stop_load_below_w": "Consommation de la maison sous",
+                "stop_when_source_available": "Arrêter au retour de"
+              },
+              "data_description": {
+                "stop_soc_above": "Arrêter lorsque la batterie dépasse ce niveau, en {battery_unit}.",
+                "stop_load_below_w": "Arrêter lorsque la consommation de la maison passe sous cette valeur.",
+                "stop_when_source_available": "Arrêter lorsque cette source est de nouveau connectée."
+              }
+            },
+            "quiet_hours": {
+              "name": "Heures calmes",
+              "data": {
+                "quiet_start": "De",
+                "quiet_end": "Jusqu'à",
+                "quiet_start_soc_below": "Batterie sous",
+                "quiet_start_load_above_w": "Consommation de la maison au-dessus de"
+              },
+              "data_description": {
+                "quiet_start": "Début de la période calme.",
+                "quiet_end": "Fin de la période calme.",
+                "quiet_start_soc_below": "Pendant les heures calmes, ne démarrer que sous ce niveau, en {battery_unit}.",
+                "quiet_start_load_above_w": "Pendant les heures calmes, ne démarrer qu'au-dessus de cette consommation."
+              }
+            },
+            "timings": {
+              "name": "Temporisations",
+              "data": {
+                "min_run_s": "Durée de marche minimale",
+                "max_run_s": "Durée de marche maximale",
+                "cooldown_s": "Refroidissement",
+                "rest_s": "Repos",
+                "fail_start_s": "Échec de démarrage après",
+                "fail_stop_s": "Échec d'arrêt après"
+              },
+              "data_description": {
+                "min_run_s": "Une fois démarré, fonctionner pendant au moins cette durée.",
+                "max_run_s": "S'arrêter après cette durée ; vide signifie sans limite.",
+                "cooldown_s": "Fonctionner à vide avant de s'arrêter.",
+                "rest_s": "Attendre cette durée avant de redémarrer.",
+                "fail_start_s": "Signaler un échec de démarrage après cette durée.",
+                "fail_stop_s": "Signaler un échec d'arrêt après cette durée."
+              }
+            }
+          }
+        },
+        "battery": {
+          "title": "Batterie",
+          "description": "Choisissez un capteur d'état de charge ou un capteur de tension, pas les deux. Les mesures s'affichent à l'étape suivante.",
+          "data": {
+            "soc_entity": "État de charge",
+            "voltage_entity": "Tension",
+            "power_entity": "Puissance",
+            "power_sign": "Sens de la puissance",
+            "capacity_kwh": "Capacité",
+            "capacity_entity": "Capteur de capacité",
+            "inverter_limit_w": "Limite de l'onduleur",
+            "inverter_output_entity": "Sortie de l'onduleur"
+          },
+          "data_description": {
+            "soc_entity": "Un capteur de batterie en %.",
+            "voltage_entity": "À utiliser quand il n'y a pas d'état de charge.",
+            "power_entity": "Positif signifie décharge, sauf si le sens est inversé.",
+            "power_sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant la décharge.",
+            "capacity_kwh": "Capacité utilisable en kWh.",
+            "capacity_entity": "Un capteur qui indique la capacité.",
+            "inverter_limit_w": "Puissance maximale que l'onduleur peut fournir.",
+            "inverter_output_entity": "Un capteur de la puissance de sortie de l'onduleur."
+          }
+        },
+        "solar": {
+          "title": "Solaire",
+          "description": "Choisissez les capteurs qui mesurent la puissance solaire. Les mesures s'affichent à l'étape suivante.",
+          "data": {
+            "solar_entities": "Capteurs de puissance solaire"
+          },
+          "data_description": {
+            "solar_entities": "Leurs mesures sont additionnées."
+          }
+        },
+        "confirm": {
+          "title": "Vérifier les mesures",
+          "description": "Flux : {flow_now} (positif signifie que la source alimente des charges). Ligne : {line_now}. Statut : {status_now}. Tension : {voltage_now}. Courant : {current_now}. Batterie : {soc_now}, tension {battery_voltage_now}, puissance {battery_power_now} (positif signifie décharge). Solaire : {solar_now}. Si un signe ou une unité semble faux, annulez pour abandonner cette source et recommencer."
+        },
+        "confirm_reconfigure": {
+          "title": "Vérifier les mesures",
+          "description": "Flux : {flow_now} (positif signifie que la source alimente des charges). Ligne : {line_now}. Statut : {status_now}. Tension : {voltage_now}. Courant : {current_now}. Batterie : {soc_now}, tension {battery_voltage_now}, puissance {battery_power_now} (positif signifie décharge). Solaire : {solar_now}. Si un signe ou une unité semble faux, annulez ; rien n'est modifié."
+        }
+      },
+      "error": {
+        "name_required": "Saisissez un nom.",
+        "evidence_required": "Choisissez un capteur de flux, de tension de ligne ou de statut.",
+        "threshold_required": "Un capteur de tension nécessite un seuil.",
+        "invalid_state_map": "Utilisez uniquement connected, running, starting ou off comme valeurs, dans une liste de paires état : valeur.",
+        "cap_required": "Saisissez un courant maximal ou une puissance maximale.",
+        "tolerant_incomplete": "Une limite tolérante nécessite la surcharge admise et la durée pendant laquelle elle est admise.",
+        "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou entrée logique. Choisissez-en une, ou passez en mode « Impulsion ».",
+        "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
+        "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
+        "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale."
+      },
+      "abort": {
+        "battery_exists": "Ce site a déjà une source batterie. Modifiez-la plutôt."
+      }
+    },
+    "input_group": {
+      "initiate_flow": {
+        "user": "Ajouter un groupe d'entrée",
+        "reconfigure": "Modifier le groupe d'entrée"
+      },
+      "entry_type": "Groupe d'entrée",
+      "step": {
+        "user": {
+          "title": "Ajouter un groupe d'entrée",
+          "description": "Sources qui partagent une même entrée physique, comme le réseau et un groupe électrogène derrière un même inverseur de source.",
+          "data": {
+            "name": "Nom",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Source préférée"
+          },
+          "data_description": {
+            "name": "Par exemple « Arrivée de la maison ».",
+            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
+            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
+            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Présence de tension à l'entrée",
+              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
+              "data": {
+                "entity_id": "Capteur",
+                "threshold": "Seuil",
+                "on_states": "États « actif »",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur de tension ou un capteur binaire.",
+                "threshold": "Obligatoire pour un capteur de tension.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "position": {
+              "name": "Position de l'inverseur",
+              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
+              "data": {
+                "entity_id": "Capteur de position",
+                "state_map": "Table des états",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
+                "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier un groupe d'entrée",
+          "description": "Sources qui partagent une même entrée physique, comme le réseau et un groupe électrogène derrière un même inverseur de source.",
+          "data": {
+            "name": "Nom",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Source préférée"
+          },
+          "data_description": {
+            "name": "Par exemple « Arrivée de la maison ».",
+            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
+            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
+            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Présence de tension à l'entrée",
+              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
+              "data": {
+                "entity_id": "Capteur",
+                "threshold": "Seuil",
+                "on_states": "États « actif »",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur de tension ou un capteur binaire.",
+                "threshold": "Obligatoire pour un capteur de tension.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "position": {
+              "name": "Position de l'inverseur",
+              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
+              "data": {
+                "entity_id": "Capteur de position",
+                "state_map": "Table des états",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
+                "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "name_required": "Saisissez un nom.",
+        "members_required": "Choisissez au moins deux sources.",
+        "member_in_other_group": "Une source ne peut être que dans un seul groupe.",
+        "preferred_required": "Choisissez la source préférée parmi les membres.",
+        "threshold_required": "Un capteur de tension nécessite un seuil.",
+        "evidence_required": "Choisissez le capteur qui indique la présence de tension à l'entrée.",
+        "invalid_position_map": "Associez chaque état à l'un des membres."
+      },
+      "abort": {
+        "group_created": "Le groupe d'entrée a été enregistré."
+      }
+    },
+    "tier": {
+      "initiate_flow": {
+        "user": "Ajouter un palier de priorité",
+        "reconfigure": "Modifier le palier de priorité"
+      },
+      "entry_type": "Palier de priorité",
+      "step": {
+        "user": {
+          "title": "Ajouter un palier de priorité",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "data": {
+            "name": "Nom",
+            "level": "Niveau",
+            "allowed_sources": "Sources autorisées",
+            "permission_entity": "Autorisation",
+            "surplus_min_w": "Surplus minimal",
+            "stale_policy": "Quand les mesures sont périmées"
+          },
+          "data_description": {
+            "name": "Par exemple « Confort ».",
+            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
+            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
+            "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
+            "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
+          },
+          "sections": {
+            "battery_band": {
+              "name": "Plage de batterie",
+              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
+              "data": {
+                "preset": "Préréglage",
+                "shed_below": "Délester sous",
+                "restore_above": "Rétablir au-dessus de",
+                "band_applies_on": "Appliquer la plage sur"
+              },
+              "data_description": {
+                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
+                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
+                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
+                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier un palier de priorité",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "data": {
+            "name": "Nom",
+            "level": "Niveau",
+            "allowed_sources": "Sources autorisées",
+            "permission_entity": "Autorisation",
+            "surplus_min_w": "Surplus minimal",
+            "stale_policy": "Quand les mesures sont périmées"
+          },
+          "data_description": {
+            "name": "Par exemple « Confort ».",
+            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
+            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
+            "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
+            "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
+          },
+          "sections": {
+            "battery_band": {
+              "name": "Plage de batterie",
+              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
+              "data": {
+                "preset": "Préréglage",
+                "shed_below": "Délester sous",
+                "restore_above": "Rétablir au-dessus de",
+                "band_applies_on": "Appliquer la plage sur"
+              },
+              "data_description": {
+                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
+                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
+                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
+                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "name_required": "Saisissez un nom.",
+        "level_in_use": "Un autre palier a déjà ce niveau.",
+        "allowed_sources_required": "Choisissez au moins une source.",
+        "band_incomplete": "Saisissez les deux valeurs ou aucune.",
+        "band_hysteresis": "« Rétablir au-dessus de » doit être supérieur à « Délester sous ».",
+        "preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts."
+      },
+      "abort": {
+        "no_sources": "Ajoutez d'abord une source réseau, groupe électrogène ou batterie, puis des paliers."
+      }
+    },
+    "load": {
+      "initiate_flow": {
+        "user": "Ajouter une charge",
+        "reconfigure": "Modifier la charge"
+      },
+      "entry_type": "Charge",
+      "step": {
+        "user": {
+          "title": "Ajouter une charge",
+          "description": "Choisissez ce qu'il faut gérer et dans quel palier.",
+          "data": {
+            "name": "Nom",
+            "entity_id": "Entité cible",
+            "tier_id": "Palier",
+            "order": "Ordre"
+          },
+          "data_description": {
+            "name": "Par exemple « Chauffe-eau ».",
+            "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
+            "tier_id": "Affiché sous la forme niveau · nom.",
+            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifier une charge",
+          "description": "Choisissez ce qu'il faut gérer et dans quel palier.",
+          "data": {
+            "name": "Nom",
+            "entity_id": "Entité cible",
+            "tier_id": "Palier",
+            "order": "Ordre"
+          },
+          "data_description": {
+            "name": "Par exemple « Chauffe-eau ».",
+            "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
+            "tier_id": "Affiché sous la forme niveau · nom.",
+            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
+          }
+        },
+        "action": {
+          "title": "Que faire lors du délestage",
+          "description": "Les choix dépendent du type de l'entité cible.",
+          "data": {
+            "kind": "Action"
+          },
+          "data_description": {
+            "kind": "Éteindre, ou passer l'entité à un réglage plus bas."
+          }
+        },
+        "value": {
+          "title": "Valeur pour l'action",
+          "description": "Les choix viennent de l'entité cible elle-même.",
+          "data": {
+            "value": "Valeur"
+          },
+          "data_description": {
+            "value": "Le réglage de l'entité tant que la charge est délestée."
+          }
+        },
+        "power": {
+          "title": "Puissance et durées",
+          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible.",
+          "data": {
+            "power_entity": "Capteur de puissance",
+            "current_entity": "Capteur de courant",
+            "rated_w": "Puissance nominale",
+            "surge_factor": "Facteur d'appel",
+            "min_on_s": "Durée minimale d'allumage",
+            "min_off_s": "Durée minimale d'arrêt",
+            "related_entities": "Entités associées",
+            "override_allowed": "Autoriser le forçage manuel"
+          },
+          "data_description": {
+            "power_entity": "Un capteur de puissance pour cette charge.",
+            "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure.",
+            "surge_factor": "Multiple de la puissance nominale appelé par la charge au démarrage : 3 pour un compresseur, 1 pour une résistance chauffante.",
+            "min_on_s": "Secondes pendant lesquelles la charge reste allumée avant de pouvoir être délestée à nouveau.",
+            "min_off_s": "Secondes pendant lesquelles la charge reste éteinte avant de pouvoir être rétablie. Protège les compresseurs.",
+            "related_entities": "Entités qui appartiennent à cette charge, comme les autres capteurs de l'appareil.",
+            "override_allowed": "Permettre de garder manuellement cette charge allumée ou éteinte."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Saisissez un nom.",
+        "entity_in_use": "Une autre charge gère déjà cette entité.",
+        "tier_missing": "Ce palier n'existe plus.",
+        "value_required": "Choisissez une valeur.",
+        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W."
+      },
+      "abort": {
+        "no_tiers": "Ajoutez d'abord un palier de priorité, puis des charges."
+      }
+    }
+  },
+  "issues": {
+    "source_removed_referenced": {
+      "title": "Un palier utilise une source d'énergie supprimée",
+      "description": "Le palier {tier} autorise encore la source {source}, qui n'existe plus. Modifiez le palier et choisissez les sources qu'il doit autoriser."
+    },
+    "tier_missing": {
+      "title": "Une charge a perdu son palier",
+      "description": "Le palier de {name} a été supprimé. La charge reste dans son état actuel jusqu'à ce que vous la déplaciez dans un autre palier."
+    },
+    "entity_missing": {
+      "title": "Une entité gérée est introuvable",
+      "description": "La charge {name} ne peut pas être gérée car {entity_id} n'existe pas. Load Shedder n'y touche pas et continue de gérer les autres charges. Rétablissez l'entité ou modifiez la charge."
+    },
+    "evidence_entity_missing": {
+      "title": "Une entité de mesure est introuvable",
+      "description": "{name} lit {entity_id}, qui n'existe pas. Load Shedder considère cette lecture comme inconnue et ne suppose jamais que la source est connectée. Rétablissez l'entité ou modifiez la source."
+    },
+    "unit_unusable": {
+      "title": "Un capteur indique une unité que Load Shedder ne sait pas lire",
+      "description": "{entity_id} indique sa valeur en {unit}. Ses mesures sont ignorées tant qu'il n'indique pas une puissance en W ou kW, un courant en A ou mA, une tension en V ou un état de charge en %."
+    },
+    "evidence_conflict": {
+      "title": "Les capteurs d'un groupe d'entrée se contredisent",
+      "description": "Les capteurs de {name} se contredisent : Load Shedder ne peut pas savoir quelle source alimente la maison. Vérifiez l'entrée et les capteurs de flux de ses sources."
+    },
+    "lockout": {
+      "title": "Une charge est verrouillée",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Lever le verrouillage",
+            "description": "La charge {name} a été délestée trois fois de suite peu après son rétablissement : elle reste donc éteinte. Levez le verrouillage pour la laisser revenir, ou utilisez l'action « Lever le verrouillage d'une charge ». Le lever maintenant ?"
+          }
+        }
+      }
+    },
+    "failed_start": {
+      "title": "Un groupe électrogène n'a pas démarré",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Effacer l'échec",
+            "description": "Le groupe électrogène {name} ne s'est pas connecté à temps après la commande de démarrage. Il ne sera pas redémarré tant que vous ne l'aurez pas vérifié et que vous n'aurez pas effacé l'échec, ici ou avec l'action « Effacer l'échec de démarrage d'un groupe électrogène ». Effacer l'échec maintenant ?"
+          }
+        }
+      }
+    },
+    "failed_run": {
+      "title": "Un groupe électrogène a cessé de fournir du courant sans avoir été arrêté",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Effacer l'échec",
+            "description": "Le groupe électrogène {name} a cessé de fournir du courant alors qu'il devait fonctionner, et sa sortie a été relâchée. Vérifiez-le, puis effacez l'échec ou utilisez l'action « Effacer l'échec de démarrage d'un groupe électrogène ». Effacer l'échec maintenant ?"
+          }
+        }
+      }
+    },
+    "failed_stop": {
+      "title": "Un groupe électrogène ne s'est pas arrêté",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Effacer l'échec",
+            "description": "Le groupe électrogène {name} est toujours connecté après la commande d'arrêt. Vérifiez-le, puis effacez l'échec ou utilisez l'action « Effacer l'échec de démarrage d'un groupe électrogène ». Effacer l'échec maintenant ?"
+          }
+        }
+      }
+    },
+    "load_not_responding": {
+      "title": "Une charge ne répond pas au délestage",
+      "description": "La charge {name} est restée allumée après trois commandes de délestage. Load Shedder cesse de la commander jusqu'à ce que son état change. Vérifiez l'appareil ou son entité."
+    },
+    "controller_fight": {
+      "title": "Une autre automatisation s'oppose à Load Shedder",
+      "description": "Une autre automatisation ou un autre appareil rallume sans cesse la charge {name} après son délestage par Load Shedder. Load Shedder continue de la délester. Vérifiez vos automatisations."
+    },
+    "house_load_unavailable": {
+      "title": "La consommation de la maison n'a pas de valeur",
+      "description": "La consommation de la maison est configurée mais n'a jamais fourni de valeur, et une limite d'alimentation en dépend. La limite ne peut pas être surveillée tant que le capteur ne fonctionne pas. Vérifiez le réglage de consommation de la maison dans les options du site."
+    }
+  },
+  "common": {
+    "logbook_shed": "délestage : {reason}",
+    "logbook_shed_would": "délestage simulé : {reason}",
+    "logbook_restore": "rétablissement",
+    "logbook_restore_would": "rétablissement simulé",
+    "logbook_override": "forçage activé : {reason}",
+    "logbook_override_cleared": "forçage terminé, retour à l'automatique",
+    "logbook_override_refused": "forçage refusé : {reason}",
+    "logbook_lockout": "verrouillage après des surcharges répétées",
+    "logbook_lockout_cleared": "verrouillage levé",
+    "logbook_pause": "délestage en pause",
+    "logbook_resume": "délestage repris",
+    "logbook_monitor_only_on": "mode observation seule activé",
+    "logbook_monitor_only_off": "mode observation seule désactivé",
+    "logbook_release_all": "toutes les charges délestées rétablies",
+    "logbook_cancel_release": "rétablissement annulé",
+    "logbook_generator_start": "démarrage : {reason}",
+    "logbook_generator_start_would": "démarrage simulé : {reason}",
+    "logbook_generator_stop": "arrêt : {reason}",
+    "logbook_generator_stop_would": "arrêt simulé : {reason}",
+    "logbook_generator_failed": "échec : {reason}",
+    "logbook_generator_request_start": "démarrage demandé",
+    "logbook_generator_request_stop": "arrêt demandé",
+    "logbook_failed_cleared": "échec effacé",
+    "alarm_failed_start": "il n'a pas démarré à temps",
+    "alarm_failed_run": "il a cessé de fournir du courant sans avoir été arrêté",
+    "alarm_failed_stop": "il ne s'est pas arrêté à temps",
+    "reason_on": "retour à la normale",
+    "reason_source_not_allowed": "la source d'énergie utilisée ne lui est pas autorisée",
+    "reason_battery_band": "batterie à {soc} %, sous {shed_below} %",
+    "reason_battery_band_volts": "batterie à {level} V, sous {shed_below} V",
+    "reason_battery_floor": "batterie à {soc} %, au seuil bas de {floor} %",
+    "reason_permission_off": "son autorisation est désactivée",
+    "reason_no_surplus": "surplus solaire de {surplus_w} W, sous {min_w} W",
+    "reason_lower_than_shed_tier": "le palier {tier} est délesté",
+    "reason_overload": "la limite d'alimentation a été dépassée",
+    "reason_admission": "il n'y a pas assez de marge pour la démarrer",
+    "reason_waiting_restore": "attend son tour pour revenir",
+    "reason_min_on": "elle doit rester allumée un peu plus longtemps",
+    "reason_min_off": "elle doit rester éteinte un peu plus longtemps",
+    "reason_warmup": "le groupe électrogène monte en température",
+    "reason_locked_out": "elle est verrouillée après des surcharges répétées",
+    "reason_override_on": "gardée allumée sur demande",
+    "reason_override_off": "gardée éteinte sur demande",
+    "reason_paused": "le délestage est en pause",
+    "reason_stale_hold": "mesures trop anciennes, maintien en l'état",
+    "reason_stale_shed": "mesures trop anciennes, délestage",
+    "reason_ambiguous_supply": "on ne sait pas quelle source alimente la maison",
+    "reason_monitor_only": "observation seule, rien n'est commuté",
+    "reason_unmanaged": "son entité est introuvable",
+    "reason_tier_missing": "son palier n'existe plus",
+    "reason_snapshot_unavailable": "son état est illisible",
+    "reason_override_refused": "son forçage a été refusé",
+    "reason_not_responding": "elle ne répond pas à la commande de délestage",
+    "reason_generator_start_condition": "condition de démarrage remplie",
+    "reason_generator_stop_condition": "condition d'arrêt remplie",
+    "reason_generator_manual": "demande manuelle",
+    "reason_generator_failed": "{alarm}",
+    "reason_refused_locked": "elle est verrouillée",
+    "reason_refused_not_allowed": "le forçage ne lui est pas autorisé",
+    "reason_refused_floor": "la batterie est à son seuil bas",
+    "reason_refused_unknown_load": "elle n'est pas configurée",
+    "notify_title": "Load Shedder : {site}",
+    "notify_lockout": "La charge {name} a été verrouillée après des surcharges répétées. Elle reste éteinte jusqu'à la levée du verrouillage.",
+    "notify_resolved_lockout": "La charge {name} n'est plus verrouillée.",
+    "notify_overload_shed": "La charge {name} a été délestée car la limite d'alimentation a été dépassée.",
+    "notify_resolved_overload_shed": "L'alimentation est repassée sous sa limite.",
+    "notify_failed_start": "Le groupe électrogène {name} n'a pas démarré à temps. Vérifiez-le, puis effacez l'échec de démarrage.",
+    "notify_resolved_failed_start": "Le groupe électrogène {name} n'est plus en échec.",
+    "notify_failed_run": "Le groupe électrogène {name} a cessé de fournir du courant sans avoir été arrêté. Vérifiez-le, puis effacez l'échec.",
+    "notify_resolved_failed_run": "Le groupe électrogène {name} n'est plus en échec.",
+    "notify_failed_stop": "Le groupe électrogène {name} ne s'est pas arrêté à temps. Vérifiez-le, puis effacez l'échec.",
+    "notify_resolved_failed_stop": "Le groupe électrogène {name} n'est plus en échec.",
+    "notify_supply_unknown": "Load Shedder ne peut pas savoir quelle source alimente la maison. Les charges restent en l'état.",
+    "notify_resolved_supply_unknown": "Load Shedder sait de nouveau quelle source alimente la maison.",
+    "notify_override_refused": "La charge {name} a été allumée manuellement mais son forçage a été refusé ({reason}).",
+    "notify_controller_fight": "Une autre automatisation rallume sans cesse la charge {name}. Vérifiez vos automatisations.",
+    "notify_resolved_controller_fight": "Plus aucune automatisation ne s'oppose à Load Shedder.",
+    "notify_grid_lost": "Le réseau est coupé.",
+    "notify_grid_back": "Le réseau est de retour.",
+    "notify_generator_started": "Le groupe électrogène {name} a démarré.",
+    "notify_generator_stopped": "Le groupe électrogène {name} s'est arrêté.",
+    "still_shed_intro": "Load Shedder ne fonctionne plus. Ces charges étaient délestées et restent en l'état ; rallumez-les vous-même si nécessaire.",
+    "still_shed_item_on": "{name} — en marche avant le délestage",
+    "still_shed_item_off": "{name} — à l'arrêt avant le délestage",
+    "still_shed_item_unknown": "{name} — état antérieur inconnu",
+    "supply_battery": "Batterie",
+    "supply_off": "Coupée",
+    "supply_undetermined": "Indéterminée",
+    "supply_ambiguous": "Ambiguë"
+  },
+  "services": {
+    "override": {
+      "name": "Forcer une charge",
+      "description": "Garder une charge allumée ou éteinte un certain temps, quoi que dise le plan de délestage.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "Garder la charge allumée ou la garder éteinte."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Durée du forçage. Laissez vide pour maintenir une charge allumée pendant la première durée de forçage du site, ou éteinte jusqu'à ce que vous l'annuliez. Sans droits d'administrateur, pas plus que votre plus longue durée configurée."
+        },
+        "until_supply_changes": {
+          "name": "Jusqu'au changement d'alimentation",
+          "description": "Terminer le forçage au changement de source d'énergie plutôt qu'après une durée."
+        }
+      }
+    },
+    "clear_override": {
+      "name": "Annuler le forçage d'une charge",
+      "description": "Remettre une charge en commande automatique."
+    },
+    "pause": {
+      "name": "Mettre le délestage en pause",
+      "description": "Cesser de délester les charges pendant un moment. Refusé tant que la batterie est à son seuil bas.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "Le site Load Shedder."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Durée de la pause du délestage."
+        }
+      }
+    },
+    "resume": {
+      "name": "Reprendre le délestage",
+      "description": "Terminer une pause pour que les charges soient de nouveau délestées si nécessaire.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "Le site Load Shedder."
+        }
+      }
+    },
+    "generator_start": {
+      "name": "Démarrer un groupe électrogène",
+      "description": "Demander à un groupe électrogène de démarrer en respectant ses sécurités habituelles. Les habitants ne peuvent le faire que si l'administrateur l'a autorisé."
+    },
+    "generator_stop": {
+      "name": "Arrêter un groupe électrogène",
+      "description": "Demander à un groupe électrogène de s'arrêter en respectant ses sécurités habituelles. Les habitants ne peuvent le faire que si l'administrateur l'a autorisé."
+    },
+    "clear_lockout": {
+      "name": "Lever le verrouillage d'une charge",
+      "description": "Laisser revenir une charge verrouillée après des surcharges répétées. Réservé aux administrateurs."
+    },
+    "clear_failed_start": {
+      "name": "Effacer l'échec de démarrage d'un groupe électrogène",
+      "description": "Effacer l'échec de démarrage mémorisé d'un groupe électrogène pour qu'il puisse être redémarré. Réservé aux administrateurs."
+    },
+    "set_monitor_only": {
+      "name": "Régler le mode observation seule",
+      "description": "Surveiller et indiquer ce que Load Shedder ferait, sans rien commuter. Le site est rechargé pour l'appliquer. Réservé aux administrateurs.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "Le site Load Shedder."
+        },
+        "enabled": {
+          "name": "Mode observation seule",
+          "description": "Activer ou désactiver le mode observation seule."
+        }
+      }
+    },
+    "release_all": {
+      "name": "Rétablir toutes les charges délestées",
+      "description": "Rétablir chaque charge délestée, une par une, quoi que dise le plan. Réservé aux administrateurs.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "Le site Load Shedder."
+        }
+      }
+    },
+    "cancel_release": {
+      "name": "Annuler le rétablissement",
+      "description": "Terminer un rétablissement en cours pour que le plan normal s'applique de nouveau. Réservé aux administrateurs.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "Le site Load Shedder."
+        }
+      }
+    }
+  }
+}

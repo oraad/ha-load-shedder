@@ -2,24 +2,24 @@
 
 from typing import TYPE_CHECKING
 
-from .filter import ENTITY_DESCRIPTIONS, LoadShedderFilterSensor
+from custom_components.load_shedder.entity_utils.setup import async_add_scoped
 
-# Read-only platform: the coordinator already serializes the fetch.
-PARALLEL_UPDATES = 0
+from .entity import LoadShedderBinarySensor
+from .site import SITE_DESCRIPTIONS
+from .source import SOURCE_DESCRIPTIONS
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.data import LoadShedderConfigEntry
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: LoadShedderConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the binary_sensor platform."""
-    async_add_entities(
-        LoadShedderFilterSensor(entry.runtime_data.coordinator, description)
-        for description in ENTITY_DESCRIPTIONS
-    )
+    """Set up the binary sensors of the site and its sources."""
+    async_add_scoped(entry, async_add_entities, LoadShedderBinarySensor, SITE_DESCRIPTIONS, SOURCE_DESCRIPTIONS, ())

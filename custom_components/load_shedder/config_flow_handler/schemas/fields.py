@@ -1,0 +1,115 @@
+"""Building blocks shared by the subentry schemas."""
+
+from typing import Any, Literal
+
+import probatio
+
+from homeassistant.helpers import selector
+
+
+def suggested(key: str, current: Any) -> probatio.Optional:
+    """
+    Build an optional field that suggests the current value, so the user can still clear it.
+
+    Returns:
+        The marker; without a suggestion when ``current`` is None.
+
+    """
+    return probatio.Optional(key, description={"suggested_value": current} if current is not None else None)
+
+
+def defaulted(key: str, current: Any, fallback: Any) -> probatio.Optional:
+    """
+    Build an optional field that falls back to a default when left empty.
+
+    Returns:
+        The marker with ``current`` as its default, or ``fallback`` when there is none.
+
+    """
+    return probatio.Optional(key, default=fallback if current is None else current)
+
+
+def number(
+    minimum: float,
+    maximum: float,
+    unit: str | None = None,
+    step: float | Literal["any"] = 1,
+    mode: selector.NumberSelectorMode = selector.NumberSelectorMode.BOX,
+) -> selector.NumberSelector:
+    """
+    Build a number selector.
+
+    Returns:
+        The selector.
+
+    """
+    config = selector.NumberSelectorConfig(min=minimum, max=maximum, step=step, mode=mode)
+    if unit is not None:
+        config["unit_of_measurement"] = unit
+    return selector.NumberSelector(config)
+
+
+def duration() -> selector.DurationSelector:
+    """
+    Build a duration selector without a day field.
+
+    Returns:
+        The selector.
+
+    """
+    return selector.DurationSelector(selector.DurationSelectorConfig(enable_day=False))
+
+
+def choice(options: list[str], translation_key: str) -> selector.SelectSelector:
+    """
+    Build a dropdown of translated options.
+
+    Returns:
+        The selector.
+
+    """
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options, translation_key=translation_key, mode=selector.SelectSelectorMode.DROPDOWN
+        )
+    )
+
+
+def entity(
+    domain: str | list[str], device_class: str | list[str] | None = None, *, multiple: bool = False
+) -> selector.EntitySelector:
+    """
+    Build an entity selector limited to domains and device classes.
+
+    Returns:
+        The selector.
+
+    """
+    config = selector.EntitySelectorConfig(domain=domain, multiple=multiple)
+    if device_class is not None:
+        config["device_class"] = device_class
+    return selector.EntitySelector(config)
+
+
+def members(options: list[selector.SelectOptionDict], *, multiple: bool = False) -> selector.SelectSelector:
+    """
+    Build a dropdown of sources by id and name.
+
+    Returns:
+        The selector.
+
+    """
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(options=options, multiple=multiple, mode=selector.SelectSelectorMode.DROPDOWN)
+    )
+
+
+def state_map() -> selector.ObjectSelector:
+    """
+    Build a free-form selector for a state map (entity state to value).
+
+    Returns:
+        The selector.
+
+    """
+    return selector.ObjectSelector()

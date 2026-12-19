@@ -1,159 +1,172 @@
 # Examples
 
-This page provides ready-to-use examples for automations, dashboards, and blueprints
-with the Load Shedder custom integration.
+Entity IDs below assume a site named **Home** and loads named **Water heater**, **Air conditioner** and **Pool pump**. Home Assistant builds IDs from the names, so adjust them to yours (**Settings** → **Devices & services** → **Load Shedder**).
 
-Replace entity IDs like `sensor.device_name_*` with your actual entity IDs after
-setting up the integration.
+There is no custom Load Shedder card yet; these examples use standard Home Assistant cards.
 
-## Automations
+## Household dashboard view
 
-### Notify when a sensor exceeds a threshold
+Large text, few controls: the supply, the battery runtime, then one tile per load with its status and an override select. Styling is inline in the YAML.
 
-```yaml
-automation:
-  - alias: "Alert when sensor is high"
-    trigger:
-      - trigger: numeric_state
-        entity_id: sensor.device_name_air_quality
-        above: 100
-    action:
-      - action: notify.notify
-        data:
-          title: "Air quality alert"
-          message: "Sensor value exceeded 100!"
-```
-
-### Turn on a switch when connectivity is lost
+Paste it into a dashboard: open the dashboard, three dots → **Edit dashboard** → three dots → **Raw configuration editor**, and replace the `views:` list with the YAML below (or add its single item to your existing list).
 
 ```yaml
-automation:
-  - alias: "React to connectivity loss"
-    trigger:
-      - trigger: state
-        entity_id: binary_sensor.device_name_connectivity
-        to: "off"
-        for:
-          minutes: 5
-    action:
-      - action: switch.turn_off
-        target:
-          entity_id: switch.device_name_switch
+views:
+  - title: Power
+    path: power
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Power right now
+            heading_style: title
+          - type: tile
+            entity: sensor.home_supply_source
+            name: Powered by
+            vertical: true
+            card_mod:
+              style: |
+                ha-card { --tile-info-primary-font-size: 2rem; } /* example variable; check your card-mod and theme */
+          - type: tile
+            entity: sensor.home_battery_runtime
+            name: Battery lasts about
+            vertical: true
+          - type: tile
+            entity: select.home_pause
+            name: Pause shedding
+            vertical: true
+      - type: grid
+        cards:
+          - type: heading
+            heading: My loads
+            heading_style: title
+          - type: tile
+            entity: sensor.water_heater_status
+            name: Water heater
+            icon: mdi:water-boiler
+            state_content:
+              - state
+              - reason_text
+            vertical: false
+          - type: tile
+            entity: select.water_heater_override
+            name: Water heater
+            hide_state: false
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.air_conditioner_status
+            name: Air conditioner
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - reason_text
+          - type: tile
+            entity: select.air_conditioner_override
+            name: Air conditioner
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.pool_pump_status
+            name: Pool pump
+            icon: mdi:pool
+            state_content:
+              - state
+              - reason_text
+          - type: tile
+            entity: select.pool_pump_override
+            name: Pool pump
+            features:
+              - type: select-options
 ```
 
-### Call a service action on schedule
+Notes:
 
-```yaml
-automation:
-  - alias: "Refresh the data every morning"
-    trigger:
-      - trigger: time
-        at: "03:00:00"
-    action:
-      - action: load_shedder.refresh_data
-        data:
-          config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A
-```
-
-### Use a blueprint for threshold alerts
-
-Save this as a blueprint file and import it in Home Assistant:
-
-```yaml
-blueprint:
-  name: Load Shedder — Threshold Alert
-  description: Send a notification when a sensor exceeds a configurable threshold.
-  domain: automation
-  input:
-    sensor_entity:
-      name: Sensor
-      selector:
-        entity:
-          domain: sensor
-          integration: load_shedder
-    threshold:
-      name: Threshold value
-      selector:
-        number:
-          min: 0
-          max: 1000
-    notify_target:
-      name: Notification service
-      default: notify.notify
-      selector:
-        text:
-
-trigger:
-  - trigger: numeric_state
-    entity_id: !input sensor_entity
-    above: !input threshold
-
-action:
-  - action: !input notify_target
-    data:
-      message: >-
-        {{ state_attr(trigger.entity_id, 'friendly_name') }}
-        exceeded {{ threshold }} (current value: {{ trigger.to_state.state }}).
-```
-
-## Dashboard Cards
-
-### Sensor value card
-
-```yaml
-type: sensor
-entity: sensor.device_name_air_quality
-name: Air Quality
-graph: line
-```
-
-### Device summary — entities card
+- `card_mod` (the `style:` lines) is optional. It is a frontend plugin you install separately and add as a Lovelace resource, and the CSS variable shown is only an example; remove those lines for the plain look. Tile cards already show large state text on touch screens.
+- The status `reason_text` attribute reads like "its permission is off" or "battery 38 %, below 40 %". `reason` holds the key. The attribute `eta` (expected at) shows when a load may return.
+- Loads that do not allow overrides have no override select; delete that tile for them.
+- Use an `entities` card instead if you prefer a compact list:
 
 ```yaml
 type: entities
-title: My Device
+title: My loads
 entities:
-  - entity: sensor.device_name_air_quality
-    name: Air Quality
-  - entity: binary_sensor.device_name_connectivity
-    name: Connected
-  - entity: binary_sensor.device_name_filter
-    name: Filter Status
-  - entity: switch.device_name_switch
-    name: Power
-  - entity: select.device_name_fan_speed
-    name: Fan Speed
-  - entity: number.device_name_threshold
-    name: Threshold
+  - entity: sensor.water_heater_status
+  - entity: select.water_heater_override
+  - entity: sensor.air_conditioner_status
+  - entity: select.air_conditioner_override
 ```
 
-### Status badge — multiple entities
+## Automation on the `load_shedder_action` event
+
+Every shed, restore, override, lockout, pause and generator action fires `load_shedder_action`. Its data contains `kind`, `entry_id`, `name`, optional `load_id`, `tier_id` and `source_id`, `reason` (a key such as `overload` or `battery_band`), `reason_params` and `monitor_only`. The `kind` is one of `shed`, `restore`, `override`, `override_refused`, `override_cleared`, `lockout`, `lockout_cleared`, `pause`, `resume`, `monitor_only`, `release_all`, `cancel_release`, `generator_start`, `generator_stop`, `generator_failed`, `generator_request` or `failed_cleared`. While the site is watch-only the same events fire with `monitor_only: true` (the logbook then says "would shed"), so this is also a good way to preview.
+
+Notify when a load is shed (real shedding only):
 
 ```yaml
-type: glance
-title: Device Status
-entities:
-  - entity: binary_sensor.device_name_connectivity
-    name: Online
-  - entity: sensor.device_name_air_quality
-    name: Air Quality
-  - entity: binary_sensor.device_name_filter
-    name: Filter
-show_state: true
+automation:
+  - alias: Tell me when a load is shed
+    triggers:
+      - trigger: event
+        event_type: load_shedder_action
+        event_data:
+          kind: shed
+          monitor_only: false
+    actions:
+      - action: notify.notify
+        data:
+          title: "{{ trigger.event.data.name }} was switched off"
+          message: >-
+            Reason key: {{ trigger.event.data.reason }}
 ```
 
-### History graph
+Warn when a load is locked out:
 
 ```yaml
-type: history-graph
-title: Air Quality (last 24 h)
-entities:
-  - entity: sensor.device_name_air_quality
-hours_to_show: 24
+automation:
+  - alias: Warn about a lockout
+    triggers:
+      - trigger: event
+        event_type: load_shedder_action
+        event_data:
+          kind: lockout
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: Load Shedder
+          message: "{{ trigger.event.data.name }} is locked out. Check the load, then clear the lockout."
 ```
 
-## Related Documentation
+You can watch live events in **Developer tools** → **Events** by listening to `load_shedder_action`.
 
-- [Configuration Reference](./CONFIGURATION.md) - All configuration options
-- [Getting Started](./GETTING_STARTED.md) - Installation and initial setup
-- [GitHub Issues](https://github.com/oraad/ha-load-shedder/issues) - Report problems
+## Other automations
+
+Keep the pool pump on for an hour when guests arrive, from a button or voice assistant:
+
+```yaml
+action: load_shedder.override
+target:
+  entity_id: select.pool_pump_override
+data:
+  mode: keep_on
+  duration: "01:00:00"
+```
+
+Pause shedding for two hours (the site entry ID is picked in the action editor):
+
+```yaml
+action: load_shedder.pause
+data:
+  config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A
+  duration: "02:00:00"
+```
+
+Restore everything before you remove the integration (admin):
+
+```yaml
+action: load_shedder.release_all
+data:
+  config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A
+```

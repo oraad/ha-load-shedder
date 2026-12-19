@@ -1,39 +1,127 @@
 {
   "entity": {
     "sensor": {
-      "filter_life": {
-        "default": "mdi:air-filter"
-      }
-    },
-    "switch": {
-      "child_lock": {
-        "default": "mdi:lock",
+      "supply_state": {
+        "default": "mdi:transmission-tower",
         "state": {
-          "off": "mdi:lock-open-variant"
+          "battery": "mdi:battery",
+          "off": "mdi:power-plug-off",
+          "undetermined": "mdi:help-circle-outline",
+          "ambiguous": "mdi:alert-circle-outline"
         }
       },
-      "led_display": {
-        "default": "mdi:led-on",
+      "supply_source": {
+        "default": "mdi:transmission-tower"
+      },
+      "headroom_power": {
+        "default": "mdi:gauge"
+      },
+      "headroom_current": {
+        "default": "mdi:current-ac"
+      },
+      "active_cap": {
+        "default": "mdi:gauge-full"
+      },
+      "battery_runtime": {
+        "default": "mdi:battery-clock"
+      },
+      "solar_surplus": {
+        "default": "mdi:solar-power"
+      },
+      "shed_level": {
+        "default": "mdi:stairs-down"
+      },
+      "flow": {
+        "default": "mdi:flash"
+      },
+      "generator_state": {
+        "default": "mdi:engine",
         "state": {
-          "off": "mdi:led-off"
+          "idle": "mdi:engine-off",
+          "start_requested": "mdi:engine-outline",
+          "starting": "mdi:engine-outline",
+          "running": "mdi:engine",
+          "cooldown": "mdi:snowflake",
+          "failed": "mdi:engine-off-outline"
         }
+      },
+      "status": {
+        "default": "mdi:power-plug",
+        "state": {
+          "on": "mdi:power-plug",
+          "shed": "mdi:power-plug-off",
+          "restoring": "mdi:power-plug-outline",
+          "override": "mdi:hand-back-right",
+          "locked_out": "mdi:lock",
+          "unmanaged": "mdi:help-circle-outline",
+          "undetermined": "mdi:help-circle-outline"
+        }
+      }
+    },
+    "binary_sensor": {
+      "overload": {
+        "default": "mdi:flash-alert"
+      },
+      "available": {
+        "default": "mdi:power-socket",
+        "state": {
+          "off": "mdi:power-socket-off"
+        }
+      },
+      "starting": {
+        "default": "mdi:engine-outline"
       }
     },
     "select": {
-      "fan_speed": {
-        "default": "mdi:fan",
-        "state": {
-          "low": "mdi:fan-speed-1",
-          "medium": "mdi:fan-speed-2",
-          "high": "mdi:fan-speed-3",
-          "auto": "mdi:fan-auto"
-        }
+      "pause": {
+        "default": "mdi:pause-circle-outline"
+      },
+      "override": {
+        "default": "mdi:hand-back-right"
+      }
+    },
+    "button": {
+      "clear_lockout": {
+        "default": "mdi:lock-open-variant"
+      },
+      "clear_failed_start": {
+        "default": "mdi:engine-off-outline"
       }
     }
   },
   "services": {
-    "refresh_data": {
-      "service": "mdi:refresh"
+    "override": {
+      "service": "mdi:hand-back-right"
+    },
+    "clear_override": {
+      "service": "mdi:hand-back-right-off"
+    },
+    "pause": {
+      "service": "mdi:pause-circle-outline"
+    },
+    "resume": {
+      "service": "mdi:play-circle-outline"
+    },
+    "generator_start": {
+      "service": "mdi:engine"
+    },
+    "generator_stop": {
+      "service": "mdi:engine-off"
+    },
+    "clear_lockout": {
+      "service": "mdi:lock-open-variant"
+    },
+    "clear_failed_start": {
+      "service": "mdi:engine-off-outline"
+    },
+    "set_monitor_only": {
+      "service": "mdi:eye-outline"
+    },
+    "release_all": {
+      "service": "mdi:power-plug"
+    },
+    "cancel_release": {
+      "service": "mdi:power-plug-off"
     }
   }
 }

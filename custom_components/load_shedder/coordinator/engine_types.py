@@ -1,0 +1,73 @@
+"""Plain data the engine hands to the coordinator: planned actions, load statuses and the snapshot."""
+
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal
+
+from custom_components.load_shedder.coordinator.budget import Headroom
+from custom_components.load_shedder.coordinator.evidence import Presence
+from custom_components.load_shedder.coordinator.generator import GenAlarm, GenStep
+from custom_components.load_shedder.coordinator.policy import TierDecision
+from custom_components.load_shedder.coordinator.reasons import StatusReason
+from custom_components.load_shedder.coordinator.supply import SupplyState
+from homeassistant.core import State
+
+type StateView = Callable[[str], State | None]
+
+
+@dataclass
+class PlannedAction:
+    """One thing the coordinator should do; ``target_id`` is a load id or a generator source id."""
+
+    kind: Literal["shed", "restore", "forget", "gen_start", "gen_stop"]
+    target_id: str
+    reason: StatusReason
+
+
+@dataclass
+class LoadStatus:
+    """What the household sees for one load."""
+
+    state: Literal["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined"]
+    reason: StatusReason
+    tier_id: str
+    override_until: datetime | None
+    override_mode: Literal["keep_on", "keep_off"] | None = None
+
+
+@dataclass
+class ActiveHeadroom:
+    """The room under the cap that limits the house now, in both units; None where it is unknown."""
+
+    source_id: str
+    room_w: float | None
+    room_a: float | None
+    cap_w: float | None
+
+
+@dataclass
+class EngineSnapshot:
+    """The result of one evaluation; entities read it and nothing else."""
+
+    supply: SupplyState
+    presences: dict[str, Presence]
+    headroom: dict[str, Headroom]
+    runtime_h: float | None
+    surplus_w: float | None
+    shed_level: int
+    overload: bool
+    tiers: dict[str, TierDecision]
+    loads: dict[str, LoadStatus]
+    generators: dict[str, GenStep]
+    warnings: list[str]
+    decisions: deque[dict[str, Any]]
+    new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
+    paused_until: datetime | None = None
+    flow_w: dict[str, float | None] = field(default_factory=dict)
+    active_headroom: ActiveHeadroom | None = None
+    house_w: float | None = None
+    conflict_groups: list[str] = field(default_factory=list)
+    connected: dict[str, bool | None] = field(default_factory=dict)
+    not_responding: list[str] = field(default_factory=list)

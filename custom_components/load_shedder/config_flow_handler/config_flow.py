@@ -1,20 +1,17 @@
-"""Config flow for load_shedder — user setup, reconfigure and reauth."""
+"""Config flow for load_shedder: one site, named by the user, optionally prefilled from the Energy dashboard."""
 
 from typing import Any
 
-from custom_components.load_shedder.api import (
-    LoadShedderApiClientAuthenticationError,
-    LoadShedderApiClientCommunicationError,
-)
-from custom_components.load_shedder.const import DOMAIN, LOGGER
+from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant import config_entries
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.loader import async_get_loaded_integration
-from homeassistant.util import slugify
+from homeassistant.const import CONF_NAME
+from homeassistant.core import callback
 
+from .handler import EnergyProposal, async_propose_energy_sources
 from .options_flow import LoadShedderOptionsFlow
-from .schemas import get_credentials_schema, get_user_schema
-from .validators import validate_credentials
+from .schemas.config import CONF_IMPORT, energy_schema, user_schema
+from .subentry_flow import supported_subentry_types
 
 
 class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -22,148 +19,87 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        """Initialise the flow."""
+        self._name = ""
+        self._proposal = EnergyProposal()
+
     @staticmethod
-    def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
-    ) -> LoadShedderOptionsFlow:
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> LoadShedderOptionsFlow:
         """
-        Return the options flow for this handler.
+        Return the options flow of a site.
 
         Returns:
-            The options flow instance.
+            The options flow.
 
         """
         return LoadShedderOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: config_entries.ConfigEntry) -> dict[str, Any]:
+        """
+        Return the subentry flows of a site; the tier and load flows come with the next task.
+
+        Returns:
+            The source and input group flows.
+
+        """
+        return supported_subentry_types()
 
     async def async_step_user(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> config_entries.ConfigFlowResult:
         """
-        Handle a flow started by the user.
+        Handle a flow started by the user: ask for the site name.
+
+        Returns:
+            The form, the energy step, or the created config entry.
+
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._name = str(user_input[CONF_NAME]).strip()
+            if not self._name:
+                errors[CONF_NAME] = "name_required"
+            else:
+                self._proposal = await async_propose_energy_sources(self.hass)
+                if self._proposal.sources:
+                    return await self.async_step_energy()
+                return self._create()
+
+        return self.async_show_form(step_id="user", data_schema=user_schema(self._name), errors=errors)
+
+    async def async_step_energy(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """
+        Offer the sources found in the Energy dashboard.
 
         Returns:
             The form, or the created config entry.
 
         """
-        errors: dict[str, str] = {}
-
         if user_input is not None:
-            errors = await self._async_validate(user_input)
-            if not errors:
-                # The username is the unique ID of last resort. A real integration
-                # uses a serial number, MAC or account ID instead.
-                await self.async_set_unique_id(slugify(user_input[CONF_USERNAME]))
-                self._abort_if_unique_id_configured()
+            return self._create(user_input[CONF_IMPORT])
 
-                return self.async_create_entry(
-                    title=user_input[CONF_USERNAME],
-                    data=user_input,
-                )
-
-        integration = async_get_loaded_integration(self.hass, DOMAIN)
-
+        skipped = ", ".join(self._proposal.skipped)
         return self.async_show_form(
-            step_id="user",
-            data_schema=get_user_schema(user_input),
-            errors=errors,
-            description_placeholders={
-                "documentation_url": integration.documentation or "",
-            },
+            step_id="energy",
+            data_schema=energy_schema(list(self._proposal.sources)),
+            description_placeholders={"skipped": skipped or "-"},
         )
 
-    async def async_step_reconfigure(
-        self,
-        user_input: dict[str, Any] | None = None,
-    ) -> config_entries.ConfigFlowResult:
-        """
-        Handle reconfiguration of an existing entry.
-
-        Returns:
-            The form, or the abort that follows the entry update.
-
-        """
-        entry = self._get_reconfigure_entry()
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            errors = await self._async_validate(user_input)
-            if not errors:
-                return self.async_update_reload_and_abort(entry, data_updates=user_input)
-
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(
-                get_credentials_schema(entry.data.get(CONF_USERNAME, "")),
-                entry.data,
-            ),
-            errors=errors,
+    def _create(self, chosen: list[str] | None = None) -> config_entries.ConfigFlowResult:
+        return self.async_create_entry(
+            title=self._name,
+            data={CONF_NAME: self._name},
+            options={"monitor_only": True, "nominal_v": nominal_voltage_for_country(self.hass.config.country)},
+            subentries=[self._proposal.sources[kind] for kind in chosen or ()],
         )
-
-    async def async_step_reauth(
-        self,
-        entry_data: dict[str, Any],
-    ) -> config_entries.ConfigFlowResult:
-        """
-        Start reauthentication after the coordinator reported invalid credentials.
-
-        Returns:
-            The result of the reauth_confirm step.
-
-        """
-        return await self.async_step_reauth_confirm()
-
-    async def async_step_reauth_confirm(
-        self,
-        user_input: dict[str, Any] | None = None,
-    ) -> config_entries.ConfigFlowResult:
-        """
-        Collect and verify replacement credentials.
-
-        Returns:
-            The form, or the abort that follows the entry update.
-
-        """
-        entry = self._get_reauth_entry()
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            errors = await self._async_validate(user_input)
-            if not errors:
-                return self.async_update_reload_and_abort(entry, data_updates=user_input)
-
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=get_credentials_schema(entry.data.get(CONF_USERNAME, "")),
-            errors=errors,
-            description_placeholders={
-                "username": entry.data.get(CONF_USERNAME, ""),
-            },
-        )
-
-    async def _async_validate(self, user_input: dict[str, Any]) -> dict[str, str]:
-        """
-        Test the submitted credentials.
-
-        Returns:
-            An empty dict when they work, otherwise the errors for the form.
-
-        """
-        try:
-            await validate_credentials(
-                self.hass,
-                username=user_input[CONF_USERNAME],
-                password=user_input[CONF_PASSWORD],
-            )
-        except LoadShedderApiClientAuthenticationError:
-            return {"base": "invalid_auth"}
-        except LoadShedderApiClientCommunicationError:
-            return {"base": "cannot_connect"}
-        except Exception:  # noqa: BLE001 - Anything unexpected still has to reach the form.
-            LOGGER.exception("Unexpected exception")
-            return {"base": "unknown"}
-
-        return {}
 
 
 __all__ = ["LoadShedderConfigFlowHandler"]

@@ -1,5 +1,5 @@
 """Data update coordinator package for load_shedder."""
 
-from .base import LoadShedderDataUpdateCoordinator
+from .base import LoadShedderCoordinator
 
-__all__ = ["LoadShedderDataUpdateCoordinator"]
+__all__ = ["LoadShedderCoordinator"]

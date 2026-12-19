@@ -1,0 +1,131 @@
+"""Live values and measured update intervals shown on the subentry forms."""
+
+from collections.abc import Iterable
+from datetime import datetime
+
+from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
+from custom_components.load_shedder.utils.interval import UpdateIntervalTracker
+from custom_components.load_shedder.utils.units import read_current_a, read_percent, read_power_w, read_voltage_v
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.history import get_last_state_changes
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfPower
+from homeassistant.core import HomeAssistant
+
+NO_VALUE = "-"
+_HISTORY_STATES = 20
+_UNREADABLE = ("unknown", "unavailable", "")
+
+
+def is_numeric_entity(hass: HomeAssistant, entity_id: str) -> bool:
+    """
+    Tell whether an entity reports a number (compared with a threshold) rather than a state (compared with on-states).
+
+    Returns:
+        True for a sensor that is not yet known, or that has a unit, a state class or a numeric state.
+
+    """
+    if entity_id.partition(".")[0] != "sensor":
+        return False
+    state = hass.states.get(entity_id)
+    if state is None or state.attributes.get("unit_of_measurement") is not None:
+        return True
+    if state.attributes.get("state_class") is not None:
+        return True
+    try:
+        float(state.state)
+    except ValueError:
+        return False
+    return True
+
+
+def default_flow_threshold(hass: HomeAssistant, entity_id: str) -> float:
+    """
+    Pick the "this source carries load" threshold by the sensor's unit.
+
+    Returns:
+        0.2 for a current sensor, 50 otherwise.
+
+    """
+    state = hass.states.get(entity_id)
+    unit = None if state is None else state.attributes.get("unit_of_measurement")
+    return DEFAULT_FLOW_THRESHOLD_A if unit in frozenset(UnitOfElectricCurrent) else DEFAULT_FLOW_THRESHOLD_W
+
+
+def format_number(value: float) -> str:
+    """
+    Format a number with at most one decimal and no trailing zeros.
+
+    Returns:
+        The text, for example "820" or "1.5".
+
+    """
+    return f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def live_text(hass: HomeAssistant, entity_id: str | None, sign: int = 1) -> str:
+    """
+    Describe what the integration reads from a sensor, in base units with ``sign`` applied.
+
+    Returns:
+        For example "820 W" or "64 %"; a dash when the sensor is missing or unreadable.
+
+    """
+    state = None if entity_id is None else hass.states.get(entity_id)
+    if state is None:
+        return NO_VALUE
+    unit = state.attributes.get("unit_of_measurement")
+    if unit is None:
+        return NO_VALUE if state.state in _UNREADABLE else state.state
+    if unit in frozenset(UnitOfPower):
+        power = read_power_w(state, sign)
+        return NO_VALUE if power is None else f"{format_number(power)} W"
+    if unit in frozenset(UnitOfElectricCurrent):
+        current = read_current_a(state)
+        return NO_VALUE if current is None else f"{format_number(current * sign)} A"
+    if unit in frozenset(UnitOfElectricPotential):
+        volts = read_voltage_v(state)
+        return NO_VALUE if volts is None else f"{format_number(volts)} V"
+    if unit == PERCENTAGE:
+        percent = read_percent(state)
+        return NO_VALUE if percent is None else f"{format_number(percent)} %"
+    return NO_VALUE
+
+
+def summed_power_text(hass: HomeAssistant, entity_ids: Iterable[str]) -> str:
+    """
+    Add up the readable power sensors.
+
+    Returns:
+        For example "1500 W"; a dash when none can be read.
+
+    """
+    readings = [power for entity_id in entity_ids if (power := read_power_w(hass.states.get(entity_id))) is not None]
+    return f"{format_number(sum(readings))} W" if readings else NO_VALUE
+
+
+async def async_recent_update_times(hass: HomeAssistant, entity_id: str) -> list[datetime]:
+    """
+    Read when a sensor last changed state, from the recorder.
+
+    Returns:
+        The times, oldest first; empty when the recorder is not loaded or has no history.
+
+    """
+    if "recorder" not in hass.config.components:
+        return []
+    history = await get_instance(hass).async_add_executor_job(get_last_state_changes, hass, _HISTORY_STATES, entity_id)
+    return sorted(state.last_updated for state in history.get(entity_id, []))
+
+
+async def async_update_interval_s(hass: HomeAssistant, entity_id: str) -> float | None:
+    """
+    Measure how often a sensor updates.
+
+    Returns:
+        The median seconds between the last state changes, or None when unknown.
+
+    """
+    tracker = UpdateIntervalTracker()
+    for timestamp in await async_recent_update_times(hass, entity_id):
+        tracker.record(timestamp)
+    return tracker.median_s
