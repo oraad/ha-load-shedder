@@ -91,10 +91,6 @@ async def test_without_a_readable_position_the_ats_prefers_the_grid(hass: HomeAs
     assert home.commands("turn_off") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: a shared-input member's connected sensor shows its own line, not the member the group infers",
-)
 async def test_connected_sensors_follow_the_position(hass: HomeAssistant, home: Scenario) -> None:
     """Only the source the ATS connects reads as connected, however many lines are live."""
     _states(home, gen=True)

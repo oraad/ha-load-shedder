@@ -123,6 +123,15 @@ def _external_states(
     return states, ambiguous, notes
 
 
+def connected_states(
+    config: SiteConfig,
+    presences: Mapping[str, Presence],
+    groups: Mapping[str, GroupResult],
+) -> dict[str, bool | None]:
+    """Whether each external source is connected, after its shared-input group has decided (spec 2.2)."""
+    return _external_states(config, presences, groups)[0]
+
+
 def resolve_supply(
     config: SiteConfig,
     presences: Mapping[str, Presence],

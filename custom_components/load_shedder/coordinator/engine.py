@@ -67,7 +67,13 @@ from custom_components.load_shedder.coordinator.policy import (
 )
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.store import RuntimeData
-from custom_components.load_shedder.coordinator.supply import GroupResult, SupplyState, infer_group, resolve_supply
+from custom_components.load_shedder.coordinator.supply import (
+    GroupResult,
+    SupplyState,
+    connected_states,
+    infer_group,
+    resolve_supply,
+)
 from custom_components.load_shedder.data import (
     CapSpec,
     EvidenceSpec,
@@ -135,6 +141,7 @@ class _Context:
     gen_actions: list[PlannedAction] = field(default_factory=list)
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    connected_by_input: dict[str, bool | None] = field(default_factory=dict)
 
 
 def _drop_soc_when_unknown(decision: TierDecision) -> TierDecision:
@@ -462,6 +469,7 @@ class Engine:
             members = {member: ctx.presences[member] for member in group.members if member in ctx.presences}
             groups[gid] = infer_group(group, present if isinstance(present, bool) else None, members, position)
         ctx.supply = resolve_supply(self._config, ctx.presences, groups)
+        ctx.connected_by_input = connected_states(self._config, ctx.presences, groups)
         ctx.conflicts = sorted(gid for gid, group in groups.items() if group.conflict)
         if ctx.supply.state != "unknown":
             current = (ctx.supply.state, ctx.supply.candidates)
@@ -951,4 +959,5 @@ class Engine:
             new_alarms=ctx.new_alarms,
             house_w=ctx.house_w,
             conflict_groups=ctx.conflicts,
+            connected=ctx.connected_by_input,
         )

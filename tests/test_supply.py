@@ -3,7 +3,7 @@
 import pytest
 
 from custom_components.load_shedder.coordinator.evidence import Presence
-from custom_components.load_shedder.coordinator.supply import GroupResult, infer_group, resolve_supply
+from custom_components.load_shedder.coordinator.supply import GroupResult, connected_states, infer_group, resolve_supply
 from custom_components.load_shedder.data import EvidenceSpec, InputGroupSpec, SiteConfig, SiteSpec, SourceSpec
 
 
@@ -209,3 +209,30 @@ def test_resolve_flow_with_input_absent_is_not_battery() -> None:
     result = resolve_supply(_config(grid, gen, BATT), members, {"g": group})
     assert result.state == "ambiguous"
     assert result.candidates == {"gen"}
+
+
+def test_connected_states_follow_the_group_not_the_member_line() -> None:
+    """A member is connected only when its group names it; its own live line does not count."""
+    grid = SourceSpec("grid", "grid", "Grid", group_id="g")
+    gen = SourceSpec("gen", "generator", "Gen", group_id="g")
+    presences = {"grid": _on(True), "gen": _on(True)}
+    named = GroupResult("grid", frozenset(), False, False, "grid decided")
+    assert connected_states(_config(grid, gen), presences, {"g": named}) == {"grid": True, "gen": False}
+
+
+def test_connected_states_of_an_ambiguous_group_are_unknown_for_candidates() -> None:
+    """Candidates of an ambiguous group read unknown; the members outside it read off."""
+    grid = SourceSpec("grid", "grid", "Grid", group_id="g")
+    gen = SourceSpec("gen", "generator", "Gen", group_id="g")
+    other = SourceSpec("gen2", "generator", "Gen 2", group_id="g")
+    group = GroupResult(None, frozenset({"grid", "gen"}), True, False, "cannot tell")
+    presences = {sid: _on(True) for sid in ("grid", "gen", "gen2")}
+    states = connected_states(_config(grid, gen, other), presences, {"g": group})
+    assert states == {"grid": None, "gen": None, "gen2": False}
+
+
+def test_connected_states_of_a_dedicated_source_use_its_own_evidence() -> None:
+    assert connected_states(_config(GRID, GEN), {"grid": _on(True), "gen": _on(False)}, {}) == {
+        "grid": True,
+        "gen": False,
+    }

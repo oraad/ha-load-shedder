@@ -69,3 +69,4 @@ class EngineSnapshot:
     active_headroom: ActiveHeadroom | None = None
     house_w: float | None = None
     conflict_groups: list[str] = field(default_factory=list)
+    connected: dict[str, bool | None] = field(default_factory=dict)
