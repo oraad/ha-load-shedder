@@ -10,7 +10,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
@@ -121,7 +121,13 @@ def device_id(hass: HomeAssistant, subentry_id: str) -> str:
 def record_events(hass: HomeAssistant, event_type: str) -> list[Event]:
     """Collect every event of a type."""
     events: list[Event] = []
-    hass.bus.async_listen(event_type, events.append)
+
+    @callback
+    def _collect(event: Event) -> None:
+        events.append(event)
+
+    # A plain list.append would run in an executor thread and may land after the test already looked.
+    hass.bus.async_listen(event_type, _collect)
     return events
 
 

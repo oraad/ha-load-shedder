@@ -11,7 +11,7 @@ from pytest_homeassistant.common import async_mock_service
 from custom_components.load_shedder.const import DOMAIN, EVENT_ACTION
 from custom_components.load_shedder.repairs import async_create_fix_flow, desired_issues
 from custom_components.load_shedder.utils.units import has_unusable_unit
-from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.core import Context, HassJobType, HomeAssistant, State
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.http import current_request
 
@@ -415,3 +415,10 @@ def test_every_issue_has_a_translation() -> None:
         issue = strings["issues"][key]
         assert issue["title"]
         assert issue.get("description") or issue["fix_flow"]["step"]["confirm"]["description"]
+
+
+async def test_record_events_listens_on_the_event_loop(hass: HomeAssistant) -> None:
+    """A plain list.append listener runs in an executor thread; a late append made the lockout test flaky."""
+    record_events(hass, EVENT_ACTION)
+    job, _ = hass.bus._listeners[EVENT_ACTION][0]  # noqa: SLF001
+    assert job.job_type is HassJobType.Callback
