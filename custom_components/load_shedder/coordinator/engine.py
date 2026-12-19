@@ -433,10 +433,10 @@ class Engine:
                 return
             if action.reason.key in (Reason.OVERLOAD, Reason.LOCKED_OUT):
                 self._release.discard(load.id)
-            if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed"):
-                self._lockouts.record_guard_shed(load.id, now)
+            known = self._commands.get(load.id)
+            if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed") and known is None:
+                self._lockouts.record_guard_shed(load.id, now)  # a retry of a command that failed is no new overload
             if outcome == "applied":
-                known = self._commands.get(load.id)
                 self._commands[load.id] = _ShedCommands(now, 1 if known is None else known.count + 1)
             self._shed.add(load.id)
             self._last_on_change[load.id] = now
@@ -445,6 +445,7 @@ class Engine:
         elif action.kind == "restore" and outcome in _APPLIED_RESTORE:
             self._shed.discard(load.id)
             self._refused.discard(load.id)
+            self._commands.pop(load.id, None)  # a restore ends the episode
             self._last_on_change[load.id] = now
             self._lockouts.record_restore(load.id, now)
             for source_id in self._plan_sources.get(load.id) or self._active_sources:
@@ -473,6 +474,7 @@ class Engine:
         self._reshed_running(ctx)
         self._policy_sheds(ctx)
         self._restores(ctx)
+        ctx.not_responding = [load_id for load_id in ctx.not_responding if load_id not in ctx.planned]
         for load_id in ctx.not_responding:
             ctx.notes[load_id] = StatusReason(Reason.NOT_RESPONDING)
         self._active_sources = list(ctx.connected)

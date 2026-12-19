@@ -1449,3 +1449,42 @@ def test_staying_live_keeps_the_stored_release() -> None:
     engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"),), data=data)
     _, actions = run(engine, world, 0)
     assert actions == []
+
+
+def test_retries_of_an_unresponsive_load_do_not_count_toward_lockout() -> None:
+    """Only the first guard command of a run counts: a stuck load re-shed at 0/60/120 s is not "repeated overloads"."""
+    engine, world, _ = make(loads=(load("l1"),))
+    engine.apply_result(PlannedAction("restore", "l1", StatusReason(Reason.ON)), "applied", at(-1))
+    for seconds in (0, 60, 120):
+        flow(world, 1000, seconds)
+        snapshot, actions = run(engine, world, seconds)
+        assert kinds(actions) == [("shed", "l1")]
+        assert actions[0].reason.key == Reason.OVERLOAD
+        applied(engine, actions, seconds)
+    assert engine.is_locked("l1") is False
+    flow(world, 1000, 180)
+    snapshot, actions = run(engine, world, 180)
+    assert actions == []
+    assert snapshot.not_responding == ["l1"]
+    assert engine.is_locked("l1") is False
+
+
+def test_an_own_state_event_that_reached_the_target_forgets_the_commands() -> None:
+    """After our own off, a quick foreign turn-on is a new episode and is re-shed without the 60 s hold."""
+    engine, world = _unresponsive_engine()
+    _command(engine, world, 0)
+    engine.load_state_event("l1", reached=True)
+    world.put("switch.l1", "on", when=at(5))
+    assert kinds(_command(engine, world, 5)) == [("shed", "l1")]
+
+
+def test_a_load_with_a_restore_planned_is_not_marked_not_responding() -> None:
+    engine, world, _ = make(loads=(load("l1"),))
+    for seconds in (0, 60, 120):
+        flow(world, 1000, seconds)
+        _, actions = run(engine, world, seconds)
+        applied(engine, actions, seconds)
+    flow(world, 100, 180)  # the overload is over and its tier is allowed, yet the load still reads on
+    snapshot, actions = run(engine, world, 180)
+    assert kinds(actions) == [("restore", "l1")]
+    assert snapshot.not_responding == []

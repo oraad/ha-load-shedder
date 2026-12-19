@@ -1,5 +1,6 @@
 """Tests for the repair issues."""
 
+import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ from pytest_homeassistant.common import async_mock_service
 from custom_components.load_shedder.const import DOMAIN, EVENT_ACTION
 from custom_components.load_shedder.repairs import async_create_fix_flow, desired_issues
 from custom_components.load_shedder.utils.units import has_unusable_unit
-from homeassistant.core import Context, HassJobType, HomeAssistant, State
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.http import current_request
 
@@ -437,7 +438,8 @@ async def test_repair_load_not_responding_raised_and_cleared_by_a_state_event(
     assert (issue.config_entry_id, issue.config_subentry_id) == (ENTRY_ID, "l1")
     await advance(hass, freezer, 600)
     assert len(turn_off) == 3
-    hass.states.async_set("switch.l1", "on", {"friendly_name": "Heater"})  # any new state event
+    hass.states.async_set("switch.l1", "unavailable")  # the state value changes: a new episode
+    hass.states.async_set("switch.l1", "on")
     await advance(hass, freezer, 1.5)
     assert "load_not_responding" not in _keys(hass)
     assert len(turn_off) == 4
@@ -468,11 +470,12 @@ def test_every_issue_has_a_translation() -> None:
         assert issue.get("description") or issue["fix_flow"]["step"]["confirm"]["description"]
 
 
-async def test_record_events_listens_on_the_event_loop(hass: HomeAssistant) -> None:
+async def test_record_events_fills_the_list_without_yielding_to_an_executor(hass: HomeAssistant) -> None:
     """A plain list.append listener runs in an executor thread; a late append made the lockout test flaky."""
-    record_events(hass, EVENT_ACTION)
-    job, _ = hass.bus._listeners[EVENT_ACTION][0]  # noqa: SLF001
-    assert job.job_type is HassJobType.Callback
+    events = record_events(hass, EVENT_ACTION)
+    hass.bus.async_fire(EVENT_ACTION, {"n": 1})
+    await asyncio.sleep(0)  # one loop turn, no executor round trip
+    assert [event.data for event in events] == [{"n": 1}]
 
 
 async def test_load_that_answered_and_was_turned_back_on_is_shed_again_at_once(
@@ -486,6 +489,38 @@ async def test_load_that_answered_and_was_turned_back_on_is_shed_again_at_once(
     await _settle(hass, freezer)
     assert len(turn_off) == 1
     hass.states.async_set("switch.l1", "off")
+    hass.states.async_set("switch.l1", "on", context=Context(user_id=None))
+    await advance(hass, freezer, 1.5)
+    assert len(turn_off) == 2
+
+
+async def test_attribute_only_updates_do_not_reset_the_not_responding_counter(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A stuck plug that reports watts every 5 s still reaches three attempts and is flagged."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on", {"watts": 0})
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    await setup(hass, entry([grid(), tier(("battery",)), load()]))
+    await _settle(hass, freezer)
+    for step in range(1, 61):  # five minutes of attribute-only updates
+        hass.states.async_set("switch.l1", "on", {"watts": step})
+        await advance(hass, freezer, 5)
+    assert len(turn_off) == 3
+    assert "load_not_responding" in _keys(hass)
+
+
+async def test_own_off_then_quick_foreign_on_is_shed_again_without_the_hold(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Our own state event that reached the target forgets the command run, so a foreign turn-on is a new episode."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    await setup(hass, entry([grid(), tier(("battery",)), load()]))
+    await _settle(hass, freezer)
+    assert len(turn_off) == 1
+    hass.states.async_set("switch.l1", "off", context=turn_off[0].context)
     hass.states.async_set("switch.l1", "on", context=Context(user_id=None))
     await advance(hass, freezer, 1.5)
     assert len(turn_off) == 2
