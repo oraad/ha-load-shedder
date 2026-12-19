@@ -2,6 +2,7 @@
   "common.not_set_up": "Load Shedder n'est pas configuré",
   "common.site_missing": "Le site choisi est introuvable",
   "common.several_sites": "Plusieurs sites trouvés. Le premier est affiché ; choisissez-en un dans les réglages de la carte.",
+  "common.showing_site": "Affichage : {name}.",
   "common.unavailable": "Indisponible",
   "common.error": "L'action a échoué : {message}",
   "duration.min": "{n} min",

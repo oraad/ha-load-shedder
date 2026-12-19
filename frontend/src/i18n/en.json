@@ -2,6 +2,7 @@
   "common.not_set_up": "Load Shedder is not set up",
   "common.site_missing": "The selected site was not found",
   "common.several_sites": "Several sites found. Showing the first; choose one in the card settings.",
+  "common.showing_site": "Showing {name}.",
   "common.unavailable": "Unavailable",
   "common.error": "The action failed: {message}",
   "duration.min": "{n} min",

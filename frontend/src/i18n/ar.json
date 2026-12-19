@@ -2,6 +2,7 @@
   "common.not_set_up": "Load Shedder غير مُعدّ",
   "common.site_missing": "لم يُعثر على الموقع المحدد",
   "common.several_sites": "يوجد أكثر من موقع. يُعرض الأول؛ اختر موقعًا من إعدادات البطاقة.",
+  "common.showing_site": "المعروض: {name}.",
   "common.unavailable": "غير متاح",
   "common.error": "فشل الإجراء: {message}",
   "duration.min": "{n} د",
