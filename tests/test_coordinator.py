@@ -7,7 +7,12 @@ from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed, async_mock_service
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_fire_time_changed_exact,
+    async_mock_service,
+)
 
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
@@ -410,6 +415,7 @@ async def test_generator_request_before_first_evaluation_runs_one(hass: HomeAssi
 async def test_generator_request_before_first_evaluation_evaluates_exactly_once(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A request that arrives before any evaluation triggers exactly one evaluation."""
     hass.states.async_set("sensor.gen_status", "off")
     entry = _entry([_gen()])
     entry.add_to_hass(hass)
@@ -570,21 +576,25 @@ async def test_reload_once_for_many_subentry_changes(hass: HomeAssistant, freeze
         reload.assert_awaited_once_with(entry.entry_id)
 
 
-async def test_a_change_inside_the_debounce_window_still_reloads_once(hass: HomeAssistant) -> None:
-    """A change late in the window is folded into the pending reload; nothing reloads twice."""
+async def test_a_change_late_in_the_debounce_window_is_folded_into_one_reload(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A second change 1.5 s into the 2 s window joins the pending reload: one reload at 2 s, none after."""
     entry = _entry([_grid(), _tier(), _load()])
     await _setup(hass, entry)
-    start = dt_util.utcnow()
     with patch.object(hass.config_entries, "async_reload", new=AsyncMock(return_value=True)) as reload:
         hass.config_entries.async_update_entry(entry, options={"changed": 1})
-        async_fire_time_changed(hass, start + timedelta(seconds=1.5))
+        freezer.tick(1.5)
+        async_fire_time_changed_exact(hass, dt_util.utcnow())
         await _yield()
         reload.assert_not_called()
         hass.config_entries.async_update_entry(entry, options={"changed": 2})
-        async_fire_time_changed(hass, start + timedelta(seconds=2.5))
+        freezer.tick(0.6)  # 2.1 s after the first change
+        async_fire_time_changed_exact(hass, dt_util.utcnow())
         await _yield()
         reload.assert_awaited_once_with(entry.entry_id)
-        async_fire_time_changed(hass, start + timedelta(seconds=10))
+        freezer.tick(10)
+        async_fire_time_changed_exact(hass, dt_util.utcnow())
         await _yield()
         reload.assert_awaited_once_with(entry.entry_id)
 

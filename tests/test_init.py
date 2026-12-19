@@ -171,9 +171,7 @@ async def test_reenable_dismisses_the_notification(hass: HomeAssistant, hass_sto
     assert config_entry.domain == DOMAIN
 
 
-async def test_remove_with_an_unreadable_config_lists_the_load_ids(
-    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_remove_with_an_unreadable_config_lists_the_load_ids(hass: HomeAssistant, hass_storage: Storage) -> None:
     """When the configuration cannot be parsed the notification falls back to the load ids."""
     _seed(hass_storage, {"l1": _snapshot(was_on=True)})
     config_entry = entry([capped_grid(), tier(), sub("load", "l1", {"name": "Water heater"})])
