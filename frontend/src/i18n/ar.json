@@ -5,6 +5,7 @@
   "common.showing_site": "المعروض: {name}.",
   "common.unavailable": "غير متاح",
   "common.error": "فشل الإجراء: {message}",
+  "common.error_generic": "فشل الإجراء",
   "duration.min": "{n} د",
   "duration.hour": "{n} س",
   "duration.hour_min": "{h} س {m} د",

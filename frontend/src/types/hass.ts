@@ -39,7 +39,8 @@ export interface HomeAssistant {
     domain: string,
     service: string,
     data?: Record<string, unknown>,
-    target?: HassServiceTarget
+    target?: HassServiceTarget,
+    notifyOnError?: boolean
   ): Promise<unknown>;
   callWS<T = unknown>(message: { type: string; [key: string]: unknown }): Promise<T>;
   connection: {

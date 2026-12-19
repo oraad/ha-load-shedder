@@ -29,6 +29,16 @@ const LABELS: Record<string, string> = {
   show_pause: "card.show_pause",
 };
 
+/** The message of a rejected call: Home Assistant rejects with a plain `{code, message}` object, not an Error. */
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return "";
+}
+
 export class LoadShedderHouseholdCard extends LitElement {
   static override properties = {
     _sites: { state: true },
@@ -54,7 +64,8 @@ export class LoadShedderHouseholdCard extends LitElement {
 
   declare _sites: SiteView[];
   declare _now: Date;
-  declare _error: string;
+  /** The failed action: its message (empty when the rejection carried none), or undefined when all is well. */
+  declare _error: string | undefined;
   declare _config: CardConfig | undefined;
 
   private _hass: HomeAssistant | undefined;
@@ -67,7 +78,7 @@ export class LoadShedderHouseholdCard extends LitElement {
     super();
     this._sites = [];
     this._now = new Date();
-    this._error = "";
+    this._error = undefined;
     this._config = undefined;
   }
 
@@ -141,15 +152,18 @@ export class LoadShedderHouseholdCard extends LitElement {
 
   private _site(): SiteView | undefined {
     const wanted = this._config?.site;
-    return wanted ? this._sites.find((s) => s.deviceId === wanted) : this._sites[0];
+    if (!wanted) return this._sites[0];
+    // The device selector also offers loads and generators: follow them to their site.
+    const id = this._hass?.devices?.[wanted]?.via_device_id ?? wanted;
+    return this._sites.find((s) => s.deviceId === wanted) ?? this._sites.find((s) => s.deviceId === id);
   }
 
   private async _call(domain: string, service: string, data: Record<string, unknown>, target: object): Promise<void> {
     try {
-      await this._hass?.callService(domain, service, data, target);
-      this._error = "";
+      await this._hass?.callService(domain, service, data, target, false);
+      this._error = undefined;
     } catch (error) {
-      this._error = error instanceof Error ? error.message : String(error);
+      this._error = errorMessage(error);
     }
   }
 
@@ -187,9 +201,12 @@ export class LoadShedderHouseholdCard extends LitElement {
             .text=${`${t("common.several_sites")} ${t("common.showing_site", { name: site.name })}`}
           ></ls-banner>`;
     const error =
-      this._error === ""
+      this._error === undefined
         ? nothing
-        : html`<ls-banner kind="warning" .text=${t("common.error", { message: this._error })}></ls-banner>`;
+        : html`<ls-banner
+            kind="warning"
+            .text=${this._error === "" ? t("common.error_generic") : t("common.error", { message: this._error })}
+          ></ls-banner>`;
     return this._frame(html`
       <div
         @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._onSelect(e)}

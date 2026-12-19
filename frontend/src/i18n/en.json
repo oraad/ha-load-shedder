@@ -5,6 +5,7 @@
   "common.showing_site": "Showing {name}.",
   "common.unavailable": "Unavailable",
   "common.error": "The action failed: {message}",
+  "common.error_generic": "The action failed",
   "duration.min": "{n} min",
   "duration.hour": "{n} h",
   "duration.hour_min": "{h} h {m} min",

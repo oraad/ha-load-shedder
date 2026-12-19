@@ -5,6 +5,7 @@
   "common.showing_site": "Affichage : {name}.",
   "common.unavailable": "Indisponible",
   "common.error": "L'action a échoué : {message}",
+  "common.error_generic": "L'action a échoué",
   "duration.min": "{n} min",
   "duration.hour": "{n} h",
   "duration.hour_min": "{h} h {m} min",

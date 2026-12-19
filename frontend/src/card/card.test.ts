@@ -20,7 +20,7 @@ type CardCtor = {
 
 interface Fx {
   hass: HomeAssistant;
-  calls: Array<[string, string, unknown, unknown]>;
+  calls: Array<[string, string, unknown, unknown, unknown]>;
 }
 
 function build(language = "en", fail?: Error): Fx {
@@ -30,8 +30,8 @@ function build(language = "en", fail?: Error): Fx {
     entities: {} as HomeAssistant["entities"],
     devices: {} as HomeAssistant["devices"],
     language,
-    callService: async (d: string, s: string, data?: unknown, target?: unknown) => {
-      calls.push([d, s, data, target]);
+    callService: async (d: string, s: string, data?: unknown, target?: unknown, notify?: unknown) => {
+      calls.push([d, s, data, target, notify]);
       if (fail) throw fail;
     },
     callWS: async () => undefined,
@@ -165,7 +165,7 @@ describe("household card", () => {
     click(rows(el)[0]!, /Keep on 1 h/);
     await tick(el);
     expect(calls).toEqual([
-      ["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.s1_boiler_override" }],
+      ["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.s1_boiler_override" }, false],
     ]);
   });
 
@@ -175,7 +175,9 @@ describe("household card", () => {
     const el = await mk(hass);
     click(root(el).querySelector("ls-pause-control")!, /Pause 1 h/);
     await tick(el);
-    expect(calls).toEqual([["select", "select_option", { option: "pause_60" }, { entity_id: "select.s1_pause" }]]);
+    expect(calls).toEqual([
+      ["select", "select_option", { option: "pause_60" }, { entity_id: "select.s1_pause" }, false],
+    ]);
   });
 
   it.each(["start", "stop"])("calls load_shedder.generator_%s with the device target", async (kind) => {
@@ -184,7 +186,7 @@ describe("household card", () => {
     const el = await mk(hass);
     click(root(el).querySelector("ls-generator-controls")!, new RegExp(kind, "i"));
     await tick(el);
-    expect(calls).toEqual([["load_shedder", `generator_${kind}`, {}, { device_id: "s1_gen" }]]);
+    expect(calls).toEqual([["load_shedder", `generator_${kind}`, {}, { device_id: "s1_gen" }, false]]);
   });
 
   it("shows a banner when a service call is rejected and clears it after a success", async () => {
@@ -211,6 +213,44 @@ describe("household card", () => {
     click(rows(el)[0]!, /Keep off/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
+  });
+
+  it.each([
+    [{ code: "service_validation_error", message: "Household may not start" }, "Household may not start"],
+    ["plain text", "plain text"],
+  ])("shows the message of a rejection %j", async (rejection, shown) => {
+    const { hass } = build();
+    (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
+    site(hass, "s1", "Home");
+    const el = await mk(hass);
+    click(rows(el)[0]!, /Keep off/);
+    await tick(el);
+    const err = banners(el).find((b) => b.text.includes("The action failed"));
+    expect(err!.text).toBe(`The action failed: ${shown}`);
+  });
+
+  it.each([{ code: 3 }, { message: 5 }, null, 42])(
+    "shows only the generic text for the rejection %j",
+    async (rejection) => {
+      const { hass } = build();
+      (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
+      site(hass, "s1", "Home");
+      const el = await mk(hass);
+      click(rows(el)[0]!, /Keep off/);
+      await tick(el);
+      expect(banners(el).map((b) => b.text)).toContain("The action failed");
+    }
+  );
+
+  it("follows a load or generator device id of the config to its site", async () => {
+    const { hass } = build();
+    site(hass, "s1", "Alpha");
+    site(hass, "s2", "Beta");
+    expect(text(await mk(hass, { site: "s2_boiler" }))).toContain("Beta");
+    expect(text(await mk(hass, { site: "s2_gen" }))).toContain("Beta");
+    const el = await mk(hass, { site: "random" });
+    expect(banners(el).map((b) => b.text)).toContain("The selected site was not found");
+    expect(rows(el)).toHaveLength(0);
   });
 
   it("sets dir=rtl for Arabic and ltr otherwise", async () => {
@@ -348,7 +388,9 @@ describe("household card", () => {
       const { hass } = build();
       site(hass, "s1", "Home");
       const el = await mk(hass);
-      expect(el.getCardSize()).toBeGreaterThanOrEqual(3);
+      expect(el.getCardSize()).toBe(5);
+      el.setConfig({ type: "x", show_generators: false, show_pause: false });
+      expect(el.getCardSize()).toBe(3);
       const empty = await mk(build().hass);
       expect(empty.getCardSize()).toBe(2);
     });
