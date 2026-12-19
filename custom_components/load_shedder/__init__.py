@@ -22,6 +22,7 @@ from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
 from .utils.texts import async_load_texts
+from .utils.websocket import async_register_commands
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -37,13 +38,14 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
-    Set up the integration and register its service actions.
+    Set up the integration and register its service actions and household websocket commands.
 
     Returns:
         True always.
 
     """
     async_setup_services(hass)
+    async_register_commands(hass)
     return True
 
 

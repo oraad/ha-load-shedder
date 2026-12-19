@@ -423,6 +423,7 @@ class Engine:
                 "target": action.target_id,
                 "reason": action.reason.key,
                 "outcome": outcome,
+                "reason_params": dict(action.reason.params),
             }
         )
         load = self._config.loads.get(action.target_id)

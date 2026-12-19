@@ -1,0 +1,167 @@
+"""Tests for the read-only household websocket commands."""
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant.common import MockUser, async_fire_time_changed_exact
+from pytest_homeassistant.typing import WebSocketGenerator
+
+from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.utils import websocket as ws_module
+from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
+
+from .site_builders import ENTRY_ID, capped_grid, entry, load, setup, tier, yield_loop  # noqa: TID251 - shared test builders
+
+
+@pytest.fixture(autouse=True)
+def _enable_all_entities(entity_registry_enabled_by_default: None) -> None:
+    """Enable the disabled-by-default entities."""
+
+
+async def _tick(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float) -> None:
+    """Move the clock and fire the timers due at exactly that time."""
+    freezer.tick(seconds)
+    async_fire_time_changed_exact(hass, dt_util.utcnow())
+    await yield_loop()
+
+
+async def _site(hass: HomeAssistant) -> Any:
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    return await setup(hass, entry([capped_grid(), tier(), load("l1", name="Fridge")]))
+
+
+async def test_status_available_to_non_admin(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+    hass_read_only_user: MockUser,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-admin user gets the status and the version."""
+    build_manifest = tmp_path / "build-manifest.json"
+    build_manifest.write_text(json.dumps({"build": "abc123"}))
+    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", build_manifest)
+    await _site(hass)
+    assert not hass_read_only_user.is_admin
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+
+    await client.send_json_auto_id({"type": "load_shedder/status"})
+    status = await client.receive_json()
+    await client.send_json_auto_id({"type": "load_shedder/version"})
+    version = await client.receive_json()
+
+    assert status["success"]
+    integration = await async_get_integration(hass, DOMAIN)
+    assert status["result"]["version"] == str(integration.version)
+    assert [site["entry_id"] for site in status["result"]["sites"]] == [ENTRY_ID]
+    assert [item["id"] for item in status["result"]["sites"][0]["loads"]] == ["l1"]
+    assert version["success"]
+    assert version["result"] == {"version": str(integration.version), "build": "abc123"}
+
+
+async def test_version_build_is_empty_without_a_build(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No build manifest, or one without an id, reads as an empty build."""
+    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", tmp_path / "missing.json")
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/version"})
+    missing = await client.receive_json()
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json")
+    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", broken)
+    await client.send_json_auto_id({"type": "load_shedder/version"})
+    unreadable = await client.receive_json()
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", empty)
+    await client.send_json_auto_id({"type": "load_shedder/version"})
+    no_key = await client.receive_json()
+
+    assert missing["result"]["build"] == unreadable["result"]["build"] == no_key["result"]["build"] == ""
+
+
+async def test_unknown_entry_id_errors(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An entry id that does not exist is not_found, for the status and the subscription."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/status", "entry_id": "nope"})
+    status = await client.receive_json()
+    await client.send_json_auto_id({"type": "load_shedder/subscribe_status", "entry_id": "nope"})
+    subscribe = await client.receive_json()
+
+    assert status["error"]["code"] == "not_found"
+    assert subscribe["error"]["code"] == "not_found"
+
+
+async def test_site_filter(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """entry_id narrows the result to one site; without it every loaded site is listed."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/status", "entry_id": ENTRY_ID})
+    one = await client.receive_json()
+
+    assert [site["entry_id"] for site in one["result"]["sites"]] == [ENTRY_ID]
+
+
+async def test_subscribe_status_pushes_updates(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first event is the payload; two quick updates give one more event, and not before a second has passed."""
+    builds = Mock(wraps=ws_module.build_status)
+    monkeypatch.setattr(ws_module, "build_status", builds)
+    coordinator = await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status"})
+    reply = await client.receive_json()
+    first = await client.receive_json()
+    assert reply["success"]
+    assert first["type"] == "event"
+    assert first["event"]["sites"][0]["loads"][0]["state"] == "on"
+    assert builds.call_count == 1
+
+    await coordinator.async_set_override("l1", "keep_off", 30, None)
+    await coordinator.async_set_pause(15)
+    await _tick(hass, freezer, 0.5)  # the coordinator has updated, the push window is still open
+    assert builds.call_count == 1
+    for _ in range(4):
+        await _tick(hass, freezer, 1.0)
+
+    second = await client.receive_json()
+    assert second["id"] == 10
+    assert second["event"]["sites"][0]["paused_until"] is not None
+    assert second["event"]["sites"][0]["loads"][0]["override_mode"] == "keep_off"
+    assert builds.call_count == 2  # the two updates made one event
+
+
+async def test_unsubscribe_stops_the_feed(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Closing the subscription removes the coordinator listener."""
+    coordinator = await _site(hass)
+    client = await hass_ws_client(hass)
+    before = len(coordinator._listeners)  # noqa: SLF001
+
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status"})
+    await client.receive_json()
+    await client.receive_json()
+    assert len(coordinator._listeners) == before + 1  # noqa: SLF001
+    await client.send_json({"id": 11, "type": "unsubscribe_events", "subscription": 10})
+    result = await client.receive_json()
+
+    assert result["success"]
+    assert len(coordinator._listeners) == before  # noqa: SLF001

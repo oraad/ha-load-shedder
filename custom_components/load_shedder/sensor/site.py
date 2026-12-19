@@ -25,7 +25,7 @@ def _supply_attributes(coordinator: LoadShedderCoordinator, _target: str | None)
     }
 
 
-def _supply_source(coordinator: LoadShedderCoordinator, _target: str | None) -> str:
+def supply_source_text(coordinator: LoadShedderCoordinator, _target: str | None) -> str:
     """Return the supply in words: the source title, a translated word for a fixed state, or the candidates."""
     supply = coordinator.data.supply
     subentries = coordinator.config_entry.subentries
@@ -68,7 +68,7 @@ SITE_DESCRIPTIONS: tuple[LoadShedderSensorEntityDescription, ...] = (
     LoadShedderSensorEntityDescription(
         key="supply_source",
         translation_key="supply_source",
-        value_fn=_supply_source,
+        value_fn=supply_source_text,
         attrs_fn=lambda coordinator, _target: {"monitor_only": coordinator.site.site.monitor_only},
     ),
     LoadShedderSensorEntityDescription(

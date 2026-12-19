@@ -1,0 +1,179 @@
+"""Tests for the read-only household status serializer."""
+
+from collections.abc import Iterator
+from datetime import timedelta
+import json
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant.common import async_mock_service
+
+from custom_components.load_shedder.coordinator.engine_types import PlannedAction
+from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
+from custom_components.load_shedder.utils.status_feed import build_status
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from .site_builders import ENTRY_ID, advance, capped_grid, entry, gen, load, setup, tier, tier_at  # noqa: TID251 - shared test builders
+
+FORBIDDEN = (
+    "max_current_a",
+    "max_power_w",
+    "notify",
+    "shed_below",
+    "restore_above",
+    "nominal_v",
+    "entity_id",
+    "switch.l1",
+    "switch.l2",
+    "sensor.grid_status",
+    "sensor.grid_w",
+    "sensor.gen_status",
+    "switch.gen_out",
+    "allowed_sources",
+)
+
+
+@pytest.fixture(autouse=True)
+def _enable_all_entities(entity_registry_enabled_by_default: None) -> None:
+    """Enable the disabled-by-default entities."""
+
+
+def _flatten(value: Any) -> Iterator[str]:
+    """Yield every key and every scalar of a nested payload as text."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _flatten(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _flatten(item)
+    else:
+        yield str(value)
+
+
+async def _two_tier_site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "off")
+    hass.states.async_set("sensor.grid_w", 1200, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.l1", "on")
+    hass.states.async_set("switch.l2", "on")
+    async_mock_service(hass, "switch", "turn_off")
+    coordinator = await setup(
+        hass,
+        entry(
+            [
+                capped_grid(),
+                gen(household_may_start=True),
+                tier_at("t1", 1, ("grid",), name="Essentials"),
+                tier_at("t2", 2, ("grid",), name="Comfort"),
+                load("l1", name="Fridge", order=1, tier_id="t1"),
+                load("l2", name="Water heater", order=2, tier_id="t2"),
+            ]
+        ),
+    )
+    hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
+    await advance(hass, freezer, 1.5)
+    return coordinator
+
+
+async def test_build_status_contains_loads_and_recent(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Two loads in two tiers and one decision show up with level, reason text and a rendered decision."""
+    await _two_tier_site(hass, freezer)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    status = build_status(hass, config_entry)
+
+    assert status["entry_id"] == ENTRY_ID
+    assert status["name"] == "Home"
+    assert status["monitor_only"] is False
+    assert status["supply"]["state"] == "grid"
+    assert status["supply"]["source"] == "grid"
+    assert status["paused_until"] is None
+    assert status["battery_runtime_h"] is None
+    loads = {item["id"]: item for item in status["loads"]}
+    assert set(loads) == {"l1", "l2"}
+    assert (loads["l1"]["tier"], loads["l1"]["tier_level"]) == ("Essentials", 1)
+    assert (loads["l2"]["tier"], loads["l2"]["tier_level"]) == ("Comfort", 2)
+    shed = [item for item in loads.values() if item["state"] == "shed"]
+    assert len(shed) == 1
+    assert shed[0]["reason_text"] == "the supply limit was exceeded"
+    assert all(item["reason_text"] for item in loads.values() if item["state"] != "on")
+    assert loads["l1"]["override_allowed"] is True
+    assert status["generators"] == [
+        {"id": "gen", "name": "Gen", "state": status["generators"][0]["state"], "household_may_start": True}
+    ]
+    assert len(status["recent"]) == 1
+    assert status["recent"][0]["text"] == f"{shed[0]['name']}: shed: the supply limit was exceeded"
+    assert status["recent"][0]["time"].startswith("20")
+
+
+async def test_status_payload_has_no_configuration(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The feed is the non-admin boundary: no limit, notify target, band, voltage or input entity id leaks."""
+    await _two_tier_site(hass, freezer)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    flat = list(_flatten(build_status(hass, config_entry)))
+    text = json.dumps(flat)
+
+    for forbidden in FORBIDDEN:
+        assert all(forbidden not in item for item in flat), f"{forbidden} leaked: {text}"
+
+
+async def test_tier_removed_uses_the_engine_ordering(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A load whose tier is gone has an empty tier name and level 0, like the engine's own order."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    await setup(hass, entry([capped_grid(), tier(), load("l1", tier_id="gone")]))
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    [item] = build_status(hass, config_entry)["loads"]
+
+    assert (item["tier"], item["tier_level"]) == ("", 0)
+
+
+async def test_override_and_pause_are_reported(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A keep-on override and a pause carry their end times as ISO text."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), tier(), load("l1")]))
+    assert await coordinator.async_set_override("l1", "keep_on", 30, None) == "granted"
+    await coordinator.async_set_pause(15)
+    await advance(hass, freezer, 1.5)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    status = build_status(hass, config_entry)
+
+    [item] = status["loads"]
+    assert item["override_mode"] == "keep_on"
+    assert item["override_until"] is not None
+    assert status["paused_until"] is not None
+    assert coordinator.data.paused_until is not None
+    assert status["paused_until"] == coordinator.data.paused_until.isoformat()
+
+
+async def test_recent_is_today_newest_first_and_capped(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Only today's decisions appear, newest first, at most 20."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), tier(), load("l1", name="Fridge")]))
+    engine = coordinator.engine
+    base = dt_util.utcnow()
+    action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD, {}))
+    engine.apply_result(action, "applied", base - timedelta(days=2))
+    for index in range(25):
+        engine.apply_result(action, "applied", base - timedelta(seconds=30 - index))
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    recent = build_status(hass, config_entry)["recent"]
+
+    assert len(recent) == 20
+    times = [item["time"] for item in recent]
+    assert times == sorted(times, reverse=True)
+    assert all(item["text"].startswith("Fridge: ") for item in recent)

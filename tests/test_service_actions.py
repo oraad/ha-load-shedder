@@ -118,8 +118,8 @@ async def _call(
 
 
 async def _household_user(hass: HomeAssistant) -> Any:
-    """Create a plain user; Home Assistant makes the first user an owner, so an owner comes first."""
-    if not await hass.auth.async_get_users():
+    """Create a plain user; Home Assistant makes the first real user an owner, so an owner comes first."""
+    if all(user.system_generated for user in await hass.auth.async_get_users()):
         await hass.auth.async_create_user("Owner", group_ids=["system-admin"])
     return await hass.auth.async_create_user("Household", group_ids=["system-users"])
 

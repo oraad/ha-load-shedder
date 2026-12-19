@@ -13,6 +13,10 @@
     "@oraad"
   ],
   "config_flow": true,
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/oraad/ha-load-shedder",
   "integration_type": "hub",
   "iot_class": "calculated",
