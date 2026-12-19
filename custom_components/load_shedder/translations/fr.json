@@ -679,7 +679,7 @@
           "sections": {
             "input_present": {
               "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que le courant arrive à l'entrée partagée.",
+              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
               "data": {
                 "entity_id": "Capteur",
                 "threshold": "Seuil",
@@ -689,7 +689,7 @@
               "data_description": {
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que le courant est présent.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
@@ -727,7 +727,7 @@
           "sections": {
             "input_present": {
               "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que le courant arrive à l'entrée partagée.",
+              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
               "data": {
                 "entity_id": "Capteur",
                 "threshold": "Seuil",
@@ -737,7 +737,7 @@
               "data_description": {
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que le courant est présent.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
             },
@@ -764,7 +764,7 @@
         "member_in_other_group": "Une source ne peut être que dans un seul groupe.",
         "preferred_required": "Choisissez la source préférée parmi les membres.",
         "threshold_required": "Un capteur de tension nécessite un seuil.",
-        "evidence_required": "Choisissez le capteur qui indique que l'entrée est présente.",
+        "evidence_required": "Choisissez le capteur qui indique la présence de tension à l'entrée.",
         "invalid_position_map": "Associez chaque état à l'un des membres."
       },
       "abort": {
@@ -793,7 +793,7 @@
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou cette planification est activé.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
           },
@@ -831,7 +831,7 @@
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou cette planification est activé.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
           },
