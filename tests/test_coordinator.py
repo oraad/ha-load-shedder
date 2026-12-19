@@ -848,23 +848,19 @@ async def test_expired_cooldown_stop_survives_the_boot_grace(
     assert coordinator.data.generators["gen"].alarm is None
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"state": "running", "external": False, "alarm": None, "connected_at": "2026-12-10T09:00:00+00:00"},
+        {"state": "failed", "external": False, "alarm": "failed_run"},
+    ],
+    ids=["ran_before_restart", "latched_before_restart"],
+)
 async def test_failed_run_release_survives_the_boot_grace_in_hold_mode(
-    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory, stored: dict[str, Any]
 ) -> None:
-    """A generator that ran before the restart and reads off at boot latches failed_run; its release goes out once."""
-    _seed(
-        hass_storage,
-        {
-            "generators": {
-                "gen": {
-                    "state": "running",
-                    "external": False,
-                    "alarm": None,
-                    "connected_at": "2026-12-10T09:00:00+00:00",
-                }
-            }
-        },
-    )
+    """A generator that ran, or was latched failed_run, before the restart: its release goes out once after grace."""
+    _seed(hass_storage, {"generators": {"gen": stored}})
     hass.set_state(CoreState.not_running)
     hass.states.async_set("sensor.gen_status", "off")
     turn_off = async_mock_service(hass, "switch", "turn_off")

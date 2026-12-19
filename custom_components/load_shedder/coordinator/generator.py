@@ -80,6 +80,7 @@ class GeneratorController:
         self._cooldown_at: datetime | None = None
         self._stop_cmd_at: datetime | None = None
         self._stop_pending = False
+        self._resend_release = False
         self._pending: Literal["start", "stop"] | None = None
         self._pending_at: datetime | None = None
         self._last: GenInputs | None = None
@@ -127,6 +128,7 @@ class GeneratorController:
         command: GenCommand | None = None
         reason = self._state
         self._last = inputs
+        resend_release, self._resend_release = self._resend_release, False
         if self._reanchor:
             self._reanchor = False
             if self._start_cmd_at is not None:
@@ -144,6 +146,9 @@ class GeneratorController:
 
         if self._state == "failed":
             reason = f"latched: {self._alarm}"
+            if resend_release and self._can_command() and not inputs.monitor_only and connected is not True:
+                # A release that was still waiting when HA stopped is lost with the carried command: send it again.
+                command, reason = "stop", "generator output released again after a restart"
             if connected is True and self._alarm in ("failed_start", "failed_run"):
                 self._alarm = None
                 self._enter_running(now, external=True)
@@ -376,6 +381,7 @@ class GeneratorController:
                 ctrl._pending = pending
                 ctrl._pending_at = _parse(data.get("pending_at"))
             ctrl._reanchor = True
+            ctrl._resend_release = state == "failed" and alarm == "failed_run"
         except Exception:  # noqa: BLE001 - any malformed snapshot restarts idle
             return cls(spec)
         return ctrl
