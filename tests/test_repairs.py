@@ -389,8 +389,35 @@ async def test_unmanaged_load_does_not_stop_the_others_from_being_shed(
     await _settle(hass, freezer)
     assert coordinator.data.loads["l1"].state == "unmanaged"
     assert coordinator.data.loads["l2"].state == "shed"
-    # the mocked service leaves l2 on, so the engine may shed it again; it never touches the missing l1
-    assert {call.data["entity_id"] for call in turn_off} == {"switch.l2"}
+    # the mocked service leaves l2 on: it is commanded once, then not again within the minute; l1 is never touched
+    assert [call.data["entity_id"] for call in turn_off] == ["switch.l2"]
+
+
+async def test_repair_load_not_responding_raised_and_cleared_by_a_state_event(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A load that ignores three shed commands raises an issue scoped to it; a new state event clears it."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    await setup(hass, entry([grid(), tier(("battery",)), load(name="Water heater")]))
+    await _settle(hass, freezer)
+    assert len(turn_off) == 1
+    for _ in range(4):
+        await advance(hass, freezer, 60)
+    assert len(turn_off) == 3  # commanded at most once a minute, never after the third attempt
+    assert "load_not_responding" in _keys(hass)
+    issue = _issues(hass)[f"{ENTRY_ID}_load_not_responding_l1"]
+    assert issue.translation_placeholders == {"name": "Water heater"}
+    assert issue.is_fixable is False
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert (issue.config_entry_id, issue.config_subentry_id) == (ENTRY_ID, "l1")
+    await advance(hass, freezer, 600)
+    assert len(turn_off) == 3
+    hass.states.async_set("switch.l1", "on", {"friendly_name": "Heater"})  # any new state event
+    await advance(hass, freezer, 1.5)
+    assert "load_not_responding" not in _keys(hass)
+    assert len(turn_off) == 4
 
 
 def test_every_issue_has_a_translation() -> None:
@@ -409,6 +436,7 @@ def test_every_issue_has_a_translation() -> None:
         "failed_start",
         "failed_run",
         "failed_stop",
+        "load_not_responding",
         "controller_fight",
         "house_load_unavailable",
     ):
@@ -422,3 +450,19 @@ async def test_record_events_listens_on_the_event_loop(hass: HomeAssistant) -> N
     record_events(hass, EVENT_ACTION)
     job, _ = hass.bus._listeners[EVENT_ACTION][0]  # noqa: SLF001
     assert job.job_type is HassJobType.Callback
+
+
+async def test_load_that_answered_and_was_turned_back_on_is_shed_again_at_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Reaching the target is an answer: a later turn-on is a new episode, not a retry inside the minute."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    await setup(hass, entry([grid(), tier(("battery",)), load()]))
+    await _settle(hass, freezer)
+    assert len(turn_off) == 1
+    hass.states.async_set("switch.l1", "off")
+    hass.states.async_set("switch.l1", "on", context=Context(user_id=None))
+    await advance(hass, freezer, 1.5)
+    assert len(turn_off) == 2

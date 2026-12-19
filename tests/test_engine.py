@@ -1278,6 +1278,7 @@ def test_refused_turn_on_is_shed_again_with_the_refusal_reason() -> None:
     _, actions = run(engine, world)
     applied(engine, actions)
     world.put("switch.l1", "off")
+    engine.load_state_event("l1", reached=True)
     engine.on_foreign_change("l1", "override_request", "user", at(1))
     world.put("switch.l1", "on", when=at(2))
     _, actions = run(engine, world, 3)
@@ -1291,6 +1292,7 @@ def test_guard_sheds_a_shed_load_that_a_device_turned_back_on() -> None:
     assert kinds(actions) == [("shed", "l1")]
     applied(engine, actions)
     world.put("switch.l1", "off")
+    engine.load_state_event("l1", reached=True)
     world.put("switch.l1", "on", when=at(5))  # no-user turn-on; the guard must see it as running
     flow(world, 1000, 6)
     _, actions = run(engine, world, 6)
@@ -1354,3 +1356,78 @@ def test_monitor_only_plans_a_would_shed_load_once() -> None:
         assert snapshot.loads["l1"].state == "shed"
     shed_decisions = [d for d in engine.recent_decisions() if d["target"] == "l1" and d["action"] == "shed"]
     assert len(shed_decisions) == 1
+
+
+# --- a load that does not respond ------------------------------------------------------------------------------------
+
+
+def _unresponsive_engine() -> tuple[Engine, World]:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"),))
+    return engine, world
+
+
+def _command(engine: Engine, world: World, seconds: float) -> list[PlannedAction]:
+    snapshot, actions = run(engine, world, seconds)
+    applied(engine, actions, seconds)
+    assert snapshot.loads["l1"].state == "shed"
+    return actions
+
+
+def test_unresponsive_load_is_re_commanded_at_most_once_a_minute() -> None:
+    engine, world = _unresponsive_engine()
+    assert kinds(_command(engine, world, 0)) == [("shed", "l1")]
+    for seconds in (1, 10, 30, 59):
+        assert _command(engine, world, seconds) == []
+    assert kinds(_command(engine, world, 60)) == [("shed", "l1")]
+    assert _command(engine, world, 61) == []
+    assert kinds(_command(engine, world, 120)) == [("shed", "l1")]
+
+
+def test_load_not_responding_after_three_commands_stops_the_commands() -> None:
+    engine, world = _unresponsive_engine()
+    for seconds in (0, 60, 120):
+        assert kinds(_command(engine, world, seconds)) == [("shed", "l1")]
+    snapshot, actions = run(engine, world, 150)
+    assert actions == []
+    assert snapshot.not_responding == []  # the third command still gets its minute
+    snapshot, actions = run(engine, world, 180)
+    assert actions == []
+    assert snapshot.not_responding == ["l1"]
+    assert snapshot.loads["l1"] == LoadStatus("shed", StatusReason(Reason.NOT_RESPONDING), "t1", None)
+    for seconds in (240, 600, 3600):
+        snapshot, actions = run(engine, world, seconds)
+        assert actions == []
+        assert snapshot.not_responding == ["l1"]
+
+
+def test_a_new_state_event_ends_not_responding_and_allows_a_command() -> None:
+    engine, world = _unresponsive_engine()
+    for seconds in (0, 60, 120):
+        _command(engine, world, seconds)
+    snapshot, _ = run(engine, world, 200)
+    assert snapshot.not_responding == ["l1"]
+    engine.load_state_event("l1", reached=False)
+    snapshot, actions = run(engine, world, 201)
+    assert snapshot.not_responding == []
+    assert kinds(actions) == [("shed", "l1")]
+
+
+def test_a_state_event_keeps_the_one_minute_spacing() -> None:
+    engine, world = _unresponsive_engine()
+    _command(engine, world, 0)
+    engine.load_state_event("l1", reached=False)
+    assert _command(engine, world, 10) == []
+
+
+def test_reaching_the_target_forgets_the_failed_commands() -> None:
+    engine, world = _unresponsive_engine()
+    for seconds in (0, 60):
+        _command(engine, world, seconds)
+    world.put("switch.l1", "off", when=at(70))
+    snapshot, actions = run(engine, world, 70)
+    assert actions == []
+    world.put("switch.l1", "on", when=at(80))  # something turned it back on: a fresh run of commands
+    for seconds in (80, 140, 200):
+        assert kinds(_command(engine, world, seconds)) == [("shed", "l1")]
+    snapshot, _ = run(engine, world, 260)
+    assert snapshot.not_responding == ["l1"]

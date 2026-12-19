@@ -11,7 +11,12 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any, Literal
 
-from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, DEFAULT_MIN_VOLTAGE_PCT
+from custom_components.load_shedder.const import (
+    DEFAULT_EVIDENCE_MAX_AGE_S,
+    DEFAULT_MIN_VOLTAGE_PCT,
+    SHED_ATTEMPTS,
+    SHED_RETRY_S,
+)
 from custom_components.load_shedder.coordinator.actuator import shed_target_reached
 from custom_components.load_shedder.coordinator.budget import (
     FlowEstimator,
@@ -105,6 +110,14 @@ _RESTORE_DREW_POWER = frozenset({"applied", "would_restore"})
 
 
 @dataclass
+class _ShedCommands:
+    """The shed commands sent to one load that did not bring it to its target."""
+
+    last: datetime
+    count: int = 1
+
+
+@dataclass
 class _Active:
     """The capped source whose headroom limits the house now."""
 
@@ -144,6 +157,8 @@ class _Context:
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
     connected_by_input: dict[str, bool | None] = field(default_factory=dict)
+    held: set[str] = field(default_factory=set)
+    not_responding: list[str] = field(default_factory=list)
 
 
 def _drop_soc_when_unknown(decision: TierDecision) -> TierDecision:
@@ -238,6 +253,7 @@ class Engine:
         self._shed: set[str] = set() if going_live else set(data.shed)
         self._release: set[str] = set() if going_live else set(data.release)
         self._refused: set[str] = set()
+        self._commands: dict[str, _ShedCommands] = {}
         self._last_supply: tuple[str, frozenset[str]] | None = None
         self._fed: dict[str, datetime] = {}
         self._load_power: dict[str, float] = {}
@@ -314,6 +330,21 @@ class Engine:
             floor_active=self._floor_active,
             until_supply_changes=until_supply_changes,
         )
+
+    def load_state_event(self, load_id: str, *, reached: bool | None) -> None:
+        """
+        Forget the failed shed commands of a load whose state just changed.
+
+        A load that reached its target answered the command, so a later turn-on is a new episode; otherwise only the
+        count starts again and the retry spacing stays.
+        """
+        commands = self._commands.get(load_id)
+        if commands is None:
+            return
+        if reached:
+            del self._commands[load_id]
+        else:
+            commands.count = 0
 
     def clear_override(self, load_id: str) -> None:
         """End a load's override."""
@@ -404,6 +435,9 @@ class Engine:
                 self._release.discard(load.id)
             if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed"):
                 self._lockouts.record_guard_shed(load.id, now)
+            if outcome == "applied":
+                known = self._commands.get(load.id)
+                self._commands[load.id] = _ShedCommands(now, 1 if known is None else known.count + 1)
             self._shed.add(load.id)
             self._last_on_change[load.id] = now
             for source_id in self._plan_sources.get(load.id) or self._active_sources:
@@ -434,10 +468,13 @@ class Engine:
         self._policy(ctx)
         self._step_generators(ctx)
         self._release_step(ctx)
+        self._track_commands(ctx)
         self._guard(ctx)
         self._reshed_running(ctx)
         self._policy_sheds(ctx)
         self._restores(ctx)
+        for load_id in ctx.not_responding:
+            ctx.notes[load_id] = StatusReason(Reason.NOT_RESPONDING)
         self._active_sources = list(ctx.connected)
         snapshot = self._snapshot(ctx)
         return snapshot, [*ctx.actions, *ctx.gen_actions]
@@ -722,10 +759,27 @@ class Engine:
 
     def _running_while_shed(self, load: LoadSpec, state: State, ctx: _Context) -> bool:
         """A load in the shed set that something turned back on (no keep-on override) counts as running."""
-        if self._config.site.monitor_only or shed_target_reached(load, state) is not False:
+        if load.id in ctx.held or self._config.site.monitor_only or shed_target_reached(load, state) is not False:
             return False  # monitor-only never turns anything off: a "shed" load still running is not a re-run
         override = self._overrides.active(load.id, ctx.now)
         return override is None or override.mode != "keep_on"
+
+    def _track_commands(self, ctx: _Context) -> None:
+        """Space out the shed commands of a load that stays on, and stop after too many."""
+        for load_id, commands in list(self._commands.items()):
+            load = self._config.loads.get(load_id)
+            state = None if load is None else ctx.states(load.entity_id)
+            reached = None if load is None or state is None else shed_target_reached(load, state)
+            if load is None or load_id not in self._shed or reached is True:
+                del self._commands[load_id]
+                continue
+            if reached is None:
+                continue
+            if (ctx.now - commands.last).total_seconds() < SHED_RETRY_S:
+                ctx.held.add(load_id)
+            elif commands.count >= SHED_ATTEMPTS:
+                ctx.held.add(load_id)
+                ctx.not_responding.append(load_id)
 
     def _release_step(self, ctx: _Context) -> None:
         """Keep the release only for loads whose tier is still held off; end episodes of keep-off loads."""
@@ -992,4 +1046,5 @@ class Engine:
             house_w=ctx.house_w,
             conflict_groups=ctx.conflicts,
             connected=ctx.connected_by_input,
+            not_responding=sorted(ctx.not_responding),
         )

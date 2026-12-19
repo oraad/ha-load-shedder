@@ -70,3 +70,4 @@ class EngineSnapshot:
     house_w: float | None = None
     conflict_groups: list[str] = field(default_factory=list)
     connected: dict[str, bool | None] = field(default_factory=dict)
+    not_responding: list[str] = field(default_factory=list)

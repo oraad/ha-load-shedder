@@ -165,6 +165,8 @@ def desired_issues(
         if step.alarm in _GENERATOR_ALARMS:
             data = {"entry_id": entry_id, "action": "clear_failed", "target_id": source_id}
             add(step.alarm, source_id, {"name": site.sources[source_id].name}, ir.IssueSeverity.ERROR, data, source_id)
+    for load_id in snapshot.not_responding:
+        add("load_not_responding", load_id, {"name": site.loads[load_id].name}, subentry_id=load_id)
     for load_id in sorted(fights):
         add("controller_fight", load_id, {"name": site.loads[load_id].name}, subentry_id=load_id)
     if site.site.house_load.mode != "none" and grace_over and not house_seen and _depends_on_house_load(site):

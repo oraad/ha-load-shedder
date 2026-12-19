@@ -47,6 +47,9 @@ DEFAULT_SETTLE_S = 5
 # Guard lockout and fight detection
 LOCKOUT_GUARD_SHEDS = 3
 LOCKOUT_WINDOW_S = 30 * 60
+# A shed command that leaves the load on is repeated at most this often, and this many times
+SHED_RETRY_S = 60
+SHED_ATTEMPTS = 3
 FIGHT_REVERTS = 3
 FIGHT_WINDOW_S = 10 * 60
 

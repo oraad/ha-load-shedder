@@ -226,6 +226,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
     def _async_state_changed(self, event: Event[EventStateChangedData]) -> None:
         load_id = self._loads_by_entity.get(event.data["entity_id"])
         if load_id is not None:
+            new_state = event.data["new_state"]
+            if new_state is not None and not self.actuator.is_own_context(new_state.context):
+                self.engine.load_state_event(load_id, reached=shed_target_reached(self.site.loads[load_id], new_state))
             self._route_foreign_change(load_id, event)
         self._debouncer.async_schedule_call()
 

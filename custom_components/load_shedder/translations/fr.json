@@ -1032,6 +1032,10 @@
         }
       }
     },
+    "load_not_responding": {
+      "title": "Une charge ne répond pas au délestage",
+      "description": "La charge {name} est restée allumée après trois commandes de délestage. Load Shedder cesse de la commander jusqu'à ce que son état change. Vérifiez l'appareil ou son entité."
+    },
     "controller_fight": {
       "title": "Une autre automatisation s'oppose à Load Shedder",
       "description": "Une autre automatisation ou un autre appareil rallume sans cesse la charge {name} après son délestage par Load Shedder. Load Shedder continue de la délester. Vérifiez vos automatisations."
@@ -1094,6 +1098,7 @@
     "reason_tier_missing": "son palier n'existe plus",
     "reason_snapshot_unavailable": "son état est illisible",
     "reason_override_refused": "son forçage a été refusé",
+    "reason_not_responding": "elle ne répond pas à la commande de délestage",
     "reason_generator_start_condition": "condition de démarrage remplie",
     "reason_generator_stop_condition": "condition d'arrêt remplie",
     "reason_generator_manual": "demande manuelle",

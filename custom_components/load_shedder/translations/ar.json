@@ -1032,6 +1032,10 @@
         }
       }
     },
+    "load_not_responding": {
+      "title": "حمل لا يستجيب للفصل",
+      "description": "بقي الحمل {name} مشغّلًا بعد ثلاثة أوامر فصل. يتوقف Load Shedder عن إرسال الأوامر إليه إلى أن تتغيّر حالته. افحص الجهاز أو الكيان الخاص به."
+    },
     "controller_fight": {
       "title": "أتمتة أخرى تتعارض مع Load Shedder",
       "description": "أتمتة أو جهاز آخر يعيد تشغيل {name} باستمرار بعد أن يفصله Load Shedder. يواصل Load Shedder فصله. راجع الأتمتة لديك."
@@ -1094,6 +1098,7 @@
     "reason_tier_missing": "مستواه لم يعد موجودًا",
     "reason_snapshot_unavailable": "تعذّرت قراءة حالته",
     "reason_override_refused": "رُفض تجاوزه",
+    "reason_not_responding": "لا يستجيب لأمر الفصل",
     "reason_generator_start_condition": "تحقق شرط التشغيل",
     "reason_generator_stop_condition": "تحقق شرط الإيقاف",
     "reason_generator_manual": "بطلب يدوي",

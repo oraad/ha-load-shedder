@@ -1032,6 +1032,10 @@
         }
       }
     },
+    "load_not_responding": {
+      "title": "A load does not respond",
+      "description": "{name} stayed on after three shed commands. Load Shedder stops commanding it until its state changes. Check the device or its entity."
+    },
     "controller_fight": {
       "title": "Another automation fights Load Shedder",
       "description": "Another automation or device keeps turning {name} back on after Load Shedder shed it. Load Shedder keeps shedding it. Check your automations."
@@ -1094,6 +1098,7 @@
     "reason_tier_missing": "its tier no longer exists",
     "reason_snapshot_unavailable": "its state cannot be read",
     "reason_override_refused": "its override was refused",
+    "reason_not_responding": "it does not respond to the shed command",
     "reason_generator_start_condition": "start condition met",
     "reason_generator_stop_condition": "stop condition met",
     "reason_generator_manual": "requested by hand",
