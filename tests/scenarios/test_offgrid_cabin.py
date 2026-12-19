@@ -114,10 +114,6 @@ def _lead_acid_cabin(**battery: Any) -> list[ConfigSubentryData]:
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: a battery known only by its voltage never sheds on its volt bands (the engine reads no battery voltage)",
-)
 async def test_voltage_only_battery_bands(hass: HomeAssistant, home: Scenario) -> None:
     """Lead-acid bank: Comfort sheds below 24.0 V and returns above 25.2 V; Basic is never banded."""
     home.sensor(BATTERY_V, 25.6, "V")

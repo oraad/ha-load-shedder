@@ -122,6 +122,7 @@ class _Context:
     connected: list[str] = field(default_factory=list)
     house_w: float | None = None
     soc: float | None = None
+    level: float | None = None
     headroom: dict[str, Headroom] = field(default_factory=dict)
     active: _Active | None = None
     paused: bool = False
@@ -525,6 +526,9 @@ class Engine:
         states = ctx.states
         battery = self._battery.battery if self._battery is not None else None
         ctx.soc = read_percent(states(battery.soc_entity)) if battery and battery.soc_entity else None
+        ctx.level = ctx.soc
+        if battery is not None and battery.soc_entity is None and battery.voltage_entity is not None:
+            ctx.level = read_voltage_v(states(battery.voltage_entity))  # a voltage-only battery bands in volts
         house_w, house_ts = self._house(ctx)
         ctx.house_w = house_w
         for sid, source in self._config.sources.items():
@@ -633,7 +637,7 @@ class Engine:
         solar = solar_w(self._config, ctx.states)
         inputs = PolicyInputs(
             supply=ctx.supply,
-            soc=ctx.soc,
+            soc=ctx.level,
             permissions=self._permissions(ctx),
             surplus_w=solar_surplus_w(solar, ctx.house_w),
             battery_floor_pct=self._config.site.battery_floor_pct if self._battery is not None else None,

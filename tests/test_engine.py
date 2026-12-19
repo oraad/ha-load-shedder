@@ -693,6 +693,45 @@ def test_floor_params_drop_soc_when_unknown() -> None:
     assert snapshot.tiers["t1"].params["floor"] == 20
 
 
+def _voltage_engine() -> tuple[Engine, World, RuntimeData]:
+    tiers = (tier("t1", 1, ("battery",), shed_below=24.0, restore_above=25.2),)
+    spec = BatterySpec(soc_entity=None, voltage_entity="sensor.bat_v", power_entity=None, capacity_kwh=10)
+    bat = SourceSpec(id="bat", kind="battery", name="bat", battery=spec)
+    engine, world, data = make(
+        sources=(grid(), bat), tiers=tiers, loads=(load("l1"), load("l2", order=1)), grid_status="off"
+    )
+    world.put("sensor.bat_v", 25.6, "V")
+    return engine, world, data
+
+
+def test_voltage_only_battery_bands_compare_in_volts() -> None:
+    engine, world, _ = _voltage_engine()
+    snapshot, _ = run(engine, world)
+    assert snapshot.tiers["t1"].allowed is True
+
+    world.put("sensor.bat_v", 23.8, "V", at(1))
+    snapshot, actions = run(engine, world, 1)
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+    assert snapshot.runtime_h is None
+
+    world.put("sensor.bat_v", 24.6, "V", at(2))
+    snapshot, _ = run(engine, world, 2)
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND  # hysteresis: stays shed
+
+    world.put("sensor.bat_v", 25.4, "V", at(3))
+    snapshot, _ = run(engine, world, 3)
+    assert snapshot.tiers["t1"].allowed is True
+
+
+def test_voltage_only_battery_never_latches_the_percent_floor() -> None:
+    engine, world, _ = _voltage_engine()
+    world.put("sensor.bat_v", 10.0, "V", at(1))  # far below 20, which would trip a % floor
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND
+    assert engine.set_pause(60, at(1)) == "granted"
+
+
 # --- supply change ---------------------------------------------------------------------------------------------------
 
 

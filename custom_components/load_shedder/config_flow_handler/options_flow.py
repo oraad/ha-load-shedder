@@ -1,5 +1,6 @@
 """Options flow of a site: monitor-only, margins, timings, notifications, house load."""
 
+from collections.abc import Mapping
 from typing import Any
 
 from custom_components.load_shedder.const import SUBENTRY_SOURCE
@@ -28,6 +29,12 @@ def _minutes(values: list[str]) -> list[int] | None:
     return sorted(minutes)
 
 
+def _voltage_only(source: Mapping[str, Any]) -> bool:
+    """Whether a battery source is known by its voltage alone, so a percentage floor cannot apply."""
+    battery = source.get("battery") or {}
+    return bool(battery.get("voltage_entity")) and not battery.get("soc_entity")
+
+
 class LoadShedderOptionsFlow(config_entries.OptionsFlow):
     """Handle the site options."""
 
@@ -50,7 +57,8 @@ class LoadShedderOptionsFlow(config_entries.OptionsFlow):
 
         entry = self.config_entry
         has_battery = any(
-            subentry.data.get("kind") == "battery" for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)
+            subentry.data.get("kind") == "battery" and not _voltage_only(subentry.data)
+            for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)
         )
         schema = options_schema(
             {**entry.options, **(user_input or {}), **(user_input or {}).get(SECTION_ADVANCED, {})},

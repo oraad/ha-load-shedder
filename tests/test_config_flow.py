@@ -274,6 +274,28 @@ async def test_options_flow_battery_floor_only_with_battery(hass: HomeAssistant)
     assert "monitor_only" in plain_form["data_schema"].schema
 
 
+async def test_options_flow_hides_the_floor_for_a_voltage_only_battery(hass: HomeAssistant) -> None:
+    """A battery floor is a percentage, so a battery known only by its voltage has none."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Cabin",
+        data={CONF_NAME: "Cabin"},
+        subentries_data=[
+            ConfigSubentryData(
+                subentry_type=SUBENTRY_SOURCE,
+                title="battery",
+                data={"kind": "battery", "name": "battery", "battery": {"voltage_entity": "sensor.bat_v"}},
+                unique_id=None,
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+
+    assert "battery_floor_pct" not in form["data_schema"].schema
+
+
 async def test_options_flow_saves_options(hass: HomeAssistant) -> None:
     """The options flow stores flat options, flattening its sections, and the nominal voltage defaults by country."""
     hass.config.country = "US"
