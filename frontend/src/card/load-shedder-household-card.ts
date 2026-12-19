@@ -10,6 +10,7 @@ import { define, type GeneratorRequestDetail, type SelectOptionDetail } from "..
 import { createTranslator, type Translator } from "../i18n";
 import { haCardAvailable } from "../lib/ha-elements";
 import { discoverSites, type SiteView } from "../lib/hass-model";
+import { HouseholdController, selectSite } from "../lib/household-controller";
 import { sharedStyles } from "../lib/styles";
 import type { HassEntity, HomeAssistant } from "../types/hass";
 
@@ -21,7 +22,6 @@ export interface CardConfig {
   show_pause?: boolean;
 }
 
-const TICK_MS = 30_000;
 const LABELS: Record<string, string> = {
   site: "card.site",
   title: "card.title",
@@ -29,21 +29,9 @@ const LABELS: Record<string, string> = {
   show_pause: "card.show_pause",
 };
 
-/** The message of a rejected call: Home Assistant rejects with a plain `{code, message}` object, not an Error. */
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-    return error.message;
-  }
-  return "";
-}
-
 export class LoadShedderHouseholdCard extends LitElement {
   static override properties = {
     _sites: { state: true },
-    _now: { state: true },
-    _error: { state: true },
     _config: { state: true },
   };
   static override styles = [
@@ -63,22 +51,17 @@ export class LoadShedderHouseholdCard extends LitElement {
   ];
 
   declare _sites: SiteView[];
-  declare _now: Date;
-  /** The failed action: its message (empty when the rejection carried none), or undefined when all is well. */
-  declare _error: string | undefined;
   declare _config: CardConfig | undefined;
 
   private _hass: HomeAssistant | undefined;
   private _translator: Translator = createTranslator("en");
   /** The Load Shedder state objects the last render used; a change by reference means a re-render. */
   private _watch: Array<[string, HassEntity | undefined]> = [];
-  private _timer: ReturnType<typeof setInterval> | undefined;
+  private readonly _actions = new HouseholdController(this, () => this._hass);
 
   constructor() {
     super();
     this._sites = [];
-    this._now = new Date();
-    this._error = undefined;
     this._config = undefined;
   }
 
@@ -131,17 +114,6 @@ export class LoadShedderHouseholdCard extends LitElement {
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    if (this._timer === undefined) this._timer = setInterval(() => (this._now = new Date()), TICK_MS);
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    if (this._timer !== undefined) clearInterval(this._timer);
-    this._timer = undefined;
-  }
-
   private _showGenerators(): boolean {
     return this._config?.show_generators !== false;
   }
@@ -151,29 +123,7 @@ export class LoadShedderHouseholdCard extends LitElement {
   }
 
   private _site(): SiteView | undefined {
-    const wanted = this._config?.site;
-    if (!wanted) return this._sites[0];
-    // The device selector also offers loads and generators: follow them to their site.
-    const id = this._hass?.devices?.[wanted]?.via_device_id ?? wanted;
-    return this._sites.find((s) => s.deviceId === wanted) ?? this._sites.find((s) => s.deviceId === id);
-  }
-
-  private async _call(domain: string, service: string, data: Record<string, unknown>, target: object): Promise<void> {
-    try {
-      await this._hass?.callService(domain, service, data, target, false);
-      this._error = undefined;
-    } catch (error) {
-      this._error = errorMessage(error);
-    }
-  }
-
-  private _onSelect(event: CustomEvent<SelectOptionDetail>): void {
-    void this._call("select", "select_option", { option: event.detail.option }, { entity_id: event.detail.entityId });
-  }
-
-  private _onGenerator(event: CustomEvent<GeneratorRequestDetail>): void {
-    const { deviceId, kind } = event.detail;
-    void this._call("load_shedder", `generator_${kind}`, {}, { device_id: deviceId });
+    return selectSite(this._sites, this._config?.site, this._hass?.devices);
   }
 
   private _frame(inner: TemplateResult): TemplateResult {
@@ -201,23 +151,23 @@ export class LoadShedderHouseholdCard extends LitElement {
             .text=${`${t("common.several_sites")} ${t("common.showing_site", { name: site.name })}`}
           ></ls-banner>`;
     const error =
-      this._error === undefined
+      this._actions.error === undefined
         ? nothing
         : html`<ls-banner
             kind="warning"
-            .text=${this._error === "" ? t("common.error_generic") : t("common.error", { message: this._error })}
+            .text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
           ></ls-banner>`;
     return this._frame(html`
       <div
-        @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._onSelect(e)}
-        @ls-generator-request=${(e: CustomEvent<GeneratorRequestDetail>) => this._onGenerator(e)}
+        @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._actions.onSelect(e)}
+        @ls-generator-request=${(e: CustomEvent<GeneratorRequestDetail>) => this._actions.onGenerator(e)}
       >
         <div class="ls-title">${this._config.title ?? site.name}</div>
         ${hint}${error}
         <ls-supply-header .site=${site} .t=${t}></ls-supply-header>
         <div class="ls-section ls-grid">
           ${site.loads.map(
-            (load) => html`<ls-load-row .load=${load} .now=${this._now} .t=${t} .lang=${lang}></ls-load-row>`
+            (load) => html`<ls-load-row .load=${load} .now=${this._actions.now} .t=${t} .lang=${lang}></ls-load-row>`
           )}
         </div>
         ${
