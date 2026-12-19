@@ -90,6 +90,25 @@ updates:
           - minor
           - patch
 
+  # The household card and panel build under frontend/ (committed output in custom_components/load_shedder/frontend).
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      semver-patch-days: 3
+      semver-minor-days: 7
+    groups:
+      # Bundle all minor/patch frontend updates into a single PR; major updates stay separate
+      frontend-dependencies:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+
   # Every documentation site a project builds under docs/, where the blueprint itself ships Markdown only. The glob
   # serves both and stays one segment deep: a literal path would leave an npm job here with no manifest to read.
   - package-ecosystem: "npm"

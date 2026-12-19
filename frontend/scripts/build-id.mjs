@@ -4,9 +4,19 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const FILES = ["package-lock.json", "vite.config.ts", "vitest.config.ts", "scripts/build-id.mjs"];
+const defaultRoot = fileURLToPath(new URL("..", import.meta.url));
+const FILES = [
+  "package.json",
+  "package-lock.json",
+  "tsconfig.json",
+  "tsconfig.node.json",
+  "vite.config.ts",
+  "vitest.config.ts",
+  "scripts/build-id.mjs",
+  "scripts/write-manifest.mjs",
+];
 
+/** @param {string} dir @returns {string[]} */
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -14,7 +24,8 @@ function walk(dir) {
   });
 }
 
-export function computeBuildId() {
+/** @param {string} [root] the frontend folder; defaults to this one, whatever the working directory @returns {string} */
+export function computeBuildId(root = defaultRoot) {
   const paths = [...walk(join(root, "src")), ...FILES.map((f) => join(root, f))]
     .map((p) => relative(root, p).split("\\").join("/"))
     .sort();

@@ -6,6 +6,7 @@ import { computeBuildId } from "./build-id.mjs";
 const outDir = fileURLToPath(new URL("../../custom_components/load_shedder/frontend/", import.meta.url));
 const files = readdirSync(outDir);
 
+/** @param {string} name */
 function bundle(name) {
   const found = files.filter((f) => new RegExp(`^${name}\\.[^.]+\\.js$`).test(f));
   if (found.length !== 1) {
