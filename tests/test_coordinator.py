@@ -407,6 +407,41 @@ async def test_generator_request_before_first_evaluation_runs_one(hass: HomeAssi
     await runtime.async_shutdown()
 
 
+async def test_generator_request_before_first_evaluation_evaluates_exactly_once(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hass.states.async_set("sensor.gen_status", "off")
+    entry = _entry([_gen()])
+    entry.add_to_hass(hass)
+    runtime = await _fresh_coordinator(hass, entry)
+    evaluations = _count_evaluations(monkeypatch)
+    assert await runtime.async_generator_request("gen", "start", "admin", None) == "accepted"
+    assert len(evaluations) == 1
+    await runtime.async_shutdown()
+
+
+async def test_clear_lockout_and_failed_start_take_effect(hass: HomeAssistant, hass_storage: Storage) -> None:
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "off")
+    hass.states.async_set("switch.heater", "on")
+    _seed(
+        hass_storage,
+        {
+            "lockouts": {"restored": {"l1": "2026-12-10T11:00:00+00:00"}, "counts": {"l1": 3}, "locked": ["l1"]},
+            "generators": {"gen": {"state": "failed", "alarm": "failed_start"}},
+        },
+    )
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    assert coordinator.engine.is_locked("l1")
+    assert coordinator.engine.generator_request("gen", "start", "household", dt_util.utcnow()) == "refused_failed"
+
+    await coordinator.async_clear_lockout("l1")
+    await coordinator.async_clear_failed_start("gen")
+
+    assert not coordinator.engine.is_locked("l1")
+    assert coordinator.engine.generator_request("gen", "start", "household", dt_util.utcnow()) == "accepted"
+
+
 async def _fresh_coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> LoadShedderCoordinator:
     store = RuntimeStore(hass, entry.entry_id)
     return LoadShedderCoordinator(hass, entry, parse_entry(entry), store, await store.async_load())
@@ -532,6 +567,25 @@ async def test_reload_once_for_many_subentry_changes(hass: HomeAssistant, freeze
         await _yield()
         reload.assert_not_called()
         await _advance(hass, freezer, 2.5)
+        reload.assert_awaited_once_with(entry.entry_id)
+
+
+async def test_a_change_inside_the_debounce_window_still_reloads_once(hass: HomeAssistant) -> None:
+    """A change late in the window is folded into the pending reload; nothing reloads twice."""
+    entry = _entry([_grid(), _tier(), _load()])
+    await _setup(hass, entry)
+    start = dt_util.utcnow()
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock(return_value=True)) as reload:
+        hass.config_entries.async_update_entry(entry, options={"changed": 1})
+        async_fire_time_changed(hass, start + timedelta(seconds=1.5))
+        await _yield()
+        reload.assert_not_called()
+        hass.config_entries.async_update_entry(entry, options={"changed": 2})
+        async_fire_time_changed(hass, start + timedelta(seconds=2.5))
+        await _yield()
+        reload.assert_awaited_once_with(entry.entry_id)
+        async_fire_time_changed(hass, start + timedelta(seconds=10))
+        await _yield()
         reload.assert_awaited_once_with(entry.entry_id)
 
 

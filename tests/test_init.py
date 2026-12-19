@@ -2,13 +2,15 @@
 
 from typing import Any
 
+import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from custom_components.load_shedder.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
-from .site_builders import ENTRY_ID, STORE_KEY, Storage, capped_grid, entry, load, setup, tier  # noqa: TID251 - shared test builders
+from .site_builders import ENTRY_ID, STORE_KEY, Storage, capped_grid, entry, load, setup, sub, tier  # noqa: TID251 - shared test builders
 
 NOTIFICATION_ID = f"load_shedder_{ENTRY_ID}_still_shed"
 
@@ -167,3 +169,54 @@ async def test_reenable_dismisses_the_notification(hass: HomeAssistant, hass_sto
     assert config_entry.state is ConfigEntryState.LOADED
     assert [call.data["notification_id"] for call in calls.dismissed] == [NOTIFICATION_ID]
     assert config_entry.domain == DOMAIN
+
+
+async def test_remove_with_an_unreadable_config_lists_the_load_ids(
+    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture
+) -> None:
+    """When the configuration cannot be parsed the notification falls back to the load ids."""
+    _seed(hass_storage, {"l1": _snapshot(was_on=True)})
+    config_entry = entry([capped_grid(), tier(), sub("load", "l1", {"name": "Water heater"})])
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_set_disabled_by(config_entry.entry_id, ConfigEntryDisabler.USER)
+    calls = Calls(hass)
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    assert len(calls.created) == 1
+    message = calls.created[0].data["message"]
+    assert "l1 \u2014 was on" in message
+    assert "Water heater" not in message
+    assert STORE_KEY not in hass_storage
+
+
+async def test_remove_still_deletes_the_store_when_the_notification_fails(
+    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A persistent_notification error is logged and never keeps the store file."""
+    _states(hass)
+    _seed(hass_storage, {"l1": _snapshot(was_on=True)})
+    config_entry = _site()
+    await setup(hass, config_entry)
+    async_mock_service(hass, "persistent_notification", "create", raise_exception=HomeAssistantError("boom"))
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    assert "Could not create the notification: boom" in caplog.text
+    assert STORE_KEY not in hass_storage
+
+
+async def test_a_shed_load_without_a_snapshot_is_left_out_of_the_notification(
+    hass: HomeAssistant, hass_storage: Storage
+) -> None:
+    """Only loads that still have a snapshot are listed; a shed id without one has nothing to say."""
+    _states(hass)
+    hass_storage[STORE_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORE_KEY,
+        "data": {"shed": ["l1", "l2"], "snapshots": {"l1": _snapshot(was_on=True)}},
+    }
+    config_entry = _site()
+    await setup(hass, config_entry)
+    calls = Calls(hass)
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, ConfigEntryDisabler.USER)
+    assert len(calls.created) == 1
+    assert "Water heater" in calls.created[0].data["message"]
+    assert "Dryer" not in calls.created[0].data["message"]

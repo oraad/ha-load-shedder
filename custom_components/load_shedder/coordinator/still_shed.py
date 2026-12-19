@@ -29,6 +29,7 @@ def _load_names(entry: LoadShedderConfigEntry) -> dict[str, str]:
 
 async def async_notify_still_shed(hass: HomeAssistant, entry: LoadShedderConfigEntry, data: RuntimeData) -> None:
     """Create a persistent notification listing each load still shed; nothing is written to any load."""
+    # Without a snapshot there is no previous state to report, so such a load is left out.
     shed = [load_id for load_id in data.shed if load_id in data.snapshots]
     if not shed:
         return

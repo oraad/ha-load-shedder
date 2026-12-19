@@ -160,6 +160,8 @@ def test_quiet_hours_dst_day() -> None:
     assert not started_at(datetime(2026, 10, 25, 3, 30, tzinfo=UTC))
     # 04:00 UTC = 06:00 EET: over.
     assert started_at(datetime(2026, 10, 25, 4, 0, tzinfo=UTC))
+    # 03:59 UTC = 05:59 EET: quiet. A fixed UTC+3 offset (summer time) would say 06:59 and start.
+    assert not started_at(datetime(2026, 10, 25, 3, 59, tzinfo=UTC))
 
 
 def test_min_run_blocks_stop() -> None:

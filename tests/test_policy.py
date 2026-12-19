@@ -56,6 +56,8 @@ def test_surplus_gate() -> None:
     assert evaluate_tiers([tier], _in(surplus_w=499), {})["t"].reason == "no_surplus"
     assert evaluate_tiers([tier], _in(surplus_w=500), {})["t"].allowed
     assert evaluate_tiers([tier], _in(surplus_w=None), {})["t"].allowed  # hold, previous default True
+    unknown = evaluate_tiers([tier], _in(surplus_w=None), {"t": False})["t"]
+    assert (unknown.allowed, unknown.reason) == (False, "stale_hold")
 
 
 def test_unknown_hold_and_shed() -> None:
@@ -121,3 +123,16 @@ def test_band_in_volts_uses_the_volts_reason_and_the_level_key() -> None:
     inputs.soc = 24.6  # inside the hysteresis band while shed
     assert evaluate_tiers([tier], inputs, {"t": False})["t"].reason == "battery_band_volts"
     assert evaluate_tiers([tier], _in(soc=10), {"t": True})["t"].reason == "battery_band"
+
+
+def test_ambiguous_with_every_candidate_allowed_and_no_band_is_allowed() -> None:
+    tier = _tier(allowed_sources=frozenset({"grid", "gen"}))
+    decision = evaluate_tiers([tier], _in("ambiguous", cands={"grid", "gen"}), {})["t"]
+    assert decision.allowed
+    assert decision.reason == "on"
+
+
+def test_stale_shed_when_the_band_applies_and_soc_is_unknown() -> None:
+    tier = _tier(shed_below=40, restore_above=55, stale_policy="shed")
+    decision = evaluate_tiers([tier], _in(soc=None), {"t": True})["t"]
+    assert (decision.allowed, decision.reason) == (False, "stale_shed")

@@ -236,3 +236,55 @@ def test_connected_states_of_a_dedicated_source_use_its_own_evidence() -> None:
         "grid": True,
         "gen": False,
     }
+
+
+def _three() -> InputGroupSpec:
+    return InputGroupSpec("g", "Input", EvidenceSpec("binary_sensor.i", "line_live"), ("a", "b", "c"))
+
+
+def test_ats_preferred_dead_other_live_connects_the_other() -> None:
+    """An ATS whose preferred member is dead falls back to the member that is live."""
+    members = {"grid": _line(False), "gen": _line(True)}
+    result = infer_group(_group("ats", "grid"), True, members, None)
+    assert result.connected == "gen"
+    assert not result.ambiguous
+    assert not result.conflict
+
+
+def test_three_member_group_elimination() -> None:
+    """With two dead lines, the one remaining live member is connected."""
+    members = {"a": _line(False), "b": _line(False), "c": _line(True)}
+    result = infer_group(_three(), True, members, None)
+    assert result.connected == "c"
+    assert not result.ambiguous
+
+
+def test_three_member_group_ambiguity_lists_only_the_live_candidates() -> None:
+    """Two live members of three cannot be told apart; the dead one is not a candidate."""
+    members = {"a": _line(True), "b": _line(True), "c": _line(False)}
+    result = infer_group(_three(), True, members, None)
+    assert result.connected is None
+    assert result.ambiguous
+    assert not result.conflict
+    assert result.candidates == {"a", "b"}
+
+
+def test_dedicated_grid_connected_beside_an_ambiguous_generator_group() -> None:
+    """A connected dedicated grid supplies even though the generator group cannot tell its members apart."""
+    gen = SourceSpec("gen", "generator", "Gen", group_id="g")
+    gen2 = SourceSpec("gen2", "generator", "Gen 2", group_id="g")
+    group = GroupResult(None, frozenset({"gen", "gen2"}), True, False, "cannot tell")
+    presences = {"grid": _on(True), "gen": _on(True), "gen2": _on(True)}
+    config = _config(GRID, gen, gen2)
+    assert resolve_supply(config, presences, {"g": group}).state == "grid"
+    assert connected_states(config, presences, {"g": group}) == {"grid": True, "gen": None, "gen2": None}
+
+
+def test_dedicated_grid_off_beside_an_ambiguous_generator_group_is_ambiguous() -> None:
+    """With the grid known off, the ambiguous generator group makes the supply ambiguous."""
+    gen = SourceSpec("gen", "generator", "Gen", group_id="g")
+    gen2 = SourceSpec("gen2", "generator", "Gen 2", group_id="g")
+    group = GroupResult(None, frozenset({"gen", "gen2"}), True, False, "cannot tell")
+    result = resolve_supply(_config(GRID, gen, gen2, BATT), {"grid": _on(False)}, {"g": group})
+    assert result.state == "ambiguous"
+    assert result.candidates == {"gen", "gen2"}

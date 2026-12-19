@@ -83,6 +83,24 @@ def test_tolerant_amps_allowance() -> None:
     assert guard_should_shed(cap, _hr(None, -5, over_target=True), None, T0)
 
 
+def _both_limits() -> CapSpec:
+    return CapSpec(
+        max_current_a=50, max_power_w=10000, profile="tolerant", tolerant_over_pct=10, tolerant_duration_s=60
+    )
+
+
+def test_tolerant_sheds_when_only_the_amps_limit_is_over_target() -> None:
+    # watts: 500 W free; amps: target 45 A, allowance 4.5 A, 5 A over
+    assert guard_should_shed(_both_limits(), _hr(500, -5, over_target=True), None, T0)
+
+
+def test_tolerant_sheds_when_the_amps_allowance_is_exceeded_but_watts_is_not() -> None:
+    # watts: 500 W over, allowance 900 W; amps: 5 A over, allowance 4.5 A
+    assert guard_should_shed(_both_limits(), _hr(-500, -5, over_target=True), None, T0)
+    # both inside their allowance: wait for the duration
+    assert not guard_should_shed(_both_limits(), _hr(-500, -3, over_target=True), None, T0)
+
+
 def test_tolerant_immediate_over_cap() -> None:
     cap = CapSpec(
         max_current_a=None, max_power_w=10000, profile="tolerant", tolerant_over_pct=10, tolerant_duration_s=60
@@ -163,7 +181,7 @@ def test_lockout_shed_without_recent_restore_resets() -> None:
     assert not lock.record_guard_shed("m", T0)  # never restored
 
 
-def test_lockout_clear_and_supply_change() -> None:
+def test_lockout_cleared_on_supply_change() -> None:
     lock = LockoutTracker()
     for load in ("a", "b"):
         for _ in range(3):
@@ -204,7 +222,8 @@ def test_lockout_restore_drops_unreadable_entries(caplog: pytest.LogCaptureFixtu
         {"restored": {"a": T0.isoformat(), "b": "garbage"}, "counts": {"a": 1, "b": "x"}, "locked": ["a"]}
     )
     assert again.dump() == {"restored": {"a": T0.isoformat()}, "counts": {"a": 1}, "locked": ["a"]}
-    assert "garbage" in caplog.text or "b" in caplog.text
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(m.startswith("Dropping unreadable stored lockout restore time for b:") for m in messages)
 
 
 def test_lockout_and_scheduler_restore_tolerate_wrong_shapes() -> None:

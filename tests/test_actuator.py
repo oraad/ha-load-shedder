@@ -702,3 +702,29 @@ async def test_restore_non_string_value_is_error(hass: HomeAssistant) -> None:
     actuator.data.snapshots["l1"].state = None  # type: ignore[assignment]
 
     assert (await actuator.restore(load)).outcome == "error"
+
+
+async def test_household_turns_main_off_after_partial_restore(hass: HomeAssistant) -> None:
+    """The household's own off after a partial restore is respected: no turn-on follows."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.heater", "on")
+    hass.states.async_set("number.boost", "7")
+    load = _load(related_entities=("number.boost",))
+    actuator = _actuator(hass)
+    await actuator.shed(load)
+    on = async_mock_service(hass, "switch", "turn_on")
+    assert (await actuator.restore(load)).outcome == "error"  # related has no service yet
+    assert len(on) == 1
+    assert actuator.data.snapshots["l1"].main_restored is True
+
+    hass.states.async_set("switch.heater", "off")  # the household turns it off
+    assert (await actuator.shed(load)).outcome == "already_off"
+    assert actuator.data.snapshots["l1"].main_restored is True
+
+    number = async_mock_service(hass, "number", "set_value")
+    result = await actuator.restore(load)
+
+    assert result.outcome == "applied"
+    assert len(on) == 1
+    assert len(number) == 1
+    assert "l1" not in actuator.data.snapshots

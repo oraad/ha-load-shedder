@@ -156,3 +156,22 @@ def test_unparseable_pause_is_dropped_and_logged(bad, caplog: pytest.LogCaptureF
     assert manager.paused(NOW) is False
     assert data.pause_until is None
     assert "pause" in caplog.text
+
+
+def test_override_with_until_equal_to_now_is_expired() -> None:
+    manager = OverrideManager(RuntimeData())
+    _set(manager, until=NOW)
+    assert manager.active("l1", NOW) is None
+
+
+def test_pause_with_until_equal_to_now_is_expired() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    manager.set_pause(NOW)
+    assert not manager.paused(NOW)
+    assert data.pause_until is None
+
+
+def test_keep_on_locked_and_floor_active_reports_locked_first() -> None:
+    manager = OverrideManager(RuntimeData())
+    assert _set(manager, "keep_on", locked=True, floor=True) == "refused_locked"
