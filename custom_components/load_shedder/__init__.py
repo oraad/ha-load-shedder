@@ -8,6 +8,7 @@ https://github.com/oraad/ha-load-shedder
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, Platform
 from homeassistant.core import Event, callback
 from homeassistant.exceptions import ConfigEntryError
@@ -22,6 +23,7 @@ from .coordinator.store import RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
+from .utils.frontend import async_register_frontend, async_unregister_frontend
 from .utils.texts import async_load_texts
 from .utils.websocket import async_register_commands
 
@@ -75,6 +77,7 @@ async def async_setup_entry(
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
+    await async_register_frontend(hass)
     register_site_device(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start()
@@ -118,6 +121,9 @@ async def async_unload_entry(
     coordinator = entry.runtime_data.coordinator
     await coordinator.async_shutdown()
     await coordinator.async_save_now()
+    others = hass.config_entries.async_entries(DOMAIN)
+    if not any(other is not entry and other.state is ConfigEntryState.LOADED for other in others):
+        async_unregister_frontend(hass)
     if entry.disabled_by is not None:
         await async_notify_still_shed(hass, entry, coordinator.runtime)
     async_dispatcher_send(hass, SIGNAL_SITES_CHANGED)
