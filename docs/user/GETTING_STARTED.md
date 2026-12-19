@@ -43,14 +43,14 @@ Use the buttons on the integration card. Every item is edited later with its pen
    - **Solar**: one or more power sensors; they are added up.
 2. **Add input group** (only if two sources share one physical input, for example grid and generator behind one transfer switch).
 3. **Add priority tier.** Level 1 is shed first. Typical: 1 Comfort (water heater, pool pump), 2 Convenience, 3 Important. Choose which sources each tier may run on, and optionally a battery band, a permission entity or a solar-surplus gate.
-4. **Add load.** Choose the entity, the tier, and what to do when shedding (turn off, or a lower setting). Add the rated power (or a power sensor), the surge factor (3 for compressors such as air conditioners and fridges, 1 for heating elements) and the minimum off time.
+4. **Add load.** Choose the entity, the tier, and what to do when shedding (turn off, or a lower setting). Add the rated power (or a power sensor), the surge factor (3 is the default for climate and humidifier loads, 1 otherwise; set 3 yourself for a compressor behind a plain switch such as a fridge, 1 for heating elements) and the minimum off time.
 
 Do not add critical loads (medical equipment, network gear, alarms). What is not added is never touched.
 
 ## First run: watch first
 
 1. Leave **Monitor only** on. Open **Logbook** and look for Load Shedder entries. They read like "would shed: the supply limit was exceeded" and "would restore".
-2. Open each load's **Status** sensor. Its `reason` attribute says why it is in its state.
+2. Open each load's **Status** sensor. Its `reason_text` attribute says in words why it is in its state (`reason` is the key).
 3. Do this for **a few days** that include a grid outage or a heavy-use evening if possible. Check that:
    - the supply state matches reality (grid, generator, battery);
    - the loads it would shed are the ones you expect, in the right order;
@@ -63,7 +63,7 @@ Do not add critical loads (medical equipment, network gear, alarms). What is not
 
 Household members need no settings. Each load has:
 
-- a **Status** sensor (on, shed, restoring, override, locked out), with the reason in words;
+- a **Status** sensor (on, shed, restoring, override, locked out), with the reason in words (attribute `reason_text`);
 - an **Override** select to keep a load on or off for a while, when the admin allowed it.
 
 The site has a **Pause** select to stop shedding for one or two hours. The guard, the battery floor, lockouts and generator safeties keep working while paused. See [Examples](EXAMPLES.md) for a ready dashboard.

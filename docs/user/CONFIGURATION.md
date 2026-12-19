@@ -39,7 +39,7 @@ Choose at least one:
 | **Power flow**          | A power (W, kW) or current (A, mA) sensor on the source. Carries load above the threshold (default 50 W or 0.2 A). Direction can be reversed. |
 | **Line voltage or presence** | A voltage sensor with a threshold, or a binary or text sensor with the "on" states. Shows the line is live. |
 | **Status**              | A sensor, select or binary sensor, with a state map to `connected`, `running`, `starting` or `off`.              |
-| **Hint**                | A weaker clue with the same state map. A hint never raises a limit by itself and is informational.               |
+| **Hint**                | A weaker clue with the same state map. A hint never raises a limit by itself and its map is informational. A status map counts as evidence.               |
 
 Each evidence has a **maximum age** (default 120 s); an older reading counts as stale. Loss reacts in 2 s; presence settles in 30 s. Strongest evidence wins: flow, then position, line voltage, status, hint. A unit that is not W, kW, A, mA, V or % is rejected and raises a repair issue. The next step shows live interpreted values ("flow now") so you can check signs and units.
 
@@ -91,7 +91,7 @@ Available on a generator with a start output. The household cannot start a gener
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Start output     | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or input boolean only). **Pulse** presses it once. |
 | Starting state   | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects. |
-| Start conditions | Battery below, house load above, or a permission entity on. Any enabled condition that holds starts the generator.              |
+| Start conditions | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.              |
 | Stop conditions  | Battery above, house load below, or another source (for example the grid) connected again.                                      |
 | Quiet hours      | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.        |
 | Timings          | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down. |
@@ -120,7 +120,7 @@ If the evidence cannot tell which member is connected the supply is **ambiguous*
 | Name, **Level**           | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too. |
 | Allowed sources           | The loads of this tier may run on these sources (including the battery). At least one.             |
 | Battery band              | Shed below X, restore above Y (Y must be higher). Presets: conservative 25/40, balanced 35/50, aggressive 45/60 %. Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
-| Permission entity         | The tier runs only while this sensor, switch or schedule is on. Use it for a utility outage schedule exposed as an entity. |
+| Permission entity         | A `binary_sensor`, `input_boolean` or `schedule`. The tier runs only while it is on. Use it for a utility outage schedule exposed as an entity. |
 | Minimum surplus           | Run only while at least this much solar power is spare.                                              |
 | When readings go stale    | **Hold** the loads as they are (default) or **shed** them.                                           |
 
@@ -133,7 +133,7 @@ If the evidence cannot tell which member is connected the supply is **ambiguous*
 | Shed action           | turn off                 | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
 | Power / current sensor | -                       | Used for the load's size when available.                                                        |
 | Rated power           | -                        | Typical watts while on; required when there is no power sensor.                                 |
-| Surge factor          | 3 climate and compressor, 1 resistive | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw. |
+| Surge factor          | 3 for climate and humidifier; 1 otherwise (a fridge on a plain switch defaults to 1: set it yourself) | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw. |
 | Minimum on time       | 0                        | Seconds on before it may be shed again.                                                         |
 | Minimum off time      | 5 min for climate, water heater | Seconds off before it may be restored.                                                  |
 | Related entities      | -                        | Entities to snapshot and restore with the load (for example the climate behind a power switch).  |

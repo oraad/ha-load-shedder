@@ -8,75 +8,84 @@ There is no custom Load Shedder card yet; these examples use standard Home Assis
 
 Large text, few controls: the supply, the battery runtime, then one tile per load with its status and an override select. Styling is inline in the YAML.
 
+Paste it into a dashboard: open the dashboard, three dots → **Edit dashboard** → three dots → **Raw configuration editor**, and replace the `views:` list with the YAML below (or add its single item to your existing list).
+
 ```yaml
-title: Power
-path: power
-type: sections
-max_columns: 2
-sections:
-  - type: grid
-    cards:
-      - type: heading
-        heading: Power right now
-        heading_style: title
-      - type: tile
-        entity: sensor.home_supply
-        name: Powered by
-        vertical: true
-        card_mod:
-          style: |
-            ha-card { --tile-info-primary-font-size: 2rem; }
-      - type: tile
-        entity: sensor.home_battery_runtime
-        name: Battery lasts about
-        vertical: true
-      - type: tile
-        entity: select.home_pause
-        name: Pause shedding
-        vertical: true
-  - type: grid
-    cards:
-      - type: heading
-        heading: My loads
-        heading_style: title
-      - type: tile
-        entity: sensor.water_heater_status
-        name: Water heater
-        icon: mdi:water-boiler
-        state_content:
-          - state
-          - reason
-        vertical: false
-      - type: tile
-        entity: select.water_heater_override
-        name: Water heater
-        hide_state: false
-      - type: tile
-        entity: sensor.air_conditioner_status
-        name: Air conditioner
-        icon: mdi:air-conditioner
-        state_content:
-          - state
-          - reason
-      - type: tile
-        entity: select.air_conditioner_override
-        name: Air conditioner
-      - type: tile
-        entity: sensor.pool_pump_status
-        name: Pool pump
-        icon: mdi:pool
-        state_content:
-          - state
-          - reason
-      - type: tile
-        entity: select.pool_pump_override
-        name: Pool pump
+views:
+  - title: Power
+    path: power
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Power right now
+            heading_style: title
+          - type: tile
+            entity: sensor.home_supply_source
+            name: Powered by
+            vertical: true
+            card_mod:
+              style: |
+                ha-card { --tile-info-primary-font-size: 2rem; } /* example variable; check your card-mod and theme */
+          - type: tile
+            entity: sensor.home_battery_runtime
+            name: Battery lasts about
+            vertical: true
+          - type: tile
+            entity: select.home_pause
+            name: Pause shedding
+            vertical: true
+      - type: grid
+        cards:
+          - type: heading
+            heading: My loads
+            heading_style: title
+          - type: tile
+            entity: sensor.water_heater_status
+            name: Water heater
+            icon: mdi:water-boiler
+            state_content:
+              - state
+              - reason_text
+            vertical: false
+          - type: tile
+            entity: select.water_heater_override
+            name: Water heater
+            hide_state: false
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.air_conditioner_status
+            name: Air conditioner
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - reason_text
+          - type: tile
+            entity: select.air_conditioner_override
+            name: Air conditioner
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.pool_pump_status
+            name: Pool pump
+            icon: mdi:pool
+            state_content:
+              - state
+              - reason_text
+          - type: tile
+            entity: select.pool_pump_override
+            name: Pool pump
+            features:
+              - type: select-options
 ```
 
 Notes:
 
-- `card_mod` (the `style:` lines) is optional and comes from the card-mod add-on; remove those lines for the plain look. Tile cards already show large state text on touch screens.
-- The status `reason` attribute reads like "its permission is off" or "battery 38 %, below 40 %". The attribute `eta` (expected at) shows when a load may return.
+- `card_mod` (the `style:` lines) is optional. It is a frontend plugin you install separately and add as a Lovelace resource, and the CSS variable shown is only an example; remove those lines for the plain look. Tile cards already show large state text on touch screens.
+- The status `reason_text` attribute reads like "its permission is off" or "battery 38 %, below 40 %". `reason` holds the key. The attribute `eta` (expected at) shows when a load may return.
 - Loads that do not allow overrides have no override select; delete that tile for them.
 - Use an `entities` card instead if you prefer a compact list:
 

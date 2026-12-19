@@ -11,13 +11,6 @@
 
 <!-- ha-marketplace:exclude-end -->
 
-<!--
-Uncomment and customize these badges if you want to use them:
-
-[![BuyMeCoffee][buymecoffeebadge]][buymecoffee]
-[![Discord][discord-shield]][discord]
--->
-
 <!-- ha-marketplace:exclude-start -->
 
 **✨ Develop in the cloud:** Want to contribute or customize this integration? Open it directly in GitHub Codespaces - no local setup required!
@@ -99,7 +92,7 @@ Order: sources first, then tiers (a tier needs at least one source or battery), 
 
 Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**.
 
-- **Evidence kinds** (grid and generator; use at least one): *power flow* (sensor above a threshold; default 50 W or 0.2 A), *line voltage or presence* (voltage sensor with a threshold, or a binary sensor), *status* (an entity mapped to connected, running, starting or off). A *hint* is a weaker clue that never raises a limit by itself. Hint and status state maps are informational.
+- **Evidence kinds** (grid and generator; use at least one): *power flow* (sensor above a threshold; default 50 W or 0.2 A), *line voltage or presence* (voltage sensor with a threshold, or a binary sensor), *status* (an entity mapped to connected, running, starting or off). A *hint* is a weaker clue that never raises a limit by itself; its state map is informational. A status map counts as evidence.
 - **Separate or shared input.** If each source has its own port or meter, it is judged by its own evidence. If two or more sources sit behind one input (for example grid and generator behind one transfer switch), create an **input group**. Choose manual or automatic transfer switch (ATS, with a preferred source), an "input present" sensor and an optional switch-position sensor. When the evidence cannot tell which source is connected, the supply is **ambiguous**: the tightest cap applies and nothing is restored.
 
 ### Breaker caps
@@ -114,7 +107,7 @@ Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**
 
 ### Tiers and loads
 
-- A **tier** has a level (1 is shed first, each level used once), the sources it may run on, an optional battery band (shed below, restore above; presets 25/40, 35/50, 45/60 %), an optional permission entity (a switch, sensor or schedule, for example a utility outage schedule exposed as an entity), an optional minimum solar surplus, and what to do when readings go stale (hold or shed).
+- A **tier** has a level (1 is shed first, each level used once), the sources it may run on, an optional battery band (shed below, restore above; presets 25/40, 35/50, 45/60 %), an optional permission entity (a `binary_sensor`, `input_boolean` or `schedule`, for example a utility outage schedule), an optional minimum solar surplus, and what to do when readings go stale (hold or shed).
 - A **load** names its target entity, tier, order inside the tier and the shed action. Optional: a power or current sensor, the rated power (its size when no reading is available), the surge factor (3 for a compressor, 1 for a heating element), minimum on and off times (climate and water heater default to 5 min off) and related entities to snapshot and restore. "Allow manual override" lets people keep it on or off.
 - One entity belongs to one load only.
 
@@ -127,8 +120,8 @@ Monitor only, safety margin (watts kept free below a limit), nominal voltage, ba
 Optional per generator (needs a start output):
 
 - **Output**: *hold* keeps a switch on while running; *pulse* presses it once.
-- **Start** when any enabled condition holds: battery below a level, house load above a value, or a permission entity is on.
-- **Stop** when battery is above a level, house load is below a value, or the preferred source is back.
+- **Start** when any enabled condition holds: battery below a level, house load above a value, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) is on.
+- **Stop** when battery is above a level, house load is below a value, or a source you choose becomes available (for example the grid).
 - **Quiet hours**: stricter start thresholds (battery below, load above) between two local times; they work across midnight.
 - **Timings**: warm-up 60 s, minimum run 30 min, maximum run (off by default), cool-down 180 s, rest, failed start after 90 s, failed stop after 5 min.
 - **Household may start it** (off by default): lets non-admin users ask for a start or stop through the same safeties.
@@ -136,11 +129,12 @@ Optional per generator (needs a start output):
 
 ## Supported functionality
 
-Entities belong to one device per site, source and load. Statuses are readable by everyone; configuration is not an entity.
+Entities belong to the site device, to one device per grid or generator source, and to one device per load. Statuses are readable by everyone; configuration is not an entity.
 
 ### Site
 
-- **Supply** (sensor, enum: a source name, `battery`, `off`, `unknown`, `ambiguous`; attributes `evidence`, `candidates`, `source_names`)
+- **Supply source** (sensor, text): the supplying source in words (its name, or Battery, Off, Unknown, Ambiguous; for an ambiguous supply the candidate names joined with " / "). **Use this one on dashboards.**
+- **Supply** (sensor, enum): the sub-entry id of the supplying source, or `battery`, `off`, `unknown`, `ambiguous`; attributes `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
 - **Headroom power**, **Headroom current**, **Active cap** (only when a cap exists)
 - **Battery runtime** (only when a battery is set up), **Solar surplus** (only with solar), **Shed level**
 - **Overload** (binary sensor, problem)
@@ -155,7 +149,7 @@ Entities belong to one device per site, source and load. Statuses are readable b
 
 ### Loads
 
-- **Status** (on, shed, restoring, override, locked out, unmanaged, unknown) with the attributes `reason`, `reason_parameters`, `eta` (expected at), `override_until` and `tier`
+- **Status** (on, shed, restoring, override, locked out, unmanaged, unknown) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until` and `tier`
 - **Override** (select: Automatic, Keep on for 1 hour, Keep on for 2 hours, Keep off) when overrides are allowed for the load
 - **Clear lockout** (button, admin, disabled by default)
 
@@ -172,7 +166,7 @@ Entities belong to one device per site, source and load. Statuses are readable b
 ### Events, logbook and notifications
 
 - Every action fires `load_shedder_action` (data: `kind`, `entry_id`, `name`, `load_id`/`source_id`, `tier_id`, `reason`, `reason_params`, `monitor_only`) and appears in the logbook, as "would shed" while watch-only.
-- Notifications go to the notify targets you choose (lockout, overload shed, failed generator, unknown supply, refused override, grid lost or back, generator started or stopped), rate limited per type with a "resolved" follow-up.
+- Notifications go to the notify targets you choose (lockout, overload shed, failed generator, unknown supply, refused override, another automation fighting Load Shedder, grid lost or back, generator started or stopped). Watch-only mode sends no notifications, rate limited per type with a "resolved" follow-up.
 - Repair issues: removed source in use, missing tier or entity, unusable unit, input group conflict, lockout, generator failures, another automation fighting Load Shedder, house load without a value.
 
 ## How decisions are made
@@ -199,7 +193,7 @@ Load Shedder is calculated locally from entity states (`iot_class: calculated`).
 - No custom card or panel yet. Use standard tile and entities cards meanwhile (see [Examples](docs/user/EXAMPLES.md)); later releases add them.
 - Per-phase budgets are not supported: each source has one total budget.
 - Utility outage schedules are supported through a tier's permission entity (a schedule or sensor exposed as an entity); there is no built-in schedule.
-- Hint state maps are informational; they never raise a limit.
+- Hint state maps are informational; they never raise a limit (status maps count as evidence).
 - Restores are strictly ordered: a big load waiting for headroom holds smaller ones behind it.
 - Only English, Arabic and French.
 - Software cannot beat a magnetic breaker trip. Use a fast meter, the target margin, admission control or an inverter-enforced cap.
@@ -399,12 +393,6 @@ script/develop          # Home Assistant runs at http://localhost:8123
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
----
-
-**Made with ❤️ by [@oraad][user_profile]**
-
----
-
 [checks]: https://github.com/oraad/ha-load-shedder/actions/workflows/lint.yml
 [checks-shield]: https://img.shields.io/github/actions/workflow/status/oraad/ha-load-shedder/lint.yml?branch=main&label=checks&style=for-the-badge
 [commits-shield]: https://img.shields.io/github/commit-activity/y/oraad/ha-load-shedder.svg?style=for-the-badge
@@ -413,11 +401,3 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 [maintenance-shield]: https://img.shields.io/badge/maintainer-%40oraad-blue.svg?style=for-the-badge
 [releases-shield]: https://img.shields.io/github/release/oraad/ha-load-shedder.svg?style=for-the-badge
 [releases]: https://github.com/oraad/ha-load-shedder/releases
-[user_profile]: https://github.com/jpawlowski
-
-<!-- Optional badge definitions - uncomment if needed:
-[buymecoffee]: https://www.buymeacoffee.com/jpawlowski
-[buymecoffeebadge]: https://img.shields.io/badge/buy%20me%20a%20coffee-donate-yellow.svg?style=for-the-badge
-[discord]: https://discord.gg/Qa5fW2R
-[discord-shield]: https://img.shields.io/discord/330944238910963714.svg?style=for-the-badge
--->
