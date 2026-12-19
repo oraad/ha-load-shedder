@@ -14,6 +14,7 @@
   "supply.ambiguous": "غير واضحة",
   "supply.unknown": "غير معروفة",
   "supply.runtime": "يتبقى نحو {hours}",
+  "supply.runtime_none": "يتبقى أقل من دقيقة",
   "supply.monitor_only": "المراقبة فقط: لا يتم فصل أي حمل",
   "state.on": "يعمل",
   "state.shed": "مفصول",

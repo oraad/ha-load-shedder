@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { LoadState } from "../lib/hass-model";
 import "./ls-load-row";
-import { en, load, mount, select } from "./helpers.test-util";
+import { en, iconNames, listen, load, mount, select, stubHaIcon } from "./helpers.test-util";
+
+stubHaIcon();
 
 const NOW = new Date("2026-12-19T12:00:00Z");
 const STATES: LoadState[] = [
@@ -35,13 +37,18 @@ describe("ls-load-row", () => {
     expect(stateEl!.textContent).toContain(en.t(`state.${state}`));
     expect(stateEl!.querySelector(".ls-icon")).not.toBeNull();
   });
-  it("uses a different icon per state", async () => {
-    const glyphs = new Set<string>();
+  it("uses a different mdi icon per state", async () => {
+    const icons = new Set<string>();
     for (const state of STATES) {
-      const el = await row({ state, available: state !== "unavailable" });
-      glyphs.add(el.shadowRoot!.querySelector(".ls-state .ls-icon")!.textContent!.trim());
+      const names = iconNames(await row({ state, available: state !== "unavailable" }));
+      expect(names[0]).toMatch(/^mdi:/);
+      icons.add(names[0]!);
     }
-    expect(glyphs.size).toBeGreaterThanOrEqual(6);
+    expect(icons.size).toBe(STATES.length);
+  });
+  it("falls back to a help icon for an unknown state", async () => {
+    const el = await row({ state: "bogus" });
+    expect(iconNames(el)[0]).toBe("mdi:help-circle");
   });
   it("shows name, reason and ETA", async () => {
     const el = await row({
@@ -82,9 +89,9 @@ describe("ls-load-row", () => {
   });
   it("fires ls-select-option with entityId and option, composed and bubbling", async () => {
     const el = await row();
-    const events: CustomEvent[] = [];
-    document.body.addEventListener("ls-select-option", (e) => events.push(e as CustomEvent), { once: true });
+    const { seen: events, stop } = listen("ls-select-option");
     buttons(el)[1]!.click();
+    stop();
     expect(events).toHaveLength(1);
     expect(events[0]!.detail).toEqual({ entityId: "select.heater_override", option: "keep_on_30" });
     expect(events[0]!.bubbles).toBe(true);

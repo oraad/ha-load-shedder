@@ -14,6 +14,7 @@
   "supply.ambiguous": "Ambiguous",
   "supply.unknown": "Unknown",
   "supply.runtime": "about {hours} left",
+  "supply.runtime_none": "less than a minute left",
   "supply.monitor_only": "Monitor only: nothing is switched",
   "state.on": "On",
   "state.shed": "Shed",

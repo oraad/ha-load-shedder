@@ -51,3 +51,21 @@ export function site(over: Partial<SiteView> = {}): SiteView {
     ...over,
   };
 }
+
+/** Define a stub `ha-icon` so tests can read the icon names; safe to call repeatedly. */
+export function stubHaIcon(): void {
+  if (!customElements.get("ha-icon")) customElements.define("ha-icon", class extends HTMLElement {});
+}
+
+/** The `icon` attribute of every ha-icon under a shadow root, in order. */
+export function iconNames(el: { shadowRoot: ShadowRoot | null }): string[] {
+  return [...el.shadowRoot!.querySelectorAll("ha-icon")].map((i) => i.getAttribute("icon") ?? "");
+}
+
+/** Listen for one event on document.body; the returned stop function removes the listener. */
+export function listen(name: string): { seen: CustomEvent[]; stop: () => void } {
+  const seen: CustomEvent[] = [];
+  const fn = (e: Event): void => void seen.push(e as CustomEvent);
+  document.body.addEventListener(name, fn);
+  return { seen, stop: () => document.body.removeEventListener(name, fn) };
+}

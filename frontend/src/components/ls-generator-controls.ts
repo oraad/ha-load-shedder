@@ -51,8 +51,20 @@ export class LsGeneratorControls extends LitElement {
       ${
         generator.mayStart
           ? html`<div class="ls-row">
-              <button type="button" @click=${() => this.request("start")}>${t("generator.start")}</button>
-              <button type="button" @click=${() => this.request("stop")}>${t("generator.stop")}</button>
+              <button
+                type="button"
+                aria-label=${`${t("generator.start")}: ${generator.name}`}
+                @click=${() => this.request("start")}
+              >
+                ${t("generator.start")}
+              </button>
+              <button
+                type="button"
+                aria-label=${`${t("generator.stop")}: ${generator.name}`}
+                @click=${() => this.request("stop")}
+              >
+                ${t("generator.stop")}
+              </button>
             </div>`
           : nothing
       }

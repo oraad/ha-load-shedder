@@ -64,7 +64,7 @@ export class LsLoadRow extends LitElement {
       <div class="ls-row">
         <span class="ls-grow"><strong>${load.name}</strong></span>
         <span class="ls-state ls-state-${load.state}"
-          >${renderIcon(STATE_ICONS[load.state])}<span>${t(`state.${load.state}`)}</span></span
+          >${renderIcon(STATE_ICONS[load.state] ?? "mdi:help-circle")}<span>${t(`state.${load.state}`)}</span></span
         >
       </div>
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}

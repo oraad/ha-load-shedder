@@ -14,6 +14,7 @@
   "supply.ambiguous": "Ambiguë",
   "supply.unknown": "Inconnue",
   "supply.runtime": "il reste environ {hours}",
+  "supply.runtime_none": "il reste moins d'une minute",
   "supply.monitor_only": "Observation seule : aucune charge n'est délestée",
   "state.on": "Allumée",
   "state.shed": "Délestée",

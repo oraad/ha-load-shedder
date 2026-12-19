@@ -5,28 +5,36 @@ import type { SiteView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
 import { define } from "./events";
 
-const SUPPLY_ICONS: Record<string, string> = {
+/** Icons for the supply words the bundles know; any other supply text gets the neutral flash icon. */
+const KNOWN_ICONS: Record<string, string> = {
   battery: "mdi:battery",
   off: "mdi:power-plug-off",
-  grid: "mdi:transmission-tower",
-  generator: "mdi:generator-stationary",
-  solar: "mdi:solar-power",
+  undetermined: "mdi:help-circle",
+  ambiguous: "mdi:help-circle",
 };
 
-/** Supply in words: a bundled label when there is one, else the raw value made readable. */
-function supplyLabel(value: string, t: Translate): string {
-  if (value === "") return t("supply.unknown");
+function knownLabel(value: string, t: Translate): string | undefined {
   const key = `supply.${value}`;
   const label = t(key);
-  return label === key ? value.replace(/_/g, " ") : label;
+  return label === key ? undefined : label;
 }
 
-/** "about 5 h" / "about 30 min": whole hours from one hour up, else minutes. */
+/** Supply in words: the bundled label for a known word, else the text exactly as the entity reports it. */
+function supplyLabel(value: string, t: Translate): string {
+  if (value === "") return t("supply.unknown");
+  return knownLabel(value, t) ?? value;
+}
+
+function supplyIcon(value: string, t: Translate): string {
+  if (value === "") return "mdi:help-circle";
+  return knownLabel(value, t) === undefined ? "mdi:flash" : (KNOWN_ICONS[value] ?? "mdi:flash");
+}
+
+/** "about 5 h left" / "about 30 min left"; under half a minute (or none) "less than a minute left". */
 function runtimeText(hours: number, t: Translate): string {
-  const text =
-    hours >= 1
-      ? t("duration.hour", { n: Math.round(hours) })
-      : t("duration.min", { n: Math.max(1, Math.round(hours * 60)) });
+  const minutes = Math.round(hours * 60);
+  if (!(minutes >= 1)) return t("supply.runtime_none");
+  const text = hours >= 1 ? t("duration.hour", { n: Math.round(hours) }) : t("duration.min", { n: minutes });
   return t("supply.runtime", { hours: text });
 }
 
@@ -49,7 +57,7 @@ export class LsSupplyHeader extends LitElement {
     const site = this.site;
     if (site === undefined) return nothing;
     const t = this.t;
-    const icon = SUPPLY_ICONS[site.supplyText] ?? "mdi:help-circle";
+    const icon = supplyIcon(site.supplyText, t);
     return html`
       <div class="ls-row">
         <span class="ls-state"

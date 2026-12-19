@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "./ls-pause-control";
-import { en, mount, select } from "./helpers.test-util";
+import { en, listen, mount, select } from "./helpers.test-util";
 
 type El = HTMLElement & { shadowRoot: ShadowRoot };
 const pause = (over = {}) =>
@@ -23,9 +23,9 @@ describe("ls-pause-control", () => {
   });
   it("fires ls-select-option", async () => {
     const el = await mk(pause());
-    const seen: CustomEvent[] = [];
-    document.body.addEventListener("ls-select-option", (e) => seen.push(e as CustomEvent), { once: true });
+    const { seen, stop } = listen("ls-select-option");
     buttons(el)[2]!.click();
+    stop();
     expect(seen[0]!.detail).toEqual({ entityId: "select.pause", option: "pause_120" });
     expect(seen[0]!.composed && seen[0]!.bubbles).toBe(true);
   });
