@@ -976,6 +976,10 @@
       "title": "Une entité gérée est introuvable",
       "description": "La charge {name} ne peut pas être gérée car {entity_id} n'existe pas. Load Shedder n'y touche pas et continue de gérer les autres charges. Rétablissez l'entité ou modifiez la charge."
     },
+    "evidence_entity_missing": {
+      "title": "Une entité de mesure est introuvable",
+      "description": "{name} lit {entity_id}, qui n'existe pas. Load Shedder considère cette lecture comme inconnue et ne suppose jamais que la source est connectée. Rétablissez l'entité ou modifiez la source."
+    },
     "unit_unusable": {
       "title": "Un capteur indique une unité que Load Shedder ne sait pas lire",
       "description": "{entity_id} indique sa valeur en {unit}. Ses mesures sont ignorées tant qu'il n'indique pas une puissance en W ou kW, un courant en A ou mA, une tension en V ou une charge en %."

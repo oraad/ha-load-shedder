@@ -80,6 +80,22 @@ async def test_repair_entity_missing_load_unmanaged(hass: HomeAssistant, freezer
     assert turn_off == []
 
 
+async def test_repair_evidence_entity_missing(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A source whose evidence entity does not exist raises an issue; its evidence reads as unknown, not connected."""
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([grid(), tier(), load()]))
+    await _settle(hass, freezer)
+    issue = _issues(hass)[f"{ENTRY_ID}_evidence_entity_missing_sensor.grid_status"]
+    assert issue.translation_key == "evidence_entity_missing"
+    assert issue.translation_placeholders == {"name": "Grid", "entity_id": "sensor.grid_status"}
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert (issue.config_entry_id, issue.config_subentry_id) == (ENTRY_ID, "grid")
+    assert coordinator.data.supply.state != "grid"
+    hass.states.async_set("sensor.grid_status", "connected")
+    await advance(hass, freezer, 1.5)
+    assert _keys(hass) == set()
+
+
 async def test_repair_cleared_when_fixed(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """The issue disappears on its own when the entity is back, and on unload."""
     hass.states.async_set("sensor.grid_status", "connected")

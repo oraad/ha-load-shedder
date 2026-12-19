@@ -976,6 +976,10 @@
       "title": "A managed entity is missing",
       "description": "{name} cannot be managed because {entity_id} does not exist. Load Shedder leaves it alone and keeps managing the other loads. Bring the entity back or edit the load."
     },
+    "evidence_entity_missing": {
+      "title": "An evidence entity is missing",
+      "description": "{name} reads {entity_id}, which does not exist. Load Shedder treats that reading as unknown and never assumes the source is connected. Bring the entity back or edit the source."
+    },
     "unit_unusable": {
       "title": "A sensor reports a unit Load Shedder cannot read",
       "description": "{entity_id} reports its value in {unit}. Its readings are ignored until it reports power in W or kW, current in A or mA, voltage in V, or a charge in %."

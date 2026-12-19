@@ -72,6 +72,21 @@ def _sensor_checks(site: SiteConfig) -> list[tuple[str, tuple[str, ...]]]:
     return checks
 
 
+def _evidence_entities(site: SiteConfig) -> list[tuple[str, str, str]]:
+    """List every evidence entity as (entity_id, owner name, owner subentry id)."""
+    found: list[tuple[str, str, str]] = []
+    for source in site.sources.values():
+        specs = [*source.evidence, source.flow]
+        if source.generator is not None:
+            specs.append(source.generator.starting)
+        found.extend((spec.entity_id, source.name, source.id) for spec in specs if spec is not None)
+    for group in site.groups.values():
+        found.extend(
+            (spec.entity_id, group.name, group.id) for spec in (group.input_present, group.position) if spec is not None
+        )
+    return found
+
+
 def _depends_on_house_load(site: SiteConfig) -> bool:
     """Say whether a cap is only measured through the house load."""
     for source in site.sources.values():
@@ -139,6 +154,10 @@ def desired_issues(
         if has_unusable_unit(state, *kinds) and state is not None:
             unit = state.attributes.get("unit_of_measurement")
             add("unit_unusable", entity_id, {"entity_id": entity_id, "unit": str(unit) if unit else "none"})
+    if grace_over:
+        for entity_id, name, owner_id in _evidence_entities(site):
+            if states(entity_id) is None:
+                add("evidence_entity_missing", entity_id, {"name": name, "entity_id": entity_id}, subentry_id=owner_id)
     for group_id in snapshot.conflict_groups:
         group = site.groups.get(group_id)
         add("evidence_conflict", group_id, {"name": group.name if group else group_id}, subentry_id=group_id)

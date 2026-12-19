@@ -229,6 +229,13 @@ Its target entity is missing. Bring it back or edit the load. The other loads ke
 </details>
 
 <details>
+<summary><strong>"An evidence entity is missing"</strong></summary>
+
+A source reads an entity that does not exist (status, flow, generator starting signal, input present or position). That reading counts as unknown, so Load Shedder never assumes the source is connected. Bring the entity back or edit the source.
+
+</details>
+
+<details>
 <summary><strong>Another automation fights Load Shedder</strong></summary>
 
 Something turns a shed load back on. Find and change that automation, or set a longer override.
