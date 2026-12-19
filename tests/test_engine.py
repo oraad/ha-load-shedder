@@ -1431,3 +1431,21 @@ def test_reaching_the_target_forgets_the_failed_commands() -> None:
         assert kinds(_command(engine, world, seconds)) == [("shed", "l1")]
     snapshot, _ = run(engine, world, 260)
     assert snapshot.not_responding == ["l1"]
+
+
+def test_going_live_sheds_a_would_shed_load_by_policy_not_by_the_guard() -> None:
+    """Monitor-only "sheds" never turned anything off: after going live policy decides afresh, with its own reason."""
+    data = RuntimeData(shed=["l1"], release=["l1"], monitor_only_last=True)
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"),), data=data)
+    flow(world, 100)  # no overload
+    snapshot, actions = run(engine, world, 0)
+    assert snapshot.overload is False
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.SOURCE_NOT_ALLOWED))]
+    assert snapshot.loads["l1"].reason.key != Reason.OVERLOAD
+
+
+def test_staying_live_keeps_the_stored_release() -> None:
+    data = RuntimeData(shed=["l1"], release=["l1"], monitor_only_last=False)
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"),), data=data)
+    _, actions = run(engine, world, 0)
+    assert actions == []

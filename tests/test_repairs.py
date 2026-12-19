@@ -24,6 +24,7 @@ from .site_builders import (  # noqa: TID251 - shared test builders
     entry,
     gen,
     grid,
+    group,
     load,
     record_events,
     setup,
@@ -391,6 +392,28 @@ async def test_unmanaged_load_does_not_stop_the_others_from_being_shed(
     assert coordinator.data.loads["l2"].state == "shed"
     # the mocked service leaves l2 on: it is commanded once, then not again within the minute; l1 is never touched
     assert [call.data["entity_id"] for call in turn_off] == ["switch.l2"]
+
+
+async def test_repair_group_evidence_entity_missing(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A missing input-present or position entity of an input group raises an issue scoped to the group."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    feed = group(
+        "feed",
+        ("grid",),
+        "binary_sensor.feed_present",
+        position={"entity_id": "sensor.feed_position", "role": "position"},
+    )
+    await setup(hass, entry([grid(), feed, tier(), load()]))
+    await _settle(hass, freezer)
+    issues = {
+        issue.translation_placeholders["entity_id"]: issue
+        for issue in _issues(hass).values()
+        if issue.translation_key == "evidence_entity_missing"
+    }
+    assert set(issues) == {"binary_sensor.feed_present", "sensor.feed_position"}
+    for issue in issues.values():
+        assert issue.translation_placeholders["name"] == "feed"
+        assert issue.config_subentry_id == "feed"
 
 
 async def test_repair_load_not_responding_raised_and_cleared_by_a_state_event(

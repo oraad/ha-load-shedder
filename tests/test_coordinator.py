@@ -848,6 +848,37 @@ async def test_expired_cooldown_stop_survives_the_boot_grace(
     assert coordinator.data.generators["gen"].alarm is None
 
 
+async def test_failed_run_release_survives_the_boot_grace_in_hold_mode(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """A generator that ran before the restart and reads off at boot latches failed_run; its release goes out once."""
+    _seed(
+        hass_storage,
+        {
+            "generators": {
+                "gen": {
+                    "state": "running",
+                    "external": False,
+                    "alarm": None,
+                    "connected_at": "2026-12-10T09:00:00+00:00",
+                }
+            }
+        },
+    )
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "off")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    coordinator = await _setup(hass, _entry([_gen()]))
+    assert coordinator.data.generators["gen"].alarm == "failed_run"
+    await _boot_wait(hass, freezer, 400, "sensor.gen_status")
+    assert turn_off == []
+    await _finish_boot(hass, freezer)
+    assert [call.data["entity_id"] for call in turn_off] == ["switch.gen_out"]
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert len(turn_off) == 1
+    assert coordinator.data.generators["gen"].alarm == "failed_run"
+
+
 async def test_attribute_only_updates_are_not_a_fight(hass: HomeAssistant, hass_storage: Storage) -> None:
     _shed_seed(hass_storage)
     hass.states.async_set("switch.heater", "on", {"watts": 0})
