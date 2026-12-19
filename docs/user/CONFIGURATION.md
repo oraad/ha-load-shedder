@@ -10,21 +10,21 @@ Setup asks for a **site name** and offers to import sources from the Energy dash
 
 **Configure** options:
 
-| Option                | Default                     | Description                                                                                       |
-| --------------------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
-| Monitor only          | **On** after setup          | Nothing is switched. Statuses and the logbook say "would shed". Turn it off once you trust the plan. |
-| Safety margin         | 0 W                         | Extra watts kept free below a limit. The 90 % target is already a margin.                        |
-| Nominal voltage       | by country                  | 230 V; Lebanon 220 V; US, Canada, Mexico 120 V; Japan 100 V; Taiwan 110 V. Turns amps into watts. |
-| Battery floor         | 20 %                        | While the battery supplies the house and its charge is below this, every tier is shed.            |
-| Notify                | none                        | Notify services that receive alerts.                                                              |
-| Override durations    | 60, 120 minutes             | Choices on the load override select.                                                              |
-| Pause durations       | 60, 120 minutes             | Choices on the site pause select.                                                                 |
-| House load: source    | not used                    | Measured by a sensor, derived from the supply, or the sum of the managed loads.                   |
-| House load: sensor    | -                           | Required when the source is "Measured". Used for the generator conditions and as a fallback when a source has no flow sensor. |
-| Restore gap           | 30 s                        | Time between two restores. At least twice the source sensor's measured update interval.          |
-| Settle time           | 5 s                         | Wait for a fresh reading after a switch.                                                          |
-| Slow sensor warning   | 5 s                         | Warn when a flow sensor of a strict cap updates slower than this.                                 |
-| Notification rate limit | 3600 s                    | Minimum time between two notifications of one type for the same load, source or site.                                               |
+| Option                  | Default            | Description                                                                                                                   |
+| ----------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Monitor only            | **On** after setup | Nothing is switched. Statuses and the logbook say "would shed". Turn it off once you trust the plan.                          |
+| Safety margin           | 0 W                | Extra watts kept free below a limit. The 90 % target is already a margin.                                                     |
+| Nominal voltage         | by country         | 230 V; Lebanon 220 V; US, Canada, Mexico 120 V; Japan 100 V; Taiwan 110 V. Turns amps into watts.                             |
+| Battery floor           | 20 %               | While the battery supplies the house and its charge is below this, every tier is shed.                                        |
+| Notify                  | none               | Notify services that receive alerts.                                                                                          |
+| Override durations      | 60, 120 minutes    | Choices on the load override select.                                                                                          |
+| Pause durations         | 60, 120 minutes    | Choices on the site pause select.                                                                                             |
+| House load: source      | not used           | Measured by a sensor, derived from the supply, or the sum of the managed loads.                                               |
+| House load: sensor      | -                  | Required when the source is "Measured". Used for the generator conditions and as a fallback when a source has no flow sensor. |
+| Restore gap             | 30 s               | Time between two restores. At least twice the source sensor's measured update interval.                                       |
+| Settle time             | 5 s                | Wait for a fresh reading after a switch.                                                                                      |
+| Slow sensor warning     | 5 s                | Warn when a flow sensor of a strict cap updates slower than this.                                                             |
+| Notification rate limit | 3600 s             | Minimum time between two notifications of one type for the same load, source or site.                                         |
 
 ## Power sources
 
@@ -34,12 +34,12 @@ Kinds: **grid**, **generator** (both external, protected by a limit), **battery*
 
 Choose at least one:
 
-| Evidence                | Use                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **Power flow**          | A power (W, kW) or current (A, mA) sensor on the source. Carries load above the threshold (default 50 W or 0.2 A). Direction can be reversed. |
-| **Line voltage or presence** | A voltage sensor with a threshold, or a binary or text sensor with the "on" states. Shows the line is live. |
-| **Status**              | A sensor, select or binary sensor, with a state map to `connected`, `running`, `starting` or `off`.              |
-| **Hint**                | A weaker clue with the same state map. A hint never raises a limit by itself and its map is informational. A status map counts as evidence.               |
+| Evidence                     | Use                                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Power flow**               | A power (W, kW) or current (A, mA) sensor on the source. Carries load above the threshold (default 50 W or 0.2 A). Direction can be reversed. |
+| **Line voltage or presence** | A voltage sensor with a threshold, or a binary or text sensor with the "on" states. Shows the line is live.                                   |
+| **Status**                   | A sensor, select or binary sensor, with a state map to `connected`, `running`, `starting` or `off`.                                           |
+| **Hint**                     | A weaker clue with the same state map. A hint never raises a limit by itself and its map is informational. A status map counts as evidence.   |
 
 Each evidence has a **maximum age** (default 120 s); it applies to numeric readings (power, current, voltage): an older one counts as stale. On/off and state sensors (binary, position, status) are pushed on change and never age out; only `unavailable` or `unknown` makes them unreadable. Loss reacts in 2 s; presence settles in 30 s. Strongest evidence wins: flow, then position, line voltage, status, hint. A unit that is not W, kW, A, mA, V or % is rejected and raises a repair issue. The next step shows live interpreted values ("flow now") so you can check signs and units.
 
@@ -47,15 +47,15 @@ Each evidence has a **maximum age** (default 120 s); it applies to numeric readi
 
 <a id="breaker-cap"></a>
 
-| Option                         | Default | Description                                                                                    |
-| ------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| Has a cap                      | off     | Turn it on to keep the load under the source's limit. Needs a current or a power limit.       |
-| Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently.                                   |
-| Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                                     |
-| Profile                        | strict  | See below.                                                                                     |
-| Allowed overload / allowed for | -       | Tolerant only: percent over the target and seconds. Both required.                             |
-| Inverter enforces the limit    | off     | See below.                                                                                     |
-| Inverter limit entity          | -       | A number entity holding the inverter's limit.                                                  |
+| Option                         | Default | Description                                                                             |
+| ------------------------------ | ------- | --------------------------------------------------------------------------------------- |
+| Has a cap                      | off     | Turn it on to keep the load under the source's limit. Needs a current or a power limit. |
+| Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently.                            |
+| Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                              |
+| Profile                        | strict  | See below.                                                                              |
+| Allowed overload / allowed for | -       | Tolerant only: percent over the target and seconds. Both required.                      |
+| Inverter enforces the limit    | off     | See below.                                                                              |
+| Inverter limit entity          | -       | A number entity holding the inverter's limit.                                           |
 
 **Strict (default)** sheds as soon as a fresh reading or the running estimate exceeds the target. It is the right choice when the breaker is old or unknown: old breakers drift, hot enclosures derate them by about 6 % per 10 °C above 30 °C, and electronic limiters cut exactly at the rating.
 
@@ -87,14 +87,14 @@ One or more power sensors; their readings are added up. Used for the solar surpl
 
 Available on a generator with a start output. The household cannot start a generator unless you allow it.
 
-| Section          | Options                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Start output     | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or toggle helper only). **Pulse** presses it once. |
-| Starting state   | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects. |
-| Start conditions | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.              |
-| Stop conditions  | Battery above, house load below, or another source (for example the grid) connected again.                                      |
-| Quiet hours      | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.        |
-| Timings          | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down. |
+| Section                | Options                                                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start output           | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or toggle helper only). **Pulse** presses it once.      |
+| Starting state         | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects.                         |
+| Start conditions       | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.     |
+| Stop conditions        | Battery above, house load below, or another source (for example the grid) connected again.                                                                            |
+| Quiet hours            | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.                                              |
+| Timings                | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down.           |
 | Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. |
 
 Failures (failed start, run, or stop) raise a notification and a repair issue. The generator is not started again until you clear it: repair flow, **Clear failed start** button (disabled by default) or `load_shedder.clear_failed_start`. The inverter's own low-battery generator start stays in firmware and works without Home Assistant.
@@ -103,41 +103,41 @@ Failures (failed start, run, or stop) raise a notification and a repair issue. T
 
 Use when two or more grid or generator sources sit behind one physical input. A source can be in one group only.
 
-| Option          | Description                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| Sources         | At least two.                                                                                       |
+| Option          | Description                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| Sources         | At least two.                                                                                          |
 | Mode            | **Manual**: you move the switch (worst case, default). **ATS**: an automatic transfer switch moves it. |
-| Preferred       | ATS only: the source the switch returns to.                                                         |
-| Input present   | A voltage sensor (with threshold) or a binary sensor that shows power reaches the shared input.     |
-| Switch position | Optional sensor with a state map to the member sources.                                             |
+| Preferred       | ATS only: the source the switch returns to.                                                            |
+| Input present   | A voltage sensor (with threshold) or a binary sensor that shows power reaches the shared input.        |
+| Switch position | Optional sensor with a state map to the member sources.                                                |
 
 If the evidence cannot tell which member is connected the supply is **ambiguous**: the tightest cap of the candidates applies, tiers must allow every candidate, nothing is restored. Contradicting evidence raises a repair issue.
 
 ## Priority tiers
 
-| Option                    | Description                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Name, **Level**           | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too. |
-| Allowed sources           | The loads of this tier may run on these sources (including the battery). At least one.             |
-| Battery band              | Shed below X, restore above Y (Y must be higher). Presets: conservative 25/40, balanced 35/50, aggressive 45/60 %. Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
-| Permission entity         | A `binary_sensor`, `input_boolean` or `schedule`. The tier runs only while it is on. Use it for a utility outage schedule exposed as an entity. |
-| Minimum surplus           | Run only while at least this much solar power is spare.                                              |
-| When readings go stale    | **Hold** the loads as they are (default) or **shed** them.                                           |
+| Option                 | Description                                                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name, **Level**        | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too.                                                                                           |
+| Allowed sources        | The loads of this tier may run on these sources (including the battery). At least one.                                                                                                                                        |
+| Battery band           | Shed below X, restore above Y (Y must be higher). Presets: conservative 25/40, balanced 35/50, aggressive 45/60 %. Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
+| Permission entity      | A `binary_sensor`, `input_boolean` or `schedule`. The tier runs only while it is on. Use it for a utility outage schedule exposed as an entity.                                                                               |
+| Minimum surplus        | Run only while at least this much solar power is spare.                                                                                                                                                                       |
+| When readings go stale | **Hold** the loads as they are (default) or **shed** them.                                                                                                                                                                    |
 
 ## Loads
 
-| Option                | Default                  | Description                                                                                     |
-| --------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
-| Target entity         | -                        | The entity to switch. One entity belongs to one load only.                                      |
-| Tier, order           | last in the tier         | Within a tier, a lower order is shed first.                                                     |
-| Shed action           | turn off                 | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
-| Power / current sensor | -                       | Used for the load's size when available.                                                        |
-| Rated power           | -                        | Typical watts while on; required when there is no power sensor.                                 |
-| Surge factor          | 3 for climate and humidifier; 1 otherwise (a fridge on a plain switch defaults to 1: set it yourself) | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw. |
-| Minimum on time       | 0                        | Seconds on before it may be shed again.                                                         |
-| Minimum off time      | 5 min for climate, water heater | Seconds off before it may be restored.                                                  |
-| Related entities      | -                        | Entities to snapshot and restore with the load (for example the climate behind a power switch).  |
-| Allow manual override | on                       | Off means the load is installer-locked: no override select exists.                              |
+| Option                 | Default                                                                                               | Description                                                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target entity          | -                                                                                                     | The entity to switch. One entity belongs to one load only.                                                                                         |
+| Tier, order            | last in the tier                                                                                      | Within a tier, a lower order is shed first.                                                                                                        |
+| Shed action            | turn off                                                                                              | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
+| Power / current sensor | -                                                                                                     | Used for the load's size when available.                                                                                                           |
+| Rated power            | -                                                                                                     | Typical watts while on; required when there is no power sensor.                                                                                    |
+| Surge factor           | 3 for climate and humidifier; 1 otherwise (a fridge on a plain switch defaults to 1: set it yourself) | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw.                           |
+| Minimum on time        | 0                                                                                                     | Seconds on before it may be shed again.                                                                                                            |
+| Minimum off time       | 5 min for climate, water heater                                                                       | Seconds off before it may be restored.                                                                                                             |
+| Related entities       | -                                                                                                     | Entities to snapshot and restore with the load (for example the climate behind a power switch).                                                    |
+| Allow manual override  | on                                                                                                    | Off means the load is installer-locked: no override select exists.                                                                                 |
 
 Before the first shed of an episode the load's state is stored. Restoring re-applies exactly that; a load that was off is not turned on. Snapshots survive restarts. If the target entity is deleted the load becomes **unmanaged** with a repair issue; other loads keep running.
 
@@ -150,17 +150,17 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 
 ## Actions
 
-| Action                                   | Who                       | Fields                                          |
-| ---------------------------------------- | ------------------------- | ----------------------------------------------- |
-| `load_shedder.override`                  | anyone                    | target load entities; `mode` (`keep_on`/`keep_off`), `duration` or `until_supply_changes` (not both) |
-| `load_shedder.clear_override`            | anyone                    | target load entities                            |
-| `load_shedder.pause`                     | anyone                    | `config_entry_id`, `duration`                   |
-| `load_shedder.resume`                    | anyone                    | `config_entry_id`                               |
-| `load_shedder.generator_start` / `generator_stop` | admin, or anyone when "Household may start it" is on; automations allowed | target generator state entity |
-| `load_shedder.clear_lockout`             | admin                     | target load entities                            |
-| `load_shedder.clear_failed_start`        | admin                     | target generator entities                       |
-| `load_shedder.set_monitor_only`          | admin                     | `config_entry_id`, `enabled`                    |
-| `load_shedder.release_all`               | admin                     | `config_entry_id`                               |
-| `load_shedder.cancel_release`            | admin                     | `config_entry_id`                               |
+| Action                                            | Who                                                                       | Fields                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `load_shedder.override`                           | anyone                                                                    | target load entities; `mode` (`keep_on`/`keep_off`), `duration` or `until_supply_changes` (not both) |
+| `load_shedder.clear_override`                     | anyone                                                                    | target load entities                                                                                 |
+| `load_shedder.pause`                              | anyone                                                                    | `config_entry_id`, `duration`                                                                        |
+| `load_shedder.resume`                             | anyone                                                                    | `config_entry_id`                                                                                    |
+| `load_shedder.generator_start` / `generator_stop` | admin, or anyone when "Household may start it" is on; automations allowed | target generator state entity                                                                        |
+| `load_shedder.clear_lockout`                      | admin                                                                     | target load entities                                                                                 |
+| `load_shedder.clear_failed_start`                 | admin                                                                     | target generator entities                                                                            |
+| `load_shedder.set_monitor_only`                   | admin                                                                     | `config_entry_id`, `enabled`                                                                         |
+| `load_shedder.release_all`                        | admin                                                                     | `config_entry_id`                                                                                    |
+| `load_shedder.cancel_release`                     | admin                                                                     | `config_entry_id`                                                                                    |
 
 Targets are the entities of a Load Shedder load (status sensor or override select) or generator (generator state sensor). Without a `duration`, `keep_on` uses the first override duration of the site and `keep_off` lasts until cleared (like the select). A caller who is not an administrator is refused a `duration` for `override` or `pause` that is longer than the longest configured override or pause duration; administrators and automations are not limited.

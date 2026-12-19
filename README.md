@@ -19,7 +19,6 @@
 
 <!-- ha-marketplace:exclude-end -->
 
-
 Load Shedder keeps a house on the power it has. It watches which source supplies the house (grid, generator, battery), switches off the least important loads in priority tiers when power is short or a breaker limit is near, and brings them back one at a time when there is room. It can also start and stop a generator, and it explains every decision in plain words.
 
 > [!IMPORTANT]
@@ -37,12 +36,12 @@ Load Shedder keeps a house on the power it has. It watches which source supplies
 
 **This integration sets up the following platforms.**
 
-| Platform        | Description                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Platform        | Description                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `sensor`        | Supply state, supply source, headroom, active cap, battery runtime, solar surplus, shed level, flow, generator state, load status |
-| `binary_sensor` | Overload, and per source: available, connected, starting                                             |
-| `select`        | Pause (site) and override (per load)                                                                 |
-| `button`        | Clear lockout and clear failed start (admin, disabled by default)                                    |
+| `binary_sensor` | Overload, and per source: available, connected, starting                                                                          |
+| `select`        | Pause (site) and override (per load)                                                                                              |
+| `button`        | Clear lockout and clear failed start (admin, disabled by default)                                                                 |
 
 ## 🚀 Quick start
 
@@ -92,7 +91,7 @@ Order: sources first, then tiers (a tier needs at least one source or battery), 
 
 Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**.
 
-- **Evidence kinds** (grid and generator; use at least one): *power flow* (sensor above a threshold; default 50 W or 0.2 A), *line voltage or presence* (voltage sensor with a threshold, or a binary sensor), *status* (an entity mapped to connected, running, starting or off). A *hint* is a weaker clue that never raises a limit by itself; its state map is informational. A status map counts as evidence.
+- **Evidence kinds** (grid and generator; use at least one): _power flow_ (sensor above a threshold; default 50 W or 0.2 A), _line voltage or presence_ (voltage sensor with a threshold, or a binary sensor), _status_ (an entity mapped to connected, running, starting or off). A _hint_ is a weaker clue that never raises a limit by itself; its state map is informational. A status map counts as evidence.
 - **Separate or shared input.** If each source has its own port or meter, it is judged by its own evidence. If two or more sources sit behind one input (for example grid and generator behind one transfer switch), create an **input group**. Choose manual or automatic transfer switch (ATS, with a preferred source), an "input present" sensor and an optional switch-position sensor. When the evidence cannot tell which source is connected, the supply is **ambiguous**: the tightest cap applies and nothing is restored.
 
 ### Breaker caps
@@ -119,7 +118,7 @@ Monitor only, safety margin (watts kept free below a limit), nominal voltage, ba
 
 Optional per generator (needs a start output):
 
-- **Output**: *hold* keeps a switch on while running; *pulse* presses it once.
+- **Output**: _hold_ keeps a switch on while running; _pulse_ presses it once.
 - **Start** when any enabled condition holds: battery below a level, house load above a value, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) is on.
 - **Stop** when battery is above a level, house load is below a value, or a source you choose becomes available (for example the grid).
 - **Quiet hours**: stricter start thresholds (battery below, load above) between two local times; they work across midnight.
@@ -155,13 +154,13 @@ Entities belong to the site device, to one device per grid or generator source, 
 
 ### Actions
 
-| Action                                                                                 | Who                      | What it does                                                                                    |
-| -------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
-| `load_shedder.override` (`mode`, `duration` or `until_supply_changes`)                 | anyone, on load entities | Keep a load on or off for a while. Refused when locked out, not allowed, or the battery is at its floor. |
-| `load_shedder.clear_override`                                                          | anyone                   | Back to automatic.                                                                              |
-| `load_shedder.pause` (`config_entry_id`, `duration`) / `resume`                        | anyone                   | Stop or resume shedding. Pause is refused at the battery floor.                                 |
-| `load_shedder.generator_start` / `generator_stop`                                      | admin; household if allowed | Ask a generator to start or stop through its safeties. Automations are allowed.              |
-| `load_shedder.clear_lockout`, `clear_failed_start`, `set_monitor_only`, `release_all`, `cancel_release` | admin only | Maintenance. `release_all` restores every shed load one by one through the normal restore path. |
+| Action                                                                                                  | Who                         | What it does                                                                                             |
+| ------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `load_shedder.override` (`mode`, `duration` or `until_supply_changes`)                                  | anyone, on load entities    | Keep a load on or off for a while. Refused when locked out, not allowed, or the battery is at its floor. |
+| `load_shedder.clear_override`                                                                           | anyone                      | Back to automatic.                                                                                       |
+| `load_shedder.pause` (`config_entry_id`, `duration`) / `resume`                                         | anyone                      | Stop or resume shedding. Pause is refused at the battery floor.                                          |
+| `load_shedder.generator_start` / `generator_stop`                                                       | admin; household if allowed | Ask a generator to start or stop through its safeties. Automations are allowed.                          |
+| `load_shedder.clear_lockout`, `clear_failed_start`, `set_monitor_only`, `release_all`, `cancel_release` | admin only                  | Maintenance. `release_all` restores every shed load one by one through the normal restore path.          |
 
 ### Events, logbook and notifications
 
@@ -299,7 +298,7 @@ Develop directly in your browser without installing anything locally!
 
 ### Option 2: Local Development with VS Code 💻
 
-#### Prerequisites
+#### Local development requirements
 
 You'll need these installed locally:
 
