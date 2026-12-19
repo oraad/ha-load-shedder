@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from ..site_builders import group, load, source, tier_at  # noqa: TID251, TID252 - shared test builders
 from .conftest import Scenario  # noqa: TID251 - the scenario harness
 
-NIGHT_NOMINAL = {"nominal_v": 220}
+NOMINAL_220 = {"nominal_v": 220}
 INPUT_W = "sensor.deye_input_w"
 INPUT_V = "sensor.deye_input_v"
 SOC = "sensor.deye_soc"
@@ -98,7 +98,7 @@ async def test_without_line_sensors_the_supply_is_ambiguous_and_the_5a_cap_appli
 ) -> None:
     """Nothing tells EDL, ishtirak and the generator apart: the tightest cap holds, tiers must allow all."""
     _states(home, edl=True, present=True, line_sensors=False)
-    await home.start(_house(line_sensors=False), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=False), options=NOMINAL_220)
     await home.elapse(40)
 
     data = home.coordinator.data
@@ -130,7 +130,7 @@ async def test_without_line_sensors_the_supply_is_ambiguous_and_the_5a_cap_appli
 async def test_ishtirak_is_identified_by_its_line_sensors(hass: HomeAssistant, home: Scenario) -> None:
     """With a line sensor on each source, only the live ishtirak line is connected."""
     _states(home, ishtirak=True)
-    await home.start(_house(line_sensors=True), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=True), options=NOMINAL_220)
     await home.elapse(40)
 
     data = home.coordinator.data
@@ -146,7 +146,7 @@ async def test_ishtirak_is_identified_by_its_line_sensors(hass: HomeAssistant, h
 async def test_ishtirak_at_187_volts_sheds_before_five_amps(hass: HomeAssistant, home: Scenario) -> None:
     """Amps are estimated at the live voltage: a sag makes the same watts a bigger current."""
     _states(home, ishtirak=True, flow_w=800, volts=220)
-    await home.start(_house(line_sensors=True), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=True), options=NOMINAL_220)
     await home.elapse(40)
     assert home.commands("turn_off") == ["switch.water_heater"]  # 800 W at 220 V is 4.3 A: fine
 
@@ -169,7 +169,7 @@ async def test_ishtirak_at_187_volts_sheds_before_five_amps(hass: HomeAssistant,
 async def test_admission_refuses_the_air_conditioner_on_the_5a_line(hass: HomeAssistant, home: Scenario) -> None:
     """800 W with a 3x start-up surge needs 2400 W of room; a 5 A line has under 1000 W in total."""
     _states(home, ishtirak=True, flow_w=300, volts=218)
-    await home.start(_house(line_sensors=True), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=True), options=NOMINAL_220)
     await home.elapse(40)
     assert home.commands("turn_off") == ["switch.water_heater"]
 
@@ -189,7 +189,7 @@ async def test_admission_refuses_the_air_conditioner_on_the_5a_line(hass: HomeAs
 async def test_grid_back_restores_one_load_per_fresh_reading(hass: HomeAssistant, home: Scenario) -> None:
     """EDL returns: loads come back highest tier first, each one verified by a reading newer than the restore."""
     _states(home, soc=30, flow_w=300)
-    await home.start(_house(line_sensors=True), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=True), options=NOMINAL_220)
     await home.elapse(40)
     assert home.coordinator.data.supply.state == "battery"
     assert sorted(home.commands("turn_off")) == ["switch.ac", "switch.washer", "switch.water_heater"]
@@ -225,7 +225,7 @@ async def test_battery_floor_at_night_ends_a_keep_on_override(hass: HomeAssistan
     """On battery at night the household keeps the heater on; at the 20 % floor that override ends."""
     _states(home, soc=60)
     home.sensor("sensor.deye_battery_w", 800, "W")
-    await home.start(_house(line_sensors=True), options=NIGHT_NOMINAL)
+    await home.start(_house(line_sensors=True), options=NOMINAL_220)
     await home.elapse(20)
     data = home.coordinator.data
     assert data.supply.state == "battery"
