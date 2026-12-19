@@ -1217,6 +1217,26 @@ def test_generators_reset_when_the_monitor_only_flag_changed() -> None:
         assert RuntimeData.from_json(data.to_json()).monitor_only_last is True
 
 
+def test_going_live_drops_would_shed_loads_so_policy_sheds_them_for_real() -> None:
+    engine, world, data = make(monitor_only=True)
+    flow(world, 1000)
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l1")]
+    applied(engine, actions, 0, "would_shed")
+    engine.dump_runtime()
+    assert data.shed == ["l1"]
+
+    live, world, data = make(monitor_only=False, data=data)
+    flow(world, 1000, 5)
+    snapshot, actions = run(live, world, 5)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))]
+    assert snapshot.loads["l1"].state == "shed"
+    applied(live, actions, 5)
+    live.dump_runtime()
+    assert data.shed == ["l1"]
+    assert data.monitor_only_last is False
+
+
 def test_reanchor_generators_restarts_the_failure_timers() -> None:
     engine, world, _ = make(sources=(grid(), generator(fail_start_s=30)))
     world.put("sensor.gen_status", "off")

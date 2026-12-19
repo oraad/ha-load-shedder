@@ -227,8 +227,10 @@ class Engine:
         self._last_on_change = {
             lid: parsed for lid, raw in data.last_on_change.items() if (parsed := _parse_time(raw)) is not None
         }
-        self._shed: set[str] = set(data.shed)
-        self._release: set[str] = set(data.release)
+        # Loads "shed" in monitor-only were never switched off: going live, policy decides afresh.
+        going_live = data.monitor_only_last is True and not config.site.monitor_only
+        self._shed: set[str] = set() if going_live else set(data.shed)
+        self._release: set[str] = set() if going_live else set(data.release)
         self._refused: set[str] = set()
         self._last_supply: tuple[str, frozenset[str]] | None = None
         self._fed: dict[str, datetime] = {}

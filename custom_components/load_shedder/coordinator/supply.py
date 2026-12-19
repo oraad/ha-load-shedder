@@ -75,6 +75,14 @@ def infer_group(
     missing = {member for member, value in available.items() if value is None}
     candidates = live | missing
 
+    if input_present is None:
+        # Without the input reading, elimination only narrows the candidates; it never asserts a connection.
+        if group.mode == "ats" and group.preferred is not None and group.preferred in live:
+            candidates = {group.preferred}
+        if candidates:
+            return GroupResult(
+                None, frozenset(candidates), True, False, f"{input_note}, cannot tell {sorted(candidates)}"
+            )
     if group.mode == "ats" and group.preferred in live:
         return GroupResult(group.preferred, frozenset(), False, False, f"{input_note}, ats prefers {group.preferred}")
     if len(candidates) == 1:
