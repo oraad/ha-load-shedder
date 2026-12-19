@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import ar from "./ar.json";
 import en from "./en.json";
 import fr from "./fr.json";
-import { createTranslator } from "./index";
+import { buildTranslator, createTranslator } from "./index";
 
 const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "").sort();
 
@@ -89,10 +89,21 @@ describe("createTranslator", () => {
     expect(t("state.shed")).toBe(en["state.shed"]);
     expect(dir).toBe("ltr");
   });
-  it("falls back to English for a key missing in the language", () => {
-    // Added only to check fallback; the key is absent from fr.json.
-    const { t } = createTranslator("fr");
-    expect(t("no.such.key")).toBe("no.such.key");
+  it("falls back to English per key, then to the key itself", () => {
+    const { t } = buildTranslator("fr", { en: { a: "English a", b: "English b" }, fr: { a: "Français a" } });
+    expect(t("a")).toBe("Français a");
+    expect(t("b")).toBe("English b");
+    expect(t("c")).toBe("c");
+  });
+  it("returns the resolved language", () => {
+    expect(createTranslator("fr-CA").lang).toBe("fr");
+    expect(createTranslator("AR").lang).toBe("ar");
+    expect(createTranslator("en-GB").lang).toBe("en");
+    expect(createTranslator("de").lang).toBe("en");
+    expect(createTranslator("").lang).toBe("en");
+  });
+  it("words the French runtime naturally", () => {
+    expect(createTranslator("fr").t("supply.runtime", { hours: "5 h" })).toBe("il reste environ 5 h");
   });
   it("is rtl for Arabic only", () => {
     expect(createTranslator("ar").dir).toBe("rtl");

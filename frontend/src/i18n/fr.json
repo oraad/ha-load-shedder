@@ -13,7 +13,7 @@
   "supply.undetermined": "Indéterminée",
   "supply.ambiguous": "Ambiguë",
   "supply.unknown": "Inconnue",
-  "supply.runtime": "environ {hours} restantes",
+  "supply.runtime": "il reste environ {hours}",
   "supply.monitor_only": "Observation seule : aucune charge n'est délestée",
   "state.on": "Allumée",
   "state.shed": "Délestée",

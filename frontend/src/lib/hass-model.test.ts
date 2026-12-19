@@ -250,7 +250,7 @@ describe("discoverSites", () => {
     const site = discoverSites(f.hass)[0];
     expect(site).toMatchObject({ supplyText: "", monitorOnly: false });
     expect(site?.batteryRuntimeH).toBeUndefined();
-    expect(site?.pause).toMatchObject({ options: [], available: false });
+    expect(site?.pause).toMatchObject({ options: [], current: "", available: false });
     const boiler = site?.loads.find((l) => l.deviceId === "boiler");
     expect(boiler).toMatchObject({ reasonText: "", tierName: "" });
     expect(boiler?.etaIso).toBeUndefined();

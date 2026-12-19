@@ -2,39 +2,40 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "../i18n";
 import { formatEta, overrideLabel, pauseLabel } from "./format";
 
+const en = createTranslator("en").lang;
 const now = new Date("2026-12-19T12:00:00Z");
 const at = (seconds: number): string => new Date(now.getTime() + seconds * 1000).toISOString();
 
 describe("formatEta", () => {
   it("formats minutes", () => {
-    expect(formatEta(at(12 * 60), now, "en")).toBe("in 12 min");
+    expect(formatEta(at(12 * 60), now, en)).toBe("in 12 min");
   });
   it("rounds 60 seconds to one minute", () => {
-    expect(formatEta(at(60), now, "en")).toBe("in 1 min");
+    expect(formatEta(at(60), now, en)).toBe("in 1 min");
   });
   it("rounds a part minute up so the label never reads 0", () => {
-    expect(formatEta(at(20), now, "en")).toBe("in 1 min");
+    expect(formatEta(at(20), now, en)).toBe("in 1 min");
   });
   it("formats hours and minutes", () => {
-    expect(formatEta(at(125 * 60), now, "en")).toBe("in 2 hr 5 min");
+    expect(formatEta(at(125 * 60), now, en)).toBe("in 2 hr 5 min");
   });
   it("formats whole hours", () => {
-    expect(formatEta(at(120 * 60), now, "en")).toBe("in 2 hr");
+    expect(formatEta(at(120 * 60), now, en)).toBe("in 2 hr");
   });
   it("localises to French", () => {
     // Intl puts narrow no-break spaces between number and unit; compare with plain spaces.
-    expect(formatEta(at(125 * 60), now, "fr").replace(/\s/g, " ")).toBe("dans 2 h 5 min");
+    expect(formatEta(at(125 * 60), now, createTranslator("fr").lang).replace(/\s/g, " ")).toBe("dans 2 h 5 min");
   });
   it("localises to Arabic", () => {
-    const text = formatEta(at(12 * 60), now, "ar");
+    const text = formatEta(at(12 * 60), now, createTranslator("ar").lang);
     expect(text.startsWith("خلال")).toBe(true);
     expect(text).toContain("دقيقة");
   });
   it("returns empty for the past, now, undefined and garbage", () => {
-    expect(formatEta(at(-30), now, "en")).toBe("");
-    expect(formatEta(at(0), now, "en")).toBe("");
-    expect(formatEta(undefined, now, "en")).toBe("");
-    expect(formatEta("nonsense", now, "en")).toBe("");
+    expect(formatEta(at(-30), now, en)).toBe("");
+    expect(formatEta(at(0), now, en)).toBe("");
+    expect(formatEta(undefined, now, en)).toBe("");
+    expect(formatEta("nonsense", now, en)).toBe("");
   });
   it("does not throw on an invalid language tag", () => {
     expect(formatEta(at(600), now, "not a tag")).toBe("in 10 min");

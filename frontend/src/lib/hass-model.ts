@@ -106,7 +106,7 @@ function selectView(hass: HomeAssistant, entityId: string | undefined): SelectVi
   return {
     entityId,
     options: Array.isArray(options) ? options.filter((o): o is string => typeof o === "string") : [],
-    current: entity?.state ?? "",
+    current: usableState(entity) ?? "",
     available: usableState(entity) !== undefined,
   };
 }
