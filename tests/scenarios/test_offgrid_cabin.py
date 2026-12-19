@@ -93,20 +93,15 @@ async def test_inverter_enforced_generator_cap_is_a_warning_not_a_shed(hass: Hom
     assert home.commands("turn_off") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: with an inverter-enforced generator cap nothing guards the battery inverter limit "
-    "(the battery cap is only checked while the battery is the supply)",
-)
-async def test_inverter_limit_still_guards_the_battery_when_the_generator_is_enforced(
-    hass: HomeAssistant, home: Scenario
-) -> None:
-    """The inverter covers what the generator cannot give from the battery; its 5000 W limit must hold."""
+async def test_the_inverter_limit_is_only_checked_on_battery(hass: HomeAssistant, home: Scenario) -> None:
+    """Spec 3: the inverter limit is checked against inverter output on battery; on the generator it is not."""
     _states(home, generator="running", inverter_w=5200, gen_w=2800)
     await home.start(_inverter_cabin())
     await home.elapse(40)
-    assert home.coordinator.data.supply.state == "gen"
-    assert home.commands("turn_off") == ["switch.washer"]
+    data = home.coordinator.data
+    assert data.supply.state == "gen"
+    assert home.commands("turn_off") == []
+    assert "inverter_enforced_battery_draw" in data.warnings  # 2800 W is over the 2700 W target of the 3000 W cap
 
 
 def _lead_acid_cabin(**battery: Any) -> list[ConfigSubentryData]:

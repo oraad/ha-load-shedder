@@ -118,4 +118,4 @@ async def test_exercise_transfer_is_not_announced_as_a_grid_failure(hass: HomeAs
     _states(home, gen=True, position="gen")
     await home.elapse(40)
     assert home.coordinator.data.supply.state == "gen"
-    assert [call.data["message"] for call in notify if "grid is down" in call.data["message"]] == []
+    assert [call for call in notify if call.data["data"]["tag"].endswith("_grid")] == []

@@ -7,6 +7,7 @@ import pytest
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from ..site_builders import load, source, tier_at  # noqa: TID251, TID252 - shared test builders
 from .conftest import Scenario  # noqa: TID251 - the scenario harness
@@ -59,11 +60,13 @@ async def test_a_sustained_peak_is_shed_and_restored_after_it(hass: HomeAssistan
     """24 A for longer than 30 s sheds the oven; when the load is gone it comes back after the stagger gap."""
     await _start(home, 18, **TOLERANT)
     await home.elapse(20)
+    peak = dt_util.utcnow()
     home.sensor(MAIN_A, 24, "A")
-    await home.elapse(20)
-    assert home.commands("turn_off") == []
-    await home.elapse(30)
-    assert home.commands("turn_off") == ["switch.oven"]
+    await home.elapse(24)
+    assert home.commands("turn_off") == []  # about 24 s into the peak
+    await home.elapse(24)
+    assert home.commands("turn_off") == ["switch.oven"]  # by about 48 s: the 30 s allowance has run out
+    assert 30 <= (home.command_times("turn_off")[0] - peak).total_seconds() <= 50
     assert home.status("oven").state == "shed"
     [shed] = home.action_events("shed")
     assert (shed["load_id"], shed["reason"]) == ("oven", "overload")

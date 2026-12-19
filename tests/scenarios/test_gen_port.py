@@ -1,5 +1,6 @@
 """Scenario: a Deye with a dedicated GEN port whose power says the generator runs, started by the integration."""
 
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -80,7 +81,7 @@ async def test_generator_starts_on_low_battery_and_loads_wait_for_the_warm_up(
     assert home.commands("turn_on") == []  # the condition has to hold for a minute
     await home.elapse(45)
     assert home.commands("turn_on") == [OUTPUT]
-    assert home.entity("sensor", "gen", "generator_state") in ("start_requested", "starting")
+    assert home.entity("sensor", "gen", "generator_state") == "starting"
     [started] = home.action_events("generator_start")
     assert started["reason"] == "generator_start_condition"
     assert started["source_id"] == "gen"
@@ -98,6 +99,9 @@ async def test_generator_starts_on_low_battery_and_loads_wait_for_the_warm_up(
     await home.elapse(60)
     assert home.commands("turn_on") == [OUTPUT, "switch.ac"]
     assert home.status("ac").state == "on"
+    connected = datetime.fromisoformat(home.coordinator.runtime.generators["gen"]["connected_at"])
+    restored = home.command_times("turn_on")[1]
+    assert (restored - connected).total_seconds() >= 60  # the warm-up is never cut short
 
 
 @pytest.mark.parametrize(
@@ -129,7 +133,7 @@ async def test_failed_start_alarms_once_and_is_not_retried(hass: HomeAssistant, 
     await home.start(_house(), options={"notify_targets": ["notify.mobile"]})
     await home.elapse(100)
     assert home.commands("turn_on") == [OUTPUT]
-    assert home.entity("sensor", "gen", "generator_state") in ("start_requested", "starting")
+    assert home.entity("sensor", "gen", "generator_state") == "starting"
 
     await home.elapse(90)
     assert home.entity("sensor", "gen", "generator_state") == "failed"
