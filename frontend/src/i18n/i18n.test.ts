@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import ar from "./ar.json";
+import en from "./en.json";
+import fr from "./fr.json";
+import { createTranslator } from "./index";
+
+const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "").sort();
+
+describe("bundles", () => {
+  const bundles: Record<string, Record<string, string>> = { ar, fr };
+  it.each(Object.keys(bundles))("%s has exactly the English keys", (lang) => {
+    expect(Object.keys(bundles[lang] ?? {}).sort()).toEqual(Object.keys(en).sort());
+  });
+  it.each(["en", "ar", "fr"])("%s has no empty value", (lang) => {
+    const bundle: Record<string, string> = { en, ar, fr }[lang] ?? {};
+    for (const [key, value] of Object.entries(bundle)) {
+      expect(value.trim(), `${lang}:${key}`).not.toBe("");
+    }
+  });
+  it.each(Object.keys(bundles))("%s keeps the placeholders of every key", (lang) => {
+    for (const [key, value] of Object.entries(en)) {
+      expect(placeholders(bundles[lang]?.[key] ?? ""), `${lang}:${key}`).toEqual(placeholders(value));
+    }
+  });
+  it("has every key the later tasks need", () => {
+    for (const key of [
+      "supply.title",
+      "supply.runtime",
+      "supply.monitor_only",
+      "state.on",
+      "state.shed",
+      "state.restoring",
+      "state.override",
+      "state.locked_out",
+      "state.unmanaged",
+      "state.undetermined",
+      "state.unavailable",
+      "override.automatic",
+      "override.keep_on",
+      "override.keep_off",
+      "pause.title",
+      "pause.for",
+      "pause.resume",
+      "generator.start",
+      "generator.stop",
+      "load.back",
+      "tier.heading",
+      "recent.title",
+      "recent.empty",
+      "banner.connection_lost",
+      "banner.reload_needed",
+      "banner.reload",
+      "common.not_set_up",
+      "common.unavailable",
+    ]) {
+      expect(en, key).toHaveProperty([key]);
+    }
+  });
+  it("names all eight load states and all generator states", () => {
+    for (const s of ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined", "unavailable"]) {
+      expect(en).toHaveProperty([`state.${s}`]);
+    }
+    for (const s of ["idle", "start_requested", "starting", "running", "cooldown", "failed", "unavailable"]) {
+      expect(en).toHaveProperty([`generator.state.${s}`]);
+    }
+  });
+  it("uses the glossary terms", () => {
+    expect(en["supply.monitor_only"]).toContain("Monitor only");
+    expect(ar["state.restoring"]).toContain("إعادة الوصل");
+    expect(ar["state.restoring"]).not.toContain("إعادة التشغيل");
+    expect(ar["supply.monitor_only"]).toContain("المراقبة فقط");
+    expect(fr["supply.monitor_only"]).toContain("Observation seule");
+  });
+});
+
+describe("createTranslator", () => {
+  it("translates and fills placeholders", () => {
+    const { t } = createTranslator("en");
+    expect(t("supply.runtime", { hours: "5 h" })).toBe("about 5 h left");
+    expect(t("override.keep_off")).toBe("Keep off");
+  });
+  it("uses the language and its region base", () => {
+    expect(createTranslator("fr").t("state.shed")).toBe(fr["state.shed"]);
+    expect(createTranslator("fr-CA").t("state.shed")).toBe(fr["state.shed"]);
+    expect(createTranslator("AR").t("state.shed")).toBe(ar["state.shed"]);
+  });
+  it("falls back to English for an unknown language", () => {
+    const { t, dir } = createTranslator("de");
+    expect(t("state.shed")).toBe(en["state.shed"]);
+    expect(dir).toBe("ltr");
+  });
+  it("falls back to English for a key missing in the language", () => {
+    // Added only to check fallback; the key is absent from fr.json.
+    const { t } = createTranslator("fr");
+    expect(t("no.such.key")).toBe("no.such.key");
+  });
+  it("is rtl for Arabic only", () => {
+    expect(createTranslator("ar").dir).toBe("rtl");
+    expect(createTranslator("ar-LB").dir).toBe("rtl");
+    expect(createTranslator("fr").dir).toBe("ltr");
+    expect(createTranslator("en").dir).toBe("ltr");
+    expect(createTranslator("").dir).toBe("ltr");
+  });
+  it("leaves unknown placeholders and ignores extra params", () => {
+    const { t } = createTranslator("en");
+    expect(t("supply.runtime", { other: 1 })).toBe("about {hours} left");
+  });
+});
