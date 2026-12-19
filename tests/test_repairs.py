@@ -373,7 +373,8 @@ async def test_unmanaged_load_does_not_stop_the_others_from_being_shed(
     await _settle(hass, freezer)
     assert coordinator.data.loads["l1"].state == "unmanaged"
     assert coordinator.data.loads["l2"].state == "shed"
-    assert [call.data["entity_id"] for call in turn_off] == ["switch.l2"]
+    # the mocked service leaves l2 on, so the engine may shed it again; it never touches the missing l1
+    assert {call.data["entity_id"] for call in turn_off} == {"switch.l2"}
 
 
 def test_every_issue_has_a_translation() -> None:

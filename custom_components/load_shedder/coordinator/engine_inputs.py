@@ -90,7 +90,7 @@ def solar_w(config: SiteConfig, states: StateView) -> float | None:
     return None if any(value is None for value in values) else sum(v for v in values if v is not None)
 
 
-def newest_report(states: list[State | None]) -> datetime | None:
-    """Return the latest ``last_reported`` among the states that exist."""
+def oldest_report(states: list[State | None]) -> datetime | None:
+    """Return the earliest ``last_reported`` among the states that exist: a sum is as fresh as its oldest term."""
     stamps = [state.last_reported for state in states if state is not None]
-    return max(stamps, default=None)
+    return min(stamps, default=None)

@@ -145,7 +145,7 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 
 - **Restore** is strictly ordered: highest tier first, one load at a time, after the policy allows it, its minimum off time has passed, the supply is stable (generator past warm-up) and admission passes. A big load waiting for headroom holds smaller ones behind it. The gap is the larger of the restore gap and twice the source sensor's update interval.
 - **Lockout:** three guard sheds within 30 minutes of a restore keep the load off until the supply changes or an administrator clears it (repair flow, **Clear lockout** button or `load_shedder.clear_lockout`).
-- **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A foreign change to a shed load becomes a timed override if overrides are allowed, otherwise the load is shed again. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
+- **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A shed load that a person turns on becomes a timed override if overrides are allowed, otherwise the load is shed again. A shed load turned on without a person (a device button, an automation) counts as running: policy sheds it again while its tier is still held off, and the guard may shed it under overload. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
 - **Pause** is refused while the battery is at its floor. The battery floor ends overrides and pauses.
 
 ## Actions

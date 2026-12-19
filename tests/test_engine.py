@@ -221,6 +221,8 @@ def test_guard_waits_for_a_fresh_reading_after_a_shed() -> None:
     flow(world, 1500)
     _, actions = run(engine, world)
     applied(engine, actions)
+    world.put("switch.l1", "off")
+    world.put("switch.l2", "off")
     _, actions = run(engine, world, 1)
     assert actions == []
     flow(world, 1000, 2)
@@ -492,6 +494,8 @@ def test_no_restore_for_locked_or_keep_off_loads() -> None:
     data = RuntimeData(shed=["l1", "l2"], lockouts={"locked": ["l1"]})
     engine, world, _ = make(data=data)
     engine.set_override("l2", "keep_off", None, "user", at(0))
+    world.put("switch.l1", "off")
+    world.put("switch.l2", "off")
     flow(world, 100)
     snapshot, actions = run(engine, world)
     assert actions == []
@@ -1002,6 +1006,19 @@ def test_sum_of_loads_house_load() -> None:
     assert kinds(actions) == [("shed", "l1")]
 
 
+def test_house_load_is_only_as_fresh_as_its_oldest_input() -> None:
+    loads = (load("l1", power_entity="sensor.l1_w"), load("l2", power_entity="sensor.l2_w", order=1))
+    engine, world, _ = make(
+        sources=(grid(flow=False),), loads=loads, house=HouseLoadSpec("sum_of_loads"), data=RuntimeData(shed=["l2"])
+    )
+    world.put("switch.l2", "off")
+    world.put("sensor.l1_w", 100, "W", at(0))  # not reported for 1000 s
+    world.put("sensor.l2_w", 0, "W", at(1000))
+    snapshot, actions = run(engine, world, 1000)
+    assert actions == []
+    assert snapshot.loads["l2"].reason.key == Reason.STALE_HOLD
+
+
 def test_tier_permission_entity_is_read() -> None:
     engine, world, _ = make(tiers=(tier("t1", 1, permission_entity="switch.permit"), tier("t2", 2)))
     world.put("switch.permit", "off")
@@ -1145,6 +1162,7 @@ def test_already_off_for_a_shed_load_changes_nothing() -> None:
     engine.apply_result(action, "already_off", at(1))
     engine.dump_runtime()
     assert data.last_on_change["l1"] == at(-500).isoformat()
+    world.put("switch.l1", "off")
     flow(world, 1000)
     _, actions = run(engine, world, 2)
     assert kinds(actions) == [("shed", "l2")]
@@ -1215,6 +1233,58 @@ def test_generators_reset_when_the_monitor_only_flag_changed() -> None:
         assert data.generators["gen"]["state"] == expected
         assert data.monitor_only_last is True
         assert RuntimeData.from_json(data.to_json()).monitor_only_last is True
+
+
+def test_shed_load_turned_on_without_a_user_is_shed_again_by_policy() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+    applied(engine, actions)
+    world.put("switch.l1", "off")
+    world.put("switch.l2", "off")
+    _, actions = run(engine, world, 5)
+    assert actions == []
+    world.put("switch.l1", "on", when=at(6))  # a device button: no user, no other sensor re-reports
+    snapshot, actions = run(engine, world, 10)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.SOURCE_NOT_ALLOWED))]
+    assert snapshot.loads["l1"].state == "shed"
+
+
+def test_refused_turn_on_is_shed_again_with_the_refusal_reason() -> None:
+    engine, world, _ = make(
+        tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)), loads=(load("l1", override_allowed=False),)
+    )
+    _, actions = run(engine, world)
+    applied(engine, actions)
+    world.put("switch.l1", "off")
+    engine.on_foreign_change("l1", "override_request", "user", at(1))
+    world.put("switch.l1", "on", when=at(2))
+    _, actions = run(engine, world, 3)
+    assert actions == [PlannedAction("shed", "l1", StatusReason(Reason.OVERRIDE_REFUSED))]
+
+
+def test_guard_sheds_a_shed_load_that_a_device_turned_back_on() -> None:
+    engine, world, _ = make()
+    flow(world, 1000)
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l1")]
+    applied(engine, actions)
+    world.put("switch.l1", "off")
+    world.put("switch.l1", "on", when=at(5))  # no-user turn-on; the guard must see it as running
+    flow(world, 1000, 6)
+    _, actions = run(engine, world, 6)
+    assert kinds(actions) == [("shed", "l1")]
+    assert actions[0].reason.key == Reason.OVERLOAD
+
+
+def test_keep_on_override_stops_the_reshed() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    _, actions = run(engine, world)
+    applied(engine, actions)
+    assert engine.set_override("l1", "keep_on", 60, "user", at(1)) == "granted"
+    world.put("switch.l1", "on", when=at(2))
+    _, actions = run(engine, world, 3)
+    assert ("shed", "l1") not in kinds(actions)
 
 
 def test_going_live_drops_would_shed_loads_so_policy_sheds_them_for_real() -> None:

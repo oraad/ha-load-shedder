@@ -25,7 +25,7 @@ from custom_components.load_shedder.coordinator.engine_inputs import (
     battery_capacity_kwh,
     battery_discharge_w,
     battery_source,
-    newest_report,
+    oldest_report,
     on_off,
     read_flow,
     solar_entities,
@@ -90,6 +90,7 @@ from custom_components.load_shedder.utils.units import (
     read_voltage_v,
     watts_from_amps,
 )
+from homeassistant.core import State
 
 __all__ = ["Engine", "EngineSnapshot", "LoadStatus", "PlannedAction", "StateView"]
 
@@ -429,7 +430,7 @@ class Engine:
         self._step_generators(ctx)
         self._release_step(ctx)
         self._guard(ctx)
-        self._reshed_refused(ctx)
+        self._reshed_running(ctx)
         self._policy_sheds(ctx)
         self._restores(ctx)
         self._active_sources = list(ctx.connected)
@@ -531,7 +532,7 @@ class Engine:
                     used.append(states(load.power_entity))
                     powers.append(read_power_w(used[-1]))
         watts = house_load_w(spec, solar, discharge, flows, powers, measured)
-        return watts, (newest_report(used) if watts is not None else None)
+        return watts, (oldest_report(used) if watts is not None else None)
 
     def _read_flows(self, ctx: _Context) -> None:
         states = ctx.states
@@ -710,9 +711,16 @@ class Engine:
             load.tier_id in self._tiers
             and state is not None
             and state.state not in (*_UNREADABLE, "off")
-            and (load.id not in self._shed or (load.id in self._refused and shed_target_reached(load, state) is False))
+            and (load.id not in self._shed or self._running_while_shed(load, state, ctx))
             and load.id not in ctx.planned
         )
+
+    def _running_while_shed(self, load: LoadSpec, state: State, ctx: _Context) -> bool:
+        """A load in the shed set that something turned back on (no keep-on override) counts as running."""
+        if shed_target_reached(load, state) is not False:
+            return False
+        override = self._overrides.active(load.id, ctx.now)
+        return override is None or override.mode != "keep_on"
 
     def _release_step(self, ctx: _Context) -> None:
         """Keep the release only for loads whose tier is still held off; end episodes of keep-off loads."""
@@ -728,13 +736,22 @@ class Engine:
                 self._release.discard(load_id)
                 ctx.actions.append(PlannedAction("forget", load_id, StatusReason(Reason.OVERRIDE_OFF)))
 
-    def _reshed_refused(self, ctx: _Context) -> None:
-        """Shed again a load the household turned on although its override was refused."""
+    def _reshed_running(self, ctx: _Context) -> None:
+        """Shed again a shed load that something turned back on, when policy still wants it off."""
         for load in self._ordered_loads():
-            if load.id in self._shed and load.id in self._refused and self._is_on(load, ctx):
-                override = self._overrides.active(load.id, ctx.now)
-                if override is None or override.mode != "keep_on":
-                    self._plan(ctx, "shed", load, StatusReason(Reason.OVERRIDE_REFUSED))
+            if load.id not in self._shed or load.id in ctx.planned or not self._is_on(load, ctx):
+                continue
+            override = self._overrides.active(load.id, ctx.now)
+            if load.id in self._refused:
+                reason = StatusReason(Reason.OVERRIDE_REFUSED)
+            elif override is not None and override.mode == "keep_off":
+                reason = StatusReason(Reason.OVERRIDE_OFF)
+            elif load.id in self._release or ctx.paused or ctx.tiers[load.tier_id].allowed:
+                continue
+            else:
+                decision = ctx.tiers[load.tier_id]
+                reason = StatusReason(Reason(decision.reason), dict(decision.params))
+            self._plan(ctx, "shed", load, reason)
 
     def _ordered_loads(self, *, descending: bool = False) -> list[LoadSpec]:
         def key(load: LoadSpec) -> tuple[int, int]:
