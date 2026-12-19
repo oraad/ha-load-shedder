@@ -189,7 +189,12 @@
         }
       },
       "supply_source": {
-        "name": "Source d'alimentation"
+        "name": "Source d'alimentation",
+        "state_attributes": {
+          "monitor_only": {
+            "name": "Observation seule"
+          }
+        }
       },
       "headroom_power": {
         "name": "Puissance disponible"
@@ -225,6 +230,9 @@
         "state_attributes": {
           "alarm": {
             "name": "Alarme"
+          },
+          "household_may_start": {
+            "name": "Les habitants peuvent le démarrer"
           }
         }
       },
@@ -257,6 +265,9 @@
           },
           "reason_text": {
             "name": "Raison en clair"
+          },
+          "tier_level": {
+            "name": "Niveau du palier"
           }
         }
       }

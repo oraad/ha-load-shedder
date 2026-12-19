@@ -69,6 +69,7 @@ SITE_DESCRIPTIONS: tuple[LoadShedderSensorEntityDescription, ...] = (
         key="supply_source",
         translation_key="supply_source",
         value_fn=_supply_source,
+        attrs_fn=lambda coordinator, _target: {"monitor_only": coordinator.site.site.monitor_only},
     ),
     LoadShedderSensorEntityDescription(
         key="headroom_power",

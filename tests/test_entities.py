@@ -412,6 +412,36 @@ async def test_source_entities(hass: HomeAssistant, freezer: FrozenDateTimeFacto
     assert button.entity_category is EntityCategory.CONFIG
 
 
+async def test_status_reports_tier_level(hass: HomeAssistant) -> None:
+    """The load status sensor carries the level of its tier as an integer."""
+    tier = _sub("tier", "t1", {"name": "T2", "level": 2, "allowed_sources": ["grid"]}, "Comfort")
+    await _setup(hass, _entry([_grid(), tier, _load()]))
+
+    state = hass.states.get(_entity(hass, "sensor", "l1", "status"))
+    assert state is not None
+    assert state.attributes["tier_level"] == 2
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_generator_state_reports_household_may_start(hass: HomeAssistant, allowed: bool) -> None:
+    """The generator state sensor says whether the household may start the generator."""
+    await _setup(hass, _entry([_grid(), _gen(household_may_start=allowed), _tier(), _load()]))
+
+    state = hass.states.get(_entity(hass, "sensor", "gen", "generator_state"))
+    assert state is not None
+    assert state.attributes["household_may_start"] is allowed
+
+
+@pytest.mark.parametrize("monitor_only", [True, False])
+async def test_supply_source_reports_monitor_only(hass: HomeAssistant, monitor_only: bool) -> None:
+    """The supply source sensor says whether the site only watches."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()], monitor_only=monitor_only))
+
+    state = hass.states.get(_entity(hass, "sensor", None, "supply_source"))
+    assert state is not None
+    assert state.attributes["monitor_only"] is monitor_only
+
+
 async def test_flow_sensor_only_with_a_flow_sensor(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """The flow sensor exists when the source has a flow entity and shows its estimate."""
     hass.states.async_set("sensor.grid_status", "connected")

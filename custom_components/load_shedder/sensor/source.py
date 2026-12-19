@@ -27,7 +27,11 @@ def _generator_state(coordinator: LoadShedderCoordinator, source_id: str | None)
 
 def _generator_attributes(coordinator: LoadShedderCoordinator, source_id: str | None) -> dict[str, Any]:
     step = coordinator.data.generators.get(source_id or "")
-    return {"alarm": None if step is None else step.alarm}
+    generator = coordinator.site.sources[source_id or ""].generator
+    return {
+        "alarm": None if step is None else step.alarm,
+        "household_may_start": generator is not None and generator.household_may_start,
+    }
 
 
 SOURCE_DESCRIPTIONS: tuple[LoadShedderSensorEntityDescription, ...] = (

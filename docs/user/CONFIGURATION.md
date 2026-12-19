@@ -148,6 +148,14 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 - **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A shed load that a person turns on becomes a timed override if overrides are allowed, otherwise the load is shed again. A shed load turned on without a person (a device button, an automation) counts as running: policy sheds it again while its tier is still held off, and the guard may shed it under overload. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
 - **Pause** is refused while the battery is at its floor. The battery floor ends overrides and pauses.
 
+## Entity attributes read by the household view
+
+| Entity                        | Attribute             | Meaning                                               |
+| ----------------------------- | --------------------- | ----------------------------------------------------- |
+| Load **Status** sensor        | `tier_level`          | The level (number) of the load's priority tier.       |
+| Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.           |
+| Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing. |
+
 ## Actions
 
 | Action                                            | Who                                                                       | Fields                                                                                               |
