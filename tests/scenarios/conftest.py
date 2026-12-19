@@ -102,14 +102,14 @@ class Scenario:
         await advance(self.hass, self.freezer, _AFTER_CHUNK_S)
         self.freezer.tick(_LATER_S)
 
-    async def elapse(self, seconds: float) -> None:
+    async def elapse(self, seconds: float, *, step: float = _CHUNK_S + _AFTER_CHUNK_S) -> None:
         """Move the clock by at least ``seconds`` in steps; each step re-reports the live sensors and evaluates."""
         done = 0.0
         while done < seconds:
             self._refresh()
-            await advance(self.hass, self.freezer, _CHUNK_S)
+            await advance(self.hass, self.freezer, step - _AFTER_CHUNK_S)
             await advance(self.hass, self.freezer, _AFTER_CHUNK_S)
-            done += _CHUNK_S + _AFTER_CHUNK_S
+            done += step
         self.freezer.tick(_LATER_S)
 
     def commands(self, service: str) -> list[str]:
