@@ -1,185 +1,75 @@
 # Getting Started with Load Shedder
 
-This guide will help you install and set up the Load Shedder custom integration for Home Assistant.
+Load Shedder decides which loads to switch off when power is short, and brings them back safely. This guide takes you from installation to your first live day.
 
 ## Prerequisites
 
 - Home Assistant 2026.12.0 or newer
-- Network connectivity to [external service/device]
+- Entities for the loads you want to manage (switches, climate, water heater and so on)
+- Optional but recommended: a power or current sensor on each source that has a breaker limit, and a battery state-of-charge sensor if you have a battery
+- An administrator account (all settings are admin only)
 
 ## Installation
 
 ### Via the Marketplace (recommended)
 
 1. Go to **Settings** → **Marketplace**
-2. Add this repository as a custom repository: `https://github.com/oraad/ha-load-shedder`, category "Integration". The Marketplace asks you to connect a GitHub account for repositories outside its catalog.
+2. Add `https://github.com/oraad/ha-load-shedder` as a custom repository, category "Integration". The Marketplace asks you to connect a GitHub account for repositories outside its catalog.
 3. Open "Load Shedder" and click "Download"
 
 A restart is not needed for the first installation; updates and removal ask for one.
 
-An installation made through HACS earlier carries over to the Marketplace on its own.
-
-### Manual Installation
+### Manual installation
 
 1. Download `load_shedder.zip` from the [latest release](https://github.com/oraad/ha-load-shedder/releases)
 2. Unpack it into a new folder `custom_components/load_shedder/` in your Home Assistant configuration directory; its files are at the root of the archive
 3. Restart Home Assistant
 
-## Initial Setup
+## Add the integration
 
-After installation, add the integration:
+1. **Settings** → **Devices & services** → **Add integration** → **Load Shedder**
+2. Enter a site name, for example "Home".
+3. If your Energy dashboard describes a grid, battery or solar source, choose which ones to import. One source is created per kind. Sources that are not Home Assistant entities are skipped.
 
-1. Go to **Settings** → **Devices & Services**
-2. Click **+ Add Integration**
-3. Search for "Load Shedder"
-4. Follow the configuration steps:
+A new site starts in **watch-only (monitor-only) mode**. It decides and reports, but switches nothing.
 
-### Step 1: Connection Information
+## Build the plan
 
-Enter the required connection details:
+Use the buttons on the integration card. Every item is edited later with its pencil icon.
 
-- **Host/IP Address:** The hostname or IP address of your device/service
-- **API Key/Token:** Your authentication credentials (if applicable)
-- **Port:** Connection port (default: 8080)
+1. **Add power source.** Add what you have; all are optional.
+   - **Grid** or **generator**: choose how to tell the source works (power flow, line voltage or presence, status). You see live readings on the next step; check the sign and units. Then set an optional breaker cap (see [Configuration](CONFIGURATION.md#breaker-cap)).
+   - **Battery**: a state-of-charge sensor or a voltage sensor, optionally power and capacity.
+   - **Solar**: one or more power sensors; they are added up.
+2. **Add input group** (only if two sources share one physical input, for example grid and generator behind one transfer switch).
+3. **Add priority tier.** Level 1 is shed first. Typical: 1 Comfort (water heater, pool pump), 2 Convenience, 3 Important. Choose which sources each tier may run on, and optionally a battery band, a permission entity or a solar-surplus gate.
+4. **Add load.** Choose the entity, the tier, and what to do when shedding (turn off, or a lower setting). Add the rated power (or a power sensor), the surge factor (3 for compressors such as air conditioners and fridges, 1 for heating elements) and the minimum off time.
 
-Click **Submit** to test the connection.
+Do not add critical loads (medical equipment, network gear, alarms). What is not added is never touched.
 
-### Step 2: Configuration Options
+## First run: watch first
 
-Configure optional settings:
+1. Leave **Monitor only** on. Open **Logbook** and look for Load Shedder entries. They read like "would shed: the supply limit was exceeded" and "would restore".
+2. Open each load's **Status** sensor. Its `reason` attribute says why it is in its state.
+3. Do this for **a few days** that include a grid outage or a heavy-use evening if possible. Check that:
+   - the supply state matches reality (grid, generator, battery);
+   - the loads it would shed are the ones you expect, in the right order;
+   - nothing that must stay on appears;
+   - no repair issue is open (Settings → Repairs).
+4. Fix the plan: change tiers, rated power or caps.
+5. When you trust it, go to the integration card → **Configure**, turn **Monitor only** off and submit. The site reloads and starts switching. You can also call `load_shedder.set_monitor_only` with `enabled: false` as admin.
 
-- **Name:** Friendly name for this integration instance
+## Everyday use for the household
 
-Click **Submit** to complete setup.
+Household members need no settings. Each load has:
 
-## What Gets Created
+- a **Status** sensor (on, shed, restoring, override, locked out), with the reason in words;
+- an **Override** select to keep a load on or off for a while, when the admin allowed it.
 
-After successful setup, the integration creates:
+The site has a **Pause** select to stop shedding for one or two hours. The guard, the battery floor, lockouts and generator safeties keep working while paused. See [Examples](EXAMPLES.md) for a ready dashboard.
 
-### Devices
+## Next steps
 
-- **Device Name:** Main device representing your connected service/hardware
-  - Model information
-  - Software version
-  - Configuration URL (link to device web interface)
-
-### Entities
-
-The following entities are automatically created:
-
-#### Sensors
-
-- `sensor.<device_name>_<sensor_name>` - Descriptive sensor measurements
-- More sensors as applicable to your setup
-
-#### Binary Sensors
-
-- `binary_sensor.<device_name>_<sensor_name>` - On/off status indicators
-
-#### Switches
-
-- `switch.<device_name>_<switch_name>` - Controllable on/off switches
-
-#### Other Platforms
-
-Additional entities may be created depending on your device capabilities.
-
-## First Steps
-
-### Dashboard Cards
-
-Add entities to your dashboard:
-
-1. Go to your dashboard
-2. Click **Edit Dashboard** → **Add Card**
-3. Choose card type (e.g., "Entities", "Glance")
-4. Select entities from "Load Shedder"
-
-Example entities card:
-
-```yaml
-type: entities
-title: Load Shedder
-entities:
-  - sensor.device_name_sensor
-  - binary_sensor.device_name_connectivity
-  - switch.device_name_switch
-```
-
-### Automations
-
-Use the integration in automations:
-
-**Example - Trigger on sensor change:**
-
-```yaml
-automation:
-  - alias: "React to sensor value"
-    trigger:
-      - trigger: state
-        entity_id: sensor.device_name_sensor
-    action:
-      - action: notify.notify
-        data:
-          message: "Sensor changed to {{ trigger.to_state.state }}"
-```
-
-**Example - Control switch based on time:**
-
-```yaml
-automation:
-  - alias: "Turn on in morning"
-    trigger:
-      - trigger: time
-        at: "07:00:00"
-    action:
-      - action: switch.turn_on
-        target:
-          entity_id: switch.device_name_switch
-```
-
-## Troubleshooting
-
-### Connection Failed
-
-If setup fails with connection errors:
-
-1. Verify the host/IP address is correct and reachable
-2. Check that the API key/token is valid
-3. Ensure no firewall is blocking the connection
-4. Check Home Assistant logs for detailed error messages
-
-### Entities Not Updating
-
-If entities show "Unavailable" or don't update:
-
-1. Check that the device/service is online
-2. Verify API credentials haven't expired
-3. Review logs: **Settings** → **System** → **Logs**
-4. Try reloading the integration
-
-### Debug Logging
-
-Enable debug logging to troubleshoot issues:
-
-```yaml
-logger:
-  default: warning
-  logs:
-    custom_components.load_shedder: debug
-```
-
-Add this to `configuration.yaml`, restart, and reproduce the issue. Check logs for detailed information.
-
-## Next Steps
-
-- See [CONFIGURATION.md](./CONFIGURATION.md) for detailed configuration options
-- See [EXAMPLES.md](./EXAMPLES.md) for more automation examples
-- Report issues at [GitHub Issues](https://github.com/oraad/ha-load-shedder/issues)
-
-## Support
-
-For help and discussion:
-
-- [GitHub Discussions](https://github.com/oraad/ha-load-shedder/discussions)
-- [Home Assistant Community Forum](https://community.home-assistant.io/)
+- [Configuration reference](CONFIGURATION.md)
+- [Examples](EXAMPLES.md)
+- Before removing the integration, call `load_shedder.release_all` (see the README).

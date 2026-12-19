@@ -1,236 +1,166 @@
 # Configuration Reference
 
-This document describes all configuration options and settings available in the Load Shedder custom integration.
+All settings live in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Sources, input groups, tiers and loads are sub-entries added with the buttons on the integration card. Site settings are under **Configure**. Nothing here is an entity, and household users cannot reach it.
 
-## Integration Configuration
+Order: sources → (input groups) → tiers → loads.
 
-### Initial Setup Options
+## Site setup and options
 
-These options are configured during initial setup via the Home Assistant UI.
+Setup asks for a **site name** and offers to import sources from the Energy dashboard.
 
-#### Connection Settings
+**Configure** options:
 
-| Option      | Type    | Required | Default | Description                                  |
-| ----------- | ------- | -------- | ------- | -------------------------------------------- |
-| **Host**    | string  | Yes      | -       | Hostname or IP address of the device/service |
-| **Port**    | integer | No       | 8080    | Connection port                              |
-| **API Key** | string  | Yes\*    | -       | Authentication key or token                  |
-| **Use SSL** | boolean | No       | false   | Enable HTTPS connection                      |
+| Option                | Default                     | Description                                                                                       |
+| --------------------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| Monitor only          | **On** after setup          | Nothing is switched. Statuses and the logbook say "would shed". Turn it off once you trust the plan. |
+| Safety margin         | 0 W                         | Extra watts kept free below a limit. The 90 % target is already a margin.                        |
+| Nominal voltage       | by country                  | 230 V; Lebanon 220 V; US, Canada, Mexico 120 V; Japan 100 V; Taiwan 110 V. Turns amps into watts. |
+| Battery floor         | 20 %                        | While the battery supplies the house and its charge is below this, every tier is shed.            |
+| Notify                | none                        | Notify services that receive alerts.                                                              |
+| Override durations    | 60, 120 minutes             | Choices on the load override select.                                                              |
+| Pause durations       | 60, 120 minutes             | Choices on the site pause select.                                                                 |
+| House load: source    | not used                    | Measured by a sensor, derived from the supply, or the sum of the managed loads.                   |
+| House load: sensor    | -                           | Required when the source is "Measured". Used for the generator conditions and as a fallback when a source has no flow sensor. |
+| Restore gap           | 30 s                        | Time between two restores. At least twice the source sensor's measured update interval.          |
+| Settle time           | 5 s                         | Wait for a fresh reading after a switch.                                                          |
+| Slow sensor warning   | 5 s                         | Warn when a flow sensor of a strict cap updates slower than this.                                 |
+| Notification rate limit | 3600 s                    | Minimum time between two notifications of one type.                                               |
 
-\*Required if the device/service requires authentication.
+## Power sources
 
-#### Update Settings
+Kinds: **grid**, **generator** (both external, protected by a limit), **battery** (at most one per site) and **solar**. Every source is optional.
 
-| Option   | Type   | Required | Default  | Description                                |
-| -------- | ------ | -------- | -------- | ------------------------------------------ |
-| **Name** | string | No       | "Device" | Friendly name for the integration instance |
+### How to tell the source works (grid, generator)
 
-### Options Flow (Reconfiguration)
+Choose at least one:
 
-After initial setup, you can modify settings:
+| Evidence                | Use                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Power flow**          | A power (W, kW) or current (A, mA) sensor on the source. Carries load above the threshold (default 50 W or 0.2 A). Direction can be reversed. |
+| **Line voltage or presence** | A voltage sensor with a threshold, or a binary or text sensor with the "on" states. Shows the line is live. |
+| **Status**              | A sensor, select or binary sensor, with a state map to `connected`, `running`, `starting` or `off`.              |
+| **Hint**                | A weaker clue with the same state map. A hint never raises a limit by itself and is informational.               |
 
-1. Go to **Settings** → **Devices & Services**
-2. Find "Load Shedder"
-3. Click **Configure**
-4. Modify settings
-5. Click **Submit**
+Each evidence has a **maximum age** (default 120 s); an older reading counts as stale. Loss reacts in 2 s; presence settles in 30 s. Strongest evidence wins: flow, then position, line voltage, status, hint. A unit that is not W, kW, A, mA, V or % is rejected and raises a repair issue. The next step shows live interpreted values ("flow now") so you can check signs and units.
 
-**Available options:**
+### Breaker cap
 
-- Filter replacement threshold: the remaining filter life, in percent, below which the filter replacement warning turns on
-- Name/identifier
-- Connection timeout
-- Additional features (device-specific)
+<a id="breaker-cap"></a>
 
-## Entity Configuration
+| Option                         | Default | Description                                                                                    |
+| ------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| Has a cap                      | off     | Turn it on to keep the load under the source's limit. Needs a current or a power limit.       |
+| Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently.                                   |
+| Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                                     |
+| Profile                        | strict  | See below.                                                                                     |
+| Allowed overload / allowed for | -       | Tolerant only: percent over the target and seconds. Both required.                             |
+| Inverter enforces the limit    | off     | See below.                                                                                     |
+| Inverter limit entity          | -       | A number entity holding the inverter's limit.                                                  |
 
-### Entity Customization
+**Strict (default)** sheds as soon as a fresh reading or the running estimate exceeds the target. It is the right choice when the breaker is old or unknown: old breakers drift, hot enclosures derate them by about 6 % per 10 °C above 30 °C, and electronic limiters cut exactly at the rating.
 
-Customize entities via the UI or `configuration.yaml`:
+**Tolerant** lets you enter an allowed overload and its duration. Use it only for a standard breaker whose curve you know. The cap itself is still never tolerated.
 
-#### Via Home Assistant UI
+**Fast meter.** The integration measures the real update interval of each sensor. When a strict cap's flow sensor updates slower than 5 s, setup warns you. Use a meter that updates about once a second (for example a Shelly Pro EM), or let the inverter enforce the cap. Between readings Load Shedder keeps a running estimate: the last reading plus the loads it switched itself.
 
-1. Go to **Settings** → **Devices & Services** → **Entities**
-2. Find and click the entity
-3. Click the settings icon
-4. Modify:
-   - Entity ID
-   - Name
-   - Icon
-   - Device class (for applicable entities)
-   - Area assignment
+**Inverter-enforced cap.** If the inverter holds the source at its cap and covers the rest from the battery (peak shaving, input current limit), tick the box. The guard then protects the battery and the loads wired before the inverter, not the breaker.
 
-#### Via configuration.yaml
+### Voltage
 
-```yaml
-homeassistant:
-  customize:
-    sensor.device_name_sensor:
-      friendly_name: "Custom Sensor Name"
-      icon: mdi:custom-icon
-      unit_of_measurement: "units"
-```
+Used to turn amps into watts, in this order of preference:
 
-### Disabling Entities
+1. **Current sensor** for the source: amps are measured, never estimated.
+2. **Voltage sensor**: live voltage.
+3. **Nominal voltage** (defaults to the site's) and **lowest voltage** (default 85 % of nominal).
 
-If you don't need certain entities:
+Conversions are conservative: amps from watts use the lowest plausible voltage and a power factor of 0.85 (editable); watts from amps use the nominal or live voltage and a power factor of 1. The lowest voltage must not exceed the nominal voltage.
 
-1. Go to **Settings** → **Devices & Services** → **Entities**
-2. Find the entity
-3. Click it, then click **Settings** icon
-4. Toggle **Enable entity** off
+### Battery
 
-Disabled entities won't update or consume resources.
+Choose a **state-of-charge sensor** (%) **or** a **voltage sensor** (V, for lead-acid; tier bands are then in volts, so presets do not apply), not both. Optional: power and its sign (positive means discharging unless reversed), capacity in kWh or a capacity sensor (used for the battery runtime estimate), the inverter's continuous limit in W and an inverter output sensor.
+
+### Solar
+
+One or more power sensors; their readings are added up. Used for the solar surplus and tier surplus gates.
+
+### Generator control
+
+Available on a generator with a start output. The household cannot start a generator unless you allow it.
+
+| Section          | Options                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Start output     | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or input boolean only). **Pulse** presses it once. |
+| Starting state   | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects. |
+| Start conditions | Battery below, house load above, or a permission entity on. Any enabled condition that holds starts the generator.              |
+| Stop conditions  | Battery above, house load below, or another source (for example the grid) connected again.                                      |
+| Quiet hours      | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.        |
+| Timings          | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down. |
+| Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. |
+
+Failures (failed start, run, or stop) raise a notification and a repair issue. The generator is not started again until you clear it: repair flow, **Clear failed start** button (disabled by default) or `load_shedder.clear_failed_start`. The inverter's own low-battery generator start stays in firmware and works without Home Assistant.
+
+## Input groups
+
+Use when two or more grid or generator sources sit behind one physical input. A source can be in one group only.
+
+| Option          | Description                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| Sources         | At least two.                                                                                       |
+| Mode            | **Manual**: you move the switch (worst case, default). **ATS**: an automatic transfer switch moves it. |
+| Preferred       | ATS only: the source the switch returns to.                                                         |
+| Input present   | A voltage sensor (with threshold) or a binary sensor that shows power reaches the shared input.     |
+| Switch position | Optional sensor with a state map to the member sources.                                             |
+
+If the evidence cannot tell which member is connected the supply is **ambiguous**: the tightest cap of the candidates applies, tiers must allow every candidate, nothing is restored. Contradicting evidence raises a repair issue.
+
+## Priority tiers
+
+| Option                    | Description                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Name, **Level**           | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too. |
+| Allowed sources           | The loads of this tier may run on these sources (including the battery). At least one.             |
+| Battery band              | Shed below X, restore above Y (Y must be higher). Presets: conservative 25/40, balanced 35/50, aggressive 45/60 %. Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
+| Permission entity         | The tier runs only while this sensor, switch or schedule is on. Use it for a utility outage schedule exposed as an entity. |
+| Minimum surplus           | Run only while at least this much solar power is spare.                                              |
+| When readings go stale    | **Hold** the loads as they are (default) or **shed** them.                                           |
+
+## Loads
+
+| Option                | Default                  | Description                                                                                     |
+| --------------------- | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| Target entity         | -                        | The entity to switch. One entity belongs to one load only.                                      |
+| Tier, order           | last in the tier         | Within a tier, a lower order is shed first.                                                     |
+| Shed action           | turn off                 | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
+| Power / current sensor | -                       | Used for the load's size when available.                                                        |
+| Rated power           | -                        | Typical watts while on; required when there is no power sensor.                                 |
+| Surge factor          | 3 climate and compressor, 1 resistive | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw. |
+| Minimum on time       | 0                        | Seconds on before it may be shed again.                                                         |
+| Minimum off time      | 5 min for climate, water heater | Seconds off before it may be restored.                                                  |
+| Related entities      | -                        | Entities to snapshot and restore with the load (for example the climate behind a power switch).  |
+| Allow manual override | on                       | Off means the load is installer-locked: no override select exists.                              |
+
+Before the first shed of an episode the load's state is stored. Restoring re-applies exactly that; a load that was off is not turned on. Snapshots survive restarts. If the target entity is deleted the load becomes **unmanaged** with a repair issue; other loads keep running.
+
+## Restore, lockout and overrides
+
+- **Restore** is strictly ordered: highest tier first, one load at a time, after the policy allows it, its minimum off time has passed, the supply is stable (generator past warm-up) and admission passes. A big load waiting for headroom holds smaller ones behind it. The gap is the larger of the restore gap and twice the source sensor's update interval.
+- **Lockout:** three guard sheds within 30 minutes of a restore keep the load off until the supply changes or an administrator clears it (repair flow, **Clear lockout** button or `load_shedder.clear_lockout`).
+- **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A foreign change to a shed load becomes a timed override if overrides are allowed, otherwise the load is shed again. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
+- **Pause** is refused while the battery is at its floor. The battery floor ends overrides and pauses.
 
 ## Actions
 
-The integration provides the following actions:
+| Action                                   | Who                       | Fields                                          |
+| ---------------------------------------- | ------------------------- | ----------------------------------------------- |
+| `load_shedder.override`                  | anyone                    | target load entities; `mode` (`keep_on`/`keep_off`), `duration` or `until_supply_changes` (not both) |
+| `load_shedder.clear_override`            | anyone                    | target load entities                            |
+| `load_shedder.pause`                     | anyone                    | `config_entry_id`, `duration`                   |
+| `load_shedder.resume`                    | anyone                    | `config_entry_id`                               |
+| `load_shedder.generator_start` / `generator_stop` | admin, or anyone when "Household may start it" is on; automations allowed | target generator state entity |
+| `load_shedder.clear_lockout`             | admin                     | target load entities                            |
+| `load_shedder.clear_failed_start`        | admin                     | target generator entities                       |
+| `load_shedder.set_monitor_only`          | admin                     | `config_entry_id`, `enabled`                    |
+| `load_shedder.release_all`               | admin                     | `config_entry_id`                               |
+| `load_shedder.cancel_release`            | admin                     | `config_entry_id`                               |
 
-### `load_shedder.refresh_data`
-
-Fetch the current device state immediately instead of waiting for the next poll.
-
-**Action data:**
-
-| Parameter         | Type   | Required | Description                        |
-| ----------------- | ------ | -------- | ---------------------------------- |
-| `config_entry_id` | string | Yes      | The configuration entry to refresh |
-
-The action returns `refreshed_at`, `success` and `value_count`, so an automation can react to
-whether the refresh actually produced data.
-
-**Example:**
-
-```yaml
-action: load_shedder.refresh_data
-data:
-  config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A
-```
-
-### Using actions in automations
-
-```yaml
-automation:
-  - alias: "Refresh at sunset"
-    trigger:
-      - trigger: sun
-        event: sunset
-    action:
-      - action: load_shedder.refresh_data
-        data:
-          config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A
-```
-
-## Advanced Configuration
-
-### Multiple Instances
-
-You can add multiple instances of this integration for different devices:
-
-1. Go to **Settings** → **Devices & Services**
-2. Click **+ Add Integration**
-3. Search for "Load Shedder"
-4. Configure with different connection details
-
-Each instance creates separate entities with unique entity IDs.
-
-### Network Configuration
-
-If the device is on a different network or behind a firewall:
-
-- Ensure ports are open (default: 8080)
-- Configure port forwarding if needed
-- Consider VPN for remote access
-- Some devices may require static IP addresses
-
-### Polling Behavior
-
-The integration polls the device at a fixed interval chosen to suit it; the interval is not configurable. To fetch
-the current state sooner, call the `refresh_data` action, or use Home Assistant's
-[polling options](https://www.home-assistant.io/common-tasks/general/#defining-a-custom-polling-interval) to disable
-polling and drive updates from an automation.
-
-## Diagnostic Data
-
-The integration provides diagnostic data for troubleshooting:
-
-1. Go to **Settings** → **Devices & Services**
-2. Find "Load Shedder"
-3. Click on the device
-4. Click **Download Diagnostics**
-
-Diagnostic data includes:
-
-- Connection status
-- Last update timestamp
-- API response data
-- Entity states
-- Error history
-
-**Privacy note:** Diagnostic data may contain sensitive information. Review before sharing.
-
-## Blueprints
-
-The integration works with Home Assistant Blueprints for reusable automations:
-
-### Example Blueprint
-
-```yaml
-blueprint:
-  name: Load Shedder Alert
-  description: Send notification when sensor exceeds threshold
-  domain: automation
-  input:
-    sensor_entity:
-      name: Sensor
-      selector:
-        entity:
-          domain: sensor
-          integration: load_shedder
-    threshold:
-      name: Threshold
-      selector:
-        number:
-          min: 0
-          max: 100
-
-trigger:
-  - trigger: numeric_state
-    entity_id: !input sensor_entity
-    above: !input threshold
-
-action:
-  - action: notify.notify
-    data:
-      message: "Sensor exceeded threshold!"
-```
-
-## Configuration Examples
-
-See [EXAMPLES.md](./EXAMPLES.md) for complete automation and dashboard examples.
-
-## Troubleshooting Configuration
-
-### Config Entry Fails to Load
-
-If the integration fails to load after configuration:
-
-1. Check Home Assistant logs for errors
-2. Verify connection details are correct
-3. Test connectivity from Home Assistant to the device
-4. Try removing and re-adding the integration
-
-### Options Don't Save
-
-If configuration changes aren't persisted:
-
-1. Check for validation errors in the UI
-2. Ensure values are within allowed ranges
-3. Review logs for detailed error messages
-4. Try restarting Home Assistant
-
-## Related Documentation
-
-- [Getting Started](./GETTING_STARTED.md) - Installation and initial setup
-- [Examples](./EXAMPLES.md) - Automation and dashboard examples
-- [GitHub Issues](https://github.com/oraad/ha-load-shedder/issues) - Report problems
+Targets are the entities of a Load Shedder load (status sensor or override select) or generator (generator state sensor). Without a `duration`, `override` uses the first override duration of the site.
