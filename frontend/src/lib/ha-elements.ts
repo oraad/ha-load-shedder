@@ -1,0 +1,38 @@
+/** Home Assistant element adapter: use HA's own elements when present, plain fallbacks otherwise. */
+
+import { html, type TemplateResult } from "lit";
+
+const GLYPHS: Record<string, string> = {
+  "power-plug": "🔌",
+  "power-plug-off": "⛔",
+  battery: "🔋",
+  "transmission-tower": "🗼",
+  flash: "⚡",
+  "solar-power": "☀",
+  "generator-stationary": "⚙",
+  "clock-outline": "🕒",
+  lock: "🔒",
+  "help-circle": "?",
+  "alert-circle-outline": "⚠",
+  "information-outline": "ℹ",
+  pause: "⏸",
+  play: "▶",
+  "check-circle": "✔",
+  "close-circle": "✖",
+};
+
+const UNKNOWN_GLYPH = "•";
+
+/** Decorative icon: `<ha-icon>` when Home Assistant defines it, else a glyph (never empty). */
+export function renderIcon(icon: string): TemplateResult {
+  if (customElements.get("ha-icon") !== undefined) {
+    return html`<ha-icon class="ls-icon" icon=${icon} aria-hidden="true"></ha-icon>`;
+  }
+  const glyph = GLYPHS[icon.replace(/^mdi:/, "")] ?? UNKNOWN_GLYPH;
+  return html`<span class="ls-icon" aria-hidden="true">${glyph}</span>`;
+}
+
+/** True when Home Assistant's `ha-card` is defined; components fall back to a styled div. */
+export function haCardAvailable(): boolean {
+  return customElements.get("ha-card") !== undefined;
+}
