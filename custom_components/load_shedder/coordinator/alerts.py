@@ -62,13 +62,32 @@ class AlertTracker:
         else:
             self._unknown_since = None
             await self._notifier.resolved("supply_unknown")
-        if not self._grid_ids or state in ("unknown", "ambiguous"):
+        up = self._grid_is_up(snapshot)
+        if up is None:
             return
-        up = state in self._grid_ids
         if self._grid_up is not None and up != self._grid_up:
             kind = "grid_back" if up else "grid_lost"
             await self._notifier.send(kind, "info", kind, {}, tag="grid")
         self._grid_up = up
+
+    def _grid_is_up(self, snapshot: EngineSnapshot) -> bool | None:
+        """
+        Read the grid line itself, never which source supplies the house.
+
+        Returns:
+            True when a grid is available, False when every grid is not, None when that is not known.
+
+        """
+        readings: list[bool | None] = []
+        for sid in self._grid_ids:
+            presence = snapshot.presences.get(sid)
+            if presence is not None:
+                readings.append(presence.available if presence.available is not None else presence.connected)
+        if any(reading is True for reading in readings):
+            return True
+        if readings and all(reading is False for reading in readings):
+            return False
+        return None
 
     async def _fights_changed(self, fights: set[str]) -> None:
         for load_id in sorted(fights - self._fights):

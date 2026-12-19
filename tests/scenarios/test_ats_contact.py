@@ -1,6 +1,5 @@
 """Scenario: grid and generator behind an ATS that reports its position, preferring the grid."""
 
-import pytest
 from pytest_homeassistant.common import async_mock_service
 
 from homeassistant.config_entries import ConfigSubentryData
@@ -101,10 +100,6 @@ async def test_connected_sensors_follow_the_position(hass: HomeAssistant, home: 
     assert home.entity("binary_sensor", "gen", "connected") == "off"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: grid_lost is sent when the supply leaves the grid even though the grid line is live",
-)
 async def test_exercise_transfer_is_not_announced_as_a_grid_failure(hass: HomeAssistant, home: Scenario) -> None:
     """The grid line is live the whole time, so nobody should be told that the grid is down."""
     notify = async_mock_service(hass, "notify", "mobile")

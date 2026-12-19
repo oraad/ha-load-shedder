@@ -283,6 +283,26 @@ async def test_grid_lost_and_back_are_info(hass: HomeAssistant, freezer: FrozenD
     assert _messages(calls) == ["The grid is down.", "The grid is back."]
 
 
+async def test_grid_lost_is_announced_even_when_the_supply_is_unclear(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The grid alert reads the grid itself: it is sent although the generator is unknown and nothing supplies."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "unavailable")
+    hass.states.async_set("switch.l1", "on")
+    calls = _mobile(hass)
+    coordinator = await setup(hass, entry([grid(), gen(), tier(("grid", "gen")), load()], options=MOBILE))
+    await advance(hass, freezer, 11)
+    assert _messages(calls) == []
+    hass.states.async_set("sensor.grid_status", "off")
+    await advance(hass, freezer, 11)
+    assert coordinator.data.supply.state == "unknown"
+    assert _messages(calls) == ["The grid is down."]
+    hass.states.async_set("sensor.grid_status", "connected")
+    await advance(hass, freezer, 11)
+    assert _messages(calls) == ["The grid is down.", "The grid is back."]
+
+
 async def test_generator_started_and_stopped_are_info(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """The plan starting or stopping a generator is announced; a request by hand is not repeated."""
     hass.states.async_set("sensor.gen_status", "off")
