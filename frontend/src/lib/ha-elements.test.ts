@@ -58,6 +58,10 @@ describe("renderIcon", () => {
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
     expect(el.querySelector("span.ls-icon")).toBeNull();
   });
+  it("maps an empty icon name to mdi:help-circle when ha-icon is defined", () => {
+    expect(host("").querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:help-circle");
+    expect(host("   ").querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:help-circle");
+  });
 });
 
 describe("haCardAvailable", () => {

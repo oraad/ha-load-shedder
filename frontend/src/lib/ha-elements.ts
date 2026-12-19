@@ -26,7 +26,8 @@ const UNKNOWN_GLYPH = "•";
 /** Decorative icon: `<ha-icon>` when Home Assistant defines it, else a glyph (never empty). */
 export function renderIcon(icon: string): TemplateResult {
   if (customElements.get("ha-icon") !== undefined) {
-    return html`<ha-icon class="ls-icon" icon=${icon} aria-hidden="true"></ha-icon>`;
+    const name = icon.trim() === "" ? "mdi:help-circle" : icon;
+    return html`<ha-icon class="ls-icon" icon=${name} aria-hidden="true"></ha-icon>`;
   }
   const glyph = GLYPHS[icon.replace(/^mdi:/, "")] ?? UNKNOWN_GLYPH;
   return html`<span class="ls-icon" aria-hidden="true">${glyph}</span>`;
