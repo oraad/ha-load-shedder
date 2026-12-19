@@ -16,3 +16,7 @@ CHANGELOG.md
 
 # Ignore-style files (no recognized extension — Prettier would misparse them)
 *ignore
+
+# Frontend build output and dependencies
+custom_components/load_shedder/frontend/
+frontend/node_modules/
