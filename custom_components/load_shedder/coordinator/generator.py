@@ -15,6 +15,8 @@ GenAlarm = Literal["failed_start", "failed_stop", "failed_run"]
 RequestRole = Literal["admin", "household", "automation"]
 RequestResult = Literal["accepted", "refused_failed", "refused_rest", "refused_quiet_hours"]
 
+PENDING_REQUEST_TTL_S = 600
+
 _STATES = frozenset(get_args(GenState))
 _ALARMS = frozenset(get_args(GenAlarm))
 
@@ -108,7 +110,7 @@ class GeneratorController:
         """Say whether a command that had to wait is still what the controller is waiting to see carried out."""
         if kind == "start":
             return self._state in ("start_requested", "starting")
-        return self._stop_pending or (self._state == "failed" and self._alarm == "failed_start")
+        return self._stop_pending or (self._state == "failed" and self._alarm in ("failed_start", "failed_run"))
 
     def clear_failed(self) -> None:
         """Release the failed latch and return to idle."""
@@ -133,6 +135,10 @@ class GeneratorController:
                 self._cooldown_at = now
             if self._stop_pending and self._stop_cmd_at is not None:
                 self._stop_cmd_at = now
+        if self._pending is not None and (
+            self._pending_at is None or (now - self._pending_at).total_seconds() > PENDING_REQUEST_TTL_S
+        ):
+            self._pending = None  # a request nobody acted on for ten minutes is stale
         if self._state in ("idle", "failed") and self._pending == "stop":
             self._pending = None
 

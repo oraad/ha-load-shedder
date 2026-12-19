@@ -634,6 +634,26 @@ def test_command_still_wanted_after_a_start_timeout() -> None:
     assert not ctrl.command_still_wanted("stop")
 
 
+def test_a_carried_failed_run_release_is_still_wanted() -> None:
+    ctrl = GeneratorController(_spec())
+    t = _run_until_started(ctrl)
+    step = ctrl.step(_in(t + 50, OFF, soc=20))
+    assert (step.state, step.alarm, step.command) == ("failed", "failed_run", "stop")
+    assert ctrl.command_still_wanted("stop")
+    ctrl.step(_in(t + 100, ON, soc=20))  # it runs again: the release is moot
+    assert not ctrl.command_still_wanted("stop")
+
+
+def test_a_pending_start_request_expires_after_ten_minutes() -> None:
+    ctrl = GeneratorController(_spec())
+    assert ctrl.request("start", "admin", _at(0)) == "accepted"
+    step = ctrl.step(_in(601, OFF, soc=50))
+    assert (step.state, step.command) == ("idle", None)
+    assert ctrl.dump()["pending_request"] is None
+    ctrl.request("start", "admin", _at(700))
+    assert ctrl.step(_in(1299, OFF, soc=50)).command == "start"
+
+
 def test_reason_key_of_a_start_by_condition_and_by_request() -> None:
     """The start carries a structured reason: the condition, or the person's request."""
     auto = GeneratorController(_spec())
