@@ -39,7 +39,7 @@ Load Shedder keeps a house on the power it has. It watches which source supplies
 
 | Platform        | Description                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `sensor`        | Supply state, headroom, active cap, battery runtime, solar surplus, shed level, flow, generator state, load status |
+| `sensor`        | Supply state, supply source, headroom, active cap, battery runtime, solar surplus, shed level, flow, generator state, load status |
 | `binary_sensor` | Overload, and per source: available, connected, starting                                             |
 | `select`        | Pause (site) and override (per load)                                                                 |
 | `button`        | Clear lockout and clear failed start (admin, disabled by default)                                    |
@@ -166,7 +166,7 @@ Entities belong to the site device, to one device per grid or generator source, 
 ### Events, logbook and notifications
 
 - Every action fires `load_shedder_action` (data: `kind`, `entry_id`, `name`, `load_id`/`source_id`, `tier_id`, `reason`, `reason_params`, `monitor_only`) and appears in the logbook, as "would shed" while watch-only.
-- Notifications go to the notify targets you choose (lockout, overload shed, failed generator, unknown supply, refused override, another automation fighting Load Shedder, grid lost or back, generator started or stopped). Watch-only mode sends no notifications, rate limited per type with a "resolved" follow-up.
+- Notifications go to the notify targets you choose (lockout, overload shed, failed generator, unknown supply, refused override, another automation fighting Load Shedder, grid lost or back, generator started or stopped), rate limited per type with a "resolved" follow-up. Watch-only mode sends no notifications.
 - Repair issues: removed source in use, missing tier or entity, unusable unit, input group conflict, lockout, generator failures, another automation fighting Load Shedder, house load without a value.
 
 ## How decisions are made

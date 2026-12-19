@@ -189,7 +189,7 @@
         }
       },
       "supply_source": {
-        "name": "Supplied by"
+        "name": "Supply source"
       },
       "headroom_power": {
         "name": "Headroom power"

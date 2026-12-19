@@ -225,6 +225,15 @@ async def test_supply_source_reads_in_words(hass: HomeAssistant) -> None:
         assert hass.states.get(entity_id).state == expected  # type: ignore[union-attr]
 
 
+async def test_supply_source_entity_id_for_a_site_named_home(hass: HomeAssistant) -> None:
+    """The documented dashboard entity id follows from the English name."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+    entry = er.async_get(hass).async_get(_entity(hass, "sensor", None, "supply_source"))
+    assert entry is not None
+    assert entry.entity_id == "sensor.home_supply_source"
+
+
 async def test_status_reason_text_is_plain_language(hass: HomeAssistant) -> None:
     """The status sensor carries the reason in words, filled with its parameters, next to the key."""
     coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))

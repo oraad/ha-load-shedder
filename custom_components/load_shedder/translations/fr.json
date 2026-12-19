@@ -189,7 +189,7 @@
         }
       },
       "supply_source": {
-        "name": "Alimenté par"
+        "name": "Source d'alimentation"
       },
       "headroom_power": {
         "name": "Puissance disponible"
