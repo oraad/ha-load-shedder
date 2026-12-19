@@ -161,6 +161,17 @@ def _room_w(headroom: Headroom, nominal_v: float) -> float | None:
     return None
 
 
+def _conservative_room_w(
+    headroom: Headroom, nominal_v: float, low_v: float, live_v: float | None, pf: float
+) -> float | None:
+    """The room in watts; spare amps are worth fewer watts at a low voltage and the estimated pf, a shortfall more."""
+    if headroom.binding == "a" and headroom.amps is not None:
+        if headroom.amps >= 0:
+            return headroom.amps * low_v * pf
+        return watts_from_amps(headroom.amps, live_v or nominal_v)
+    return _room_w(headroom, nominal_v)
+
+
 def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
     """Express the binding room of the active cap in watts and amps, converting conservatively."""
     if active is None:
@@ -170,16 +181,10 @@ def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
     cap_w = cap.max_power_w
     if cap_w is None and cap.max_current_a is not None:
         cap_w = watts_from_amps(cap.max_current_a, active.nominal_v)
-    room_w = _room_w(headroom, active.nominal_v)
+    room_w = _conservative_room_w(headroom, active.nominal_v, active.low_v, active.live_v, active.pf)
     room_a: float | None = None
     if headroom.binding == "a":
         room_a = headroom.amps
-        if room_a is not None:
-            # Spare amps are worth fewer watts at a low voltage and the estimated pf; a shortfall is worth more.
-            if room_a >= 0:
-                room_w = room_a * active.low_v * active.pf
-            else:
-                room_w = watts_from_amps(room_a, active.live_v or active.nominal_v)
     elif room_w is not None:
         # Spare watts are worth fewer amps at a high voltage and unity power factor; a shortfall is worth more.
         if room_w >= 0:
@@ -887,7 +892,12 @@ class Engine:
         )
         if not ready:
             return StatusReason(Reason.WAITING_RESTORE)
-        room = None if headroom is None else _room_w(headroom, self._voltage_for(source).nominal_v)
+        room = None
+        if headroom is not None:
+            voltage = self._voltage_for(source)
+            live = None if voltage.voltage_entity is None else read_voltage_v(ctx.states(voltage.voltage_entity))
+            low_v = live if live is not None and live > 0 else voltage.min_v
+            room = _conservative_room_w(headroom, voltage.nominal_v, low_v, live, voltage.pf_estimate)
         if not admission_ok(room, self._known_w(load), load.surge_factor, self._config.site.margin_w):
             return StatusReason(Reason.ADMISSION)
         return None

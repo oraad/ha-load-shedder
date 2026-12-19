@@ -72,7 +72,8 @@ async def test_a_sustained_peak_is_shed_and_restored_after_it(hass: HomeAssistan
     assert (shed["load_id"], shed["reason"]) == ("oven", "overload")
     assert home.status("dryer").state == "on"
 
-    home.sensor(MAIN_A, 15, "A")
+    # 12 A leaves 10.5 A: about 1750 W at the minimum voltage and pf 0.85, enough for the 1500 W oven
+    home.sensor(MAIN_A, 12, "A")
     await home.elapse(60)
     assert home.commands("turn_on") == ["switch.oven"]
     assert home.status("oven").state == "on"

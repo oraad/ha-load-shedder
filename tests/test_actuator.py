@@ -219,6 +219,29 @@ async def test_restore_switch(hass: HomeAssistant) -> None:
     assert actuator.is_own_context(calls[0].context)
 
 
+@pytest.mark.parametrize("state", ["unavailable", "unknown", None])
+async def test_restore_of_an_unavailable_target_keeps_the_snapshot(hass: HomeAssistant, state: str | None) -> None:
+    """An unavailable target cannot be restored: report it and retry later, never drop the snapshot."""
+    async_mock_service(hass, "switch", "turn_off")
+    calls = async_mock_service(hass, "switch", "turn_on")
+    hass.states.async_set("switch.heater", "on")
+    actuator = _actuator(hass)
+    await actuator.shed(_load())
+    if state is None:
+        hass.states.async_remove("switch.heater")
+    else:
+        hass.states.async_set("switch.heater", state)
+
+    result = await actuator.restore(_load())
+
+    assert result.outcome == "snapshot_unavailable"
+    assert calls == []
+    assert "l1" in actuator.data.snapshots
+    hass.states.async_set("switch.heater", "off")
+    assert (await actuator.restore(_load())).outcome == "applied"
+    assert actuator.data.snapshots == {}
+
+
 async def test_restore_without_snapshot(hass: HomeAssistant) -> None:
     """Nothing to restore without a snapshot."""
     actuator = _actuator(hass)

@@ -216,6 +216,8 @@ class Actuator:
             return ActionResult(load.id, "restore", "was_off")
         failures: list[str] = []
         if not snapshot.main_restored:
+            if _readable(self._hass.states.get(load.entity_id)) is None:
+                return ActionResult(load.id, "restore", "snapshot_unavailable")
             try:
                 await self._apply(load.entity_id, snapshot.state, snapshot.attributes)
             except HomeAssistantError as err:

@@ -338,6 +338,27 @@ def test_live_voltage_feeds_amps_headroom() -> None:
     assert kinds(actions)[0] == ("shed", "l1")
 
 
+def test_admission_uses_the_conservative_room_when_the_amps_cap_binds() -> None:
+    source = SourceSpec(
+        id="grid",
+        kind="grid",
+        name="grid",
+        evidence=(EvidenceSpec("sensor.grid_status", "status", max_age_s=FOREVER),),
+        flow=EvidenceSpec("sensor.grid_w", "flow", max_age_s=FOREVER),
+        cap=CapSpec(10, None),
+        voltage=VoltageSpec(None, "sensor.grid_v", 230, 195),
+    )
+    engine, world, _ = make(sources=(source,), loads=(load("l1", rated_w=1600),), data=RuntimeData(shed=["l1"]))
+    world.put("switch.l1", "off")
+    world.put("sensor.grid_v", 187, "V")
+    flow(world, 100)
+    snapshot, actions = run(engine, world)
+    # 8.37 A of room: 1925 W at the nominal 230 V, but only 1330 W at 187 V and pf 0.85
+    assert snapshot.headroom["grid"].binding == "a"
+    assert actions == []
+    assert snapshot.loads["l1"].reason.key == Reason.ADMISSION
+
+
 # --- policy and statuses ---------------------------------------------------------------------------------------------
 
 
