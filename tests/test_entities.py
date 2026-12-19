@@ -11,6 +11,8 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
+from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
+from custom_components.load_shedder.coordinator.supply import SupplyState
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.components.select import ATTR_OPTION, DOMAIN as SELECT_DOMAIN, SERVICE_SELECT_OPTION
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -139,7 +141,7 @@ async def test_site_entities_only_for_configured_sources(hass: HomeAssistant) ->
     """A grid without a cap, battery or solar gets no headroom, runtime or surplus sensor."""
     await _setup(hass, _entry([_grid(), _tier(), _load()]))
 
-    assert _site_keys(hass) == {"supply_state", "shed_level", "overload", "pause"}
+    assert _site_keys(hass) == {"supply_state", "supply_source", "shed_level", "overload", "pause"}
 
 
 async def test_site_entities_for_caps_battery_and_solar(hass: HomeAssistant) -> None:
@@ -159,6 +161,7 @@ async def test_site_entities_for_caps_battery_and_solar(hass: HomeAssistant) -> 
 
     assert _site_keys(hass) == {
         "supply_state",
+        "supply_source",
         "shed_level",
         "overload",
         "pause",
@@ -201,6 +204,41 @@ async def test_entity_states_follow_the_evaluation(hass: HomeAssistant, freezer:
     await _evaluate(hass, freezer)
 
     assert hass.states.get(entity_id).state == "grid"  # type: ignore[union-attr]
+
+
+async def test_supply_source_reads_in_words(hass: HomeAssistant) -> None:
+    """The supply source sensor shows the source title, the translated word for a fixed state, or the candidates."""
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    entity_id = _entity(hass, "sensor", None, "supply_source")
+
+    for state, candidates, expected in (
+        ("grid", frozenset(), "Mains"),
+        ("gen", frozenset(), "Generator"),
+        ("battery", frozenset(), "Battery"),
+        ("off", frozenset(), "Off"),
+        ("unknown", frozenset(), "Unknown"),
+        ("ambiguous", frozenset({"gen", "grid"}), "Mains / Generator"),
+        ("ambiguous", frozenset(), "Ambiguous"),
+    ):
+        coordinator.data.supply = SupplyState(state, candidates, "")
+        coordinator.async_update_listeners()
+        assert hass.states.get(entity_id).state == expected  # type: ignore[union-attr]
+
+
+async def test_status_reason_text_is_plain_language(hass: HomeAssistant) -> None:
+    """The status sensor carries the reason in words, filled with its parameters, next to the key."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "sensor", "l1", "status")
+
+    coordinator.data.loads["l1"].reason = StatusReason(Reason.BATTERY_BAND, {"soc": 38, "shed_below": 40})
+    coordinator.async_update_listeners()
+    attributes = hass.states.get(entity_id).attributes  # type: ignore[union-attr]
+    assert attributes["reason"] == "battery_band"
+    assert attributes["reason_text"] == "battery 38 %, below 40 %"
+
+    coordinator.data.loads["l1"].reason = StatusReason(Reason.PAUSED)
+    coordinator.async_update_listeners()
+    assert hass.states.get(entity_id).attributes["reason_text"] == "shedding is paused"  # type: ignore[union-attr]
 
 
 # --- site sensors ------------------------------------------------------------------------------------------------------

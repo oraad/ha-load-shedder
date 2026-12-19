@@ -10,6 +10,9 @@
           "ambiguous": "mdi:alert-circle-outline"
         }
       },
+      "supply_source": {
+        "default": "mdi:transmission-tower"
+      },
       "headroom_power": {
         "default": "mdi:gauge"
       },

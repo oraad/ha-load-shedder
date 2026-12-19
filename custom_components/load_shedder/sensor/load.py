@@ -3,6 +3,7 @@
 from typing import Any
 
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
+from custom_components.load_shedder.utils.texts import common_texts, reason_text
 from homeassistant.components.sensor import SensorDeviceClass
 
 from .entity import LoadShedderSensorEntityDescription
@@ -23,6 +24,7 @@ def _attributes(coordinator: LoadShedderCoordinator, load_id: str | None) -> dic
     return {
         "reason": status.reason.key.value,
         "reason_params": status.reason.params,
+        "reason_text": reason_text(common_texts(coordinator.hass), status.reason.key.value, status.reason.params),
         "eta": None if status.reason.eta is None else status.reason.eta.isoformat(),
         "override_until": None if status.override_until is None else status.override_until.isoformat(),
         "tier": None if tier is None else tier.title,

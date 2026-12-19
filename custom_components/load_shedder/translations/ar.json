@@ -188,6 +188,9 @@
           }
         }
       },
+      "supply_source": {
+        "name": "مصدر التغذية"
+      },
       "headroom_power": {
         "name": "القدرة المتاحة"
       },
@@ -251,6 +254,9 @@
           },
           "tier": {
             "name": "المستوى"
+          },
+          "reason_text": {
+            "name": "السبب بالكلمات"
           }
         }
       }
@@ -1111,7 +1117,11 @@
     "still_shed_intro": "لم يعد Load Shedder يعمل. هذه الأحمال كانت مفصولة وتبقى كما هي؛ أعد تشغيلها بنفسك عند الحاجة.",
     "still_shed_item_on": "{name} — كان مشغّلًا",
     "still_shed_item_off": "{name} — كان متوقفًا",
-    "still_shed_item_unknown": "{name} — كانت حالته غير معروفة"
+    "still_shed_item_unknown": "{name} — كانت حالته غير معروفة",
+    "supply_battery": "البطارية",
+    "supply_off": "متوقفة",
+    "supply_unknown": "غير معروف",
+    "supply_ambiguous": "غير واضح"
   },
   "services": {
     "override": {

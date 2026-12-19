@@ -188,6 +188,9 @@
           }
         }
       },
+      "supply_source": {
+        "name": "Supplied by"
+      },
       "headroom_power": {
         "name": "Headroom power"
       },
@@ -251,6 +254,9 @@
           },
           "tier": {
             "name": "Tier"
+          },
+          "reason_text": {
+            "name": "Reason in words"
           }
         }
       }
@@ -1111,7 +1117,11 @@
     "still_shed_intro": "Load Shedder is no longer running. These loads were shed and stay as they are; switch them back on yourself if needed.",
     "still_shed_item_on": "{name} — was on",
     "still_shed_item_off": "{name} — was off",
-    "still_shed_item_unknown": "{name} — was unknown"
+    "still_shed_item_unknown": "{name} — was unknown",
+    "supply_battery": "Battery",
+    "supply_off": "Off",
+    "supply_unknown": "Unknown",
+    "supply_ambiguous": "Ambiguous"
   },
   "services": {
     "override": {

@@ -188,6 +188,9 @@
           }
         }
       },
+      "supply_source": {
+        "name": "Alimenté par"
+      },
       "headroom_power": {
         "name": "Puissance disponible"
       },
@@ -251,6 +254,9 @@
           },
           "tier": {
             "name": "Palier"
+          },
+          "reason_text": {
+            "name": "Raison en clair"
           }
         }
       }
@@ -1111,7 +1117,11 @@
     "still_shed_intro": "Load Shedder ne fonctionne plus. Ces charges étaient délestées et restent en l'état ; rallumez-les vous-même si nécessaire.",
     "still_shed_item_on": "La charge {name} — était allumée",
     "still_shed_item_off": "La charge {name} — était éteinte",
-    "still_shed_item_unknown": "La charge {name} — état inconnu"
+    "still_shed_item_unknown": "La charge {name} — état inconnu",
+    "supply_battery": "Batterie",
+    "supply_off": "Coupée",
+    "supply_unknown": "Inconnue",
+    "supply_ambiguous": "Ambiguë"
   },
   "services": {
     "override": {
