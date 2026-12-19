@@ -29,6 +29,7 @@ def _attributes(coordinator: LoadShedderCoordinator, load_id: str | None) -> dic
         "eta": None if status.reason.eta is None else status.reason.eta.isoformat(),
         "override_until": None if status.override_until is None else status.override_until.isoformat(),
         "tier": None if tier is None else tier.title,
+        # Empty when the load's tier no longer exists.
         "tier_level": None if tier_spec is None else tier_spec.level,
     }
 

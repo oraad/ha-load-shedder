@@ -150,11 +150,11 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 
 ## Entity attributes read by the household view
 
-| Entity                        | Attribute             | Meaning                                               |
-| ----------------------------- | --------------------- | ----------------------------------------------------- |
-| Load **Status** sensor        | `tier_level`          | The level (number) of the load's priority tier.       |
-| Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.           |
-| Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing. |
+| Entity                        | Attribute             | Meaning                                                                               |
+| ----------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| Load **Status** sensor        | `tier_level`          | The level (number) of the load's priority tier; empty when the tier no longer exists. |
+| Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.                                           |
+| Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing.                                 |
 
 ## Actions
 
