@@ -555,6 +555,22 @@ async def test_pause_refusal_raises_translated_error(hass: HomeAssistant) -> Non
     assert err.value.translation_key == "refused_floor"
 
 
+async def test_selects_pass_the_user_to_the_coordinator(hass: HomeAssistant) -> None:
+    """The pause and override selects hand the calling user over so the logbook shows the person."""
+    user = await hass.auth.async_create_user("Household", group_ids=["system-users"])
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    pause = _entity(hass, "select", None, "pause")
+    override = _entity(hass, "select", "l1", "override")
+    with (
+        patch.object(coordinator, "async_set_pause", AsyncMock(return_value="granted")) as set_pause,
+        patch.object(coordinator, "async_clear_override", AsyncMock()) as clear_override,
+    ):
+        await _select(hass, pause, "pause_60", user.id)
+        await _select(hass, override, "automatic", user.id)
+    set_pause.assert_awaited_once_with(60, user_id=user.id)
+    clear_override.assert_awaited_once_with("l1", user_id=user.id)
+
+
 # --- devices -----------------------------------------------------------------------------------------------------------
 
 
@@ -626,8 +642,8 @@ async def test_admin_buttons(hass: HomeAssistant, hass_admin_user: Any) -> None:
         await _press(hass, lockout, hass_admin_user.id)
         await _press(hass, failed, None)
 
-        clear_lockout.assert_awaited_once_with("l1")
-        clear_failed.assert_awaited_once_with("gen")
+        clear_lockout.assert_awaited_once_with("l1", user_id=hass_admin_user.id)
+        clear_failed.assert_awaited_once_with("gen", user_id=None)
 
 
 async def test_admin_buttons_disabled_by_default(hass: HomeAssistant) -> None:

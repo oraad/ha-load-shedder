@@ -151,6 +151,50 @@ async def test_override_action_accepts_an_entity_target_and_a_duration(hass: Hom
     set_override.assert_awaited_once_with("l1", "keep_off", 120, None, until_supply_changes=False)
 
 
+async def test_override_keep_off_without_duration_lasts_until_cleared(hass: HomeAssistant) -> None:
+    """Keep-off with no duration has no end, like the select; keep-on keeps the first configured duration."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    await _call(hass, "override", {"device_id": _device_id(hass, "l1"), "mode": "keep_off"})
+    stored = coordinator.runtime.overrides["l1"]
+    assert stored["mode"] == "keep_off"
+    assert stored["until"] is None
+    assert stored["until_supply_changes"] is False
+
+
+async def test_override_too_long_refused_for_non_admin(hass: HomeAssistant, hass_admin_user: Any) -> None:
+    """A household user may not exceed the longest configured override; admins and automations may."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    user = await _household_user(hass)
+    longest = max(coordinator.site.site.override_durations_min)
+    too_long = {"device_id": _device_id(hass, "l1"), "mode": "keep_on", "duration": {"minutes": longest + 1}}
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "override", too_long, user.id)
+    assert raised.value.translation_key == "duration_too_long"
+    assert coordinator.runtime.overrides == {}
+    within = {**too_long, "duration": {"minutes": longest}}
+    await _call(hass, "override", within, user.id)
+    assert "l1" in coordinator.runtime.overrides
+    await _call(hass, "override", too_long, hass_admin_user.id)
+    await _call(hass, "override", too_long)
+    assert coordinator.runtime.overrides["l1"]["user_id"] is None
+
+
+async def test_pause_too_long_refused_for_non_admin(hass: HomeAssistant, hass_admin_user: Any) -> None:
+    """A household user may not pause longer than the longest configured pause; admins and automations may."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    user = await _household_user(hass)
+    longest = max(coordinator.site.site.pause_durations_min)
+    long_call = {"config_entry_id": ENTRY_ID, "duration": {"minutes": longest + 1}}
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "pause", long_call, user.id)
+    assert raised.value.translation_key == "duration_too_long"
+    assert coordinator.runtime.pause_until is None
+    await _call(hass, "pause", {**long_call, "duration": {"minutes": longest}}, user.id)
+    assert coordinator.runtime.pause_until is not None
+    await _call(hass, "pause", long_call, hass_admin_user.id)
+    await _call(hass, "pause", long_call)
+
+
 async def test_override_action_until_supply_changes(hass: HomeAssistant) -> None:
     """Until-supply-changes passes no duration and sets the flag."""
     coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))

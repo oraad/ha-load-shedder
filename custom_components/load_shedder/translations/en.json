@@ -350,6 +350,9 @@
     },
     "duration_or_until_supply": {
       "message": "Give either a duration or \"until the supply changes\", not both."
+    },
+    "duration_too_long": {
+      "message": "The duration is longer than the longest one set up for this site. Pick a shorter one or ask an administrator."
     }
   },
   "config_subentries": {
@@ -1135,7 +1138,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "How long the override lasts. Leave empty to use the site's first override duration."
+          "description": "How long the override lasts. Leave empty to keep a load on for the site's first override duration, or to keep it off until you clear it. Without administrator rights, no longer than your longest configured duration."
         },
         "until_supply_changes": {
           "name": "Until the supply changes",

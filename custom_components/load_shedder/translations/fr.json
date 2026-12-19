@@ -350,6 +350,9 @@
     },
     "duration_or_until_supply": {
       "message": "Indiquez soit une durée, soit « jusqu'au changement d'alimentation », pas les deux."
+    },
+    "duration_too_long": {
+      "message": "La durée dépasse la plus longue configurée pour ce site. Choisissez-en une plus courte ou demandez à un administrateur."
     }
   },
   "config_subentries": {
@@ -1135,7 +1138,7 @@
         },
         "duration": {
           "name": "Durée",
-          "description": "Durée du forçage. Laissez vide pour utiliser la première durée de forçage du site."
+          "description": "Durée du forçage. Laissez vide pour maintenir une charge allumée pendant la première durée de forçage du site, ou éteinte jusqu'à ce que vous annuliez. Sans droits d'administrateur, pas plus que votre plus longue durée configurée."
         },
         "until_supply_changes": {
           "name": "Jusqu'au changement d'alimentation",

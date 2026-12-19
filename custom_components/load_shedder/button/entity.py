@@ -13,5 +13,5 @@ from homeassistant.components.button import ButtonEntityDescription
 class LoadShedderButtonEntityDescription(ButtonEntityDescription):
     """Describe an admin button: when it exists and what pressing it asks the coordinator."""
 
-    press_fn: Callable[[LoadShedderCoordinator, str], Awaitable[None]]
+    press_fn: Callable[[LoadShedderCoordinator, str, str | None], Awaitable[None]]
     exists_fn: Callable[[SiteConfig, str | None], bool] = always

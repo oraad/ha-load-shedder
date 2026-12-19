@@ -163,4 +163,4 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 | `load_shedder.release_all`               | admin                     | `config_entry_id`                               |
 | `load_shedder.cancel_release`            | admin                     | `config_entry_id`                               |
 
-Targets are the entities of a Load Shedder load (status sensor or override select) or generator (generator state sensor). Without a `duration`, `override` uses the first override duration of the site.
+Targets are the entities of a Load Shedder load (status sensor or override select) or generator (generator state sensor). Without a `duration`, `keep_on` uses the first override duration of the site and `keep_off` lasts until cleared (like the select). A caller who is not an administrator is refused a `duration` for `override` or `pause` that is longer than the longest configured override or pause duration; administrators and automations are not limited.

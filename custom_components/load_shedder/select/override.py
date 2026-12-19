@@ -60,12 +60,12 @@ class LoadShedderOverrideSelect(SelectEntity, LoadShedderEntity):
             ServiceValidationError: The override is refused; the translation key names why.
 
         """
+        user_id = self._context.user_id if self._context is not None else None
         if option == AUTOMATIC:
-            await self.coordinator.async_clear_override(self._load_id)
+            await self.coordinator.async_clear_override(self._load_id, user_id=user_id)
             return
         mode: OverrideMode = "keep_off" if option == KEEP_OFF else "keep_on"
         minutes = None if option == KEEP_OFF else int(option.removeprefix(KEEP_ON_PREFIX))
-        user_id = self._context.user_id if self._context is not None else None
         result = await self.coordinator.async_set_override(self._load_id, mode, minutes, user_id)
         if result != "granted":
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key=result)

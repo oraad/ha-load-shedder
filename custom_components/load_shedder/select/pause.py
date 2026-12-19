@@ -53,6 +53,7 @@ class LoadShedderPauseSelect(SelectEntity, LoadShedderEntity):
 
         """
         minutes = None if option == AUTOMATIC else int(option.removeprefix(PREFIX))
-        result = await self.coordinator.async_set_pause(minutes)
+        user_id = self._context.user_id if self._context is not None else None
+        result = await self.coordinator.async_set_pause(minutes, user_id=user_id)
         if result != "granted":
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key=result)

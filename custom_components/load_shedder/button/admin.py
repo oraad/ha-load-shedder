@@ -13,7 +13,7 @@ CLEAR_LOCKOUT = LoadShedderButtonEntityDescription(
     translation_key="clear_lockout",
     entity_category=EntityCategory.CONFIG,
     entity_registry_enabled_default=False,
-    press_fn=lambda coordinator, load_id: coordinator.async_clear_lockout(load_id),
+    press_fn=lambda coordinator, load_id, user_id: coordinator.async_clear_lockout(load_id, user_id=user_id),
 )
 
 CLEAR_FAILED_START = LoadShedderButtonEntityDescription(
@@ -24,7 +24,7 @@ CLEAR_FAILED_START = LoadShedderButtonEntityDescription(
     exists_fn=lambda config, source_id: (
         (generator := config.sources[source_id or ""].generator) is not None and generator.output_entity is not None
     ),
-    press_fn=lambda coordinator, source_id: coordinator.async_clear_failed_start(source_id),
+    press_fn=lambda coordinator, source_id, user_id: coordinator.async_clear_failed_start(source_id, user_id=user_id),
 )
 
 
@@ -56,4 +56,4 @@ class LoadShedderAdminButton(ButtonEntity, LoadShedderEntity):
             user = await self.hass.auth.async_get_user(user_id)
             if user is None or not user.is_admin:
                 raise Unauthorized(context=self._context, entity_id=self.entity_id)
-        await self.entity_description.press_fn(self.coordinator, self._target_id)
+        await self.entity_description.press_fn(self.coordinator, self._target_id, user_id)
