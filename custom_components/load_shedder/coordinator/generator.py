@@ -152,9 +152,11 @@ class GeneratorController:
                 # Hold mode only: the output is still held on after a restart, so release it.
                 command, reason = "stop", "generator output released (hold mode)"
             if connected is True and self._alarm in ("failed_start", "failed_run"):
+                # Pulse mode never released after a failed start, so the late start is our own press taking effect.
+                ours = self._alarm == "failed_start" and not self._holds_output() and self._can_command()
                 self._alarm = None
-                self._enter_running(now, external=True)
-                reason = "started without our request"
+                self._enter_running(now, external=not ours)
+                reason = "started late after our start command" if ours else "started without our request"
         elif self._state == "idle":
             command, reason = self._step_idle(inputs)
         elif self._state in ("start_requested", "starting"):

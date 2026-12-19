@@ -733,3 +733,46 @@ def test_hold_mode_restored_failed_run_releases_once() -> None:
     restored = GeneratorController.restore(_spec(), {"state": "failed", "alarm": "failed_run", "external": False})
     assert restored.step(_in(1000, OFF, soc=20)).command == "stop"
     assert restored.step(_in(1010, OFF, soc=20)).command is None
+
+
+def _pulse_failed_start(**kw) -> GeneratorController:
+    ctrl = GeneratorController(_spec(fail_start_s=90, output_mode="pulse", **kw))
+    ctrl.step(_in(0, soc=20))
+    assert ctrl.step(_in(61, soc=20)).command == "start"
+    step = ctrl.step(_in(200, OFF, soc=20))
+    assert (step.state, step.command, step.alarm) == ("failed", None, "failed_start")
+    return ctrl
+
+
+def test_pulse_late_connect_after_a_failed_start_is_our_run() -> None:
+    ctrl = _pulse_failed_start(min_run_s=0, max_run_s=1000)
+    step = ctrl.step(_in(300, ON, soc=20))
+    assert (step.state, step.alarm) == ("running", None)
+    assert ctrl.dump()["external"] is False
+    assert ctrl.step(_in(1299, ON, soc=20)).state == "running"
+    assert ctrl.step(_in(1300, ON, soc=20)).state == "cooldown"  # max run applies: it is not external
+
+
+def test_pulse_late_connect_after_a_failed_start_obeys_the_stop_condition() -> None:
+    ctrl = _pulse_failed_start(min_run_s=0)
+    ctrl.step(_in(300, ON, soc=20))
+    ctrl.step(_in(310, ON, soc=90))
+    assert ctrl.step(_in(400, ON, soc=90)).state == "cooldown"
+
+
+def test_hold_late_connect_after_a_failed_start_stays_external() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=90, output_mode="hold", max_run_s=1000, min_run_s=0))
+    ctrl.step(_in(0, soc=20))
+    ctrl.step(_in(61, soc=20))
+    assert ctrl.step(_in(200, OFF, soc=20)).command == "stop"
+    ctrl.step(_in(300, ON, soc=20))
+    assert ctrl.dump()["external"] is True
+    assert ctrl.step(_in(2000, ON, soc=20)).state == "running"
+
+
+def test_pulse_failed_run_late_connect_stays_external() -> None:
+    ctrl = GeneratorController(_spec(output_mode="pulse"))
+    t = _run_until_started(ctrl)
+    assert ctrl.step(_in(t + 50, OFF, soc=20)).alarm == "failed_run"
+    ctrl.step(_in(t + 100, ON, soc=20))
+    assert ctrl.dump()["external"] is True
