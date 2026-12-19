@@ -16,6 +16,7 @@ from homeassistant.helpers.debounce import Debouncer
 
 from .const import DOMAIN, LOGGER
 from .coordinator import LoadShedderCoordinator
+from .coordinator.still_shed import async_dismiss_still_shed, async_notify_still_shed
 from .coordinator.store import RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
@@ -74,6 +75,7 @@ async def async_setup_entry(
     register_site_device(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start()
+    await async_dismiss_still_shed(hass, entry.entry_id)
 
     async def _reload() -> None:
         LOGGER.debug("Reloading %s after its configuration changed", entry.title)
@@ -112,4 +114,13 @@ async def async_unload_entry(
     coordinator = entry.runtime_data.coordinator
     await coordinator.async_shutdown()
     await coordinator.async_save_now()
+    if entry.disabled_by is not None:
+        await async_notify_still_shed(hass, entry, coordinator.runtime)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> None:
+    """Report the loads still shed, then delete the runtime store; no load is written."""
+    store = RuntimeStore(hass, entry.entry_id)
+    await async_notify_still_shed(hass, entry, await store.async_load())
+    await store.async_remove()

@@ -135,6 +135,10 @@ class RuntimeStore:
         """Schedule a save one second from now; later calls within it coalesce."""
         self._store.async_delay_save(data.to_json, SAVE_DELAY_S)
 
+    async def async_remove(self) -> None:
+        """Delete the stored file, for removal of the entry."""
+        await self._store.async_remove()
+
     async def async_save_now(self, data: RuntimeData) -> None:
         """Save immediately, for unload."""
         await self._store.async_save(data.to_json())

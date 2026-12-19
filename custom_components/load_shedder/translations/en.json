@@ -1107,7 +1107,11 @@
     "notify_grid_lost": "The grid is down.",
     "notify_grid_back": "The grid is back.",
     "notify_generator_started": "The generator {name} started.",
-    "notify_generator_stopped": "The generator {name} stopped."
+    "notify_generator_stopped": "The generator {name} stopped.",
+    "still_shed_intro": "Load Shedder is no longer running. These loads were shed and stay as they are; switch them back on yourself if needed.",
+    "still_shed_item_on": "{name} — was on",
+    "still_shed_item_off": "{name} — was off",
+    "still_shed_item_unknown": "{name} — was unknown"
   },
   "services": {
     "override": {
