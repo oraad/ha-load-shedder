@@ -430,7 +430,7 @@
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
-                "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
                 "state_map": "Associez chaque état de l'entité à connected, running, starting ou off. Laissez vide si l'entité utilise déjà ces mots.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
@@ -443,7 +443,7 @@
                 "state_map": "Table des états"
               },
               "data_description": {
-                "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
                 "state_map": "Associez chaque état de l'entité à connected, running, starting ou off."
               }
             }
@@ -516,8 +516,8 @@
                 "output_mode": "Mode"
               },
               "data_description": {
-                "output_entity": "Un interrupteur, un booléen d'entrée, un bouton, un bouton d'entrée ou un script qui démarre le groupe électrogène.",
-                "output_mode": "« Maintien » garde la sortie active pendant le fonctionnement et nécessite un interrupteur ou un booléen d'entrée. « Impulsion » l'actionne une seule fois."
+                "output_entity": "Un interrupteur, une entrée logique, un bouton, un bouton d'entrée ou un script qui démarre le groupe électrogène.",
+                "output_mode": "« Maintien » garde la sortie active pendant le fonctionnement et nécessite un interrupteur ou une entrée logique. « Impulsion » l'actionne une seule fois."
               }
             },
             "starting": {
@@ -645,7 +645,7 @@
         "invalid_state_map": "Utilisez uniquement connected, running, starting ou off comme valeurs, dans une liste de paires état : valeur.",
         "cap_required": "Saisissez un courant maximal ou une puissance maximale.",
         "tolerant_incomplete": "Une limite tolérante nécessite la surcharge admise et la durée pendant laquelle elle est admise.",
-        "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou booléen d'entrée. Choisissez-en une, ou passez en mode « Impulsion ».",
+        "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou entrée logique. Choisissez-en une, ou passez en mode « Impulsion ».",
         "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
         "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
         "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale."
@@ -678,7 +678,7 @@
           },
           "sections": {
             "input_present": {
-              "name": "Entrée présente",
+              "name": "Présence de tension à l'entrée",
               "description": "Un capteur qui indique que le courant arrive à l'entrée partagée.",
               "data": {
                 "entity_id": "Capteur",
@@ -702,7 +702,7 @@
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
-                "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
                 "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
@@ -726,7 +726,7 @@
           },
           "sections": {
             "input_present": {
-              "name": "Entrée présente",
+              "name": "Présence de tension à l'entrée",
               "description": "Un capteur qui indique que le courant arrive à l'entrée partagée.",
               "data": {
                 "entity_id": "Capteur",
@@ -750,7 +750,7 @@
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
-                "entity_id": "Un capteur, une liste de choix ou un capteur binaire.",
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
                 "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
                 "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
               }
@@ -793,7 +793,7 @@
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou ce planning est activé.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou cette planification est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
           },
@@ -831,7 +831,7 @@
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou ce planning est activé.",
+            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que ce capteur, cet interrupteur ou cette planification est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
           },
