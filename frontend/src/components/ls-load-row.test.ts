@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import type { LoadState } from "../lib/hass-model";
+import "./ls-load-row";
+import { en, load, mount, select } from "./helpers.test-util";
+
+const NOW = new Date("2026-12-19T12:00:00Z");
+const STATES: LoadState[] = [
+  "on",
+  "shed",
+  "restoring",
+  "override",
+  "locked_out",
+  "unmanaged",
+  "undetermined",
+  "unavailable",
+];
+
+function row(over = {}, extra = {}) {
+  return mount<HTMLElement & { shadowRoot: ShadowRoot }>("ls-load-row", {
+    load: load(over),
+    now: NOW,
+    t: en.t,
+    lang: en.lang,
+    ...extra,
+  });
+}
+const buttons = (el: HTMLElement) => [...el.shadowRoot!.querySelectorAll("button")];
+const labels = (el: HTMLElement) => buttons(el).map((b) => b.textContent!.trim());
+
+describe("ls-load-row", () => {
+  it.each(STATES)("shows a text label and an icon for state %s", async (state) => {
+    const el = await row({ state, available: state !== "unavailable" });
+    const stateEl = el.shadowRoot!.querySelector(`.ls-state.ls-state-${state}`);
+    expect(stateEl).not.toBeNull();
+    expect(stateEl!.textContent).toContain(en.t(`state.${state}`));
+    expect(stateEl!.querySelector(".ls-icon")).not.toBeNull();
+  });
+  it("uses a different icon per state", async () => {
+    const glyphs = new Set<string>();
+    for (const state of STATES) {
+      const el = await row({ state, available: state !== "unavailable" });
+      glyphs.add(el.shadowRoot!.querySelector(".ls-state .ls-icon")!.textContent!.trim());
+    }
+    expect(glyphs.size).toBeGreaterThanOrEqual(6);
+  });
+  it("shows name, reason and ETA", async () => {
+    const el = await row({
+      state: "shed",
+      reasonText: "Battery low",
+      etaIso: "2026-12-19T12:12:00Z",
+    });
+    const text = el.shadowRoot!.textContent!;
+    expect(text).toContain("Water heater");
+    expect(text).toContain("Battery low");
+    expect(text).toMatch(/Back .*12/);
+  });
+  it("omits the ETA line without etaIso or when it is past", async () => {
+    expect((await row({ state: "shed" })).shadowRoot!.textContent).not.toContain("Back");
+    expect((await row({ etaIso: "2026-12-19T11:00:00Z" })).shadowRoot!.textContent).not.toContain("Back");
+  });
+  it("shows the override end time", async () => {
+    const el = await row({ state: "override", overrideUntilIso: "2026-12-19T14:00:00Z" });
+    expect(el.shadowRoot!.textContent).toContain("Override until");
+  });
+  it("offers override buttons derived from the options", async () => {
+    const el = await row();
+    expect(labels(el)).toEqual(["Automatic", "Keep on 30 min", "Keep on 2 h", "Keep off"]);
+  });
+  it("does not hard-code durations", async () => {
+    const el = await row({ override: select({ options: ["automatic", "keep_on_45"] }) });
+    expect(labels(el)).toEqual(["Automatic", "Keep on 45 min"]);
+  });
+  it("marks the current choice with aria-pressed", async () => {
+    const el = await row({ override: select({ current: "keep_on_30" }) });
+    const pressed = Object.fromEntries(buttons(el).map((b) => [b.textContent!.trim(), b.getAttribute("aria-pressed")]));
+    expect(pressed).toEqual({
+      Automatic: "false",
+      "Keep on 30 min": "true",
+      "Keep on 2 h": "false",
+      "Keep off": "false",
+    });
+  });
+  it("fires ls-select-option with entityId and option, composed and bubbling", async () => {
+    const el = await row();
+    const events: CustomEvent[] = [];
+    document.body.addEventListener("ls-select-option", (e) => events.push(e as CustomEvent), { once: true });
+    buttons(el)[1]!.click();
+    expect(events).toHaveLength(1);
+    expect(events[0]!.detail).toEqual({ entityId: "select.heater_override", option: "keep_on_30" });
+    expect(events[0]!.bubbles).toBe(true);
+    expect(events[0]!.composed).toBe(true);
+  });
+  it("hides keep-on buttons when locked out, keeps keep_off and automatic", async () => {
+    const el = await row({ state: "locked_out" });
+    expect(labels(el)).toEqual(["Automatic", "Keep off"]);
+  });
+  it("shows no buttons without an override select", async () => {
+    const el = await row({ override: undefined });
+    expect(buttons(el)).toHaveLength(0);
+    expect(el.shadowRoot!.textContent).toContain("On");
+  });
+  it("shows no buttons when the override select is unavailable or has no options", async () => {
+    expect(buttons(await row({ override: select({ available: false, current: "" }) }))).toHaveLength(0);
+    expect(buttons(await row({ override: select({ options: [] }) }))).toHaveLength(0);
+  });
+  it("shows unavailable text and no buttons for an unavailable load", async () => {
+    const el = await row({ state: "unavailable", available: false, reasonText: "", override: select() });
+    expect(buttons(el)).toHaveLength(0);
+    expect(el.shadowRoot!.textContent).toContain("Unavailable");
+    expect(el.shadowRoot!.textContent).toContain("Water heater");
+  });
+  it("never throws without props", async () => {
+    const el = await mount<HTMLElement & { shadowRoot: ShadowRoot }>("ls-load-row", {});
+    expect(el.shadowRoot).not.toBeNull();
+  });
+  it("gives every button an accessible name and relies on shared 48 px styles", async () => {
+    const el = await row();
+    for (const b of buttons(el)) expect((b.getAttribute("aria-label") ?? b.textContent!).trim()).not.toBe("");
+    const ctor = customElements.get("ls-load-row") as unknown as { styles: unknown };
+    expect(JSON.stringify(ctor.styles)).toContain("min-block-size: 48px");
+  });
+  it("is translated", async () => {
+    const fr = (await import("../i18n")).createTranslator("fr");
+    const el = await row({}, { t: fr.t, lang: fr.lang });
+    expect(labels(el)[0]).toBe(fr.t("override.automatic"));
+  });
+});
