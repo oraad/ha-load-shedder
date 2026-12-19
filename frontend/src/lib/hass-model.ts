@@ -14,6 +14,8 @@ export interface SelectView {
 
 export interface LoadView {
   deviceId: string;
+  /** The id of the load's subentry (the `load_shedder` device identifier); matches the feed's load id. */
+  subentryId?: string;
   name: string;
   statusEntityId: string;
   state: LoadState;
@@ -36,6 +38,8 @@ export interface GeneratorView {
 
 export interface SiteView {
   deviceId: string;
+  /** The id of the site's config entry (the `load_shedder` device identifier); matches the feed's entry id. */
+  entryId?: string;
   name: string;
   supplyEntityId?: string;
   supplyText: string;
@@ -95,6 +99,16 @@ function numberOrUndefined(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/** The id of the `load_shedder` pair among the device identifiers; anything that is not a list of string pairs is ignored. */
+function integrationId(device: HassDeviceRegistryEntry): string | undefined {
+  const identifiers: unknown = device.identifiers;
+  if (!Array.isArray(identifiers)) return undefined;
+  for (const pair of identifiers as unknown[]) {
+    if (Array.isArray(pair) && pair.length === 2 && pair[0] === PLATFORM && typeof pair[1] === "string") return pair[1];
+  }
+  return undefined;
+}
+
 function deviceName(device: HassDeviceRegistryEntry): string {
   return device.name_by_user || device.name || device.id;
 }
@@ -128,6 +142,8 @@ function loadView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     tierName: text(attributes["tier"]),
     tierLevel: numberOrUndefined(attributes["tier_level"]) ?? 0,
   };
+  const subentryId = integrationId(device);
+  if (subentryId !== undefined) view.subentryId = subentryId;
   const etaIso = available ? isoOrUndefined(attributes["eta"]) : undefined;
   if (etaIso !== undefined) view.etaIso = etaIso;
   const overrideUntilIso = available ? isoOrUndefined(attributes["override_until"]) : undefined;
@@ -160,6 +176,8 @@ function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     loads: [],
     generators: [],
   };
+  const entryId = integrationId(device);
+  if (entryId !== undefined) view.entryId = entryId;
   if (supplyEntityId !== undefined) view.supplyEntityId = supplyEntityId;
   const runtime = numberOrUndefined(usableState(stateOf(hass, keys.get("battery_runtime"))));
   if (runtime !== undefined) view.batteryRuntimeH = runtime;

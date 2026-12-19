@@ -24,6 +24,16 @@ interface TierGroup {
   loads: LoadView[];
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** A feed site with its lists present: a malformed one must not break the render. */
+function normaliseSite(site: Record<string, unknown>): FeedSite {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value.filter(isObject) : []);
+  return { ...site, loads: list(site["loads"]), recent: list(site["recent"]) } as unknown as FeedSite;
+}
+
 function timeText(iso: string, lang: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -143,6 +153,8 @@ export class LoadShedderHouseholdPanel extends LitElement {
   private _retry: ReturnType<typeof setTimeout> | undefined;
   private _attempt = 0;
   private _feedVersion: string | undefined;
+  /** Set by each (re)subscribe: the first event after it re-reads the build id. */
+  private _firstEvent = false;
 
   constructor() {
     super();
@@ -200,9 +212,11 @@ export class LoadShedderHouseholdPanel extends LitElement {
     this._unsubscribe = undefined;
     this._attempt = 0;
     this._feedVersion = undefined;
+    this._firstEvent = false;
   }
 
   private _connect(hass: HomeAssistant, generation: number): void {
+    this._firstEvent = true;
     subscribeStatus(hass, undefined, (payload) => {
       if (generation === this._generation) this._onFeed(payload, hass);
     }).then(
@@ -223,7 +237,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
         this._attempt += 1;
         this._retry = setTimeout(() => {
           this._retry = undefined;
-          if (generation === this._generation) this._connect(hass, generation);
+          if (generation === this._generation) this._connect(this._hass ?? hass, generation);
         }, delay);
       }
     );
@@ -241,11 +255,13 @@ export class LoadShedderHouseholdPanel extends LitElement {
   private _onFeed(payload: StatusPayload, hass: HomeAssistant): void {
     if (payload === null || typeof payload !== "object" || !Array.isArray(payload.sites)) return;
     this._lost = false;
-    this._feed = payload;
-    // A new integration version may come with a new bundle: ask for its build id again.
-    if (this._feedVersion !== undefined && this._feedVersion !== payload.version) {
-      this._readBuild(hass, this._generation);
+    this._feed = { ...payload, sites: (payload.sites as unknown[]).filter(isObject).map(normaliseSite) };
+    // A new bundle may come with an update or a restart: ask for its build id again after each (re)subscribe
+    // and whenever the integration version changes.
+    if (this._firstEvent || (this._feedVersion !== undefined && this._feedVersion !== payload.version)) {
+      this._readBuild(this._hass ?? hass, this._generation);
     }
+    this._firstEvent = false;
     this._feedVersion = payload.version;
   }
 
@@ -253,9 +269,13 @@ export class LoadShedderHouseholdPanel extends LitElement {
     return this._sites.find((s) => s.deviceId === this._selected) ?? this._sites[0];
   }
 
-  /** The feed's picture of a site: matched by name, or the only one when there is one site on each side. */
+  /**
+   * The feed's picture of a site, matched by config entry id. Only when the device has no such identifier is the
+   * name used (or the only feed site when there is one site on each side): names collide and users rename devices.
+   */
   private _feedSite(site: SiteView): FeedSite | undefined {
     const sites = this._feed?.sites ?? [];
+    if (site.entryId !== undefined) return sites.find((s) => s.entry_id === site.entryId);
     return (
       sites.find((s) => s.name === site.name) ?? (sites.length === 1 && this._sites.length === 1 ? sites[0] : undefined)
     );
@@ -265,7 +285,11 @@ export class LoadShedderHouseholdPanel extends LitElement {
   private _groups(site: SiteView, feed: FeedSite | undefined): TierGroup[] {
     const groups = new Map<number, TierGroup>();
     for (const load of site.loads) {
-      const known = feed?.loads.find((item) => item.name === load.name);
+      // By subentry id; the name only for a load device without that identifier (it can be renamed or repeated).
+      const known =
+        load.subentryId !== undefined
+          ? feed?.loads.find((item) => item.id === load.subentryId)
+          : feed?.loads.find((item) => item.name === load.name);
       const level = known?.tier_level ?? load.tierLevel;
       const name = known?.tier ?? load.tierName;
       const group = groups.get(level) ?? { level, name: "", loads: [] };

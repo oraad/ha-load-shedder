@@ -413,6 +413,147 @@ describe("panel", () => {
     expect(fx.calls.every(([domain]) => domain === "select")).toBe(true);
   });
 
+  /** A second load on a site, with ids as the registry has them. */
+  function addLoad(h: HomeAssistant, siteId: string, key: string, name: string, attrs = {}) {
+    dev(h, `${siteId}_${key}`, name, siteId);
+    h.devices[`${siteId}_${key}`]!.identifiers = [["load_shedder", `sub_${siteId}_${key}`]];
+    ent(h, `sensor.${siteId}_${key}_status`, `${siteId}_${key}`, "status", "on", attrs);
+  }
+  const names = (el: Panel) =>
+    [...root(el).querySelectorAll("ls-load-row")].map((r) => (r as unknown as { load: { name: string } }).load.name);
+
+  it("groups two same-named loads by their ids, and a renamed load by the feed tier", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home", false);
+    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+    addLoad(fx.hass, "s1", "a", "Heater", { tier: "Entity", tier_level: 9 });
+    addLoad(fx.hass, "s1", "b", "Heater", { tier: "Entity", tier_level: 9 });
+    addLoad(fx.hass, "s1", "c", "Renamed by user", { tier: "Entity", tier_level: 9 });
+    const el = await mk(fx);
+    const payload = feed();
+    payload.sites[0]!.loads = [
+      { id: "sub_s1_a", name: "Heater", tier: "Essential", tier_level: 1, state: "on" },
+      { id: "sub_s1_b", name: "Heater", tier: "Comfort", tier_level: 2, state: "on" },
+      { id: "sub_s1_c", name: "Original name", tier: "Luxury", tier_level: 3, state: "on" },
+    ];
+    fx.push(payload);
+    await settle(el);
+    const headings = [...root(el).querySelectorAll("h3")].map((h) => h.textContent!.trim());
+    expect(headings).toEqual(["Tier: Essential", "Tier: Comfort", "Tier: Luxury"]);
+    expect(names(el)).toHaveLength(3);
+  });
+
+  it("shows the recent actions of the site with the same entry id, not of the same name", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home", false);
+    site(fx.hass, "s2", "Home", false);
+    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+    fx.hass.devices["s2"]!.identifiers = [["load_shedder", "e2"]];
+    fx.hass.devices["s2"]!.name_by_user = "Cottage";
+    const el = await mk(fx);
+    const payload = feed();
+    payload.sites = [
+      {
+        ...payload.sites[0]!,
+        entry_id: "e2",
+        name: "Home",
+        recent: [{ time: "2026-12-19T08:00:00+00:00", text: "second site" }],
+      },
+      {
+        ...payload.sites[0]!,
+        entry_id: "e1",
+        name: "Home",
+        recent: [{ time: "2026-12-19T07:00:00+00:00", text: "first site" }],
+      },
+    ];
+    fx.push(payload);
+    await settle(el);
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    const labels = [...select.options].map((o) => o.textContent!.trim());
+    expect(labels).toEqual(["Cottage", "Home"]);
+    select.value = select.options[1]!.value; // "Home" = e1
+    select.dispatchEvent(new Event("change"));
+    await settle(el);
+    expect(text(el)).toContain("first site");
+    expect(text(el)).not.toContain("second site");
+    select.value = select.options[0]!.value; // "Cottage" = e2 although the feed calls it "Home"
+    select.dispatchEvent(new Event("change"));
+    await settle(el);
+    expect(text(el)).toContain("second site");
+    expect(text(el)).not.toContain("first site");
+  });
+
+  it("does not let a name match override an id match", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home", false);
+    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+    const el = await mk(fx);
+    const payload = feed();
+    payload.sites = [
+      {
+        ...payload.sites[0]!,
+        entry_id: "e9",
+        name: "Home",
+        recent: [{ time: "2026-12-19T08:00:00+00:00", text: "wrong" }],
+      },
+      {
+        ...payload.sites[0]!,
+        entry_id: "e1",
+        name: "Other",
+        recent: [{ time: "2026-12-19T07:00:00+00:00", text: "right" }],
+      },
+    ];
+    fx.push(payload);
+    await settle(el);
+    expect(text(el)).toContain("right");
+    expect(text(el)).not.toContain("wrong");
+  });
+
+  it("survives a feed site without loads or recent arrays", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    fx.push({ version: "1.0.0", sites: [{ entry_id: "e1", name: "Home" }, null, 5] } as unknown as StatusPayload);
+    await settle(el);
+    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+    expect(text(el)).toContain("No recent actions");
+  });
+
+  it("reads the build id again on the first feed event after each subscription", async () => {
+    vi.useFakeTimers();
+    const fx = build("en");
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    const versions = () => fx.messages.filter((m) => m.type === "load_shedder/version").length;
+    expect(versions()).toBe(1);
+    fx.push(feed());
+    await settle(el);
+    expect(versions()).toBe(2);
+    fx.push(feed());
+    await settle(el);
+    expect(versions()).toBe(2);
+    el.remove();
+    document.body.append(el);
+    await settle(el);
+    fx.push(feed());
+    await settle(el);
+    expect(versions()).toBe(4);
+  });
+
+  it("retries with the newest hass", async () => {
+    vi.useFakeTimers();
+    const fx = build("en", { subscribeError: new Error("down") });
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    const next = build("en");
+    next.hass.entities = fx.hass.entities;
+    next.hass.devices = fx.hass.devices;
+    next.hass.states = fx.hass.states;
+    el.hass = next.hass;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(next.subscribes).toBe(1);
+  });
+
   it("uses the panel contract properties without error", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");

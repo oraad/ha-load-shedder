@@ -280,3 +280,37 @@ describe("discoverSites", () => {
     expect(site?.generators).toEqual([]);
   });
 });
+
+describe("device identifiers", () => {
+  it("exposes the load_shedder id of the site and of a load", () => {
+    const f = fixture();
+    house(f);
+    f.hass.devices["site1"]!.identifiers = [["load_shedder", "entry-1"]];
+    f.hass.devices["boiler"]!.identifiers = [
+      ["other", "x"],
+      ["load_shedder", "sub-1"],
+    ];
+    const site = discoverSites(f.hass)[0]!;
+    expect(site.entryId).toBe("entry-1");
+    expect(site.loads.find((l) => l.deviceId === "boiler")!.subentryId).toBe("sub-1");
+  });
+
+  it.each([
+    ["junk"],
+    [null],
+    [42],
+    [[]],
+    [["load_shedder"]],
+    [[[1, 2]]],
+    [[["load_shedder", 5]]],
+    [[[["load_shedder", "a"]]]],
+  ])("ignores malformed identifiers %j without throwing", (identifiers) => {
+    const f = fixture();
+    house(f);
+    f.hass.devices["site1"]!.identifiers = identifiers;
+    f.hass.devices["boiler"]!.identifiers = identifiers;
+    const site = discoverSites(f.hass)[0]!;
+    expect(site.entryId).toBeUndefined();
+    expect(site.loads.every((l) => l.subentryId === undefined)).toBe(true);
+  });
+});
