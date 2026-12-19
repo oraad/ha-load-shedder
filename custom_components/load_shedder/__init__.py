@@ -77,9 +77,9 @@ async def async_setup_entry(
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
-    await async_register_frontend(hass)
     register_site_device(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_register_frontend(hass)
     coordinator.async_start()
     await async_dismiss_still_shed(hass, entry.entry_id)
 

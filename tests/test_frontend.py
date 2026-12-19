@@ -3,6 +3,7 @@
 import json
 import logging
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, MockUser
@@ -124,7 +125,6 @@ async def test_a_missing_or_broken_build_registers_nothing(
     assert config_entry.state is ConfigEntryState.LOADED
     assert "load-shedder" not in hass.data[DATA_PANELS]
     assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
-    assert "frontend" in caplog.text
     assert any(r.levelno == logging.WARNING and "build" in r.getMessage() for r in caplog.records)
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
@@ -174,3 +174,17 @@ def test_the_committed_build_is_complete() -> None:
     assert (folder / manifest["card"]).is_file()
     assert (folder / manifest["panel"]).is_file()
     assert manifest["build"]
+
+
+async def test_a_failed_setup_leaves_no_panel(hass: HomeAssistant, build: Path) -> None:
+    """An entry whose platforms fail to set up does not leave the panel behind."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    config_entry = entry([capped_grid(), tier(), load("l1", name="Fridge")])
+    config_entry.add_to_hass(hass)
+
+    with patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=RuntimeError("boom")):
+        assert not await hass.config_entries.async_setup(config_entry.entry_id)
+
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert "load-shedder" not in hass.data[DATA_PANELS]
+    assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls

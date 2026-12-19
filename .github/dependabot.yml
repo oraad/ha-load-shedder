@@ -57,6 +57,8 @@ updates:
       - dependency-name: "homeassistant"
       # Each pytest-homeassistant release matches one Home Assistant release; Renovate raises it.
       - dependency-name: "pytest-homeassistant"
+      # The frontend package of the panel tests must match the Home Assistant pin; Renovate raises it with the group.
+      - dependency-name: "home-assistant-frontend"
     # Let patch releases settle 3 days, minor releases 7 days before opening a PR
     cooldown:
       semver-patch-days: 3
