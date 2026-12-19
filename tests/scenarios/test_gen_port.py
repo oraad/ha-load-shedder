@@ -50,6 +50,13 @@ def _house(**generator: Any) -> list[ConfigSubentryData]:
     ]
 
 
+@pytest.fixture(autouse=True)
+async def _daytime(hass: HomeAssistant, home: Scenario) -> None:
+    """Start every scenario at noon in Beirut, so the wall clock never decides between quiet and normal hours."""
+    await hass.config.async_set_time_zone("Asia/Beirut")
+    home.freezer.move_to("2026-12-19 10:00:00+00:00")
+
+
 def _grid_down(home: Scenario, soc: float) -> None:
     home.sensor("binary_sensor.edl_live", "off")
     home.sensor(GEN_W, 0, "W")
