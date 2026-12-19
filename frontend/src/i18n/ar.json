@@ -57,6 +57,7 @@
   "banner.reload": "إعادة التحميل",
   "panel.site": "الموقع",
   "panel.menu": "القائمة",
+  "panel.connecting": "جارٍ الاتصال بالتحديثات الحية…",
   "card.site": "الموقع",
   "card.title": "العنوان",
   "card.show_generators": "إظهار المولّدات",

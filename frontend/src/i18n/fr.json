@@ -57,6 +57,7 @@
   "banner.reload": "Recharger",
   "panel.site": "Site",
   "panel.menu": "Menu",
+  "panel.connecting": "Connexion aux mises à jour en direct…",
   "card.site": "Site",
   "card.title": "Titre",
   "card.show_generators": "Afficher les groupes électrogènes",

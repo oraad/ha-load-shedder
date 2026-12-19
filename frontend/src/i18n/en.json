@@ -57,6 +57,7 @@
   "banner.reload": "Reload",
   "panel.site": "Site",
   "panel.menu": "Menu",
+  "panel.connecting": "Connecting to live updates…",
   "card.site": "Site",
   "card.title": "Title",
   "card.show_generators": "Show generators",
