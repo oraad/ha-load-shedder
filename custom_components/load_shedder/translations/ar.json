@@ -631,11 +631,11 @@
         },
         "confirm": {
           "title": "تحقق من القراءات",
-          "description": "التدفق: {flow_now} (الموجب يعني حمل الأحمال). الخط: {line_now}. الحالة: {status_now}. الجهد: {voltage_now}. التيار: {current_now}. البطارية: {soc_now}، الجهد {battery_voltage_now}، القدرة {battery_power_now} (الموجب يعني التفريغ). الطاقة الشمسية: {solar_now}. إذا بدت إشارة أو وحدة خاطئة، فألغِ لتتخلص من هذا المصدر وابدأ من جديد."
+          "description": "التدفق: {flow_now} (الموجب يعني أن المصدر يحمل الأحمال). الخط: {line_now}. الحالة: {status_now}. الجهد: {voltage_now}. التيار: {current_now}. البطارية: {soc_now}، الجهد {battery_voltage_now}، القدرة {battery_power_now} (الموجب يعني التفريغ). الطاقة الشمسية: {solar_now}. إذا بدت إشارة أو وحدة خاطئة، فألغِ لتتخلص من هذا المصدر وابدأ من جديد."
         },
         "confirm_reconfigure": {
           "title": "تحقق من القراءات",
-          "description": "التدفق: {flow_now} (الموجب يعني حمل الأحمال). الخط: {line_now}. الحالة: {status_now}. الجهد: {voltage_now}. التيار: {current_now}. البطارية: {soc_now}، الجهد {battery_voltage_now}، القدرة {battery_power_now} (الموجب يعني التفريغ). الطاقة الشمسية: {solar_now}. إذا بدت إشارة أو وحدة خاطئة، فألغِ؛ لن يتغير أي شيء."
+          "description": "التدفق: {flow_now} (الموجب يعني أن المصدر يحمل الأحمال). الخط: {line_now}. الحالة: {status_now}. الجهد: {voltage_now}. التيار: {current_now}. البطارية: {soc_now}، الجهد {battery_voltage_now}، القدرة {battery_power_now} (الموجب يعني التفريغ). الطاقة الشمسية: {solar_now}. إذا بدت إشارة أو وحدة خاطئة، فألغِ؛ لن يتغير أي شيء."
         }
       },
       "error": {
@@ -970,7 +970,7 @@
     },
     "tier_missing": {
       "title": "حمل فقد مستواه",
-      "description": "تم حذف مستوى {name}. يبقى الحمل في حالته الحالية إلى أن تنقله إلى مستوى آخر."
+      "description": "تم حذف المستوى الذي ينتمي إليه {name}. يبقى الحمل في حالته الحالية إلى أن تنقله إلى مستوى آخر."
     },
     "entity_missing": {
       "title": "كيان مُدار مفقود",
@@ -1055,8 +1055,8 @@
     "logbook_resume": "تم استئناف الفصل",
     "logbook_monitor_only_on": "تم تفعيل وضع المراقبة فقط",
     "logbook_monitor_only_off": "تم إيقاف وضع المراقبة فقط",
-    "logbook_release_all": "تم تحرير كل الأحمال المفصولة",
-    "logbook_cancel_release": "أُلغي التحرير",
+    "logbook_release_all": "تم رفع الفصل عن كل الأحمال",
+    "logbook_cancel_release": "أُلغي رفع الفصل",
     "logbook_generator_start": "بدأ التشغيل: {reason}",
     "logbook_generator_start_would": "كان سيبدأ التشغيل: {reason}",
     "logbook_generator_stop": "توقف: {reason}",
@@ -1209,7 +1209,7 @@
       }
     },
     "release_all": {
-      "name": "تحرير كل الأحمال المفصولة",
+      "name": "رفع الفصل عن كل الأحمال",
       "description": "إعادة كل حمل مفصول، واحدًا بعد الآخر، مهما كانت الخطة. للمسؤولين فقط.",
       "fields": {
         "config_entry_id": {
@@ -1219,8 +1219,8 @@
       }
     },
     "cancel_release": {
-      "name": "إلغاء التحرير",
-      "description": "إنهاء تحرير جارٍ ليعود العمل بالخطة العادية. للمسؤولين فقط.",
+      "name": "إلغاء رفع الفصل",
+      "description": "إنهاء رفع الفصل الجاري ليعود العمل بالخطة العادية. للمسؤولين فقط.",
       "fields": {
         "config_entry_id": {
           "name": "الموقع",
