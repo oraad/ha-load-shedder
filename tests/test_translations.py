@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 import pytest
@@ -123,3 +124,19 @@ def test_language_files_keep_no_stale_keys() -> None:
     }
 
     assert not stale, json.dumps(stale, indent=2)
+
+
+def _placeholders(path: Path) -> dict[str, set[str]]:
+    """Return the `{placeholder}` names of every string in a language file, by key path."""
+    return {key: set(re.findall(r"\{(\w+)\}", value)) for key, value in recursive_flatten("", _load(path)).items()}
+
+
+@pytest.mark.parametrize("language", ["ar", "fr"])
+def test_all_languages_have_all_keys(language: str) -> None:
+    """A language file has every key of en.json, no extra key, and the same placeholders in each string."""
+    english = _placeholders(TRANSLATIONS / "en.json")
+    translated = _placeholders(TRANSLATIONS / f"{language}.json")
+
+    assert sorted(english.keys() - translated.keys()) == []
+    assert sorted(translated.keys() - english.keys()) == []
+    assert {key: (english[key], translated[key]) for key in english if english[key] != translated[key]} == {}
