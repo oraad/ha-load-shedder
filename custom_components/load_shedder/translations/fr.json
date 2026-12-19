@@ -965,7 +965,7 @@
     },
     "entity_missing": {
       "title": "Une entité gérée est introuvable",
-      "description": "{name} ne peut pas être géré car {entity_id} n'existe pas. Load Shedder n'y touche pas et continue de gérer les autres charges. Rétablissez l'entité ou modifiez la charge."
+      "description": "La charge {name} ne peut pas être gérée car {entity_id} n'existe pas. Load Shedder n'y touche pas et continue de gérer les autres charges. Rétablissez l'entité ou modifiez la charge."
     },
     "unit_unusable": {
       "title": "Un capteur indique une unité que Load Shedder ne sait pas lire",
@@ -981,7 +981,7 @@
         "step": {
           "confirm": {
             "title": "Lever le verrouillage",
-            "description": "{name} a été délestée trois fois de suite peu après son rétablissement : elle reste donc éteinte. Levez le verrouillage pour la laisser revenir, ou utilisez l'action « Lever le verrouillage d'une charge ». Le lever maintenant ?"
+            "description": "La charge {name} a été délestée trois fois de suite peu après son rétablissement : elle reste donc éteinte. Levez le verrouillage pour la laisser revenir, ou utilisez l'action « Lever le verrouillage d'une charge ». Le lever maintenant ?"
           }
         }
       }
@@ -1021,7 +1021,7 @@
     },
     "controller_fight": {
       "title": "Une autre automatisation s'oppose à Load Shedder",
-      "description": "Une autre automatisation ou un autre appareil rallume sans cesse {name} après son délestage par Load Shedder. Load Shedder continue de le délester. Vérifiez vos automatisations."
+      "description": "Une autre automatisation ou un autre appareil rallume sans cesse la charge {name} après son délestage par Load Shedder. Load Shedder continue de la délester. Vérifiez vos automatisations."
     },
     "house_load_unavailable": {
       "title": "La consommation de la maison n'a pas de valeur",
@@ -1029,14 +1029,14 @@
     }
   },
   "common": {
-    "logbook_shed": "délestée : {reason}",
-    "logbook_shed_would": "serait délestée : {reason}",
-    "logbook_restore": "rétablie",
-    "logbook_restore_would": "serait rétablie",
+    "logbook_shed": "délestage : {reason}",
+    "logbook_shed_would": "délestage simulé : {reason}",
+    "logbook_restore": "rétablissement",
+    "logbook_restore_would": "rétablissement simulé",
     "logbook_override": "forçage activé : {reason}",
     "logbook_override_cleared": "forçage terminé, retour à l'automatique",
     "logbook_override_refused": "forçage refusé : {reason}",
-    "logbook_lockout": "verrouillée après des surcharges répétées",
+    "logbook_lockout": "verrouillage après des surcharges répétées",
     "logbook_lockout_cleared": "verrouillage levé",
     "logbook_pause": "délestage en pause",
     "logbook_resume": "délestage repris",
@@ -1089,9 +1089,9 @@
     "reason_refused_floor": "la batterie est à son seuil bas",
     "reason_refused_unknown_load": "elle n'est pas configurée",
     "notify_title": "Load Shedder : {site}",
-    "notify_lockout": "{name} a été verrouillée après des surcharges répétées. Elle reste éteinte jusqu'à la levée du verrouillage.",
-    "notify_resolved_lockout": "{name} n'est plus verrouillée.",
-    "notify_overload_shed": "{name} a été délestée car la limite d'alimentation a été dépassée.",
+    "notify_lockout": "La charge {name} a été verrouillée après des surcharges répétées. Elle reste éteinte jusqu'à la levée du verrouillage.",
+    "notify_resolved_lockout": "La charge {name} n'est plus verrouillée.",
+    "notify_overload_shed": "La charge {name} a été délestée car la limite d'alimentation a été dépassée.",
     "notify_resolved_overload_shed": "L'alimentation est repassée sous sa limite.",
     "notify_failed_start": "Le groupe électrogène {name} n'a pas démarré à temps. Vérifiez-le, puis effacez l'échec de démarrage.",
     "notify_resolved_failed_start": "Le groupe électrogène {name} n'est plus en échec.",
@@ -1101,17 +1101,17 @@
     "notify_resolved_failed_stop": "Le groupe électrogène {name} n'est plus en échec.",
     "notify_supply_unknown": "Load Shedder ne peut pas savoir quelle source alimente la maison. Les charges restent en l'état.",
     "notify_resolved_supply_unknown": "Load Shedder connaît de nouveau l'alimentation.",
-    "notify_override_refused": "{name} a été allumée à la main mais son forçage a été refusé ({reason}).",
-    "notify_controller_fight": "Une autre automatisation rallume sans cesse {name}. Vérifiez vos automatisations.",
+    "notify_override_refused": "La charge {name} a été allumée à la main mais son forçage a été refusé ({reason}).",
+    "notify_controller_fight": "Une autre automatisation rallume sans cesse la charge {name}. Vérifiez vos automatisations.",
     "notify_resolved_controller_fight": "Plus aucune automatisation ne s'oppose à Load Shedder.",
     "notify_grid_lost": "Le réseau est coupé.",
     "notify_grid_back": "Le réseau est de retour.",
     "notify_generator_started": "Le groupe électrogène {name} a démarré.",
     "notify_generator_stopped": "Le groupe électrogène {name} s'est arrêté.",
     "still_shed_intro": "Load Shedder ne fonctionne plus. Ces charges étaient délestées et restent en l'état ; rallumez-les vous-même si nécessaire.",
-    "still_shed_item_on": "{name} — était allumée",
-    "still_shed_item_off": "{name} — était éteinte",
-    "still_shed_item_unknown": "{name} — état inconnu"
+    "still_shed_item_on": "La charge {name} — était allumée",
+    "still_shed_item_off": "La charge {name} — était éteinte",
+    "still_shed_item_unknown": "La charge {name} — état inconnu"
   },
   "services": {
     "override": {
