@@ -177,3 +177,43 @@ async def test_recent_is_today_newest_first_and_capped(hass: HomeAssistant, free
     times = [item["time"] for item in recent]
     assert times == sorted(times, reverse=True)
     assert all(item["text"].startswith("Fridge: ") for item in recent)
+
+
+async def test_recent_leaves_out_what_never_happened(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A failed or no-op command is not an event: only the outcomes the logbook announces are listed."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), tier(), load("l1", name="Fridge")]))
+    now = dt_util.utcnow()
+    shed = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD, {}))
+    start = PlannedAction("gen_start", "gen", StatusReason(Reason.OVERLOAD, {}))
+    for index, outcome in enumerate(("error", "already_off", "was_off", "no_snapshot", "applied", "would_shed")):
+        coordinator.engine.apply_result(shed, outcome, now - timedelta(seconds=10 - index))
+    coordinator.engine.apply_result(start, "error", now)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    recent = build_status(hass, config_entry)["recent"]
+
+    assert [item["text"] for item in recent] == [
+        "Fridge: would shed: the supply limit was exceeded",
+        "Fridge: shed: the supply limit was exceeded",
+    ]
+
+
+async def test_recent_names_and_status_gaps(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A decision of an unknown target has no name prefix; a load without a status is left out."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), tier(), load("l1")]))
+    coordinator.engine.apply_result(
+        PlannedAction("shed", "gone", StatusReason(Reason.OVERLOAD, {})), "applied", dt_util.utcnow()
+    )
+    del coordinator.data.loads["l1"]
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    status = build_status(hass, config_entry)
+
+    assert status["loads"] == []
+    assert [item["text"] for item in status["recent"]] == ["shed: the supply limit was exceeded"]

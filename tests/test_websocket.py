@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant.common import MockUser, async_fire_time_changed_exact
+from pytest_homeassistant.common import MockConfigEntry, MockUser, async_fire_time_changed_exact
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.load_shedder.const import DOMAIN
@@ -106,14 +106,25 @@ async def test_unknown_entry_id_errors(hass: HomeAssistant, hass_ws_client: WebS
 
 
 async def test_site_filter(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
-    """entry_id narrows the result to one site; without it every loaded site is listed."""
+    """With two sites, entry_id narrows the result to the one named; without it both are listed."""
     await _site(hass)
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="02SECOND",
+        title="Cabin",
+        data={"name": "Cabin", "monitor_only": False},
+        subentries_data=[capped_grid(), tier(), load("l1", name="Heater")],
+    )
+    await setup(hass, second)
     client = await hass_ws_client(hass)
 
-    await client.send_json_auto_id({"type": "load_shedder/status", "entry_id": ENTRY_ID})
+    await client.send_json_auto_id({"type": "load_shedder/status", "entry_id": "02SECOND"})
     one = await client.receive_json()
+    await client.send_json_auto_id({"type": "load_shedder/status"})
+    both = await client.receive_json()
 
-    assert [site["entry_id"] for site in one["result"]["sites"]] == [ENTRY_ID]
+    assert [site["entry_id"] for site in one["result"]["sites"]] == ["02SECOND"]
+    assert sorted(site["entry_id"] for site in both["result"]["sites"]) == [ENTRY_ID, "02SECOND"]
 
 
 async def test_subscribe_status_pushes_updates(
@@ -165,3 +176,37 @@ async def test_unsubscribe_stops_the_feed(hass: HomeAssistant, hass_ws_client: W
 
     assert result["success"]
     assert len(coordinator._listeners) == before  # noqa: SLF001
+
+
+async def test_subscription_follows_an_entry_reload(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """After a reload the feed pushes from the new coordinator, and unsubscribe leaves no listener behind."""
+    old = await _site(hass)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status"})
+    await client.receive_json()
+    await client.receive_json()
+
+    assert await hass.config_entries.async_reload(ENTRY_ID)
+    new = config_entry.runtime_data.coordinator
+    assert new is not old
+    for _ in range(3):
+        await _tick(hass, freezer, 1.0)
+    pushed = await client.receive_json()
+    assert pushed["id"] == 10
+    assert pushed["event"]["sites"][0]["entry_id"] == ENTRY_ID
+
+    await new.async_set_pause(15)
+    for _ in range(4):
+        await _tick(hass, freezer, 1.0)
+    updated = await client.receive_json()
+    assert updated["event"]["sites"][0]["paused_until"] is not None
+
+    subscribed = len(new._listeners)  # noqa: SLF001
+    await client.send_json({"id": 11, "type": "unsubscribe_events", "subscription": 10})
+    assert (await client.receive_json())["success"]
+    assert len(new._listeners) == subscribed - 1  # noqa: SLF001
+    assert not old._listeners  # noqa: SLF001

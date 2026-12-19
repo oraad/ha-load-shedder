@@ -87,7 +87,7 @@ def referenced_entities(config: SiteConfig) -> set[str]:
 
 _GENERATOR_KINDS = ("gen_start", "gen_stop")
 _CARRIED = (*_GENERATOR_KINDS, "forget")
-_ANNOUNCED_OUTCOMES = frozenset({"applied", "would_shed", "would_restore"})
+ANNOUNCED_OUTCOMES = frozenset({"applied", "would_shed", "would_restore"})
 
 
 class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
@@ -408,7 +408,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             LOGGER.warning("Could not %s %s: %s", action.kind, load.name, result.error)
         was_locked = self.engine.is_locked(load.id)
         self.engine.apply_result(action, result.outcome, dt_util.utcnow())
-        if result.outcome in _ANNOUNCED_OUTCOMES:
+        if result.outcome in ANNOUNCED_OUTCOMES:
             self._fire(
                 action.kind,
                 load_id=load.id,

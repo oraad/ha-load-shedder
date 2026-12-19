@@ -7,15 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import probatio
 
-from custom_components.load_shedder.const import DOMAIN, LOGGER
+from custom_components.load_shedder.const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED
 from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.loader import async_get_integration
 
 if TYPE_CHECKING:
+    from custom_components.load_shedder.coordinator import LoadShedderCoordinator
     from custom_components.load_shedder.data import LoadShedderConfigEntry
 
 BUILD_MANIFEST_PATH = Path(__file__).parent.parent / "frontend" / "build-manifest.json"
@@ -77,24 +79,35 @@ async def ws_subscribe_status(
 ) -> None:
     """Send the status now, then again after each update of a site, at most once a second."""
     entry_id = msg.get("entry_id")
-    entries = _loaded_entries(hass, entry_id)
-    if entries is None:
+    if _loaded_entries(hass, entry_id) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown entry")
         return
     version = await _version(hass)
 
+    attached: dict[str, tuple[LoadShedderCoordinator, Callable[[], None]]] = {}
+
+    def _sync() -> None:
+        """Listen to the coordinators of the loaded sites now: a reload makes a new one, a new site may appear."""
+        current = {entry.entry_id: entry.runtime_data.coordinator for entry in _loaded_entries(hass, entry_id) or []}
+        for key in [key for key, (coordinator, _) in attached.items() if current.get(key) is not coordinator]:
+            attached.pop(key)[1]()
+        for key, coordinator in current.items():
+            if key not in attached:
+                attached[key] = (coordinator, coordinator.async_add_listener(debouncer.async_schedule_call))
+
     async def _push() -> None:
+        _sync()
         connection.send_message(websocket_api.event_message(msg["id"], _payload(hass, version, entry_id)))
 
     debouncer: Debouncer[Any] = Debouncer(hass, LOGGER, cooldown=PUSH_DEBOUNCE_S, immediate=False, function=_push)
-    unsubscribers: list[Callable[[], None]] = [
-        entry.runtime_data.coordinator.async_add_listener(debouncer.async_schedule_call) for entry in entries
-    ]
+    stop_following = async_dispatcher_connect(hass, SIGNAL_SITES_CHANGED, debouncer.async_schedule_call)
 
     @callback
     def _unsubscribe() -> None:
-        for unsubscribe in unsubscribers:
+        stop_following()
+        for _, unsubscribe in attached.values():
             unsubscribe()
+        attached.clear()
         debouncer.async_shutdown()
 
     connection.subscriptions[msg["id"]] = _unsubscribe

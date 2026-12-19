@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from custom_components.load_shedder.sensor.site import supply_source_text
+from custom_components.load_shedder.coordinator.base import ANNOUNCED_OUTCOMES
+from custom_components.load_shedder.coordinator.reasons import Reason
+from custom_components.load_shedder.utils.supply_text import supply_source_text
 from custom_components.load_shedder.utils.texts import action_message, common_texts, reason_text
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -78,6 +80,18 @@ def _generators(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:
     return result
 
 
+def _happened(decision: dict[str, Any]) -> bool:
+    """
+    Say whether a decision is one the logbook announces.
+
+    Loads: only the outcomes the coordinator announces. Generators: any outcome but a failed command, and not the
+    failure alarm, which has its own entry.
+    """
+    if decision["action"] in ("gen_start", "gen_stop"):
+        return decision["outcome"] != "error" and decision["reason"] != Reason.GENERATOR_FAILED
+    return decision["outcome"] in ANNOUNCED_OUTCOMES
+
+
 def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
     """
     Return today's decisions, newest first, as ``{time, text}`` in the Home Assistant language.
@@ -91,7 +105,7 @@ def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
     for decision in reversed(coordinator.engine.recent_decisions()):
         when = dt_util.parse_datetime(decision["time"])
         kind = _LOGBOOK_KIND.get(decision["action"])
-        if kind is None or when is None or dt_util.as_local(when).date() != today:
+        if kind is None or when is None or dt_util.as_local(when).date() != today or not _happened(decision):
             continue
         target = decision["target"]
         owner = site.loads.get(target) or site.sources.get(target)

@@ -13,8 +13,9 @@ from homeassistant.core import Event, callback
 from homeassistant.exceptions import ConfigEntryError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import DOMAIN, LOGGER
+from .const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED
 from .coordinator import LoadShedderCoordinator
 from .coordinator.still_shed import async_dismiss_still_shed, async_notify_still_shed
 from .coordinator.store import RuntimeStore
@@ -98,6 +99,7 @@ async def async_setup_entry(
     entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, _async_config_updated))
     entry.async_on_unload(reload_debouncer.async_shutdown)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED)
     return True
 
 
@@ -118,6 +120,7 @@ async def async_unload_entry(
     await coordinator.async_save_now()
     if entry.disabled_by is not None:
         await async_notify_still_shed(hass, entry, coordinator.runtime)
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED)
     return True
 
 
