@@ -134,7 +134,7 @@ Entities belong to the site device, to one device per grid or generator source, 
 ### Site
 
 - **Supply source** (sensor, text): the supplying source in words (its name, or Battery, Off, Unknown, Ambiguous; for an ambiguous supply the candidate names joined with " / "). **Use this one on dashboards.**
-- **Supply** (sensor, enum): the sub-entry id of the supplying source, or `battery`, `off`, `unknown`, `ambiguous`; attributes `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
+- **Supply** (sensor, enum): the sub-entry id of the supplying source, or `battery`, `off`, `undetermined`, `ambiguous`; attributes `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
 - **Headroom power**, **Headroom current**, **Active cap** (only when a cap exists)
 - **Battery runtime** (only when a battery is set up), **Solar surplus** (only with solar), **Shed level**
 - **Overload** (binary sensor, problem)
@@ -149,7 +149,7 @@ Entities belong to the site device, to one device per grid or generator source, 
 
 ### Loads
 
-- **Status** (on, shed, restoring, override, locked out, unmanaged, unknown) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until` and `tier`
+- **Status** (on, shed, restoring, override, locked out, unmanaged, undetermined) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until` and `tier`
 - **Override** (select: Automatic, Keep on for 1 hour, Keep on for 2 hours, Keep off) when overrides are allowed for the load
 - **Clear lockout** (button, admin, disabled by default)
 
@@ -208,7 +208,7 @@ Watch-only mode is on by default. Turn off **Monitor only** under **Configure** 
 </details>
 
 <details>
-<summary><strong>Supply is "unknown" or "ambiguous"</strong></summary>
+<summary><strong>Supply is "undetermined" or "ambiguous"</strong></summary>
 
 Check the source's evidence sensors and their maximum age (default 120 s). For sources behind one input, add an input group, and a position sensor if you have one. Open the supply sensor and read its `evidence` attribute. Loads stay as they are while the supply is unclear.
 

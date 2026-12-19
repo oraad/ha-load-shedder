@@ -6,7 +6,7 @@
         "state": {
           "battery": "mdi:battery",
           "off": "mdi:power-plug-off",
-          "unknown": "mdi:help-circle-outline",
+          "undetermined": "mdi:help-circle-outline",
           "ambiguous": "mdi:alert-circle-outline"
         }
       },
@@ -54,7 +54,7 @@
           "override": "mdi:hand-back-right",
           "locked_out": "mdi:lock",
           "unmanaged": "mdi:help-circle-outline",
-          "unknown": "mdi:help-circle-outline"
+          "undetermined": "mdi:help-circle-outline"
         }
       }
     },

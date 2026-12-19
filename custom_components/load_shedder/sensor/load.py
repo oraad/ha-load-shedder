@@ -8,7 +8,7 @@ from homeassistant.components.sensor import SensorDeviceClass
 
 from .entity import LoadShedderSensorEntityDescription
 
-STATUS_OPTIONS = ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "unknown"]
+STATUS_OPTIONS = ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined"]
 
 
 def _status(coordinator: LoadShedderCoordinator, load_id: str | None) -> str | None:

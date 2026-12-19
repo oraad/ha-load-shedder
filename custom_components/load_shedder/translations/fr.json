@@ -173,7 +173,7 @@
         "state": {
           "battery": "Batterie",
           "off": "Arrêt",
-          "unknown": "Inconnu",
+          "undetermined": "Indéterminé",
           "ambiguous": "Ambigu"
         },
         "state_attributes": {
@@ -237,7 +237,7 @@
           "override": "Forçage",
           "locked_out": "Verrouillée",
           "unmanaged": "Non gérée",
-          "unknown": "Inconnu"
+          "undetermined": "Indéterminé"
         },
         "state_attributes": {
           "reason": {
@@ -1121,7 +1121,7 @@
     "still_shed_item_unknown": "La charge {name} — état inconnu",
     "supply_battery": "Batterie",
     "supply_off": "Coupée",
-    "supply_unknown": "Inconnue",
+    "supply_undetermined": "Indéterminée",
     "supply_ambiguous": "Ambiguë"
   },
   "services": {

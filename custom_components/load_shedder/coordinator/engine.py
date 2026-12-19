@@ -125,7 +125,7 @@ class _Context:
     now: datetime
     local_now: datetime
     presences: dict[str, Presence] = field(default_factory=dict)
-    supply: SupplyState = field(default_factory=lambda: SupplyState("unknown", frozenset(), ""))
+    supply: SupplyState = field(default_factory=lambda: SupplyState("undetermined", frozenset(), ""))
     connected: list[str] = field(default_factory=list)
     house_w: float | None = None
     soc: float | None = None
@@ -480,7 +480,7 @@ class Engine:
         ctx.supply = resolve_supply(self._config, ctx.presences, groups)
         ctx.connected_by_input = connected_states(self._config, ctx.presences, groups)
         ctx.conflicts = sorted(gid for gid, group in groups.items() if group.conflict)
-        if ctx.supply.state != "unknown":
+        if ctx.supply.state != "undetermined":
             current = (ctx.supply.state, ctx.supply.candidates)
             if self._last_supply is not None and current != self._last_supply:
                 self._lockouts.on_supply_change()
@@ -822,7 +822,7 @@ class Engine:
         state = ctx.supply.state
         if state == "ambiguous":
             return StatusReason(Reason.AMBIGUOUS_SUPPLY, {"candidates": sorted(ctx.supply.candidates)})
-        if state == "unknown":
+        if state == "undetermined":
             return StatusReason(Reason.STALE_HOLD)
         if state == "off":
             return StatusReason(Reason.SOURCE_NOT_ALLOWED)
@@ -926,7 +926,7 @@ class Engine:
             reason = Reason.OVERRIDE_OFF if override.mode == "keep_off" else Reason.OVERRIDE_ON
             return LoadStatus("override", StatusReason(reason), tier.id, until, mode)
         if state.state in _UNREADABLE:
-            return LoadStatus("unknown", StatusReason(Reason.SNAPSHOT_UNAVAILABLE), tier.id, None)
+            return LoadStatus("undetermined", StatusReason(Reason.SNAPSHOT_UNAVAILABLE), tier.id, None)
         return LoadStatus("on", ctx.notes.get(load.id, StatusReason(Reason.ON)), tier.id, None)
 
     def _shed_status(

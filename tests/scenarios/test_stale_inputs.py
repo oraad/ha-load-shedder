@@ -66,7 +66,7 @@ async def test_unreadable_presence_holds_without_restoring(
     home.sensor(GRID_W, 1000, "W")  # the load is gone, and so is the line sensor
     home.sensor(GRID_LIVE, unreadable)
     await home.elapse(20)
-    assert home.coordinator.data.supply.state == "unknown"
+    assert home.coordinator.data.supply.state == "undetermined"
     assert home.commands("turn_off") == ["switch.washer"]
     assert home.status("dryer").state == "on"  # the holding tier keeps what it had
     assert home.status("washer").state == "shed"

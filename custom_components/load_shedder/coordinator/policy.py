@@ -44,7 +44,7 @@ def battery_floor_active(
     """Whether the admin battery floor holds every tier off (latched with hysteresis)."""
     if floor_pct is None:
         return False
-    if latched and supply.state not in (_BATTERY, "unknown", "off"):
+    if latched and supply.state not in (_BATTERY, "undetermined", "off"):
         return False
     if soc is None:
         return latched
@@ -67,7 +67,7 @@ def _evaluate_tier(tier: TierSpec, inputs: PolicyInputs, previous: bool) -> Tier
     state = supply.state
     if state == "off":
         return TierDecision(False, Reason.SOURCE_NOT_ALLOWED)
-    if state == "unknown":
+    if state == "undetermined":
         return _stale(tier, previous)
     if state == "ambiguous":
         if not supply.candidates <= tier.allowed_sources:

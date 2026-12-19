@@ -4,7 +4,7 @@ import math
 
 from custom_components.load_shedder.data import SiteConfig
 
-SUPPLY_FIXED_OPTIONS = ("battery", "off", "unknown", "ambiguous")
+SUPPLY_FIXED_OPTIONS = ("battery", "off", "undetermined", "ambiguous")
 
 
 def supply_options(config: SiteConfig) -> list[str]:

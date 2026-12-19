@@ -173,7 +173,7 @@
         "state": {
           "battery": "البطارية",
           "off": "متوقف",
-          "unknown": "غير معروف",
+          "undetermined": "غير محدد",
           "ambiguous": "غير واضح"
         },
         "state_attributes": {
@@ -237,7 +237,7 @@
           "override": "تجاوز",
           "locked_out": "مقفل",
           "unmanaged": "غير مُدار",
-          "unknown": "غير معروف"
+          "undetermined": "غير محدد"
         },
         "state_attributes": {
           "reason": {
@@ -1121,7 +1121,7 @@
     "still_shed_item_unknown": "{name} — كانت حالته غير معروفة",
     "supply_battery": "البطارية",
     "supply_off": "متوقفة",
-    "supply_unknown": "غير معروف",
+    "supply_undetermined": "غير محدد",
     "supply_ambiguous": "غير واضح"
   },
   "services": {

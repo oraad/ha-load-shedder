@@ -173,7 +173,7 @@
         "state": {
           "battery": "Battery",
           "off": "Off",
-          "unknown": "Unknown",
+          "undetermined": "Undetermined",
           "ambiguous": "Ambiguous"
         },
         "state_attributes": {
@@ -237,7 +237,7 @@
           "override": "Override",
           "locked_out": "Locked out",
           "unmanaged": "Unmanaged",
-          "unknown": "Unknown"
+          "undetermined": "Undetermined"
         },
         "state_attributes": {
           "reason": {
@@ -1121,7 +1121,7 @@
     "still_shed_item_unknown": "{name} — was unknown",
     "supply_battery": "Battery",
     "supply_off": "Off",
-    "supply_unknown": "Unknown",
+    "supply_undetermined": "Undetermined",
     "supply_ambiguous": "Ambiguous"
   },
   "services": {

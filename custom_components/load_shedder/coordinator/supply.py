@@ -161,7 +161,7 @@ def resolve_supply(
         candidates = frozenset(ambiguous | unknown)
         return SupplyState("ambiguous", candidates, "; ".join(notes[sid] for sid in sorted(candidates)))
     if unknown:
-        return SupplyState("unknown", frozenset(), "; ".join(notes[sid] for sid in order if sid in unknown))
+        return SupplyState("undetermined", frozenset(), "; ".join(notes[sid] for sid in order if sid in unknown))
     if any(s.kind == "battery" for s in config.sources.values()):
         return SupplyState("battery", frozenset(), "no external source connected")
     return SupplyState("off", frozenset(), "no external source connected, no battery")

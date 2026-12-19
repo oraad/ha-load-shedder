@@ -294,7 +294,7 @@ async def test_grid_lost_is_announced_even_when_the_supply_is_unclear(
     assert _messages(calls) == []
     hass.states.async_set("sensor.grid_status", "off")
     await advance(hass, freezer, 11)
-    assert coordinator.data.supply.state == "unknown"
+    assert coordinator.data.supply.state == "undetermined"
     assert _messages(calls) == ["The grid is down."]
     hass.states.async_set("sensor.grid_status", "connected")
     await advance(hass, freezer, 11)

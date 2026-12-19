@@ -189,7 +189,7 @@ async def test_supply_state_options_dynamic(hass: HomeAssistant) -> None:
 
     state = hass.states.get(_entity(hass, "sensor", None, "supply_state"))
     assert state is not None
-    assert state.attributes["options"] == ["grid", "gen", "battery", "off", "unknown", "ambiguous"]
+    assert state.attributes["options"] == ["grid", "gen", "battery", "off", "undetermined", "ambiguous"]
     assert state.attributes["source_names"] == {"grid": "Mains", "gen": "Generator"}
     assert "evidence" in state.attributes
     assert "candidates" in state.attributes
@@ -216,7 +216,7 @@ async def test_supply_source_reads_in_words(hass: HomeAssistant) -> None:
         ("gen", frozenset(), "Generator"),
         ("battery", frozenset(), "Battery"),
         ("off", frozenset(), "Off"),
-        ("unknown", frozenset(), "Unknown"),
+        ("undetermined", frozenset(), "Undetermined"),
         ("ambiguous", frozenset({"gen", "grid"}), "Mains / Generator"),
         ("ambiguous", frozenset(), "Ambiguous"),
     ):
@@ -448,7 +448,15 @@ async def test_load_status_reason_attributes(hass: HomeAssistant, hass_storage: 
     state = hass.states.get(_entity(hass, "sensor", "l1", "status"))
     assert state is not None
     assert state.state == status.state
-    assert state.attributes["options"] == ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "unknown"]
+    assert state.attributes["options"] == [
+        "on",
+        "shed",
+        "restoring",
+        "override",
+        "locked_out",
+        "unmanaged",
+        "undetermined",
+    ]
     assert state.attributes["reason"] == status.reason.key.value
     assert state.attributes["reason_params"] == status.reason.params
     assert state.attributes["override_until"] == until.isoformat()

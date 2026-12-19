@@ -30,7 +30,7 @@ class PlannedAction:
 class LoadStatus:
     """What the household sees for one load."""
 
-    state: Literal["on", "shed", "restoring", "override", "locked_out", "unmanaged", "unknown"]
+    state: Literal["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined"]
     reason: StatusReason
     tier_id: str
     override_until: datetime | None

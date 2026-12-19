@@ -140,7 +140,7 @@ def test_resolve_missing_group_is_unknown() -> None:
     """A source whose group is not in the groups mapping is unknown, never dedicated."""
     grid = SourceSpec("grid", "grid", "Grid", group_id="gone")
     result = resolve_supply(_config(grid, BATT), {"grid": _on(True)}, {})
-    assert result.state == "unknown"
+    assert result.state == "undetermined"
     assert "gone" in result.evidence
 
 
@@ -173,8 +173,8 @@ def test_resolve_off_without_battery() -> None:
 
 def test_resolve_unknown_on_missing_presence() -> None:
     """An unknown external presence with nothing connected is unknown, not battery."""
-    assert resolve_supply(_config(GRID, BATT), {"grid": _on(None)}, {}).state == "unknown"
-    assert resolve_supply(_config(GRID, BATT), {}, {}).state == "unknown"
+    assert resolve_supply(_config(GRID, BATT), {"grid": _on(None)}, {}).state == "undetermined"
+    assert resolve_supply(_config(GRID, BATT), {}, {}).state == "undetermined"
 
 
 def test_resolve_higher_unknown_with_lower_connected() -> None:

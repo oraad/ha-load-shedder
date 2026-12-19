@@ -430,7 +430,7 @@ def test_load_with_missing_entity_unmanaged_and_unavailable_unknown() -> None:
     assert actions == []
     assert snapshot.loads["l1"].state == "unmanaged"
     assert snapshot.loads["l1"].reason.key == Reason.UNMANAGED
-    assert snapshot.loads["l2"].state == "unknown"
+    assert snapshot.loads["l2"].state == "undetermined"
 
 
 def test_off_loads_are_not_guard_candidates() -> None:
@@ -543,7 +543,7 @@ def test_unknown_and_off_supply_never_restore() -> None:
     engine, world, _ = make(sources=(grid(),), data=RuntimeData(shed=["l1"]), grid_status="connected")
     world.drop("sensor.grid_status")
     snapshot, actions = run(engine, world)
-    assert snapshot.supply.state == "unknown"
+    assert snapshot.supply.state == "undetermined"
     assert actions == []
     engine, world, _ = make(sources=(grid(),), data=RuntimeData(shed=["l1"]), grid_status="off")
     snapshot, actions = run(engine, world)
@@ -1135,13 +1135,13 @@ def test_restart_with_debounced_evidence_keeps_stored_lockouts() -> None:
     engine, world, _ = make(sources=(source,), data=data)
     world.put("binary_sensor.grid", "on")
     snapshot, _ = run(engine, world)
-    assert snapshot.supply.state == "unknown"
+    assert snapshot.supply.state == "undetermined"
     world.put("binary_sensor.grid", "on", when=at(31))
     snapshot, _ = run(engine, world, 31)
     assert snapshot.supply.state == "grid"
     world.put("binary_sensor.grid", "unavailable", when=at(40))
     snapshot, _ = run(engine, world, 40)
-    assert snapshot.supply.state == "unknown"
+    assert snapshot.supply.state == "undetermined"
     world.put("binary_sensor.grid", "on", when=at(41))
     run(engine, world, 41)
     run(engine, world, 80)

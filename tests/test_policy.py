@@ -62,10 +62,10 @@ def test_surplus_gate() -> None:
 
 def test_unknown_hold_and_shed() -> None:
     hold, shed = _tier("h", 1), _tier("s", 2, stale_policy="shed")
-    res = evaluate_tiers([hold, shed], _in("unknown"), {"h": False})
+    res = evaluate_tiers([hold, shed], _in("undetermined"), {"h": False})
     assert (res["h"].allowed, res["h"].reason) == (False, "stale_hold")
     assert (res["s"].allowed, res["s"].reason) == (False, "stale_shed")
-    assert evaluate_tiers([hold], _in("unknown"), {"h": True})["h"].allowed
+    assert evaluate_tiers([hold], _in("undetermined"), {"h": True})["h"].allowed
 
 
 def test_ambiguous_requires_all_candidates() -> None:
@@ -98,7 +98,7 @@ def test_battery_floor_latch() -> None:
     assert not battery_floor_active(grid, 10, 20, low, True)
     assert not battery_floor_active(SupplyState("gen", frozenset(), ""), 10, 20, low, True)
     assert not battery_floor_active(SupplyState("ambiguous", frozenset({"grid", "gen"}), ""), 10, 20, low, True)
-    assert battery_floor_active(SupplyState("unknown", frozenset(), ""), 10, 20, low, True)
+    assert battery_floor_active(SupplyState("undetermined", frozenset(), ""), 10, 20, low, True)
     assert battery_floor_active(SupplyState("off", frozenset(), ""), 10, 20, low, True)
     assert not battery_floor_active(bat, None, 20, low, False)
     assert not battery_floor_active(bat, 20, 20, None, True)

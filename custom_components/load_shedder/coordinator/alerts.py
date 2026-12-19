@@ -70,7 +70,7 @@ class AlertTracker:
 
     async def _supply(self, snapshot: EngineSnapshot, now: datetime) -> None:
         state = snapshot.supply.state
-        if state == "unknown":
+        if state == "undetermined":
             self._unknown_since = self._unknown_since or now
             if (now - self._unknown_since).total_seconds() >= SUPPLY_UNKNOWN_AFTER_S:
                 await self._notifier.send("supply_unknown", "alarm", "supply_unknown", {})
