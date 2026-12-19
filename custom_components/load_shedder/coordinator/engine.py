@@ -722,8 +722,8 @@ class Engine:
 
     def _running_while_shed(self, load: LoadSpec, state: State, ctx: _Context) -> bool:
         """A load in the shed set that something turned back on (no keep-on override) counts as running."""
-        if shed_target_reached(load, state) is not False:
-            return False
+        if self._config.site.monitor_only or shed_target_reached(load, state) is not False:
+            return False  # monitor-only never turns anything off: a "shed" load still running is not a re-run
         override = self._overrides.active(load.id, ctx.now)
         return override is None or override.mode != "keep_on"
 

@@ -86,6 +86,10 @@ async def test_monitor_only_shed_event_is_flagged(hass: HomeAssistant, freezer: 
     hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
     await advance(hass, freezer, 1.5)
     assert [(event.data["kind"], event.data["monitor_only"]) for event in events] == [("shed", True)]
+    for _ in range(3):  # later evaluations must not repeat the would-shed event
+        hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
+        await advance(hass, freezer, 30)
+    assert [event.data["kind"] for event in events] == ["shed"]
 
 
 async def test_person_initiated_override_event_carries_the_user_id(hass: HomeAssistant) -> None:

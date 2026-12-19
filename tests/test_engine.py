@@ -1336,3 +1336,21 @@ def test_reanchor_generators_restarts_the_failure_timers() -> None:
     engine.reanchor_generators()
     snapshot, _ = run(engine, world, 10000)
     assert snapshot.generators["gen"].alarm is None
+
+
+def test_monitor_only_plans_a_would_shed_load_once() -> None:
+    """A would-shed load never turns off, so it must not be re-planned or become a guard candidate."""
+    engine, world, _ = make(
+        tiers=(tier("t1", 1, ("battery",)),), loads=(load("l1"), load("l2", order=1)), monitor_only=True
+    )
+    flow(world, 1200)
+    _, actions = run(engine, world, 0)
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+    applied(engine, actions, 0, "would_shed")
+    for seconds in (30, 60, 90):
+        flow(world, 1200, seconds)
+        snapshot, actions = run(engine, world, seconds)
+        assert actions == []
+        assert snapshot.loads["l1"].state == "shed"
+    shed_decisions = [d for d in engine.recent_decisions() if d["target"] == "l1" and d["action"] == "shed"]
+    assert len(shed_decisions) == 1
