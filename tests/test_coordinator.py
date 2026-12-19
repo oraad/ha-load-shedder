@@ -875,6 +875,24 @@ async def test_failed_run_release_survives_the_boot_grace_in_hold_mode(
     assert coordinator.data.generators["gen"].alarm == "failed_run"
 
 
+async def test_pulse_mode_stored_failed_run_sends_no_press_after_the_grace(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    """A pulse press toggles the generator: a latched failed_run is never released with one."""
+    _seed(hass_storage, {"generators": {"gen": {"state": "failed", "external": False, "alarm": "failed_run"}}})
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set("sensor.gen_status", "off")
+    presses = async_mock_service(hass, "button", "press")
+    turn_off = async_mock_service(hass, "switch", "turn_off")
+    turn_on = async_mock_service(hass, "switch", "turn_on")
+    coordinator = await _setup(hass, _entry([_gen(output_entity="button.gen", output_mode="pulse")]))
+    await _boot_wait(hass, freezer, 400, "sensor.gen_status")
+    await _finish_boot(hass, freezer)
+    await _boot_wait(hass, freezer, 30, "sensor.gen_status")
+    assert presses == turn_off == turn_on == []
+    assert coordinator.data.generators["gen"].alarm == "failed_run"
+
+
 async def test_attribute_only_updates_are_not_a_fight(hass: HomeAssistant, hass_storage: Storage) -> None:
     _shed_seed(hass_storage)
     hass.states.async_set("switch.heater", "on", {"watts": 0})

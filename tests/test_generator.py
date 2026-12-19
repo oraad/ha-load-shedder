@@ -703,3 +703,33 @@ def test_manual_flag_survives_a_restart() -> None:
     restored.step(_in(105, ON, soc=50))
     step = restored.step(_in(116, ON, soc=50))
     assert (step.command, step.reason_key) == ("stop", Reason.GENERATOR_MANUAL)
+
+
+def test_pulse_mode_failed_start_sends_no_release() -> None:
+    ctrl = GeneratorController(_spec(fail_start_s=90, output_mode="pulse"))
+    ctrl.step(_in(0, soc=20))
+    assert ctrl.step(_in(61, soc=20)).command == "start"
+    step = ctrl.step(_in(152, OFF, soc=20))
+    assert (step.state, step.command, step.alarm) == ("failed", None, "failed_start")
+    assert not ctrl.command_still_wanted("stop")
+
+
+def test_pulse_mode_failed_run_sends_no_release() -> None:
+    ctrl = GeneratorController(_spec(output_mode="pulse"))
+    t = _run_until_started(ctrl)
+    step = ctrl.step(_in(t + 50, OFF, soc=20))
+    assert (step.state, step.command, step.alarm) == ("failed", None, "failed_run")
+    assert not ctrl.command_still_wanted("stop")
+
+
+def test_pulse_mode_restored_failed_run_sends_no_release() -> None:
+    spec = _spec(output_mode="pulse")
+    restored = GeneratorController.restore(spec, {"state": "failed", "alarm": "failed_run", "external": False})
+    step = restored.step(_in(1000, OFF, soc=20))
+    assert (step.state, step.command, step.alarm) == ("failed", None, "failed_run")
+
+
+def test_hold_mode_restored_failed_run_releases_once() -> None:
+    restored = GeneratorController.restore(_spec(), {"state": "failed", "alarm": "failed_run", "external": False})
+    assert restored.step(_in(1000, OFF, soc=20)).command == "stop"
+    assert restored.step(_in(1010, OFF, soc=20)).command is None

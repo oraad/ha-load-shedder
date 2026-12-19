@@ -111,7 +111,9 @@ class GeneratorController:
         """Say whether a command that had to wait is still what the controller is waiting to see carried out."""
         if kind == "start":
             return self._state in ("start_requested", "starting")
-        return self._stop_pending or (self._state == "failed" and self._alarm in ("failed_start", "failed_run"))
+        if self._stop_pending:
+            return True
+        return self._holds_output() and self._state == "failed" and self._alarm in ("failed_start", "failed_run")
 
     def clear_failed(self) -> None:
         """Release the failed latch and return to idle."""
@@ -146,9 +148,9 @@ class GeneratorController:
 
         if self._state == "failed":
             reason = f"latched: {self._alarm}"
-            if resend_release and self._can_command() and not inputs.monitor_only and connected is not True:
-                # A release that was still waiting when HA stopped is lost with the carried command: send it again.
-                command, reason = "stop", "generator output released again after a restart"
+            if resend_release and self._holds_output() and not inputs.monitor_only and connected is not True:
+                # Hold mode only: the output is still held on after a restart, so release it.
+                command, reason = "stop", "generator output released (hold mode)"
             if connected is True and self._alarm in ("failed_start", "failed_run"):
                 self._alarm = None
                 self._enter_running(now, external=True)
@@ -194,6 +196,10 @@ class GeneratorController:
 
     def _can_command(self) -> bool:
         return self._spec.output_entity is not None
+
+    def _holds_output(self) -> bool:
+        """Say whether a release is meaningful: only a held output stays on; a pulse press would toggle."""
+        return self._can_command() and self._spec.output_mode == "hold"
 
     def _hold(self, since: datetime | None, active: bool, now: datetime) -> tuple[datetime | None, bool]:
         """Track a continuous condition; return the new start time and whether it has held long enough."""
@@ -288,6 +294,8 @@ class GeneratorController:
             self._state = "failed"
             self._alarm = "failed_start"
             self._start_cmd_at = None
+            if not self._holds_output():
+                return None, "generator did not connect after the start command"
             return "stop", "generator did not connect after the start command"
         self._state = "starting"
         return None, "waiting for the generator"
@@ -302,6 +310,8 @@ class GeneratorController:
             if release:
                 self._state = "failed"
                 self._alarm = "failed_run"
+                if not self._holds_output():
+                    return None, "generator lost power without a stop command"
                 return "stop", "generator lost power without a stop command; output released"
             self._state = "idle"
             return None, "generator power lost"

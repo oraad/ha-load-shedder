@@ -1,6 +1,5 @@
 """Tests for the repair issues."""
 
-import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -474,7 +473,6 @@ async def test_record_events_fills_the_list_without_yielding_to_an_executor(hass
     """A plain list.append listener runs in an executor thread; a late append made the lockout test flaky."""
     events = record_events(hass, EVENT_ACTION)
     hass.bus.async_fire(EVENT_ACTION, {"n": 1})
-    await asyncio.sleep(0)  # one loop turn, no executor round trip
     assert [event.data for event in events] == [{"n": 1}]
 
 
