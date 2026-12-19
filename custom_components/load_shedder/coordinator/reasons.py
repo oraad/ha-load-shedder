@@ -12,6 +12,7 @@ class Reason(StrEnum):
     ON = "on"
     SOURCE_NOT_ALLOWED = "source_not_allowed"
     BATTERY_BAND = "battery_band"
+    BATTERY_BAND_VOLTS = "battery_band_volts"
     BATTERY_FLOOR = "battery_floor"
     PERMISSION_OFF = "permission_off"
     NO_SURPLUS = "no_surplus"

@@ -711,13 +711,13 @@ def test_voltage_only_battery_bands_compare_in_volts() -> None:
 
     world.put("sensor.bat_v", 23.8, "V", at(1))
     snapshot, actions = run(engine, world, 1)
-    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND_VOLTS
     assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
     assert snapshot.runtime_h is None
 
     world.put("sensor.bat_v", 24.6, "V", at(2))
     snapshot, _ = run(engine, world, 2)
-    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND  # hysteresis: stays shed
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND_VOLTS  # hysteresis: stays shed
 
     world.put("sensor.bat_v", 25.4, "V", at(3))
     snapshot, _ = run(engine, world, 3)
@@ -728,7 +728,7 @@ def test_voltage_only_battery_never_latches_the_percent_floor() -> None:
     engine, world, _ = _voltage_engine()
     world.put("sensor.bat_v", 10.0, "V", at(1))  # far below 20, which would trip a % floor
     snapshot, _ = run(engine, world, 1)
-    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND
+    assert snapshot.tiers["t1"].reason == Reason.BATTERY_BAND_VOLTS
     assert engine.set_pause(60, at(1)) == "granted"
 
 
@@ -793,6 +793,24 @@ def test_generator_inputs_use_soc_and_load() -> None:
     run(engine, world)
     world.put("sensor.soc", 25, "%", at(61))
     _, actions = run(engine, world, 61)
+    assert kinds(actions) == [("gen_start", "gen")]
+
+
+def test_generator_thresholds_act_in_volts_for_a_voltage_only_battery() -> None:
+    spec = BatterySpec(soc_entity=None, voltage_entity="sensor.bat_v", power_entity=None)
+    bat = SourceSpec(id="bat", kind="battery", name="bat", battery=spec)
+    sources = (grid(), generator(start_soc_below=24.0), bat)
+    engine, world, _ = make(sources=sources, loads=(load("l1"),), grid_status="off")
+    world.put("sensor.gen_status", "off")
+    world.put("sensor.bat_v", 25.6, "V")
+    run(engine, world)
+    world.put("sensor.bat_v", 25.6, "V", at(61))
+    _, actions = run(engine, world, 61)
+    assert actions == []
+    world.put("sensor.bat_v", 23.5, "V", at(62))
+    run(engine, world, 62)  # the condition must hold for the start delay
+    world.put("sensor.bat_v", 23.5, "V", at(125))
+    _, actions = run(engine, world, 125)
     assert kinds(actions) == [("gen_start", "gen")]
 
 

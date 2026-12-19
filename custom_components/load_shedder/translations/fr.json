@@ -538,7 +538,7 @@
                 "start_permission_entity": "Autorisation"
               },
               "data_description": {
-                "start_soc_below": "Démarrer lorsque la batterie descend sous ce niveau de charge.",
+                "start_soc_below": "Démarrer lorsque la batterie descend sous ce niveau, en {battery_unit}.",
                 "start_load_above_w": "Démarrer lorsque la consommation de la maison dépasse cette valeur.",
                 "start_permission_entity": "Démarrer seulement tant que cette entité est activée."
               }
@@ -551,7 +551,7 @@
                 "stop_when_source_available": "Arrêter au retour de"
               },
               "data_description": {
-                "stop_soc_above": "Arrêter lorsque la batterie dépasse ce niveau de charge.",
+                "stop_soc_above": "Arrêter lorsque la batterie dépasse ce niveau, en {battery_unit}.",
                 "stop_load_below_w": "Arrêter lorsque la consommation de la maison passe sous cette valeur.",
                 "stop_when_source_available": "Arrêter lorsque cette source est de nouveau connectée."
               }
@@ -567,7 +567,7 @@
               "data_description": {
                 "quiet_start": "Début de la période calme.",
                 "quiet_end": "Fin de la période calme.",
-                "quiet_start_soc_below": "Pendant les heures calmes, ne démarrer que sous ce niveau de charge.",
+                "quiet_start_soc_below": "Pendant les heures calmes, ne démarrer que sous ce niveau, en {battery_unit}.",
                 "quiet_start_load_above_w": "Pendant les heures calmes, ne démarrer qu'au-dessus de cette charge."
               }
             },
@@ -1064,6 +1064,7 @@
     "reason_on": "retour à la normale",
     "reason_source_not_allowed": "la source d'énergie utilisée ne lui est pas autorisée",
     "reason_battery_band": "batterie à {soc} %, sous {shed_below} %",
+    "reason_battery_band_volts": "batterie à {level} V, sous {shed_below} V",
     "reason_battery_floor": "batterie à {soc} %, au seuil bas de {floor} %",
     "reason_permission_off": "son autorisation est désactivée",
     "reason_no_surplus": "surplus solaire de {surplus_w} W, sous {min_w} W",

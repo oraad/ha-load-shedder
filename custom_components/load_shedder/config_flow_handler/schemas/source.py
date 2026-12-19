@@ -169,7 +169,9 @@ def _timing(key: str, current: Mapping[str, Any], default_s: float | None) -> tu
     return defaulted(key, value, s_to_duration(default_s)), duration()
 
 
-def generator_schema(current: Mapping[str, Any], *, other_sources: list[selector.SelectOptionDict]) -> probatio.Schema:
+def generator_schema(
+    current: Mapping[str, Any], *, other_sources: list[selector.SelectOptionDict], battery_unit: str = "%"
+) -> probatio.Schema:
     """
     Build the generator form: output, start and stop conditions, quiet hours and timings.
 
@@ -184,7 +186,7 @@ def generator_schema(current: Mapping[str, Any], *, other_sources: list[selector
     quiet = current.get("quiet_hours") or {}
     timings = current.get("timings") or {}
     stop_fields: dict[Any, Any] = {
-        suggested("stop_soc_above", stop.get("stop_soc_above")): number(0, 100, "%", step="any"),
+        suggested("stop_soc_above", stop.get("stop_soc_above")): number(0, 100, battery_unit, step="any"),
         suggested("stop_load_below_w", stop.get("stop_load_below_w")): number(0, 10000000, "W", step="any"),
     }
     if other_sources:
@@ -222,7 +224,9 @@ def generator_schema(current: Mapping[str, Any], *, other_sources: list[selector
             ),
             probatio.Required("start_conditions"): _section(
                 {
-                    suggested("start_soc_below", start.get("start_soc_below")): number(0, 100, "%", step="any"),
+                    suggested("start_soc_below", start.get("start_soc_below")): number(
+                        0, 100, battery_unit, step="any"
+                    ),
                     suggested("start_load_above_w", start.get("start_load_above_w")): number(
                         0, 10000000, "W", step="any"
                     ),
@@ -238,7 +242,7 @@ def generator_schema(current: Mapping[str, Any], *, other_sources: list[selector
                     suggested("quiet_start", quiet.get("quiet_start")): selector.TimeSelector(),
                     suggested("quiet_end", quiet.get("quiet_end")): selector.TimeSelector(),
                     suggested("quiet_start_soc_below", quiet.get("quiet_start_soc_below")): number(
-                        0, 100, "%", step="any"
+                        0, 100, battery_unit, step="any"
                     ),
                     suggested("quiet_start_load_above_w", quiet.get("quiet_start_load_above_w")): number(
                         0, 10000000, "W", step="any"

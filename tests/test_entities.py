@@ -245,6 +245,12 @@ async def test_status_reason_text_is_plain_language(hass: HomeAssistant) -> None
     assert attributes["reason"] == "battery_band"
     assert attributes["reason_text"] == "battery 38 %, below 40 %"
 
+    coordinator.data.loads["l1"].reason = StatusReason(Reason.BATTERY_BAND_VOLTS, {"level": 23.8, "shed_below": 24})
+    coordinator.async_update_listeners()
+    attributes = hass.states.get(entity_id).attributes  # type: ignore[union-attr]
+    assert attributes["reason"] == "battery_band_volts"
+    assert attributes["reason_text"] == "battery 23.8 V, below 24 V"
+
     coordinator.data.loads["l1"].reason = StatusReason(Reason.PAUSED)
     coordinator.async_update_listeners()
     assert hass.states.get(entity_id).attributes["reason_text"] == "shedding is paused"  # type: ignore[union-attr]

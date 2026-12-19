@@ -109,3 +109,15 @@ def test_monotonic_ladder() -> None:
     assert res["c"].allowed
     assert res["b"].reason == "permission_off"
     assert not res["a"].allowed and res["a"].reason == "lower_than_shed_tier" and res["a"].params == {"tier": "B"}
+
+
+def test_band_in_volts_uses_the_volts_reason_and_the_level_key() -> None:
+    tier = _tier(shed_below=24.0, restore_above=25.2)
+    inputs = _in(soc=23.8)
+    inputs.level_unit = "V"
+    decision = evaluate_tiers([tier], inputs, {"t": True})["t"]
+    assert decision.reason == "battery_band_volts"
+    assert decision.params == {"level": 23.8, "shed_below": 24.0, "restore_above": 25.2}
+    inputs.soc = 24.6  # inside the hysteresis band while shed
+    assert evaluate_tiers([tier], inputs, {"t": False})["t"].reason == "battery_band_volts"
+    assert evaluate_tiers([tier], _in(soc=10), {"t": True})["t"].reason == "battery_band"

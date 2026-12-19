@@ -485,6 +485,26 @@ async def test_generator_hold_needs_switch(hass: HomeAssistant, init_integration
     assert good["step_id"] == "confirm"
 
 
+async def test_generator_form_names_the_battery_unit(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The battery thresholds are percent for a charge sensor and volts for a voltage-only battery."""
+    result = await _to_generator(hass, init_integration)
+    assert result["description_placeholders"]["battery_unit"] == "%"
+
+    hass.config_entries.async_add_subentry(
+        init_integration,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {"kind": "battery", "name": "Bank", "battery": {"voltage_entity": "sensor.bat_v", "soc_entity": None}}
+            ),
+            subentry_type=SUBENTRY_SOURCE,
+            title="Bank",
+            unique_id=None,
+        ),
+    )
+    result = await _to_generator(hass, init_integration)
+    assert result["description_placeholders"]["battery_unit"] == "V"
+
+
 async def test_generator_stop_when_source_available_lists_other_sources(
     hass: HomeAssistant, init_integration: MockConfigEntry
 ) -> None:

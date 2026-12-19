@@ -538,7 +538,7 @@
                 "start_permission_entity": "الإذن"
               },
               "data_description": {
-                "start_soc_below": "يبدأ التشغيل عندما تنخفض البطارية عن هذه النسبة من الشحن.",
+                "start_soc_below": "يبدأ التشغيل عندما تنخفض البطارية عن هذا المستوى، بوحدة {battery_unit}.",
                 "start_load_above_w": "يبدأ التشغيل عندما يرتفع حمل المنزل فوق هذه القيمة.",
                 "start_permission_entity": "يبدأ التشغيل فقط ما دام هذا الكيان مفعّلًا."
               }
@@ -551,7 +551,7 @@
                 "stop_when_source_available": "الإيقاف عند عودة هذا المصدر"
               },
               "data_description": {
-                "stop_soc_above": "يتوقف عندما ترتفع البطارية فوق هذه النسبة من الشحن.",
+                "stop_soc_above": "يتوقف عندما ترتفع البطارية فوق هذا المستوى، بوحدة {battery_unit}.",
                 "stop_load_below_w": "يتوقف عندما ينخفض حمل المنزل عن هذه القيمة.",
                 "stop_when_source_available": "يتوقف عندما يتصل هذا المصدر من جديد."
               }
@@ -567,7 +567,7 @@
               "data_description": {
                 "quiet_start": "بداية فترة الهدوء.",
                 "quiet_end": "نهاية فترة الهدوء.",
-                "quiet_start_soc_below": "خلال ساعات الهدوء لا يبدأ التشغيل إلا تحت هذه النسبة من الشحن.",
+                "quiet_start_soc_below": "خلال ساعات الهدوء لا يبدأ التشغيل إلا تحت هذا المستوى، بوحدة {battery_unit}.",
                 "quiet_start_load_above_w": "خلال ساعات الهدوء لا يبدأ التشغيل إلا فوق هذا الحمل."
               }
             },
@@ -1064,6 +1064,7 @@
     "reason_on": "عاد إلى وضعه العادي",
     "reason_source_not_allowed": "مصدر الطاقة المستخدم غير مسموح له",
     "reason_battery_band": "البطارية {soc} %، أقل من {shed_below} %",
+    "reason_battery_band_volts": "البطارية {level} V، أقل من {shed_below} V",
     "reason_battery_floor": "البطارية {soc} %، عند حدها الأدنى {floor} %",
     "reason_permission_off": "إذنه غير مفعّل",
     "reason_no_surplus": "فائض الطاقة الشمسية {surplus_w} W، أقل من {min_w} W",

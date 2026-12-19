@@ -126,7 +126,7 @@ async def test_voltage_only_battery_bands(hass: HomeAssistant, home: Scenario) -
     home.sensor(BATTERY_V, 23.8, "V")
     await home.elapse(15)
     assert sorted(home.commands("turn_off")) == ["switch.heater", "switch.washer"]
-    assert home.status("washer").reason.key == "battery_band"
+    assert home.status("washer").reason.key == "battery_band_volts"
     assert home.status("pump").state == "on"
 
     home.sensor(BATTERY_V, 24.6, "V")  # inside the hysteresis band: stays shed

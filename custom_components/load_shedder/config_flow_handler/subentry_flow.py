@@ -49,7 +49,7 @@ from .schemas.source import (
     solar_schema,
     user_schema,
 )
-from .site import EXTERNAL_KINDS, external_options
+from .site import BATTERY, EXTERNAL_KINDS, external_options, source_of_kind
 from .tier_flow import TierSubentryFlow
 from .validators.source import (
     SourceInvalid,
@@ -112,6 +112,7 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             "battery_voltage_now": live_text(self.hass, battery.get("voltage_entity")),
             "battery_power_now": live_text(self.hass, battery.get("power_entity"), battery.get("power_sign", 1)),
             "solar_now": summed_power_text(self.hass, data.get("solar_entities", ())),
+            "battery_unit": self._battery_unit(),
         }
 
     async def _show(self, step_id: str, schema: Any, errors: dict[str, str] | None = None) -> SubentryFlowResult:
@@ -280,7 +281,21 @@ class SourceSubentryFlow(ConfigSubentryFlow):
                 return await self.async_step_confirm()
         current = user_input if user_input is not None else generator_current(self._stored)
         others = external_options(self._get_entry(), exclude=self._stored_id())
-        return await self._show("generator", generator_schema(current, other_sources=others), errors)
+        unit = self._battery_unit()
+        schema = generator_schema(current, other_sources=others, battery_unit=unit)
+        return await self._show("generator", schema, errors)
+
+    def _battery_unit(self) -> str:
+        """
+        Pick the unit of the site battery's level.
+
+        Returns:
+            "V" when the site battery is known only by its voltage, otherwise "%".
+
+        """
+        battery = source_of_kind(self._get_entry(), BATTERY)
+        data = {} if battery is None else battery.data.get("battery") or {}
+        return "V" if data.get("voltage_entity") and not data.get("soc_entity") else "%"
 
     def _stored_id(self) -> str | None:
         return self._get_reconfigure_subentry().subentry_id if self._reconfiguring else None

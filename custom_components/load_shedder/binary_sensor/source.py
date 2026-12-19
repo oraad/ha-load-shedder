@@ -13,9 +13,10 @@ def _available(coordinator: LoadShedderCoordinator, source_id: str | None) -> bo
 
 def _connected(coordinator: LoadShedderCoordinator, source_id: str | None) -> bool | None:
     data = coordinator.data
-    if (source_id or "") in data.connected:
-        return data.connected[source_id or ""]
-    presence = data.presences.get(source_id or "")
+    key = source_id or ""
+    if key in data.connected:
+        return data.connected[key]
+    presence = data.presences.get(key)
     return None if presence is None else presence.connected
 
 

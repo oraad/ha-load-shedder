@@ -129,6 +129,7 @@ class _Context:
     house_w: float | None = None
     soc: float | None = None
     level: float | None = None
+    level_unit: str = "%"
     headroom: dict[str, Headroom] = field(default_factory=dict)
     active: _Active | None = None
     paused: bool = False
@@ -537,6 +538,7 @@ class Engine:
         ctx.level = ctx.soc
         if battery is not None and battery.soc_entity is None and battery.voltage_entity is not None:
             ctx.level = read_voltage_v(states(battery.voltage_entity))  # a voltage-only battery bands in volts
+            ctx.level_unit = "V"
         house_w, house_ts = self._house(ctx)
         ctx.house_w = house_w
         for sid, source in self._config.sources.items():
@@ -650,6 +652,7 @@ class Engine:
             surplus_w=solar_surplus_w(solar, ctx.house_w),
             battery_floor_pct=self._config.site.battery_floor_pct if self._battery is not None else None,
             floor_latched=self._floor_latched,
+            level_unit=ctx.level_unit,
         )
         decisions = evaluate_tiers(self._config.tiers, inputs, self._tier_allowed)
         ctx.tiers = {tid: _drop_soc_when_unknown(decision) for tid, decision in decisions.items()}
@@ -672,7 +675,7 @@ class Engine:
                     now=ctx.now,
                     local_now=ctx.local_now,
                     presence=ctx.presences[sid],
-                    soc=ctx.soc,
+                    soc=ctx.level,
                     house_load_w=ctx.house_w,
                     permission_on=permission,
                     preferred_available=preferred_presence is not None and preferred_presence.available is True,

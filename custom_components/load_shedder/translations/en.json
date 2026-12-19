@@ -538,7 +538,7 @@
                 "start_permission_entity": "Permission"
               },
               "data_description": {
-                "start_soc_below": "Start when the battery falls below this charge.",
+                "start_soc_below": "Start when the battery falls below this level, in {battery_unit}.",
                 "start_load_above_w": "Start when the house load rises above this.",
                 "start_permission_entity": "Start only while this entity is on."
               }
@@ -551,7 +551,7 @@
                 "stop_when_source_available": "Stop when this is back"
               },
               "data_description": {
-                "stop_soc_above": "Stop when the battery rises above this charge.",
+                "stop_soc_above": "Stop when the battery rises above this level, in {battery_unit}.",
                 "stop_load_below_w": "Stop when the house load falls below this.",
                 "stop_when_source_available": "Stop when this source is connected again."
               }
@@ -567,7 +567,7 @@
               "data_description": {
                 "quiet_start": "Start of the quiet period.",
                 "quiet_end": "End of the quiet period.",
-                "quiet_start_soc_below": "During quiet hours start only below this charge.",
+                "quiet_start_soc_below": "During quiet hours start only below this level, in {battery_unit}.",
                 "quiet_start_load_above_w": "During quiet hours start only above this load."
               }
             },
@@ -1064,6 +1064,7 @@
     "reason_on": "back to normal",
     "reason_source_not_allowed": "the power source in use is not allowed for it",
     "reason_battery_band": "battery {soc} %, below {shed_below} %",
+    "reason_battery_band_volts": "battery {level} V, below {shed_below} V",
     "reason_battery_floor": "battery {soc} %, at the {floor} % floor",
     "reason_permission_off": "its permission is off",
     "reason_no_surplus": "solar surplus {surplus_w} W, below {min_w} W",

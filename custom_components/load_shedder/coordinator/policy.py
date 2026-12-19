@@ -22,6 +22,7 @@ class PolicyInputs:
     surplus_w: float | None
     battery_floor_pct: float | None
     floor_latched: bool = False
+    level_unit: str = "%"
 
 
 @dataclass
@@ -83,12 +84,14 @@ def _evaluate_tier(tier: TierSpec, inputs: PolicyInputs, previous: bool) -> Tier
         soc = inputs.soc
         if soc is None:
             return _stale(tier, previous)
-        params = {"soc": soc, "shed_below": tier.shed_below, "restore_above": tier.restore_above}
+        volts = inputs.level_unit == "V"
+        reason = Reason.BATTERY_BAND_VOLTS if volts else Reason.BATTERY_BAND
+        params = {"level" if volts else "soc": soc, "shed_below": tier.shed_below, "restore_above": tier.restore_above}
         if soc < tier.shed_below:
-            return TierDecision(False, Reason.BATTERY_BAND, params)
+            return TierDecision(False, reason, params)
         if soc < tier.restore_above:
             if not previous:
-                return TierDecision(False, Reason.BATTERY_BAND, params)
+                return TierDecision(False, reason, params)
             params = {}
 
     if tier.permission_entity is not None:
