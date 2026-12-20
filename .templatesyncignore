@@ -32,9 +32,9 @@ requirements.txt
 # household panel tests set up. Kept out of sync (as script/.lib/ha_envs.sh suggests); the pytest-homeassistant pin
 # is bumped here by Renovate and must move with the minimum Home Assistant version by hand.
 # The file is therefore merged by hand on every template sync: copy new or removed blueprint test dependencies
-# yourself. The same pin has three project edits in files the sync DOES overwrite, and script/template-sync-guard only
+# yourself. The same pin has two project edits in files the sync DOES overwrite, and script/template-sync-guard only
 # restores raised versions, not these; re-check them on every template-sync PR:
-#   - .github/dependabot.yml: the pip ignore of home-assistant-frontend and the npm "/frontend" block
+#   - .github/dependabot.yml: the pip ignore of home-assistant-frontend
 #   - .github/renovate.json: home-assistant-frontend in the "Home Assistant test environment" group
 requirements_test.txt
 

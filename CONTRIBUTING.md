@@ -120,7 +120,7 @@ npm run test        # vitest, single worker
 npm run build       # card and panel bundles, then the manifest
 ```
 
-Rebuild and commit the output whenever anything under `frontend/src/` (or the build configuration or dependencies) changes. The build is deterministic. The "Frontend" workflow rebuilds on every pull request and fails when the committed output differs (a changed, new or deleted file).
+Rebuild and commit the output whenever anything under `frontend/src/` (or the build configuration or dependencies) changes. The build is deterministic. The "Frontend" workflow rebuilds on every pull request and fails when the committed output differs (a changed, new or deleted file). Renovate raises the `frontend/` dependency bumps (Dependabot does not watch that folder), and a bump pull request needs a rebuild commit (`npm run build`) before CI passes, because the lock file feeds the build id.
 
 For a check against a real Home Assistant with headless Chromium, run the smoke script; see [frontend/e2e/README.md](frontend/e2e/README.md). It is slow and not part of CI.
 

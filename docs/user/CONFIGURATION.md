@@ -95,7 +95,7 @@ Available on a generator with a start output. The household cannot start a gener
 | Stop conditions        | Battery above, house load below, or another source (for example the grid) connected again.                                                                            |
 | Quiet hours            | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.                                              |
 | Timings                | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down.           |
-| Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. |
+| Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. The household card's Start/Stop buttons depend on this switch, administrators included; administrators can still use the actions from Developer tools or automations. |
 
 Failures (failed start, run, or stop) raise a notification and a repair issue. The generator is not started again until you clear it: repair flow, **Clear failed start** button (disabled by default) or `load_shedder.clear_failed_start`. The inverter's own low-battery generator start stays in firmware and works without Home Assistant.
 
