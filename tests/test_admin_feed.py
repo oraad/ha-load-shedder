@@ -246,7 +246,7 @@ async def test_why_lockout_and_override(hass: HomeAssistant) -> None:
 async def test_why_release_and_monitor_only_info(hass: HomeAssistant) -> None:
     """A release in force and monitor-only mode show as information."""
     coordinator = await _site(hass, monitor_only=True)
-    _set(coordinator, released=frozenset({"l1"}))
+    _set(coordinator, released=frozenset({"l1"}), release_all_active=True)
 
     assert _why(hass, "l1")["release"]["result"] == "info"
     assert "release" not in _why(hass, "l2")
@@ -276,6 +276,25 @@ async def test_overview_survives_odd_loads(hass: HomeAssistant) -> None:
     assert loads["l2"]["state"] == "unmanaged"
     assert loads["l2"]["reason"] == "unmanaged"
     json.dumps(overview)
+
+
+async def test_release_active_ignores_a_turn_on_request(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A household request releases its own load but is not a release in force."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    async_mock_service(hass, "switch", "turn_off")
+    coordinator = await setup(hass, entry([capped_grid(), tier_at("t1", 1, ("battery",)), load("l1", tier_id="t1")]))
+    await advance(hass, freezer, 1.5)
+    hass.states.async_set("switch.l1", "off")
+    await advance(hass, freezer, 1.5)
+    assert coordinator.data.loads["l1"].state == "shed"
+
+    assert coordinator.engine.set_override("l1", "keep_on", 600, "user", dt_util.utcnow()) == "granted"
+    hass.states.async_set("sensor.grid_status", "connected", {"nudge": "request"})
+    await advance(hass, freezer, 1.5)
+    overview = build_overview(hass, _config_entry(hass))
+    assert overview["release_active"] is False
+    assert overview["loads"][0]["released"] is True
 
 
 async def test_release_active_follows_release_all(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

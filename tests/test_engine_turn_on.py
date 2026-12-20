@@ -563,3 +563,23 @@ def test_stored_ownership_outside_the_requests_is_ignored() -> None:
     engine, _world, data = _held(load("l1"), load("l2", order=1), data=data)
     engine.dump_runtime()
     assert data.owned_release == []
+
+
+def test_release_all_active_ignores_household_requests() -> None:
+    """Only a Release all counts as a release in force; a turn-on request owns its entry."""
+    engine, world, _ = _held()
+    flow(world, 100)
+    assert engine.set_override("l1", "keep_on", 60, "user", at(0)) == "granted"
+    snapshot, _ = run(engine, world)
+    assert snapshot.released == {"l1"}
+    assert snapshot.release_all_active is False
+
+    engine.release_all()
+    flow(world, 100, 1)
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.release_all_active is True
+
+    engine.cancel_release()
+    flow(world, 100, 2)
+    snapshot, _ = run(engine, world, 2)
+    assert snapshot.release_all_active is False

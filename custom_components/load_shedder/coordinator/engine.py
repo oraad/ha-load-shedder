@@ -1122,6 +1122,7 @@ class Engine:
             warnings=ctx.warnings,
             decisions=deque(self._decisions, maxlen=_DECISIONS_KEPT),
             released=frozenset(self._release),
+            release_all_active=bool(self._release - self._owned_release),
             new_alarms=ctx.new_alarms,
             house_w=ctx.house_w,
             conflict_groups=ctx.conflicts,

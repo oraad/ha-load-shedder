@@ -273,7 +273,7 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
         "entry_id": entry.entry_id,
         "name": coordinator.site.site.name or entry.title,
         "monitor_only": coordinator.site.site.monitor_only,
-        "release_active": bool(snapshot.released),
+        "release_active": snapshot.release_all_active,
         "paused_until": _iso(snapshot.paused_until),
         "supply": {
             "state": snapshot.supply.state,
