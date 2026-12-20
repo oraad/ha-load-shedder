@@ -21,6 +21,8 @@ interface Fx {
   unsubscribe: ReturnType<typeof vi.fn>;
   push(payload: StatusPayload): void;
   subscribes: number;
+  /** The options of every subscribeMessage call. */
+  options: unknown[];
   /** Fire a connection event ("disconnected", "ready"). */
   emit(event: string): void;
   listeners(): number;
@@ -46,6 +48,7 @@ function build(language = "en", options: Options = {}): Fx & { release(): void }
     calls,
     unsubscribe,
     subscribes: 0,
+    options: [] as unknown[],
     push: (payload: StatusPayload) => listener?.(payload),
     release: () => release(),
     emit: (event: string) => connectionListeners.get(event)?.forEach((fn) => fn()),
@@ -71,8 +74,9 @@ function build(language = "en", options: Options = {}): Fx & { release(): void }
       removeEventListener: (event: string, fn: () => void) => {
         connectionListeners.get(event)?.delete(fn);
       },
-      subscribeMessage: async (cb: (p: StatusPayload) => void, message: { type: string }) => {
+      subscribeMessage: async (cb: (p: StatusPayload) => void, message: { type: string }, opts?: unknown) => {
         messages.push(message);
+        fx.options.push(opts);
         fx.subscribes += 1;
         if (options.subscribeError !== undefined) throw options.subscribeError;
         if (options.hold) await new Promise<void>((resolve) => (release = resolve));
@@ -706,7 +710,7 @@ describe("panel", () => {
   });
 
   describe("connection loss", () => {
-    it("shows the connection-lost banner while the socket is down and clears it when it is ready, without subscribing again", async () => {
+    it("shows the connection-lost banner while the socket is down and resubscribes itself when it is ready", async () => {
       const fx = build();
       site(fx.hass, "s1", "Home");
       const el = await mk(fx);
@@ -719,9 +723,39 @@ describe("panel", () => {
       expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
       fx.emit("ready");
       await settle(el);
-      // home-assistant-js-websocket resubscribes by itself with the same callback.
-      expect(fx.subscribes).toBe(1);
-      expect(fx.unsubscribe).not.toHaveBeenCalled();
+      expect(fx.subscribes).toBe(2);
+      expect(fx.unsubscribe).toHaveBeenCalledOnce();
+      expect(text(el)).not.toContain("Connection lost");
+    });
+    it("subscribes without the library's automatic resubscription", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      fx.emit("ready");
+      await settle(el);
+      expect(fx.options).toEqual([{ resubscribe: false }, { resubscribe: false }]);
+    });
+    it("keeps the banner when the subscribe after ready is rejected and retries until it succeeds", async () => {
+      vi.useFakeTimers();
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      const original = fx.hass.connection.subscribeMessage;
+      fx.hass.connection.subscribeMessage = (async () => {
+        fx.subscribes += 1;
+        throw new Error("unknown_command");
+      }) as typeof original;
+      fx.emit("disconnected");
+      fx.emit("ready");
+      await settle(el);
+      expect(fx.subscribes).toBe(2);
+      expect(text(el)).toContain("Connection lost");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fx.subscribes).toBe(3);
+      expect(text(el)).toContain("Connection lost");
+      fx.hass.connection.subscribeMessage = original;
+      await vi.advanceTimersByTimeAsync(2000);
+      await settle(el);
       expect(text(el)).not.toContain("Connection lost");
     });
     it("clears the connection-lost banner on the next feed event when ready never comes", async () => {
@@ -735,17 +769,25 @@ describe("panel", () => {
       await settle(el);
       expect(text(el)).not.toContain("Connection lost");
     });
-    it("keeps receiving events of the library's resubscription after ready", async () => {
+    it("ignores events of a feed subscription that was replaced", async () => {
       const fx = build();
       site(fx.hass, "s1", "Home");
       const el = await mk(fx);
-      fx.emit("disconnected");
       fx.emit("ready");
       await settle(el);
       fx.push(feed());
       await settle(el);
       expect(root(el).querySelectorAll("li")).toHaveLength(2);
-      expect(fx.subscribes).toBe(1);
+    });
+    it("does not break when ending the old subscription fails", async () => {
+      const fx = build();
+      fx.unsubscribe.mockImplementation(() => Promise.reject(new Error("socket closed")));
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      fx.emit("disconnected");
+      fx.emit("ready");
+      await settle(el);
+      expect(fx.subscribes).toBe(2);
     });
     it("ignores a ready event while stopped", async () => {
       const fx = build();

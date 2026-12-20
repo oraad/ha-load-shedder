@@ -11,6 +11,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
 
+from custom_components.load_shedder import async_setup_entry
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.utils import frontend as frontend_module, websocket as ws_module
 from homeassistant.components import frontend as ha_frontend
@@ -170,6 +171,37 @@ async def test_a_failed_reload_removes_the_panel_and_the_retry_registers_it_once
     assert config_entry.state is ConfigEntryState.LOADED
     assert "load-shedder" in hass.data[DATA_PANELS]
     assert hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls == {CARD_URL}
+
+
+async def test_an_unexpected_error_in_setup_removes_the_panel_and_is_raised_again(
+    hass: HomeAssistant, build: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Any exception, not only ConfigEntryNotReady, takes the panel away, and the same exception reaches Home Assistant."""
+    config_entry = await _site(hass)
+
+    with patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=RuntimeError("boom")):
+        assert not await hass.config_entries.async_reload(config_entry.entry_id)
+
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+    # Home Assistant logs the exception it received: the very RuntimeError, not a wrapper.
+    assert any(r.exc_info and r.exc_info[0] is RuntimeError for r in caplog.records)
+    assert "load-shedder" not in hass.data[DATA_PANELS]
+
+
+async def test_a_cancelled_setup_removes_the_panel_and_is_raised_again(hass: HomeAssistant, build: Path) -> None:
+    """A cancelled setup leaves no panel behind either, and the cancellation is not swallowed."""
+    config_entry = await _site(hass)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    assert "load-shedder" in hass.data[DATA_PANELS]
+    config_entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+
+    with (
+        patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=asyncio.CancelledError),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await async_setup_entry(hass, config_entry)
+
+    assert "load-shedder" not in hass.data[DATA_PANELS]
 
 
 async def test_a_failed_reload_keeps_the_panel_while_another_entry_is_loaded(hass: HomeAssistant, build: Path) -> None:

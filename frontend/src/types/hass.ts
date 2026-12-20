@@ -51,7 +51,8 @@ export interface HomeAssistant {
     removeEventListener?(event: ConnectionEvent, listener: () => void): void;
     subscribeMessage<T>(
       callback: (message: T) => void,
-      subscribeMessage: { type: string; [key: string]: unknown }
+      subscribeMessage: { type: string; [key: string]: unknown },
+      options?: { resubscribe?: boolean }
     ): Promise<() => void>;
   };
 }

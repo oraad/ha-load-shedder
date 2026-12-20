@@ -163,13 +163,22 @@ export class LoadShedderHouseholdPanel extends LitElement {
     if (this._running) this._lost = true;
   };
   private readonly _onReady = (): void => {
-    if (!this._running) return;
-    // home-assistant-js-websocket resubscribes `subscribeMessage` subscriptions by itself after a reconnect, with the
-    // same callback (its default `resubscribe: true`), so subscribing again here would only add a redundant
-    // subscribe and unsubscribe. Clear the banner and re-read the build id on the first event of the new socket. (A
-    // resubscription the library fails is not reported to the callback; that case is not detectable here.)
-    this._lost = false;
-    this._firstEvent = true;
+    const hass = this._hass;
+    if (!this._running || hass === undefined) return;
+    // The library does not resubscribe a subscription made with `resubscribe: false`: end the old one (it sends
+    // nothing, its socket is gone) and subscribe again. The banner stays until that succeeds or an event arrives.
+    this._generation += 1;
+    if (this._retry !== undefined) clearTimeout(this._retry);
+    this._retry = undefined;
+    const old = this._unsubscribe;
+    this._unsubscribe = undefined;
+    try {
+      void Promise.resolve(old?.()).catch(() => undefined);
+    } catch {
+      // The socket is already gone; nothing to end.
+    }
+    this._attempt = 0;
+    this._connect(hass, this._generation, true);
   };
 
   constructor() {

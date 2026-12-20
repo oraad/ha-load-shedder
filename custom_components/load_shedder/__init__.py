@@ -5,6 +5,7 @@ For more details about this integration, please refer to:
 https://github.com/oraad/ha-load-shedder
 """
 
+import asyncio
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,8 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.S
 
 RELOAD_DEBOUNCE_S = 2.0
 
+# Bound to a name: pyright 1.1.414 cannot parse the unparenthesised tuple ruff writes for Python 3.14.
+_SETUP_FAILURES = (Exception, asyncio.CancelledError)
 _KEEPS_PANEL = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -70,7 +73,8 @@ async def async_setup_entry(
     """
     try:
         return await _async_setup_entry(hass, entry)
-    except BaseException:
+    except _SETUP_FAILURES:
+        # Cancellation is a BaseException: a cancelled setup must not leave the panel pointing at nothing either.
         _async_unregister_frontend_if_unused(hass, entry)
         raise
 

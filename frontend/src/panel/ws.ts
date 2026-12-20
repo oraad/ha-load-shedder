@@ -47,7 +47,9 @@ export function subscribeStatus(
 ): Promise<() => void> {
   const message: { type: string; entry_id?: string } = { type: "load_shedder/subscribe_status" };
   if (entryId !== undefined) message.entry_id = entryId;
-  return hass.connection.subscribeMessage<StatusPayload>(onData, message);
+  // No automatic resubscription by the library: it would fail silently (for example `unknown_command` while Home
+  // Assistant is still starting). The panel resubscribes itself on `ready`, where a failure is seen and retried.
+  return hass.connection.subscribeMessage<StatusPayload>(onData, message, { resubscribe: false });
 }
 
 export function fetchVersion(hass: HomeAssistant): Promise<VersionInfo> {
