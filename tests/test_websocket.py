@@ -1,5 +1,6 @@
 """Tests for the read-only household websocket commands."""
 
+from collections.abc import Callable
 import json
 from pathlib import Path
 from typing import Any
@@ -185,6 +186,24 @@ async def test_unsubscribe_stops_the_feed(hass: HomeAssistant, hass_ws_client: W
     assert len(coordinator._listeners) == before  # noqa: SLF001
 
 
+async def _receive_until(
+    client: Any, wanted: Callable[[dict[str, Any]], bool], max_messages: int = 4
+) -> dict[str, Any]:
+    """
+    Read messages until one is wanted; a debounced trailing push may or may not come before it.
+
+    A reload sends the site-changed signal twice and the new coordinator refreshes once, so one or two pushes of the
+    same unpaused state arrive, depending on how the debounce window falls. They carry no news; skip them.
+    """
+    seen = []
+    for _ in range(max_messages):
+        message = await client.receive_json()
+        seen.append(message)
+        if wanted(message):
+            return message
+    pytest.fail(f"no wanted message among {seen}")
+
+
 async def test_subscription_follows_an_entry_reload(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -202,18 +221,19 @@ async def test_subscription_follows_an_entry_reload(
     assert new is not old
     for _ in range(3):
         await _tick(hass, freezer, 1.0)
-    pushed = await client.receive_json()
-    assert pushed["id"] == 10
+    pushed = await _receive_until(client, lambda m: m["id"] == 10 and "event" in m)
     assert pushed["event"]["sites"][0]["entry_id"] == ENTRY_ID
 
     await new.async_set_pause(15)
     for _ in range(4):
         await _tick(hass, freezer, 1.0)
-    updated = await client.receive_json()
+    updated = await _receive_until(
+        client, lambda m: m["id"] == 10 and m["event"]["sites"][0]["paused_until"] is not None
+    )
     assert updated["event"]["sites"][0]["paused_until"] is not None
 
     subscribed = len(new._listeners)  # noqa: SLF001
     await client.send_json({"id": 11, "type": "unsubscribe_events", "subscription": 10})
-    assert (await client.receive_json())["success"]
+    assert (await _receive_until(client, lambda m: m["id"] == 11))["success"]
     assert len(new._listeners) == subscribed - 1  # noqa: SLF001
     assert not old._listeners  # noqa: SLF001
