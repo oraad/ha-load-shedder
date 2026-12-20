@@ -61,10 +61,25 @@ async def async_setup_entry(
     """
     Set up a config entry: load the stored runtime data, evaluate once, then start listening.
 
+    A reload keeps the panel between its unload and its setup, so a setup that fails here (a retry may follow later)
+    takes the panel away unless another entry still serves it; a later successful setup registers it again.
+
     Returns:
         True once the entry is set up.
 
     """
+    try:
+        return await _async_setup_entry(hass, entry)
+    except BaseException:
+        _async_unregister_frontend_if_unused(hass, entry)
+        raise
+
+
+async def _async_setup_entry(
+    hass: HomeAssistant,
+    entry: LoadShedderConfigEntry,
+) -> bool:
+    """Set up a config entry (see async_setup_entry)."""
     store = RuntimeStore(hass, entry.entry_id)
     try:
         site = parse_entry(entry)

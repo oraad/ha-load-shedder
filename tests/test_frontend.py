@@ -17,6 +17,7 @@ from homeassistant.components import frontend as ha_frontend
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.setup import async_setup_component
 
 from .site_builders import capped_grid, entry, load, setup, tier  # noqa: TID251 - shared test builders
@@ -140,6 +141,51 @@ async def test_a_reload_keeps_the_panel_registered(hass: HomeAssistant, build: P
     assert hass.data[DATA_PANELS]["load-shedder"] is panel
     assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
     assert hass.data[ws_module.BUILD_ID] == "abc"
+
+
+async def test_a_failed_reload_removes_the_panel_and_the_retry_registers_it_once(
+    hass: HomeAssistant, build: Path
+) -> None:
+    """A reload whose setup fails leaves no panel pointing at nothing; the successful retry registers it again."""
+    config_entry = await _site(hass)
+    registered: list[str] = []
+    real_register = frontend_module.panel_custom.async_register_panel
+
+    async def spy(*args: Any, **kwargs: Any) -> None:
+        registered.append(kwargs["frontend_url_path"])
+        await real_register(*args, **kwargs)
+
+    with patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=ConfigEntryNotReady("later")):
+        assert not await hass.config_entries.async_reload(config_entry.entry_id)
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert "load-shedder" not in hass.data[DATA_PANELS]
+    assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+    assert ws_module.BUILD_ID not in hass.data
+
+    with patch.object(frontend_module.panel_custom, "async_register_panel", spy):
+        assert await hass.config_entries.async_reload(config_entry.entry_id)
+
+    assert registered == ["load-shedder"]
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "load-shedder" in hass.data[DATA_PANELS]
+    assert hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls == {CARD_URL}
+
+
+async def test_a_failed_reload_keeps_the_panel_while_another_entry_is_loaded(hass: HomeAssistant, build: Path) -> None:
+    """The panel serves the other loaded entry, so the one that fails to set up does not take it away."""
+    first = await _site(hass)
+    second = _second_entry(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+    panel = hass.data[DATA_PANELS]["load-shedder"]
+
+    with patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=ConfigEntryError("broken")):
+        assert not await hass.config_entries.async_reload(first.entry_id)
+
+    assert first.state is ConfigEntryState.SETUP_ERROR
+    assert hass.data[DATA_PANELS]["load-shedder"] is panel
+    assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
 
 
 @pytest.mark.parametrize(

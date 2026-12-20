@@ -706,7 +706,7 @@ describe("panel", () => {
   });
 
   describe("connection loss", () => {
-    it("shows the connection-lost banner while the socket is down and resubscribes when it is ready", async () => {
+    it("shows the connection-lost banner while the socket is down and clears it when it is ready, without subscribing again", async () => {
       const fx = build();
       site(fx.hass, "s1", "Home");
       const el = await mk(fx);
@@ -719,29 +719,33 @@ describe("panel", () => {
       expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
       fx.emit("ready");
       await settle(el);
-      expect(fx.subscribes).toBe(2);
-      expect(fx.unsubscribe).toHaveBeenCalledOnce();
+      // home-assistant-js-websocket resubscribes by itself with the same callback.
+      expect(fx.subscribes).toBe(1);
+      expect(fx.unsubscribe).not.toHaveBeenCalled();
       expect(text(el)).not.toContain("Connection lost");
     });
-    it("ignores events of a feed subscription that was replaced", async () => {
+    it("clears the connection-lost banner on the next feed event when ready never comes", async () => {
       const fx = build();
       site(fx.hass, "s1", "Home");
       const el = await mk(fx);
-      fx.emit("ready");
+      fx.emit("disconnected");
       await settle(el);
+      expect(text(el)).toContain("Connection lost");
       fx.push(feed());
       await settle(el);
-      expect(root(el).querySelectorAll("li")).toHaveLength(2);
+      expect(text(el)).not.toContain("Connection lost");
     });
-    it("does not break when ending the old subscription fails", async () => {
+    it("keeps receiving events of the library's resubscription after ready", async () => {
       const fx = build();
-      fx.unsubscribe.mockImplementation(() => Promise.reject(new Error("socket closed")));
       site(fx.hass, "s1", "Home");
       const el = await mk(fx);
       fx.emit("disconnected");
       fx.emit("ready");
       await settle(el);
-      expect(fx.subscribes).toBe(2);
+      fx.push(feed());
+      await settle(el);
+      expect(root(el).querySelectorAll("li")).toHaveLength(2);
+      expect(fx.subscribes).toBe(1);
     });
     it("ignores a ready event while stopped", async () => {
       const fx = build();
