@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import json
 from typing import Any
 
 import pytest
@@ -122,6 +123,7 @@ def make(
     loads: tuple[LoadSpec, ...] | None = None,
     groups: tuple[InputGroupSpec, ...] = (),
     data: RuntimeData | None = None,
+    decisions: list[dict[str, Any]] | None = None,
     house: HouseLoadSpec = HouseLoadSpec("none"),
     grid_status: str = "connected",
     **site: Any,
@@ -143,7 +145,7 @@ def make(
         if source.kind == "grid":
             world.put(f"sensor.{source.id}_status", grid_status)
     data = RuntimeData() if data is None else data
-    return Engine(config, data), world, data
+    return Engine(config, data, decisions or ()), world, data
 
 
 def run(engine: Engine, world: World, seconds: float = 0) -> tuple[EngineSnapshot, list[PlannedAction]]:
@@ -924,24 +926,12 @@ def test_decision_records_supply() -> None:
 
 
 def test_decision_seq_continues_after_a_restart() -> None:
-    engine, _, data = make()
+    engine, _, _ = make()
     for index in range(3):
         engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(index))
-    engine.dump_runtime()
-    restored = RuntimeData.from_json(data.to_json())
-    engine2, _, _ = make(data=restored)
+    engine2, _, _ = make(decisions=json.loads(json.dumps(list(engine.recent_decisions()))))
     engine2.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(3))
     assert [entry["seq"] for entry in engine2.recent_decisions()] == [1, 2, 3, 4]
-
-
-def test_unreadable_decisions_section_is_discarded(caplog: pytest.LogCaptureFixture) -> None:
-    restored = RuntimeData.from_json({"decisions": "x", "shed": ["l1"]})
-    assert restored.decisions == []
-    assert restored.shed == ["l1"]
-    assert "Discarding unreadable runtime data" in caplog.text
-    engine, _, _ = make(data=restored)
-    engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(0))
-    assert engine.recent_decisions()[0]["seq"] == 1
 
 
 def test_snapshot_reports_released() -> None:

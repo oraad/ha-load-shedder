@@ -49,14 +49,6 @@ class Snapshot:
         )
 
 
-def _decision_records(value: Any) -> list[dict[str, Any]]:
-    """Return the stored decision log; anything but a list of mappings is unreadable."""
-    if not isinstance(value, list) or not all(isinstance(record, dict) for record in value):
-        msg = "decisions must be a list of mappings"
-        raise TypeError(msg)
-    return [dict(record) for record in value]
-
-
 @dataclass(slots=True)
 class RuntimeData:
     """Everything the engine must remember across restarts."""
@@ -74,7 +66,6 @@ class RuntimeData:
     release: list[str] = field(default_factory=list)
     owned_release: list[str] = field(default_factory=list)
     monitor_only_last: bool | None = None
-    decisions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-safe form."""
@@ -92,7 +83,6 @@ class RuntimeData:
             "release": self.release,
             "owned_release": self.owned_release,
             "monitor_only_last": self.monitor_only_last,
-            "decisions": self.decisions,
         }
 
     @classmethod
@@ -112,7 +102,6 @@ class RuntimeData:
             "release": lambda v: [str(load_id) for load_id in v],
             "owned_release": lambda v: [str(load_id) for load_id in v],
             "monitor_only_last": lambda v: None if v is None else bool(v),
-            "decisions": _decision_records,
         }
         values: dict[str, Any] = {}
         for section, parse in parsers.items():
@@ -156,3 +145,38 @@ class RuntimeStore:
     async def async_save_now(self, data: RuntimeData) -> None:
         """Save immediately, for unload."""
         await self._store.async_save(data.to_json())
+
+
+DECISIONS_SAVE_DELAY_S = 60
+
+
+class DecisionStore:
+    """Persist the decision log of one config entry, apart from the runtime data: it is large and changes rarely."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        """Bind the store to the entry."""
+        self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"load_shedder.{entry_id}.decisions")
+
+    async def async_load(self) -> list[dict[str, Any]]:
+        """Load the log; missing or unreadable data gives an empty log."""
+        raw = await self._store.async_load()
+        if raw is None:
+            return []
+        records = raw.get("decisions") if isinstance(raw, dict) else None
+        if not isinstance(records, list) or not all(isinstance(record, dict) for record in records):
+            _LOGGER.warning("Discarding unreadable decision log for %s", self._store.key)
+            return []
+        return [dict(record) for record in records]
+
+    @callback
+    def async_save(self, records: Callable[[], list[dict[str, Any]]]) -> None:
+        """Schedule a save a minute from now; later calls within it coalesce and the log is read when it is written."""
+        self._store.async_delay_save(lambda: {"decisions": records()}, DECISIONS_SAVE_DELAY_S)
+
+    async def async_save_now(self, records: list[dict[str, Any]]) -> None:
+        """Save immediately, for unload."""
+        await self._store.async_save({"decisions": records})
+
+    async def async_remove(self) -> None:
+        """Delete the stored file, for removal of the entry."""
+        await self._store.async_remove()

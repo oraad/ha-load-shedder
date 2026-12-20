@@ -141,9 +141,6 @@ async def test_diagnostics_keep_last_50_decisions(hass: HomeAssistant, freezer: 
     for _ in range(80):
         action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))
         coordinator.engine.apply_result(action, "applied", dt_util.utcnow())
-    coordinator.engine.dump_runtime()
     coordinator.async_set_updated_data(replace(coordinator.data, decisions=coordinator.engine.recent_decisions()))
     result = await async_get_config_entry_diagnostics(hass, config_entry)
-    assert len(coordinator.runtime.decisions) == 80
-    for section in (result["runtime"], result["snapshot"]):
-        assert [record["seq"] for record in section["decisions"]] == list(range(31, 81))
+    assert [record["seq"] for record in result["snapshot"]["decisions"]] == list(range(31, 81))

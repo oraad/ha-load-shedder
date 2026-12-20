@@ -113,6 +113,17 @@ async def test_remove_notifies_still_shed_and_deletes_the_store(hass: HomeAssist
     assert STORE_KEY not in hass_storage
 
 
+async def test_remove_deletes_the_decision_log_store(hass: HomeAssistant, hass_storage: Storage) -> None:
+    """The decision log lives in its own store and goes with the entry."""
+    _states(hass)
+    config_entry = _site()
+    coordinator = await setup(hass, config_entry)
+    await coordinator.async_save_now()
+    assert f"{STORE_KEY}.decisions" in hass_storage
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+    assert f"{STORE_KEY}.decisions" not in hass_storage
+
+
 async def test_remove_of_a_disabled_entry_still_reports(hass: HomeAssistant, hass_storage: Storage) -> None:
     """A disabled entry is not loaded at removal; the store is read directly."""
     _states(hass)
