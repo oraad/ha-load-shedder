@@ -41,17 +41,19 @@ prepare(SCRATCH);
 const hass = start(SCRATCH);
 let browser;
 let code = 1;
-let cleaning = false;
-async function cleanup() {
-  if (cleaning) return;
-  cleaning = true;
-  await browser?.close().catch(() => {});
-  hass.proc.kill("SIGTERM");
-  const timer = setTimeout(() => hass.proc.kill("SIGKILL"), 10000);
-  await new Promise((r) =>
-    hass.proc.exitCode !== null || hass.proc.signalCode !== null ? r() : hass.proc.once("exit", r)
-  );
-  clearTimeout(timer);
+let cleaning;
+/** Idempotent: every caller (a second signal included) waits for the one cleanup, so nobody exits before hass is dead. */
+function cleanup() {
+  cleaning ??= (async () => {
+    await browser?.close().catch(() => {});
+    hass.proc.kill("SIGTERM");
+    const timer = setTimeout(() => hass.proc.kill("SIGKILL"), 10000);
+    await new Promise((r) =>
+      hass.proc.exitCode !== null || hass.proc.signalCode !== null ? r() : hass.proc.once("exit", r)
+    );
+    clearTimeout(timer);
+  })();
+  return cleaning;
 }
 for (const [sig, exitCode] of [
   ["SIGINT", 130],
@@ -253,7 +255,7 @@ try {
     check(
       `[${tag}] ${what}: every button/select/link is >= 48 px high`,
       info.targets.length > 0 && info.targets.every((t) => t.h >= 48),
-      `n=${info.targets.length} min=${Math.min(...info.targets.map((t) => t.h))} small=${info.targets
+      `n=${info.targets.length} min=${info.targets.length === 0 ? "n/a" : Math.min(...info.targets.map((t) => t.h))} small=${info.targets
         .filter((t) => t.h < 48)
         .map((t) => t.what + "=" + t.h)
         .join(",")}`
