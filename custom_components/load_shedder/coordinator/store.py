@@ -49,6 +49,14 @@ class Snapshot:
         )
 
 
+def _decision_records(value: Any) -> list[dict[str, Any]]:
+    """Return the stored decision log; anything but a list of mappings is unreadable."""
+    if not isinstance(value, list) or not all(isinstance(record, dict) for record in value):
+        msg = "decisions must be a list of mappings"
+        raise TypeError(msg)
+    return [dict(record) for record in value]
+
+
 @dataclass(slots=True)
 class RuntimeData:
     """Everything the engine must remember across restarts."""
@@ -66,6 +74,7 @@ class RuntimeData:
     release: list[str] = field(default_factory=list)
     owned_release: list[str] = field(default_factory=list)
     monitor_only_last: bool | None = None
+    decisions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         """Return a JSON-safe form."""
@@ -83,6 +92,7 @@ class RuntimeData:
             "release": self.release,
             "owned_release": self.owned_release,
             "monitor_only_last": self.monitor_only_last,
+            "decisions": self.decisions,
         }
 
     @classmethod
@@ -102,6 +112,7 @@ class RuntimeData:
             "release": lambda v: [str(load_id) for load_id in v],
             "owned_release": lambda v: [str(load_id) for load_id in v],
             "monitor_only_last": lambda v: None if v is None else bool(v),
+            "decisions": _decision_records,
         }
         values: dict[str, Any] = {}
         for section, parse in parsers.items():

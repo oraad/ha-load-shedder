@@ -1,13 +1,17 @@
 """Tests for the diagnostics."""
 
+from dataclasses import replace
 import json
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
+from custom_components.load_shedder.coordinator.engine import PlannedAction
+from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.diagnostics import async_get_config_entry_diagnostics
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .site_builders import advance, capped_grid, gen, grid, load, setup, sub, tier  # noqa: TID251 - shared test builders
 
@@ -120,3 +124,26 @@ async def test_diagnostics_without_a_battery_or_a_generator(hass: HomeAssistant)
     await setup(hass, config_entry)
     result = await async_get_config_entry_diagnostics(hass, config_entry)
     assert json.dumps(result)
+
+
+async def test_diagnostics_keep_last_50_decisions(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The log holds 500 records; the report carries the newest 50 of them."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    config_entry = MockConfigEntry(
+        domain="load_shedder",
+        entry_id="01LOADSHEDDER",
+        title="Home",
+        data={"name": "Home", "monitor_only": False},
+        subentries_data=[capped_grid(), tier(), load()],
+    )
+    coordinator = await setup(hass, config_entry)
+    for _ in range(80):
+        action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))
+        coordinator.engine.apply_result(action, "applied", dt_util.utcnow())
+    coordinator.engine.dump_runtime()
+    coordinator.async_set_updated_data(replace(coordinator.data, decisions=coordinator.engine.recent_decisions()))
+    result = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert len(coordinator.runtime.decisions) == 80
+    for section in (result["runtime"], result["snapshot"]):
+        assert [record["seq"] for record in section["decisions"]] == list(range(31, 81))

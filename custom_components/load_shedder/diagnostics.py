@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .data import LoadShedderConfigEntry
 
 TO_REDACT: set[str] = {"name", "title", "notify_targets", "user_id", "tier"}
+_DECISIONS_REPORTED = 50
 
 
 def _plain(value: Any) -> Any:
@@ -75,6 +76,10 @@ async def async_get_config_entry_diagnostics(
                 "last_reported": state.last_reported.isoformat(),
             }
         )
+    runtime = _plain(coordinator.runtime)
+    snapshot = _plain(coordinator.data)
+    runtime["decisions"] = runtime["decisions"][-_DECISIONS_REPORTED:]
+    snapshot["decisions"] = snapshot["decisions"][-_DECISIONS_REPORTED:]
     return {
         "entry": {
             "version": entry.version,
@@ -85,8 +90,8 @@ async def async_get_config_entry_diagnostics(
         },
         "config": async_redact_data(_plain(coordinator.site), TO_REDACT),
         "inputs": inputs,
-        "runtime": async_redact_data(_plain(coordinator.runtime), TO_REDACT),
-        "snapshot": async_redact_data(_plain(coordinator.data), TO_REDACT),
+        "runtime": async_redact_data(runtime, TO_REDACT),
+        "snapshot": async_redact_data(snapshot, TO_REDACT),
         "fights": sorted(coordinator.fights),
         "coordinator": {
             "last_update_success": coordinator.last_update_success,

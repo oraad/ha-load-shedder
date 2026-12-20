@@ -102,7 +102,7 @@ __all__ = ["Engine", "EngineSnapshot", "LoadStatus", "PlannedAction", "StateView
 _LOGGER = logging.getLogger(__name__)
 
 _BATTERY = "battery"
-_DECISIONS_KEPT = 50
+_DECISIONS_KEPT = 500
 _UNREADABLE = ("unavailable", "unknown")
 _APPLIED_SHED = frozenset({"applied", "would_shed", "already_off"})
 _APPLIED_RESTORE = frozenset({"applied", "would_restore", "was_off", "no_snapshot"})
@@ -269,7 +269,10 @@ class Engine:
         self._over_since: dict[str, datetime] = {}
         self._plan_sources: dict[str, list[str]] = {}
         self._active_sources: list[str] = []
-        self._decisions: deque[dict[str, Any]] = deque(maxlen=_DECISIONS_KEPT)
+        self._decisions: deque[dict[str, Any]] = deque(data.decisions[-_DECISIONS_KEPT:], maxlen=_DECISIONS_KEPT)
+        self._next_seq = 1 + max(
+            (seq for record in data.decisions if isinstance(seq := record.get("seq"), int)), default=0
+        )
         self._battery = battery_source(config)
         self._battery_cap: CapSpec | None = None
         if self._battery is not None and self._battery.battery is not None:
@@ -299,6 +302,7 @@ class Engine:
         data.release = [*self._requested, *sorted(self._release - set(self._requested))]
         data.owned_release = [lid for lid in self._requested if lid in self._owned_release]
         data.monitor_only_last = self._config.site.monitor_only
+        data.decisions = list(self._decisions)
 
     def reanchor_generators(self) -> None:
         """Count every generator's failure timers from the next evaluation (commands could not be sent before)."""
@@ -455,6 +459,8 @@ class Engine:
         """Learn what the actuator did; a failed action changes nothing so it is retried."""
         self._decisions.append(
             {
+                "seq": self._next_seq,
+                "supply": None if self._last_supply is None else self._last_supply[0],
                 "time": now.isoformat(),
                 "action": action.kind,
                 "target": action.target_id,
@@ -463,6 +469,7 @@ class Engine:
                 "reason_params": dict(action.reason.params),
             }
         )
+        self._next_seq += 1
         load = self._config.loads.get(action.target_id)
         if load is None:
             return
@@ -1111,6 +1118,7 @@ class Engine:
             generators=ctx.gen_steps,
             warnings=ctx.warnings,
             decisions=deque(self._decisions, maxlen=_DECISIONS_KEPT),
+            released=frozenset(self._release),
             new_alarms=ctx.new_alarms,
             house_w=ctx.house_w,
             conflict_groups=ctx.conflicts,

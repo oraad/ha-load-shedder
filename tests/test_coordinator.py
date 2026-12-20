@@ -17,7 +17,8 @@ from pytest_homeassistant.common import (
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.base import referenced_entities
-from custom_components.load_shedder.coordinator.engine import Engine
+from custom_components.load_shedder.coordinator.engine import Engine, PlannedAction
+from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.store import RuntimeStore
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -549,6 +550,31 @@ async def test_corrupt_runtime_data_does_not_crash_setup(hass: HomeAssistant, ha
     )
     hass.states.async_set("switch.heater", "on")
     await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+
+async def test_decision_log_survives_restart(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"}, cap={"max_power_w": 1000, "max_current_a": None})
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 1200, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.heater", "on")
+    async_mock_service(hass, "switch", "turn_off")
+    entry = _entry([grid, _tier(), _load()])
+    coordinator = await _setup(hass, entry)
+    hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
+    await _advance(hass, freezer, 1.5)
+    assert coordinator.runtime.shed == ["l1"]
+    await coordinator.async_save_now()
+    before = list(coordinator.engine.recent_decisions())
+    assert before
+    assert hass_storage[STORE_KEY]["data"]["decisions"] == before
+    restarted = await _fresh_coordinator(hass, entry)
+    assert list(restarted.engine.recent_decisions()) == before
+    restarted.engine.apply_result(
+        PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", dt_util.utcnow()
+    )
+    assert restarted.engine.recent_decisions()[-1]["seq"] == max(record["seq"] for record in before) + 1
 
 
 async def test_unload_writes_nothing_to_loads_and_saves(hass: HomeAssistant, hass_storage: Storage) -> None:
