@@ -192,19 +192,28 @@ async def test_why_guard_blocks_when_over_target(hass: HomeAssistant) -> None:
     assert _why(hass, "l1")["guard"]["result"] == "ok"
 
 
-async def test_why_supply_ambiguous_blocks(hass: HomeAssistant) -> None:
-    """An unsure supply blocks with the candidates; off and undetermined block too."""
+async def test_why_supply_unclear_is_information(hass: HomeAssistant) -> None:
+    """An unclear supply is information, so a running load shows no blocking check; only off blocks."""
     coordinator = await _site(hass)
 
-    _set(coordinator, supply=SupplyState("ambiguous", frozenset({"grid", "gen"}), "x"))
+    _set(
+        coordinator,
+        supply=SupplyState("ambiguous", frozenset({"grid", "gen"}), "x"),
+        tiers={**coordinator.data.tiers, "t1": TierDecision(True, Reason.ON)},
+    )
+    why = _why(hass, "l1")
+    assert (why["supply"]["result"], why["supply"]["reason"]) == ("info", "ambiguous_supply")
+    assert why["supply"]["params"] == {"candidates": ["gen", "grid"]}
+    assert coordinator.data.loads["l1"].state == "on"
+    assert [key for key, check in why.items() if check["result"] == "blocks"] == []
+
+    _set(coordinator, supply=SupplyState("undetermined", frozenset(), "x"))
     supply = _why(hass, "l1")["supply"]
-    assert (supply["result"], supply["reason"]) == ("blocks", "ambiguous_supply")
-    assert supply["params"] == {"candidates": ["gen", "grid"]}
+    assert (supply["result"], supply["reason"]) == ("info", "stale_hold")
 
     _set(coordinator, supply=SupplyState("off", frozenset(), "x"))
-    assert _why(hass, "l1")["supply"]["reason"] == "source_not_allowed"
-    _set(coordinator, supply=SupplyState("undetermined", frozenset(), "x"))
-    assert _why(hass, "l1")["supply"]["reason"] == "stale_hold"
+    supply = _why(hass, "l1")["supply"]
+    assert (supply["result"], supply["reason"]) == ("blocks", "source_not_allowed")
 
 
 async def test_why_lockout_and_override(hass: HomeAssistant) -> None:

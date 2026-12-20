@@ -177,7 +177,8 @@ def _why(
         checks.append(_check(texts, "supply", "ok", text=supply_source_text(coordinator, None)))
     else:
         params = {"candidates": sorted(snapshot.supply.candidates)} if snapshot.supply.state == "ambiguous" else {}
-        checks.append(_check(texts, "supply", "blocks", supply_reason, params))
+        result = "blocks" if snapshot.supply.state == "off" else "info"  # the tier and restore checks give the verdict
+        checks.append(_check(texts, "supply", result, supply_reason, params))
 
     decision = snapshot.tiers.get(status.tier_id)
     if decision is None:
