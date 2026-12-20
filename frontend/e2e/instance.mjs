@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, "../..");
-export const HASS = "/root/ha-workspace/upstream/core/.venv/bin/hass";
+export const HASS = process.env.HASS ?? "/root/ha-workspace/upstream/core/.venv/bin/hass";
 export const PORT = 8133;
 export const BASE = `http://127.0.0.1:${PORT}`;
 export const CLIENT_ID = `${BASE}/`;

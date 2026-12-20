@@ -1,5 +1,5 @@
 // Real-instance smoke test of the household card and panel (not part of CI). See README.md.
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,11 +20,12 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
 const SCRATCH = "/tmp/opencode/ls-e2e";
-const require = createRequire("/root/ha-workspace/upstream/frontend/package.json");
+const PW_FRONTEND = process.env.PW_FRONTEND ?? "/root/ha-workspace/upstream/frontend";
+const require = createRequire(join(PW_FRONTEND, "package.json"));
 const { chromium } = require("@playwright/test");
 const SHELL_DIR = join(process.env.HOME, ".cache/ms-playwright");
 const shellRoot = readdirSync(SHELL_DIR).find((d) => d.startsWith("chromium_headless_shell-"));
-const EXEC = join(SHELL_DIR, shellRoot, "chrome-headless-shell-linux64/chrome-headless-shell");
+const EXEC = process.env.CHROME ?? join(SHELL_DIR, shellRoot, "chrome-headless-shell-linux64/chrome-headless-shell");
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -34,11 +35,27 @@ const check = (name, ok, detail = "") => {
 const shots = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 prepare(SCRATCH);
 const hass = start(SCRATCH);
 let browser;
 let code = 1;
+let cleaning = false;
+async function cleanup() {
+  if (cleaning) return;
+  cleaning = true;
+  await browser?.close().catch(() => {});
+  hass.proc.kill("SIGTERM");
+  const timer = setTimeout(() => hass.proc.kill("SIGKILL"), 10000);
+  await new Promise((r) => (hass.proc.exitCode !== null ? r() : hass.proc.once("exit", r)));
+  clearTimeout(timer);
+}
+for (const sig of ["SIGINT", "SIGTERM"])
+  process.on(sig, async () => {
+    await cleanup();
+    process.exit(130);
+  });
 try {
   await waitUp();
   const owner = await onboardOwner();
@@ -188,6 +205,55 @@ try {
       };
     }, hostTag);
 
+  /** Touch targets and theme variables of a host, walking every open shadow root below it. */
+  const inspect = (page, hostTag) =>
+    page.evaluate((tag) => {
+      const find = (root) => {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.localName === tag) return el;
+          if (el.shadowRoot) {
+            const f = find(el.shadowRoot);
+            if (f) return f;
+          }
+        }
+        return null;
+      };
+      const host = find(document);
+      const targets = [];
+      const walk = (root) => {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.matches("button, [role=button], select, a")) {
+            const r = el.getBoundingClientRect();
+            targets.push({
+              what: el.localName + (el.textContent ? `:${el.textContent.trim().slice(0, 16)}` : ""),
+              h: Math.round(r.height),
+              shown: r.width > 0 && r.height > 0,
+            });
+          }
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(host.shadowRoot);
+      const cs = getComputedStyle(host);
+      return {
+        dir: host.getAttribute("dir"),
+        vars: Object.fromEntries(
+          ["--ls-gap", "--ls-text", "--ls-surface", "--ls-accent"].map((v) => [v, cs.getPropertyValue(v).trim()])
+        ),
+        targets: targets.filter((t) => t.shown),
+      };
+    }, hostTag);
+  const themeVars = {};
+  const checkTargets = (tag, what, info) =>
+    check(
+      `[${tag}] ${what}: every button/select/link is >= 48 px high`,
+      info.targets.length > 0 && info.targets.every((t) => t.h >= 48),
+      `n=${info.targets.length} min=${Math.min(...info.targets.map((t) => t.h))} small=${info.targets
+        .filter((t) => t.h < 48)
+        .map((t) => t.what + "=" + t.h)
+        .join(",")}`
+    );
+
   const CARD = "load-shedder-household-card";
   const PANEL = "load-shedder-household-panel";
   const setLanguage = (lang) => ws.call({ type: "frontend/set_user_data", key: "language", value: { language: lang } });
@@ -219,63 +285,42 @@ try {
               !cardOverflow.docOverflow && cardOverflow.wide.length === 0,
               `${cardOverflow.scrollWidth}/${cardOverflow.clientWidth} ${cardOverflow.wide.slice(0, 5).join(" | ")}`
             );
+          const info = await inspect(page, CARD);
+          themeVars[`${lang}-${width}-${theme}`] = info.vars;
+          check(
+            `[${tag}] card: dir attribute matches language`,
+            info.dir === (lang === "ar" ? "rtl" : "ltr"),
+            `dir=${info.dir}`
+          );
+          check(
+            `[${tag}] card: --ls-* theme variables resolve`,
+            Object.values(info.vars).every((v) => v !== ""),
+            JSON.stringify(info.vars)
+          );
+          if (width !== 768) checkTargets(tag, "card", info);
           if (width === 1280 && !dark) {
-            const info = await page.evaluate((tag) => {
-              const find = (root) => {
-                for (const el of root.querySelectorAll("*")) {
-                  if (el.localName === tag) return el;
-                  if (el.shadowRoot) {
-                    const f = find(el.shadowRoot);
-                    if (f) return f;
-                  }
-                }
-                return null;
-              };
-              const host = find(document);
-              const cs = getComputedStyle(host);
-              const buttons = [...host.shadowRoot.querySelectorAll("*")]
-                .flatMap((el) => (el.shadowRoot ? [...el.shadowRoot.querySelectorAll("button")] : []))
-                .concat([...host.shadowRoot.querySelectorAll("button")]);
-              return {
-                dir: host.getAttribute("dir"),
-                vars: Object.fromEntries(
-                  ["--ls-gap", "--ls-text", "--ls-surface", "--ls-accent"].map((v) => [
-                    v,
-                    cs.getPropertyValue(v).trim(),
-                  ])
-                ),
-                heights: buttons.map((b) => Math.round(b.getBoundingClientRect().height)),
-                custom: window.customCards?.some((c) => c.type === "load-shedder-household-card") ?? false,
-              };
-            }, CARD);
-            check(
-              `[${tag}] card: dir attribute matches language`,
-              info.dir === (lang === "ar" ? "rtl" : "ltr"),
-              `dir=${info.dir}`
+            const custom = await page.evaluate(
+              () => window.customCards?.some((c) => c.type === "load-shedder-household-card") ?? false
             );
-            check(
-              `[${tag}] card: --ls-* theme variables resolve`,
-              Object.values(info.vars).every((v) => v !== ""),
-              JSON.stringify(info.vars)
-            );
-            check(
-              `[${tag}] card: every button is >= 48 px high`,
-              info.heights.length > 0 && info.heights.every((h) => h >= 48),
-              `n=${info.heights.length} min=${Math.min(...info.heights)}`
-            );
-            check(`[${tag}] window.customCards lists the card`, info.custom);
+            check(`[${tag}] window.customCards lists the card`, custom);
           }
           // Override press, in English at the widest viewport
           if (lang === "en" && width === 1280 && !dark) {
-            const row = page.locator(`${CARD} ls-load-row`, { hasText: "Garden pump" });
-            await row.getByRole("button", { name: "Keep on 1 h" }).click();
             const overrideId =
               overrides.map((s) => s.entity_id).find((id) => id.includes("pump")) ?? overrides[0].entity_id;
+            const readState = async (id) => (await states(ownerToken)).find((s) => s.entity_id === id)?.state ?? "";
+            const before = await readState(overrideId);
+            check(
+              "card: the pump override is 'automatic' before the press",
+              before === "automatic",
+              `${overrideId}=${before}`
+            );
+            const row = page.locator(`${CARD} ls-load-row`, { hasText: "Garden pump" });
+            await row.getByRole("button", { name: "Keep on 1 h" }).click();
             let state = "";
             for (let i = 0; i < 20; i++) {
               await sleep(500);
-              const all2 = await states(ownerToken);
-              state = all2.find((s) => s.entity_id === overrideId)?.state ?? "";
+              state = await readState(overrideId);
               if (state === "keep_on_60") break;
             }
             check(
@@ -285,6 +330,24 @@ try {
             );
             await sleep(500);
             await snap(page, `${tag}-card-after-override`);
+            // Investigation (report only): does a shed load come back after keep_on?
+            const trail = [];
+            for (let i = 0; i < 20; i++) {
+              const status = await readState("sensor.garden_pump_status");
+              const sw = await readState("input_boolean.pump");
+              trail.push(`${i * 5}s:${status}/${sw}`);
+              if (sw === "on" && (status === "override" || status === "on")) break;
+              await sleep(5000);
+            }
+            console.log(`INFO  after keep_on_60 (status/pump switch): ${trail.join(" ")}`);
+            const attrs =
+              (await states(ownerToken)).find((s) => s.entity_id === "sensor.garden_pump_status")?.attributes ?? {};
+            console.log(
+              `INFO  pump status attributes: ${JSON.stringify({ reason: attrs.reason, reason_text: attrs.reason_text, eta: attrs.eta, override_until: attrs.override_until })}`
+            );
+            console.log(
+              `INFO  supply: ${await readState("sensor.home_supply")}  grid_w: ${await readState("input_number.grid_w")}`
+            );
           }
           // Panel
           await page.goto(`${BASE}/load-shedder`);
@@ -363,23 +426,45 @@ try {
   }
   {
     const gws = await connect(guest.access_token);
-    let denied = false;
-    let detail = "";
+    const payload = {
+      type: "call_service",
+      domain: "load_shedder",
+      service: "release_all",
+      service_data: { config_entry_id: ENTRY_ID },
+    };
+    let refusal = "call succeeded";
+    let authorization = false;
     try {
-      await gws.call({
-        type: "call_service",
-        domain: "load_shedder",
-        service: "release_all",
-        service_data: { config_entry_id: ENTRY_ID },
-      });
-      detail = "call succeeded";
+      await gws.call(payload);
     } catch (e) {
-      denied = true;
-      detail = `${e.error?.code}: ${e.message}`;
+      refusal = `${e.error?.code}: ${e.message}`;
+      authorization = e.error?.code === "unauthorized" || /unauthori[sz]ed/i.test(e.message);
     }
-    check("non-admin: load_shedder.release_all is refused", denied, detail);
+    check("non-admin: load_shedder.release_all fails with an authorization error", authorization, refusal);
     gws.close();
+    // Positive control, last: the same call by the owner succeeds (release_all only ends overrides and the pause).
+    let control = "ok";
+    try {
+      await ws.call(payload);
+    } catch (e) {
+      control = `${e.error?.code}: ${e.message}`;
+    }
+    check("owner: the same release_all call succeeds", control === "ok", control);
   }
+  for (const lang of ["en", "ar"])
+    for (const width of [360, 768, 1280]) {
+      const light = themeVars[`${lang}-${width}-light`];
+      const dark = themeVars[`${lang}-${width}-dark`];
+      check(
+        `[${lang}-${width}] dark theme changes --ls-text and --ls-surface`,
+        Boolean(light && dark) &&
+          dark["--ls-text"] !== "" &&
+          dark["--ls-surface"] !== "" &&
+          dark["--ls-text"] !== light["--ls-text"] &&
+          dark["--ls-surface"] !== light["--ls-surface"],
+        `light=${light?.["--ls-text"]}/${light?.["--ls-surface"]} dark=${dark?.["--ls-text"]}/${dark?.["--ls-surface"]}`
+      );
+    }
   ws.close();
   const failed = results.filter((r) => !r).length;
   console.log(`\n${results.length - failed}/${results.length} assertions passed`);
@@ -389,8 +474,6 @@ try {
   console.log("ABORT", e);
   console.log("---- hass log tail ----\n" + hass.log().split("\n").slice(-40).join("\n"));
 } finally {
-  await browser?.close();
-  hass.proc.kill("SIGTERM");
-  await sleep(2000);
+  await cleanup();
   process.exit(code);
 }
