@@ -146,5 +146,17 @@
   "admin.trace.action.gen_stop": "Stop generator",
   "admin.trace.action.forget": "Forget",
   "admin.source.binding_w": "Limited by power",
-  "admin.source.binding_a": "Limited by current"
+  "admin.source.binding_a": "Limited by current",
+  "admin.status.overload": "Overload",
+  "admin.status.no_overload": "No overload",
+  "admin.status.shed_level": "Shed level {level}",
+  "admin.status.paused_until": "Paused until {time}",
+  "admin.status.release_active": "Release in progress",
+  "admin.banner.monitor_only": "Monitor only is on. Nothing is switched.",
+  "admin.release.none_shed": "No load is shed",
+  "admin.toolbar.monitor_only": "Monitor only",
+  "admin.toolbar.on": "On",
+  "admin.toolbar.off": "Off",
+  "admin.confirm.title": "Please confirm",
+  "admin.sites_loading": "Loading sites…"
 }

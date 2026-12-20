@@ -146,5 +146,17 @@
   "admin.trace.action.gen_stop": "إيقاف المولّد",
   "admin.trace.action.forget": "نسيان",
   "admin.source.binding_w": "مقيَّد بالقدرة",
-  "admin.source.binding_a": "مقيَّد بالتيار"
+  "admin.source.binding_a": "مقيَّد بالتيار",
+  "admin.status.overload": "حمل زائد",
+  "admin.status.no_overload": "لا يوجد حمل زائد",
+  "admin.status.shed_level": "مستوى الفصل {level}",
+  "admin.status.paused_until": "متوقف مؤقتًا حتى {time}",
+  "admin.status.release_active": "رفع الفصل جارٍ",
+  "admin.banner.monitor_only": "وضع المراقبة فقط مفعّل. لن يُفصل أي حمل أو يُوصل.",
+  "admin.release.none_shed": "لا يوجد حمل مفصول",
+  "admin.toolbar.monitor_only": "المراقبة فقط",
+  "admin.toolbar.on": "مفعّل",
+  "admin.toolbar.off": "معطّل",
+  "admin.confirm.title": "تأكيد",
+  "admin.sites_loading": "جارٍ تحميل المواقع…"
 }

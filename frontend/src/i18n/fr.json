@@ -146,5 +146,17 @@
   "admin.trace.action.gen_stop": "Arrêt du groupe électrogène",
   "admin.trace.action.forget": "Oubli",
   "admin.source.binding_w": "Limité par la puissance",
-  "admin.source.binding_a": "Limité par le courant"
+  "admin.source.binding_a": "Limité par le courant",
+  "admin.status.overload": "Surcharge",
+  "admin.status.no_overload": "Pas de surcharge",
+  "admin.status.shed_level": "Niveau de délestage {level}",
+  "admin.status.paused_until": "En pause jusqu'à {time}",
+  "admin.status.release_active": "Rétablissement en cours",
+  "admin.banner.monitor_only": "L'observation seule est activée. Rien n'est commuté.",
+  "admin.release.none_shed": "Aucune charge délestée",
+  "admin.toolbar.monitor_only": "Observation seule",
+  "admin.toolbar.on": "Activée",
+  "admin.toolbar.off": "Désactivée",
+  "admin.confirm.title": "Confirmation",
+  "admin.sites_loading": "Chargement des sites…"
 }
