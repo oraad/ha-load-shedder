@@ -102,7 +102,7 @@ async def async_setup_entry(
     entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, _async_config_updated))
     entry.async_on_unload(reload_debouncer.async_shutdown)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
-    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED)
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, entry.entry_id)
     return True
 
 
@@ -121,17 +121,28 @@ async def async_unload_entry(
     coordinator = entry.runtime_data.coordinator
     await coordinator.async_shutdown()
     await coordinator.async_save_now()
+    # A reload (every options or subentry edit) unloads and sets up again at once: the panel stays registered, or a
+    # viewer would see a not-found page and lose the selected site. It goes when the entry is disabled, and when the
+    # last entry is removed (async_remove_entry). Home Assistant does not unload entries on shutdown.
+    if entry.disabled_by is not None:
+        _async_unregister_frontend_if_unused(hass, entry)
+    if entry.disabled_by is not None:
+        await async_notify_still_shed(hass, entry, coordinator.runtime)
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, entry.entry_id)
+    return True
+
+
+def _async_unregister_frontend_if_unused(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> None:
+    """Remove the panel and the card when no other entry is loaded."""
     others = hass.config_entries.async_entries(DOMAIN)
     if not any(other is not entry and other.state is ConfigEntryState.LOADED for other in others):
         async_unregister_frontend(hass)
-    if entry.disabled_by is not None:
-        await async_notify_still_shed(hass, entry, coordinator.runtime)
-    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED)
-    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> None:
     """Report the loads still shed, then delete the runtime store; no load is written."""
+    _async_unregister_frontend_if_unused(hass, entry)
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, entry.entry_id)
     store = RuntimeStore(hass, entry.entry_id)
     await async_notify_still_shed(hass, entry, await store.async_load())
     await store.async_remove()

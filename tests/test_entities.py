@@ -13,6 +13,7 @@ from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.supply import SupplyState
+from custom_components.load_shedder.sensor.source import SOURCE_DESCRIPTIONS
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.components.select import ATTR_OPTION, DOMAIN as SELECT_DOMAIN, SERVICE_SELECT_OPTION
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -420,6 +421,29 @@ async def test_status_reports_tier_level(hass: HomeAssistant) -> None:
     state = hass.states.get(_entity(hass, "sensor", "l1", "status"))
     assert state is not None
     assert state.attributes["tier_level"] == 2
+
+
+async def test_status_tier_level_is_none_when_the_tier_is_gone(hass: HomeAssistant) -> None:
+    """A load whose tier no longer exists has no tier name and no tier level."""
+    await _setup(hass, _entry([_grid(), _tier(), _load(tier_id="gone")]))
+
+    state = hass.states.get(_entity(hass, "sensor", "l1", "status"))
+    assert state is not None
+    assert state.attributes["tier"] is None
+    assert state.attributes["tier_level"] is None
+
+
+async def test_generator_attributes_survive_a_missing_source(hass: HomeAssistant) -> None:
+    """A source that is gone from the site gives no household permission and no alarm, and does not raise."""
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
+    description = next(item for item in SOURCE_DESCRIPTIONS if item.key == "generator_state")
+    assert description.attrs_fn is not None
+    del coordinator.site.sources["gen"]
+
+    attributes = description.attrs_fn(coordinator, "gen")
+
+    assert attributes["household_may_start"] is False
+    assert attributes["alarm"] is None
 
 
 @pytest.mark.parametrize("allowed", [True, False])

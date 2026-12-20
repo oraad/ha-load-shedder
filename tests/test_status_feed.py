@@ -201,6 +201,49 @@ async def test_recent_leaves_out_what_never_happened(hass: HomeAssistant, freeze
     ]
 
 
+@pytest.mark.parametrize(
+    ("kind", "outcome", "text"),
+    [
+        ("gen_start", "applied", "Gen: started: the supply limit was exceeded"),
+        ("gen_start", "would_start", "Gen: would start: the supply limit was exceeded"),
+    ],
+)
+async def test_recent_keeps_generator_decisions_that_happened(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, kind: str, outcome: str, text: str
+) -> None:
+    """A generator start that was applied, or that monitor-only mode would have made, is listed."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), gen(), tier(), load("l1")]))
+    coordinator.engine.apply_result(
+        PlannedAction(kind, "gen", StatusReason(Reason.OVERLOAD, {})), outcome, dt_util.utcnow()
+    )
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    recent = build_status(hass, config_entry)["recent"]
+
+    assert [item["text"] for item in recent] == [text]
+
+
+async def test_recent_leaves_out_the_generator_failure_alarm(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The failure alarm has its own logbook entry: a stop with the generator-failed reason is not listed twice."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.gen_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(hass, entry([capped_grid(), gen(), tier(), load("l1")]))
+    coordinator.engine.apply_result(
+        PlannedAction("gen_stop", "gen", StatusReason(Reason.GENERATOR_FAILED, {})), "applied", dt_util.utcnow()
+    )
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    assert build_status(hass, config_entry)["recent"] == []
+
+
 async def test_recent_names_and_status_gaps(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     """A decision of an unknown target has no name prefix; a load without a status is left out."""
     hass.states.async_set("sensor.grid_status", "connected")

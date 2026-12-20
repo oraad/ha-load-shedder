@@ -88,18 +88,33 @@ async def ws_subscribe_status(
     async def _push() -> None:
         _sync()
         connection.send_message(websocket_api.event_message(msg["id"], _payload(hass, version, entry_id)))
+        if entry_id is not None and hass.config_entries.async_get_entry(entry_id) is None:
+            _unsubscribe()  # the site is gone for good: this was the last event
 
     version = ""
+    stopped = False
     debouncer: Debouncer[Any] = Debouncer(hass, LOGGER, cooldown=PUSH_DEBOUNCE_S, immediate=False, function=_push)
-    stop_following = async_dispatcher_connect(hass, SIGNAL_SITES_CHANGED, debouncer.async_schedule_call)
 
     @callback
     def _unsubscribe() -> None:
+        """Release everything; safe to call again, as the push that ends the subscription does before the client does."""
+        nonlocal stopped
+        if stopped:
+            return
+        stopped = True
         stop_following()
         for _, unsubscribe in attached.values():
             unsubscribe()
         attached.clear()
         debouncer.async_shutdown()
+
+    @callback
+    def _on_sites_changed(changed: str) -> None:
+        """React to a site change; a subscription to one site ignores the others."""
+        if entry_id is None or changed == entry_id:
+            debouncer.async_schedule_call()
+
+    stop_following = async_dispatcher_connect(hass, SIGNAL_SITES_CHANGED, _on_sites_changed)
 
     connection.subscriptions[msg["id"]] = _unsubscribe
     version = await _version(hass)

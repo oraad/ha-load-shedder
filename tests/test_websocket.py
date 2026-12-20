@@ -11,9 +11,10 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, MockUser, async_fire_time_changed_exact
 from pytest_homeassistant.typing import WebSocketGenerator
 
-from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.const import DOMAIN, SIGNAL_SITES_CHANGED
 from custom_components.load_shedder.utils import websocket as ws_module
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
@@ -157,10 +158,11 @@ async def test_subscribe_status_pushes_updates(
 
     await coordinator.async_set_override("l1", "keep_off", 30, None)
     await coordinator.async_set_pause(15)
-    await _tick(hass, freezer, 0.5)  # the coordinator has updated, the push window is still open
+    await _tick(hass, freezer, 1.0)  # the coordinator's own refresh runs and opens the push window
     assert builds.call_count == 1
-    for _ in range(4):
-        await _tick(hass, freezer, 1.0)
+    await _tick(hass, freezer, 0.99)
+    assert builds.call_count == 1  # still inside the window
+    await _tick(hass, freezer, 0.01)  # the window closes exactly one second after it opened
 
     second = await client.receive_json()
     assert second["id"] == 10
@@ -237,3 +239,105 @@ async def test_subscription_follows_an_entry_reload(
     assert (await _receive_until(client, lambda m: m["id"] == 11))["success"]
     assert len(new._listeners) == subscribed - 1  # noqa: SLF001
     assert not old._listeners  # noqa: SLF001
+
+
+def _second_site(hass: HomeAssistant) -> MockConfigEntry:
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="02SECOND",
+        title="Cabin",
+        data={"name": "Cabin", "monitor_only": False},
+        subentries_data=[capped_grid(), tier(), load("l1", name="Heater")],
+    )
+    second.add_to_hass(hass)
+    return second
+
+
+async def test_a_filtered_subscription_ignores_another_entry(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A subscription to one site does not push when another site is set up or unloaded."""
+    builds = Mock(wraps=ws_module.build_status)
+    monkeypatch.setattr(ws_module, "build_status", builds)
+    await _site(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status", "entry_id": ENTRY_ID})
+    await client.receive_json()
+    await client.receive_json()
+    assert builds.call_count == 1
+
+    second = _second_site(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    assert await hass.config_entries.async_unload(second.entry_id)
+    await _tick(hass, freezer, 1.0)
+
+    assert builds.call_count == 1
+
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, ENTRY_ID)
+    await _tick(hass, freezer, 1.0)
+
+    assert builds.call_count == 2
+
+
+async def test_an_unfiltered_subscription_follows_every_entry(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a filter a new site is pushed."""
+    builds = Mock(wraps=ws_module.build_status)
+    monkeypatch.setattr(ws_module, "build_status", builds)
+    await _site(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status"})
+    await client.receive_json()
+    await client.receive_json()
+
+    second = _second_site(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    for _ in range(3):
+        await _tick(hass, freezer, 1.0)
+
+    pushed = await _receive_until(client, lambda m: len(m["event"]["sites"]) == 2)
+    assert sorted(site["entry_id"] for site in pushed["event"]["sites"]) == [ENTRY_ID, "02SECOND"]
+
+
+async def test_a_subscription_ends_when_its_entry_is_removed(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After the removal one last event has no sites, then nothing is pushed and nothing stays attached."""
+    await _site(hass)
+    second = _second_site(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status", "entry_id": "02SECOND"})
+    await client.receive_json()
+    first = await client.receive_json()
+    assert [site["entry_id"] for site in first["event"]["sites"]] == ["02SECOND"]
+    assert await hass.config_entries.async_remove("02SECOND")
+    builds = Mock(wraps=ws_module.build_status)
+    monkeypatch.setattr(ws_module, "build_status", builds)
+
+    for _ in range(3):
+        await _tick(hass, freezer, 1.0)
+
+    last = await client.receive_json()
+    assert last["id"] == 10
+    assert last["event"]["sites"] == []
+    assert builds.call_count == 0
+
+    async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, "02SECOND")  # a stopped subscription no longer listens
+    for _ in range(3):
+        await _tick(hass, freezer, 1.0)
+    await client.send_json({"id": 11, "type": "unsubscribe_events", "subscription": 10})
+    result = await client.receive_json()
+    assert result["id"] == 11
+    assert result["success"]
+    assert builds.call_count == 0

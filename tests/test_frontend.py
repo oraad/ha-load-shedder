@@ -15,7 +15,7 @@ from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.utils import frontend as frontend_module, websocket as ws_module
 from homeassistant.components import frontend as ha_frontend
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -81,35 +81,65 @@ async def test_a_second_entry_does_not_register_twice(hass: HomeAssistant, build
     assert list(hass.data[DATA_PANELS]).count("load-shedder") == 1
 
 
-async def test_the_panel_stays_until_the_last_entry_unloads(hass: HomeAssistant, build: Path) -> None:
-    """Unloading one of two entries keeps the panel; unloading the last removes it and the card."""
+async def test_the_panel_stays_until_the_last_entry_is_removed(hass: HomeAssistant, build: Path) -> None:
+    """Removing one of two entries keeps the panel; removing the last removes it and the card."""
     first = await _site(hass)
     second = _second_entry(hass)
     assert await hass.config_entries.async_setup(second.entry_id)
     await hass.async_block_till_done()
 
-    assert await hass.config_entries.async_unload(first.entry_id)
+    assert await hass.config_entries.async_remove(first.entry_id)
     assert "load-shedder" in hass.data[DATA_PANELS]
     assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
 
-    assert await hass.config_entries.async_unload(second.entry_id)
+    assert await hass.config_entries.async_remove(second.entry_id)
     assert "load-shedder" not in hass.data[DATA_PANELS]
     assert CARD_URL not in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
 
 
-async def test_a_reload_registers_again(hass: HomeAssistant, build: Path) -> None:
-    """Unload then setup of the only entry brings the panel back without an error."""
+async def test_disabling_the_last_entry_removes_the_panel(hass: HomeAssistant, build: Path) -> None:
+    """A disabled entry is gone for good until enabled again: the panel goes, and comes back when it is enabled."""
     config_entry = await _site(hass)
 
-    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, ConfigEntryDisabler.USER)
+    assert "load-shedder" not in hass.data[DATA_PANELS]
+    assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
 
-    assert config_entry.state is ConfigEntryState.LOADED
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
     assert "load-shedder" in hass.data[DATA_PANELS]
+
+
+async def test_a_reload_keeps_the_panel_registered(hass: HomeAssistant, build: Path) -> None:
+    """Reloading the only entry never unregisters the panel, so a viewer does not hit a not-found page."""
+    config_entry = await _site(hass)
+    panel = hass.data[DATA_PANELS]["load-shedder"]
+    removed: list[str] = []
+    real_remove = ha_frontend.async_remove_panel
+
+    def spy(hass_: HomeAssistant, path: str, *, warn_if_unknown: bool = True) -> None:
+        removed.append(path)
+        real_remove(hass_, path, warn_if_unknown=warn_if_unknown)
+
+    with patch.object(frontend_module.frontend, "async_remove_panel", spy):
+        assert await hass.config_entries.async_reload(config_entry.entry_id)
+
+    assert removed == []
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert hass.data[DATA_PANELS]["load-shedder"] is panel
     assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+    assert hass.data[ws_module.BUILD_ID] == "abc"
 
 
 @pytest.mark.parametrize(
-    "content", [None, "not json", json.dumps({"card": CARD}), json.dumps({"card": 1, "panel": 2}), json.dumps([1])]
+    "content",
+    [
+        None,
+        "not json",
+        json.dumps({"card": CARD}),
+        json.dumps({"card": CARD, "panel": PANEL}),
+        json.dumps({"card": 1, "panel": 2}),
+        json.dumps([1]),
+    ],
 )
 async def test_a_missing_or_broken_build_registers_nothing(
     hass: HomeAssistant, build: Path, caplog: pytest.LogCaptureFixture, content: str | None

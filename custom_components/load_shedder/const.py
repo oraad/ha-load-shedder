@@ -85,5 +85,5 @@ NOMINAL_VOLTAGE_BY_COUNTRY: dict[str, float] = {
     "TW": 110,
 }
 
-# Sent when a site finishes setting up or unloads, so open household feeds follow the reload.
+# Sent with the entry id when a site finishes setting up, unloads or is removed, so open household feeds follow it.
 SIGNAL_SITES_CHANGED = f"{DOMAIN}_sites_changed"

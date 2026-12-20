@@ -27,7 +27,8 @@ def _generator_state(coordinator: LoadShedderCoordinator, source_id: str | None)
 
 def _generator_attributes(coordinator: LoadShedderCoordinator, source_id: str | None) -> dict[str, Any]:
     step = coordinator.data.generators.get(source_id or "")
-    generator = coordinator.site.sources[source_id or ""].generator
+    source = coordinator.site.sources.get(source_id or "")
+    generator = None if source is None else source.generator
     return {
         "alarm": None if step is None else step.alarm,
         "household_may_start": generator is not None and generator.household_may_start,
