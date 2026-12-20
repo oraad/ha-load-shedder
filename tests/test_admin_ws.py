@@ -126,6 +126,24 @@ async def test_sites_lists_loaded_entries(hass: HomeAssistant, hass_ws_client: W
     }
 
 
+async def test_sites_use_the_site_name_like_the_overview(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """The site list names a site as the overview does: the site's own name, not the entry title."""
+    await _site(hass)
+    second = _second_site(hass)
+    hass.config_entries.async_update_entry(second, title="Renamed entry title")
+    assert await hass.config_entries.async_setup(second.entry_id)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/admin/sites"})
+    sites = (await client.receive_json())["result"]["sites"]
+    overview = await _subscribe(client, "subscribe_overview", "02SECOND")
+
+    assert {"entry_id": "02SECOND", "name": "Cabin"} in sites
+    assert overview["name"] == "Cabin"
+
+
 async def test_unknown_entry_not_found(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
     """An unknown or not loaded entry id is not_found for every entry command."""
     await _site(hass)
@@ -241,7 +259,7 @@ async def test_trace_sends_only_new_records(
     first = await _subscribe(client, "subscribe_trace")
     seqs = [item["seq"] for item in first["records"]]
     assert seqs
-    assert "reset" not in first
+    assert first["reset"] is True
 
     template = dict(coordinator.engine.recent_decisions()[-1])
     coordinator.engine._decisions.append({**template, "seq": seqs[-1] + 1})  # noqa: SLF001

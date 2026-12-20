@@ -46,7 +46,10 @@ def _entry_or_error(
 @callback
 def ws_sites(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the loaded sites, by name."""
-    sites = [{"entry_id": entry.entry_id, "name": entry.title} for entry in loaded_entries(hass, None) or []]
+    sites = [
+        {"entry_id": entry.entry_id, "name": entry.runtime_data.coordinator.site.site.name or entry.title}
+        for entry in loaded_entries(hass, None) or []
+    ]
     connection.send_result(msg["id"], {"sites": sorted(sites, key=lambda site: (site["name"], site["entry_id"]))})
 
 
@@ -138,8 +141,9 @@ def ws_subscribe_trace(hass: HomeAssistant, connection: websocket_api.ActiveConn
     """
     Send the whole decision log of a site, then only the records newer than the last one sent.
 
-    The sequence number can go back after a reload when the stored log was unreadable and restarted at 1; then the
-    whole log is sent again, marked ``reset``, so the client replaces what it has.
+    The first event of a subscription is marked ``reset``, so a client that resubscribes replaces what it has. The
+    sequence number can also go back after a reload when the stored log was unreadable and restarted at 1; then the
+    whole log is sent again, likewise marked ``reset``.
     """
     if _entry_or_error(hass, connection, msg) is None:
         return
@@ -155,12 +159,12 @@ def ws_subscribe_trace(hass: HomeAssistant, connection: websocket_api.ActiveConn
         first = last is None
         last = coordinator
         records = trace_records(hass, entry, None if reset else cursor)
-        if reset:
+        if reset or first:
             cursor = records[-1]["seq"] if records else None
             return {"records": records, "reset": True}
         if records:
             cursor = records[-1]["seq"]
-        return {"records": records} if records or first else None
+        return {"records": records} if records else None
 
     _follow(hass, connection, msg, _produce, {"records": [], "removed": True})
 
