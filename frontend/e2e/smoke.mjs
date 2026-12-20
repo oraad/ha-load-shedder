@@ -360,10 +360,14 @@ try {
             console.log(
               `INFO  pump reason_text: ${JSON.stringify(reasonText)} reason: ${(await statusAttrs()).attributes.reason}`
             );
+            const SPECIFIC = ["admission", "min_off", "stale_hold", "on"];
+            const reasonKey = (await statusAttrs()).attributes.reason;
             check(
-              "card: a specific waiting reason is shown (not empty) in the status and in the row",
-              reasonText.trim().length > 0 && rowText.includes(reasonText.trim().slice(0, 20)),
-              reasonText
+              "card: the waiting reason is a specific one (admission / min_off / stale_hold), never waiting_restore, and shown in the row",
+              SPECIFIC.includes(reasonKey) &&
+                reasonText.trim().length > 0 &&
+                rowText.includes(reasonText.trim().slice(0, 20)),
+              `reason=${reasonKey} text=${reasonText}`
             );
             await snap(page, `${tag}-card-after-override`);
             // Observation: the grid stays overloaded (3000 W vs the 1000 W cap), so the load must stay shed, never silently.
@@ -373,15 +377,19 @@ try {
               const status = await statusAttrs();
               const sw = await readState("input_boolean.pump");
               trail.push(`${i * 5}s:${status.state}/${sw}/${status.attributes.reason ?? "-"}`);
-              if (status.state === "shed" && !(status.attributes.reason_text ?? "").trim()) silent = true;
+              if (
+                status.state === "shed" &&
+                (!(status.attributes.reason_text ?? "").trim() || !SPECIFIC.includes(status.attributes.reason))
+              )
+                silent = true;
               if (sw === "on" && (status.state === "override" || status.state === "on")) break;
               await sleep(5000);
             }
             console.log(`INFO  after turn on now (status/pump switch/reason): ${trail.join(" ")}`);
             const final = await statusAttrs();
             check(
-              "card: with the overload the pump stays shed (or restores) and never goes silent",
-              !silent && (final.state !== "shed" || (final.attributes.reason_text ?? "").trim().length > 0),
+              "card: with the overload the pump stays shed (or restores) and its reason is specific in the whole 100 s trail",
+              !silent && (final.state !== "shed" || SPECIFIC.includes(final.attributes.reason)),
               `${final.state}: ${final.attributes.reason_text}`
             );
             const attrs = final.attributes;
