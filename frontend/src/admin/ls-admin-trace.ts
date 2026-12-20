@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import { define } from "../components/events";
 import type { Lang, Translate } from "../i18n";
-import { timeOfDay } from "../lib/format";
+import { dateTimeOf } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import { adminStyles } from "./admin-styles";
 import type { TraceRecord } from "./ws";
@@ -122,7 +122,7 @@ export class LsAdminTrace extends LitElement {
                 const group = outcomeGroup(record.outcome);
                 return html`<li class="ls-item">
                   <div class="ls-row">
-                    <time datetime=${record.time}>${timeOfDay(record.time, this.lang)}</time>
+                    <time datetime=${record.time}>${dateTimeOf(record.time, this.now, this.lang)}</time>
                     <strong class="ls-grow">${this.targetName(record)}</strong>
                     <span>${this.actionLabel(record.action)}</span>
                     <span class="ls-state"

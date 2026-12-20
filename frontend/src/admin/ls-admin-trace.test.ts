@@ -61,6 +61,28 @@ describe("ls-admin-trace", () => {
     expect(rows[2]!.textContent).toContain("Applied");
   });
 
+  describe("date of a record", () => {
+    const now = new Date(2026, 11, 20, 15, 0);
+    const today = record({ seq: 2, time: new Date(2026, 11, 20, 9, 30).toISOString(), text: "today" });
+    const yesterday = record({ seq: 1, time: new Date(2026, 11, 19, 22, 0).toISOString(), text: "yesterday" });
+    const timeOf = (el: El, text: string) =>
+      items(el)
+        .find((row) => row.textContent!.includes(text))!
+        .querySelector("time")!;
+
+    it.each(["en", "ar", "fr"] as const)("shows the date only for a record not from today (%s)", async (lang) => {
+      const t = createTranslator(lang);
+      const el = await mount<El>("ls-admin-trace", { records: [today, yesterday], t: t.t, lang, now });
+      const todayText = timeOf(el, "today").textContent!;
+      const yesterdayText = timeOf(el, "yesterday").textContent!;
+      expect(todayText).not.toContain("19");
+      expect(todayText).not.toContain("20");
+      expect(yesterdayText).toContain("19");
+      expect(yesterdayText.length).toBeGreaterThan(todayText.length);
+      expect(timeOf(el, "yesterday").getAttribute("datetime")).toBe(yesterday.time);
+    });
+  });
+
   it("shows an outcome icon next to the text", async () => {
     for (const row of items(await trace(records))) expect(row.querySelector(".ls-icon")).not.toBeNull();
   });
