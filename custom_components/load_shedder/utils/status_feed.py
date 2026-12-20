@@ -58,6 +58,7 @@ def _loads(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:
                 "override_mode": status.override_mode,
                 "override_until": _iso(status.override_until),
                 "override_allowed": load.override_allowed,
+                "turn_on_requested": status.turn_on_requested,
             }
         )
     return result

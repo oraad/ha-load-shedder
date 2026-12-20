@@ -266,6 +266,9 @@
           "reason_text": {
             "name": "Reason in words"
           },
+          "turn_on_requested": {
+            "name": "Turn-on requested"
+          },
           "tier_level": {
             "name": "Tier level"
           }
@@ -1092,7 +1095,7 @@
     "reason_no_surplus": "solar surplus {surplus_w} W, below {min_w} W",
     "reason_lower_than_shed_tier": "tier {tier} is shed",
     "reason_overload": "the supply limit was exceeded",
-    "reason_admission": "there is not enough room to start it",
+    "reason_admission": "there is not enough room to start it, it needs {needed_w} W",
     "reason_waiting_restore": "waiting its turn to come back",
     "reason_min_on": "it must stay on a little longer",
     "reason_min_off": "it must stay off a little longer",

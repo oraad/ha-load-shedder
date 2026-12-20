@@ -29,6 +29,7 @@ export function load(over: Partial<LoadView> = {}): LoadView {
     state: "on",
     available: true,
     reasonText: "",
+    turnOnRequested: false,
     tierName: "Comfort",
     tierLevel: 1,
     override: select({ entityId: "select.heater_override" }),

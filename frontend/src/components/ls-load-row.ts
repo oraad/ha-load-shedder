@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
-import { formatEta, overrideLabel, timeOfDay } from "../lib/format";
+import { duration, formatEta, minutesAfter, overrideLabel, timeOfDay } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import type { LoadState, LoadView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
@@ -45,6 +45,28 @@ export class LsLoadRow extends LitElement {
     return override.options.filter((option) => !(load.state === "locked_out" && option.startsWith("keep_on_")));
   }
 
+  /** The valid keep-on options of a shed load that may be turned on now, shortest first; empty otherwise. */
+  private turnOnOptions(load: LoadView, options: string[]): string[] {
+    if (load.state !== "shed") return [];
+    return options
+      .filter((option) => minutesAfter(option, "keep_on_") !== undefined)
+      .sort((a, b) => (minutesAfter(a, "keep_on_") ?? 0) - (minutesAfter(b, "keep_on_") ?? 0));
+  }
+
+  private select(load: LoadView, option: string): void {
+    fire<SelectOptionDetail>(this, "ls-select-option", { entityId: load.override?.entityId ?? "", option });
+  }
+
+  private pressable(load: LoadView, option: string) {
+    return html`<button
+      type="button"
+      aria-pressed=${load.override?.current === option ? "true" : "false"}
+      @click=${() => this.select(load, option)}
+    >
+      ${overrideLabel(option, this.t)}
+    </button>`;
+  }
+
   /** The override select exists but has no value while the load itself works: say so instead of hiding it. */
   private overrideUnavailable(load: LoadView): boolean {
     return load.available && load.override !== undefined && !load.override.available;
@@ -56,6 +78,10 @@ export class LsLoadRow extends LitElement {
     const t = this.t;
     const eta = formatEta(load.etaIso, this.now, this.lang, t);
     const options = this.buttons(load);
+    const turnOn = this.turnOnOptions(load, options);
+    const shortest = turnOn[0];
+    const rest = options.filter((option) => !option.startsWith("keep_on_") || shortest === undefined);
+    const standing = load.turnOnRequested || load.state === "restoring";
     return html`
       <div class="ls-row">
         <span class="ls-grow"><strong>${load.name}</strong></span>
@@ -66,10 +92,17 @@ export class LsLoadRow extends LitElement {
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}
       ${eta === "" ? nothing : html`<div class="ls-text ls-secondary">${t("load.back", { eta })}</div>`}
       ${
-        load.state === "shed" && load.override?.current?.startsWith("keep_on_")
-          ? html`<div class="ls-text ls-secondary">${t("load.kept_on")}</div>`
+        turnOn.length > 0 || load.turnOnRequested
+          ? html`<div class="ls-text ls-state" aria-live="polite">
+              ${
+                load.turnOnRequested
+                  ? html`${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>`
+                  : nothing
+              }
+            </div>`
           : nothing
       }
+      ${standing ? html`<div class="ls-text ls-secondary">${t("load.may_shed_again")}</div>` : nothing}
       ${
         load.overrideUntilIso === undefined
           ? nothing
@@ -83,23 +116,34 @@ export class LsLoadRow extends LitElement {
           : nothing
       }
       ${
-        options.length === 0
+        shortest === undefined
+          ? nothing
+          : html`<div class="ls-row">
+              <button
+                type="button"
+                class="ls-primary"
+                aria-label=${t("load.turn_on_now_named", { name: load.name, duration: duration(minutesAfter(shortest, "keep_on_") ?? 0, t) })}
+                aria-disabled=${load.turnOnRequested ? "true" : nothing}
+                @click=${() => {
+                  if (!load.turnOnRequested) this.select(load, shortest);
+                }}
+              >
+                ${t("load.turn_on_now")} · ${duration(minutesAfter(shortest, "keep_on_") ?? 0, t)}
+              </button>
+            </div>`
+      }
+      ${
+        turnOn.length < 2
+          ? nothing
+          : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.keep_on_longer")}`}>
+              ${turnOn.slice(1).map((option) => this.pressable(load, option))}
+            </div>`
+      }
+      ${
+        rest.length === 0
           ? nothing
           : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.override")}`}>
-              ${options.map(
-                (option) =>
-                  html`<button
-                    type="button"
-                    aria-pressed=${load.override?.current === option ? "true" : "false"}
-                    @click=${() =>
-                      fire<SelectOptionDetail>(this, "ls-select-option", {
-                        entityId: load.override?.entityId ?? "",
-                        option,
-                      })}
-                  >
-                    ${overrideLabel(option, t)}
-                  </button>`
-              )}
+              ${rest.map((option) => this.pressable(load, option))}
             </div>`
       }
     `;

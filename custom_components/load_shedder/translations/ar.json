@@ -266,6 +266,9 @@
           "reason_text": {
             "name": "نص السبب"
           },
+          "turn_on_requested": {
+            "name": "طُلب تشغيله"
+          },
           "tier_level": {
             "name": "رتبة المستوى"
           }
@@ -1092,7 +1095,7 @@
     "reason_no_surplus": "فائض الطاقة الشمسية {surplus_w} W، أقل من {min_w} W",
     "reason_lower_than_shed_tier": "المستوى {tier} مفصول",
     "reason_overload": "زاد الحمل على حد التغذية",
-    "reason_admission": "لا توجد قدرة كافية لتشغيله",
+    "reason_admission": "لا توجد قدرة كافية لتشغيله، يلزم {needed_w} W",
     "reason_waiting_restore": "ينتظر دوره في العودة",
     "reason_min_on": "يجب أن يبقى مشغّلًا مدة أطول قليلًا",
     "reason_min_off": "يجب أن يبقى متوقفًا مدة أطول قليلًا",

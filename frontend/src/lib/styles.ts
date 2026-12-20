@@ -100,11 +100,24 @@ export const sharedStyles = css`
     outline: 2px solid var(--ls-accent);
     outline-offset: 2px;
   }
-  button[aria-pressed="true"],
-  .ls-button[aria-pressed="true"] {
+  button.ls-primary {
     background: var(--ls-accent);
     color: var(--ls-accent-text);
     border-color: var(--ls-accent);
+    font-weight: 600;
+  }
+  button[aria-disabled="true"] {
+    background: transparent;
+    color: var(--ls-text);
+    border: 2px dashed var(--ls-accent);
+    cursor: default;
+  }
+  button[aria-pressed="true"],
+  .ls-button[aria-pressed="true"] {
+    background: transparent;
+    color: var(--ls-text);
+    border-color: var(--ls-accent);
+    box-shadow: inset 0 0 0 2px var(--ls-accent);
     font-weight: 600;
   }
   button:disabled,

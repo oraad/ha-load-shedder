@@ -162,7 +162,7 @@ describe("household card", () => {
     const { hass, calls } = build();
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Keep on 1 h/);
+    click(rows(el)[0]!, /Turn on now/);
     await tick(el);
     expect(calls).toEqual([
       ["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.s1_boiler_override" }, false],
@@ -240,6 +240,31 @@ describe("household card", () => {
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("The action failed"));
     expect(err!.text).toBe(`The action failed: ${shown}`);
+  });
+
+  it("shows the backend refusal text when turn on now is refused", async () => {
+    const { hass } = build();
+    (hass as unknown as { callService: () => Promise<void> }).callService = () =>
+      Promise.reject({
+        code: "service_validation_error",
+        message: "The battery is at its floor, so this request is refused.",
+      });
+    site(hass, "s1", "Home");
+    const el = await mk(hass);
+    click(rows(el)[0]!, /Turn on now/);
+    await tick(el);
+    const err = banners(el).find((b) => b.text.includes("The action failed"));
+    expect(err!.text).toBe("The action failed: The battery is at its floor, so this request is refused.");
+  });
+
+  it("shows the translated generic text when the refusal has no message", async () => {
+    const { hass } = build("fr");
+    (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject({ code: "x" });
+    site(hass, "s1", "Home");
+    const el = await mk(hass);
+    click(rows(el)[0]!, /Allumer maintenant/);
+    await tick(el);
+    expect(banners(el).map((b) => b.text)).toContain("L'action a échoué");
   });
 
   it.each([{ code: 3 }, { message: 5 }, null, 42])(

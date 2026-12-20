@@ -180,6 +180,15 @@ describe("sharedStyles", () => {
     expect(css).toContain("--divider-color");
     expect(css).toContain(".ls-banner");
   });
+  it("does not fade the requested primary button and tells pressed from primary", () => {
+    const rule = (selector: string) =>
+      css.match(new RegExp(`${selector.replace(/[[\]"]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule('button[aria-disabled="true"]')).not.toContain("opacity");
+    expect(rule('button[aria-disabled="true"]')).toContain("dashed");
+    const pressed = rule('button[aria-pressed="true"]');
+    expect(pressed).toContain("inset");
+    expect(pressed).not.toMatch(/background:\s*var\(--ls-accent\)/);
+  });
   it.each(STATES)("has a state class pairing colour and icon for %s", (state) => {
     expect(css).toContain(`.ls-state-${state}`);
     expect(css).toMatch(new RegExp(`\\.ls-state-${state}[^{]*\\{[^}]*--ls-state-color`));

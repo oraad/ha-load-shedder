@@ -684,6 +684,21 @@ async def test_store_logs_and_keeps_good_sections(
     assert "Discarding unreadable runtime data for load_shedder.abc" in caplog.text
 
 
+async def test_store_loads_an_old_document_without_owned_release_and_ignores_garbage(
+    hass: HomeAssistant, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """``owned_release`` defaults to empty for an old store, and an unreadable value is dropped with a warning."""
+    hass_storage["load_shedder.abc"] = {"version": 1, "key": "load_shedder.abc", "data": {"release": ["l1"]}}
+    data = await RuntimeStore(hass, "abc").async_load()
+    assert data.release == ["l1"]
+    assert data.owned_release == []
+    assert RuntimeData.from_json({"owned_release": ["l1", 2]}).owned_release == ["l1", "2"]
+
+    caplog.clear()
+    assert RuntimeData.from_json({"release": ["l1"], "owned_release": 5}, "k").owned_release == []
+    assert "Discarding unreadable runtime data for k (owned_release)" in caplog.text
+
+
 async def test_store_logs_non_dict_document(
     hass: HomeAssistant, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
