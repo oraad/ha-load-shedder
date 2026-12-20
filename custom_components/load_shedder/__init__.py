@@ -24,6 +24,7 @@ from .coordinator.store import DecisionStore, RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
+from .utils.admin_ws import async_register_admin_commands
 from .utils.frontend import async_register_frontend, async_unregister_frontend
 from .utils.texts import async_load_texts
 from .utils.websocket import async_register_commands
@@ -46,7 +47,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
-    Set up the integration and register its service actions and household websocket commands.
+    Set up the integration and register its service actions and websocket commands.
 
     Returns:
         True always.
@@ -54,6 +55,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
     async_setup_services(hass)
     async_register_commands(hass)
+    async_register_admin_commands(hass)
     return True
 
 
