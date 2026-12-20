@@ -146,6 +146,7 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 - **Restore** is strictly ordered: highest tier first, one load at a time, after the policy allows it, its minimum off time has passed, the supply is stable (generator past warm-up) and admission passes. A big load waiting for headroom holds smaller ones behind it. A shed load that you ask to keep on (override **keep on**) is restored even when its tier is held off: requests come first, oldest first, and still wait for the minimum off time, the stagger gap and admission. A request that does not fit (the status says how many watts it needs) is retried at every evaluation and does not hold back other loads. A request ends when the load is restored, when the override ends or is cleared, when the supply changes, or when the guard sheds the load again. The gap is the larger of the restore gap and twice the source sensor's update interval.
 - **Lockout:** three guard sheds within 30 minutes of a restore keep the load off until the supply changes or an administrator clears it (repair flow, **Clear lockout** button or `load_shedder.clear_lockout`).
 - **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A shed load that a person turns on becomes a timed override if overrides are allowed, otherwise the load is shed again. A shed load turned on without a person (a device button, an automation) counts as running: policy sheds it again while its tier is still held off, and the guard may shed it under overload. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
+- **Cancel release** also cancels pending keep-on requests. After the guard sheds a load again, its keep-on override can still run while no request is pending (`turn_on_requested` is `false`): ask again to request the turn-on.
 - **Pause** is refused while the battery is at its floor. The battery floor ends overrides and pauses.
 
 ## Entity attributes read by the household view
@@ -153,6 +154,7 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 | Entity                        | Attribute             | Meaning                                                                               |
 | ----------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
 | Load **Status** sensor        | `tier_level`          | The level (number) of the load's priority tier; empty when the tier no longer exists. |
+| Load **Status** sensor        | `turn_on_requested`   | `true` while a keep-on request of the household waits to restore this shed load.      |
 | Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.                                           |
 | Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing.                                 |
 

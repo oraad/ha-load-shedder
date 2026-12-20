@@ -266,6 +266,9 @@
           "reason_text": {
             "name": "Raison en clair"
           },
+          "turn_on_requested": {
+            "name": "Mise en marche demandée"
+          },
           "tier_level": {
             "name": "Niveau du palier"
           }

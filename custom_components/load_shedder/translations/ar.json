@@ -266,6 +266,9 @@
           "reason_text": {
             "name": "نص السبب"
           },
+          "turn_on_requested": {
+            "name": "طُلب تشغيله"
+          },
           "tier_level": {
             "name": "رتبة المستوى"
           }

@@ -102,6 +102,7 @@ async def test_build_status_contains_loads_and_recent(hass: HomeAssistant, freez
     assert shed[0]["reason_text"] == "the supply limit was exceeded"
     assert all(item["reason_text"] for item in loads.values() if item["state"] != "on")
     assert loads["l1"]["override_allowed"] is True
+    assert all(item["turn_on_requested"] is False for item in loads.values())
     assert status["generators"] == [
         {"id": "gen", "name": "Gen", "state": status["generators"][0]["state"], "household_may_start": True}
     ]

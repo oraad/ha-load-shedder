@@ -266,6 +266,9 @@
           "reason_text": {
             "name": "Reason in words"
           },
+          "turn_on_requested": {
+            "name": "Turn-on requested"
+          },
           "tier_level": {
             "name": "Tier level"
           }

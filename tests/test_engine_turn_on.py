@@ -23,6 +23,16 @@ def _held(
     return engine, world, data
 
 
+def _wait(engine: Engine, world: World, watts: float, seconds: tuple[int, ...], waiting: tuple[str, ...]) -> None:
+    """Feed readings inside the stagger gap: nothing may be planned and each waiting load says so."""
+    for second in seconds:
+        flow(world, watts, second)
+        snapshot, actions = run(engine, world, second)
+        assert actions == [], f"restore planned inside the stagger gap at {second} s"
+        for load_id in waiting:
+            assert snapshot.loads[load_id].reason.key == Reason.WAITING_RESTORE
+
+
 def test_keep_on_restores_a_shed_load_although_its_tier_is_not_allowed() -> None:
     engine, world, _ = _held()
     flow(world, 100)
@@ -97,9 +107,7 @@ def test_a_request_blocked_by_admission_does_not_block_a_normal_restore_behind_i
     assert snapshot.loads["big"].reason.key == Reason.ADMISSION
     applied(engine, actions)
     world.put("switch.small", "on")
-    for seconds in (10, 20):
-        flow(world, 0, seconds)
-        run(engine, world, seconds)
+    _wait(engine, world, 0, (10, 20), ("big",))
     flow(world, 0, 31)
     _, actions = run(engine, world, 31)
     assert kinds(actions) == [("restore", "big")]
@@ -119,17 +127,13 @@ def test_requested_loads_come_back_before_normal_ones_oldest_request_first() -> 
     assert kinds(actions) == [("restore", "b")]
     applied(engine, actions, 2)
     world.put("switch.b", "on")
-    for seconds in (10, 20):
-        flow(world, 100, seconds)
-        run(engine, world, seconds)
+    _wait(engine, world, 100, (10, 20), ("a", "c"))
     flow(world, 100, 40)
     _, actions = run(engine, world, 40)
     assert kinds(actions) == [("restore", "a")]
     applied(engine, actions, 40)
     world.put("switch.a", "on")
-    for seconds in (50, 60):
-        flow(world, 100, seconds)
-        run(engine, world, seconds)
+    _wait(engine, world, 100, (50, 60), ("c",))
     flow(world, 100, 80)
     _, actions = run(engine, world, 80)
     assert kinds(actions) == [("restore", "c")]
@@ -145,7 +149,7 @@ def test_a_second_requested_load_waits_for_the_stagger() -> None:
     assert snapshot.loads["l2"].reason.key == Reason.WAITING_RESTORE
 
 
-def test_a_locked_load_refuses_the_request_and_a_lockout_later_holds_it() -> None:
+def test_a_locked_load_refuses_the_request() -> None:
     data = RuntimeData(shed=["l1", "l2"], lockouts={"locked": ["l1"]})
     engine, world, _ = _held(data=data)
     assert engine.set_override("l1", "keep_on", 60, "user", at(0)) == "refused_locked"
@@ -156,6 +160,21 @@ def test_a_locked_load_refuses_the_request_and_a_lockout_later_holds_it() -> Non
     snapshot, actions = run(engine, world)
     assert kinds(actions) == [("restore", "l2")]
     assert snapshot.loads["l1"].state == "locked_out"
+    assert snapshot.loads["l1"].turn_on_requested is False
+
+
+def test_a_lockout_that_starts_after_the_request_holds_the_load() -> None:
+    engine, world, _ = _held(load("l1"))
+    engine.set_override("l1", "keep_on", 60, "user", at(0))
+    for _ in range(3):
+        engine._lockouts.record_restore("l1", at(0))  # noqa: SLF001
+        engine._lockouts.record_guard_shed("l1", at(5))  # noqa: SLF001
+    assert engine.is_locked("l1")
+    flow(world, 100, 10)
+    snapshot, actions = run(engine, world, 10)
+    assert actions == []
+    assert snapshot.loads["l1"].state == "locked_out"
+    assert snapshot.loads["l1"].turn_on_requested is True
 
 
 def test_the_battery_floor_refuses_the_request_and_ends_a_pending_one() -> None:
@@ -211,16 +230,24 @@ def test_an_expired_override_ends_the_request() -> None:
     assert actions == []
 
 
-def test_the_request_ends_when_the_supply_changes() -> None:
+def test_the_request_ends_when_the_supply_changes_and_the_tier_stays_held_off() -> None:
     data = RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()})
     engine, world, _ = _held(load("l1", min_off_s=300), data=data)
     flow(world, 100)
     run(engine, world)
     engine.set_override("l1", "keep_on", 600, "user", at(1))
+    flow(world, 100, 2)
+    snapshot, _ = run(engine, world, 2)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    assert snapshot.loads["l1"].reason.key == Reason.MIN_OFF
     world.put("sensor.grid_status", "off", when=at(5))
-    run(engine, world, 5)
+    snapshot, actions = run(engine, world, 5)
+    assert snapshot.supply.state == "off"
+    assert snapshot.tiers["t1"].allowed is False
+    assert snapshot.loads["l1"].turn_on_requested is False
+    assert actions == []
     engine.dump_runtime()
-    assert data.release == []
+    assert engine._data.release == []  # noqa: SLF001
 
 
 def test_a_restart_keeps_the_request_in_order_and_does_not_restore_en_masse() -> None:
@@ -257,4 +284,109 @@ def test_a_guard_shed_after_the_restore_starts_a_new_episode() -> None:
         flow(world, 100, seconds)
         snapshot, actions = run(engine, world, seconds)
         assert actions == []
-    assert snapshot.loads["l1"].state in ("shed", "override")
+    assert snapshot.loads["l1"].state == "shed"
+    assert snapshot.loads["l1"].reason.key == Reason.SOURCE_NOT_ALLOWED
+    assert snapshot.loads["l1"].turn_on_requested is False
+    assert snapshot.loads["l1"].override_mode == "keep_on"  # the override stays, the request does not
+
+
+def test_asking_again_after_a_guard_shed_requests_the_turn_on_again() -> None:
+    engine, world, _ = _held(load("l1", rated_w=600), shed=["l1"])
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    flow(world, 100)
+    _, actions = run(engine, world)
+    applied(engine, actions)
+    world.put("switch.l1", "on")
+    flow(world, 1000, 10)
+    _, actions = run(engine, world, 10)
+    applied(engine, actions, 10)
+    world.put("switch.l1", "off")
+    assert engine.set_override("l1", "keep_on", 600, "user", at(20)) == "granted"
+    flow(world, 100, 25)
+    snapshot, _ = run(engine, world, 25)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    flow(world, 100, 100)
+    _, actions = run(engine, world, 100)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_a_request_waits_for_the_stagger_of_a_normal_restore_in_flight() -> None:
+    loads = (load("n", "t2", rated_w=100), load("r", rated_w=100))
+    data = RuntimeData(shed=["n", "r"])
+    engine, world, _ = make(
+        sources=(grid(1000),), tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)), loads=loads, data=data
+    )
+    world.put("switch.n", "off")
+    world.put("switch.r", "off")
+    flow(world, 100)
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "n")]
+    applied(engine, actions)
+    world.put("switch.n", "on")
+    engine.set_override("r", "keep_on", 600, "user", at(1))
+    _wait(engine, world, 100, (10, 20), ("r",))
+    flow(world, 100, 31)
+    _, actions = run(engine, world, 31)
+    assert kinds(actions) == [("restore", "r")]
+
+
+def test_a_request_for_a_load_with_a_restore_in_flight_is_harmless() -> None:
+    engine, world, _ = _held(load("l1"), shed=["l1"])
+    engine.release_all()
+    flow(world, 100)
+    snapshot, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "l1")]
+    assert snapshot.loads["l1"].state == "restoring"
+    assert engine.set_override("l1", "keep_on", 60, "user", at(0)) == "granted"
+    applied(engine, actions)
+    world.put("switch.l1", "on")
+    flow(world, 100, 40)
+    snapshot, actions = run(engine, world, 40)
+    assert actions == []
+    assert snapshot.loads["l1"].turn_on_requested is False
+    assert snapshot.loads["l1"].state == "override"
+
+
+def test_cancel_release_cancels_a_request() -> None:
+    engine, world, data = _held(
+        load("l1", min_off_s=300), data=RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()})
+    )
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    snapshot, _ = run(engine, world)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    engine.cancel_release()
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.loads["l1"].turn_on_requested is False
+    engine.dump_runtime()
+    assert data.release == []
+    flow(world, 100, 400)
+    _, actions = run(engine, world, 400)
+    assert actions == []
+
+
+def test_ending_a_request_keeps_the_release_all_entry_of_the_load() -> None:
+    engine, world, data = _held(
+        load("l1", min_off_s=300), data=RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()})
+    )
+    engine.release_all()
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    assert run(engine, world)[0].loads["l1"].turn_on_requested is True
+    engine.clear_override("l1")
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.loads["l1"].turn_on_requested is False
+    engine.dump_runtime()
+    assert data.release == ["l1"]
+    flow(world, 100, 400)
+    _, actions = run(engine, world, 400)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_a_release_all_after_a_request_makes_the_release_entry_its_own() -> None:
+    engine, _world, data = _held(
+        load("l1", min_off_s=300), data=RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()})
+    )
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    engine.release_all()
+    engine.clear_override("l1")
+    engine.dump_runtime()
+    assert data.release == ["l1"]

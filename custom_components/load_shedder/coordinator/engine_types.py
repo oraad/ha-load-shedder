@@ -35,6 +35,7 @@ class LoadStatus:
     tier_id: str
     override_until: datetime | None
     override_mode: Literal["keep_on", "keep_off"] | None = None
+    turn_on_requested: bool = False
 
 
 @dataclass

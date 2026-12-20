@@ -14,6 +14,7 @@ from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.supply import SupplyState
 from custom_components.load_shedder.sensor.source import SOURCE_DESCRIPTIONS
+from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.components.select import ATTR_OPTION, DOMAIN as SELECT_DOMAIN, SERVICE_SELECT_OPTION
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
@@ -516,6 +517,43 @@ async def test_load_status_reason_attributes(hass: HomeAssistant, hass_storage: 
     assert state.attributes["override_until"] == until.isoformat()
     assert state.attributes["tier"] == "Essentials"
     assert state.attributes["eta"] is None
+    assert state.attributes["turn_on_requested"] is False
+
+
+async def test_status_sensor_reports_a_pending_turn_on_request(
+    hass: HomeAssistant, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
+) -> None:
+    """``turn_on_requested`` is true exactly while a keep-on request waits to restore the shed load."""
+    now = dt_util.utcnow()
+    hass_storage[f"{DOMAIN}.{ENTRY_ID}"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{ENTRY_ID}",
+        "data": {"shed": ["l1"], "last_on_change": {"l1": now.isoformat()}},
+    }
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.heater", "off")
+    held = _sub("tier", "t1", {"name": "T1", "level": 1, "allowed_sources": ["battery"]}, "Essentials")
+    entry = _entry([_grid(), held, _load(min_off_s=3600)])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data.coordinator
+    status_id = _entity(hass, "sensor", "l1", "status")
+    await _evaluate(hass, freezer)
+    assert hass.states.get(status_id).attributes["turn_on_requested"] is False  # type: ignore[union-attr]
+
+    assert await coordinator.async_set_override("l1", "keep_on", 30, None) == "granted"
+    await _evaluate(hass, freezer)
+    state = hass.states.get(status_id)
+    assert state is not None
+    assert state.state == "shed"
+    assert state.attributes["reason"] == "min_off"
+    assert state.attributes["turn_on_requested"] is True
+    assert [item["turn_on_requested"] for item in build_status(hass, entry)["loads"]] == [True]
+
+    await coordinator.async_clear_override("l1")
+    await _evaluate(hass, freezer)
+    assert hass.states.get(status_id).attributes["turn_on_requested"] is False  # type: ignore[union-attr]
 
 
 async def test_override_select_absent_when_not_allowed(hass: HomeAssistant) -> None:

@@ -6,7 +6,7 @@ planned actions through the actuator and reports each outcome back with ``apply_
 """
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
 from typing import Any, Literal
@@ -259,6 +259,8 @@ class Engine:
             for lid in sorted(self._release)
             if lid in self._shed and data.overrides.get(lid, {}).get("mode") == "keep_on"
         ]
+        # The requests whose release entry the request itself created; a release_all entry outlives its request.
+        self._owned_release: set[str] = set(self._requested)
         self._refused: set[str] = set()
         self._commands: dict[str, _ShedCommands] = {}
         self._last_supply: tuple[str, frozenset[str]] | None = None
@@ -339,18 +341,26 @@ class Engine:
         )
         if result == "granted":
             if mode == "keep_on" and load_id in self._shed:
-                self._release.add(load_id)  # a shed load that must stay on is restored, whatever its tier allows
                 if load_id not in self._requested:
+                    if load_id not in self._release:
+                        self._owned_release.add(load_id)
                     self._requested.append(load_id)
+                self._release.add(load_id)  # a shed load that must stay on is restored, whatever its tier allows
             elif load_id in self._requested:
                 self._end_request(load_id)
         return result
 
     def _end_request(self, load_id: str) -> None:
         """End a keep-on request: the load goes back to the normal restore rules."""
+        if load_id in self._owned_release:
+            self._release.discard(load_id)
+        self._drop_request(load_id)
+
+    def _drop_request(self, load_id: str) -> None:
+        """Forget a request; the release entry is left as it is."""
+        self._owned_release.discard(load_id)
         if load_id in self._requested:
             self._requested.remove(load_id)
-            self._release.discard(load_id)
 
     def load_state_event(self, load_id: str, *, reached: bool | None) -> None:
         """
@@ -407,10 +417,12 @@ class Engine:
         """End a release in force; normal policy applies again."""
         self._release.clear()
         self._requested.clear()
+        self._owned_release.clear()
 
     def release_all(self) -> None:
         """Ask every shed load to come back through the normal restore path, ignoring policy."""
         self._release |= self._shed
+        self._owned_release -= self._shed  # these entries now belong to the release, not to a request
 
     def on_foreign_change(
         self,
@@ -423,7 +435,7 @@ class Engine:
         if verdict == "episode_ended":
             self._shed.discard(load_id)
             self._release.discard(load_id)
-            self._requested = [lid for lid in self._requested if lid != load_id]
+            self._drop_request(load_id)
             self._refused.discard(load_id)
             return None
         if verdict != "override_request":
@@ -433,7 +445,7 @@ class Engine:
         if result == "granted":
             self._shed.discard(load_id)
             self._release.discard(load_id)
-            self._requested = [lid for lid in self._requested if lid != load_id]
+            self._drop_request(load_id)
             self._refused.discard(load_id)
         else:
             self._refused.add(load_id)
@@ -459,7 +471,7 @@ class Engine:
                 return
             if action.reason.key in (Reason.OVERLOAD, Reason.LOCKED_OUT):
                 self._release.discard(load.id)
-                self._requested = [lid for lid in self._requested if lid != load.id]
+                self._drop_request(load.id)
             known = self._commands.get(load.id)
             if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed") and known is None:
                 self._lockouts.record_guard_shed(load.id, now)  # a retry of a command that failed is no new overload
@@ -554,6 +566,7 @@ class Engine:
                 self._overrides.on_supply_change()
                 self._release.clear()
                 self._requested.clear()
+                self._owned_release.clear()
             self._last_supply = current
         if ctx.supply.state == "ambiguous":
             ctx.connected = sorted(ctx.supply.candidates)
@@ -818,10 +831,12 @@ class Engine:
             load = self._config.loads.get(load_id)
             decision = None if load is None else ctx.tiers.get(load.tier_id)
             override = self._overrides.active(load_id, ctx.now)
-            ended = load_id in self._requested and (override is None or override.mode != "keep_on")
-            if load is None or decision is None or decision.allowed or ended:
+            if load is None or decision is None or decision.allowed:
                 self._release.discard(load_id)
-                self._requested = [lid for lid in self._requested if lid != load_id]
+                self._drop_request(load_id)
+                continue
+            if load_id in self._requested and (override is None or override.mode != "keep_on"):
+                self._end_request(load_id)
                 continue
             if load_id in self._shed and override is not None and override.mode == "keep_off":
                 self._shed.discard(load_id)
@@ -1079,7 +1094,10 @@ class Engine:
             active_headroom=_active_headroom(ctx.active),
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),
             tiers=ctx.tiers,
-            loads={load.id: self._status(load, ctx) for load in self._config.loads.values()},
+            loads={
+                load.id: replace(self._status(load, ctx), turn_on_requested=load.id in self._requested)
+                for load in self._config.loads.values()
+            },
             generators=ctx.gen_steps,
             warnings=ctx.warnings,
             decisions=deque(self._decisions, maxlen=_DECISIONS_KEPT),
