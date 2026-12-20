@@ -360,6 +360,8 @@ try {
             console.log(
               `INFO  pump reason_text: ${JSON.stringify(reasonText)} reason: ${(await statusAttrs()).attributes.reason}`
             );
+            // The scenario restores nothing before the request, so `waiting_restore` never legitimately appears here;
+            // extend the list if a scenario restores a load first.
             const SPECIFIC = ["admission", "min_off", "stale_hold", "on"];
             const reasonKey = (await statusAttrs()).attributes.reason;
             check(

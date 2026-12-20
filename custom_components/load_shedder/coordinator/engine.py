@@ -252,12 +252,11 @@ class Engine:
         going_live = data.monitor_only_last is True and not config.site.monitor_only
         self._shed: set[str] = set() if going_live else set(data.shed)
         self._release: set[str] = set() if going_live else set(data.release)
-        # Loads the household asked to keep on while shed, oldest request first. Only the release set is persisted: a
-        # request is a release of a shed load that has a keep-on override, so a restart rebuilds the queue from those.
+        # Loads the household asked to keep on while shed, oldest request first. Only the release list is persisted: a
+        # request is a release of a shed load that has a keep-on override and the requests come first in the stored
+        # order, so a restart rebuilds the queue, in order, from it. Invariant: every request is in the release set.
         self._requested: list[str] = [
-            lid
-            for lid in sorted(self._release)
-            if lid in self._shed and data.overrides.get(lid, {}).get("mode") == "keep_on"
+            lid for lid in data.release if lid in self._shed and data.overrides.get(lid, {}).get("mode") == "keep_on"
         ]
         # The requests whose release entry the request itself created; a release_all entry outlives its request.
         self._owned_release: set[str] = set(self._requested)
@@ -297,7 +296,7 @@ class Engine:
         data.floor_latched = self._floor_latched
         data.last_on_change = {lid: ts.isoformat() for lid, ts in self._last_on_change.items()}
         data.shed = sorted(self._shed)
-        data.release = sorted(self._release)
+        data.release = [*self._requested, *sorted(self._release - set(self._requested))]
         data.monitor_only_last = self._config.site.monitor_only
 
     def reanchor_generators(self) -> None:
@@ -837,7 +836,8 @@ class Engine:
                 self._drop_request(load_id)
                 continue
             if decision.allowed:
-                self._release.discard(load_id)  # policy lets the load back by itself; a request stays queued first
+                if load_id not in self._requested:  # a request keeps its bypass: the tier may be held off again later
+                    self._release.discard(load_id)
                 continue
             if load_id in self._shed and override is not None and override.mode == "keep_off":
                 self._shed.discard(load_id)

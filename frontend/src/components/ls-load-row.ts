@@ -45,9 +45,9 @@ export class LsLoadRow extends LitElement {
     return override.options.filter((option) => !(load.state === "locked_out" && option.startsWith("keep_on_")));
   }
 
-  /** The valid keep-on options of a shed or restoring load that may be turned on now, shortest first; empty otherwise. */
+  /** The valid keep-on options of a shed load that may be turned on now, shortest first; empty otherwise. */
   private turnOnOptions(load: LoadView, options: string[]): string[] {
-    if (load.state !== "shed" && load.state !== "restoring") return [];
+    if (load.state !== "shed") return [];
     return options
       .filter((option) => minutesAfter(option, "keep_on_") !== undefined)
       .sort((a, b) => (minutesAfter(a, "keep_on_") ?? 0) - (minutesAfter(b, "keep_on_") ?? 0));

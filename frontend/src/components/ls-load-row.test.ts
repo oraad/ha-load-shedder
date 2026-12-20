@@ -139,9 +139,14 @@ describe("ls-load-row", () => {
       override: select({ entityId: "select.heater_override", options }),
       ...extra,
     });
-    it.each(["shed", "restoring"])("offers the primary button for a %s load with two durations", async (state) => {
-      const el = await row(withOpts(state, opts(60, 120)));
+    it("offers the primary button for a shed load with two durations", async () => {
+      const el = await row(withOpts("shed", opts(60, 120)));
       expect(labels(el)).toEqual(["Turn on now · 1 h", "Keep on 2 h", "Automatic", "Keep off"]);
+    });
+    it("offers no primary button for a restoring load, which is already coming back", async () => {
+      const el = await row(withOpts("restoring", opts(60, 120)));
+      expect(labels(el)).toEqual(["Automatic", "Keep on 1 h", "Keep on 2 h", "Keep off"]);
+      expect(el.shadowRoot!.textContent).toContain("May be switched off again if the supply is overloaded.");
     });
     it("offers no secondary group with a single duration", async () => {
       const el = await row(withOpts("shed", opts(45)));

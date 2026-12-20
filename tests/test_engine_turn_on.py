@@ -250,18 +250,68 @@ def test_the_request_ends_when_the_supply_changes_and_the_tier_stays_held_off() 
     assert engine._data.release == []  # noqa: SLF001
 
 
-def test_a_restart_keeps_the_request_in_order_and_does_not_restore_en_masse() -> None:
+def test_a_restart_keeps_the_order_of_the_requests_and_does_not_restore_en_masse() -> None:
     loads = (load("l1"), load("l2", order=1), load("l3", order=2))
     engine, _world, data = _held(*loads)
-    engine.set_override("l2", "keep_on", 600, "user", at(0))
+    engine.set_override("l3", "keep_on", 600, "user", at(0))
+    engine.set_override("l1", "keep_on", 600, "user", at(1))
     engine.dump_runtime()
     restored = RuntimeData.from_json(data.to_json())
-    assert restored.release == ["l2"]
+    assert restored.release == ["l3", "l1"]
     engine2, world2, _ = _held(*loads, data=restored)
     flow(world2, 100, 2)
     snapshot, actions = run(engine2, world2, 2)
-    assert kinds(actions) == [("restore", "l2")]
-    assert snapshot.loads["l1"].reason.key == Reason.SOURCE_NOT_ALLOWED
+    assert kinds(actions) == [("restore", "l3")]
+    assert snapshot.loads["l1"].turn_on_requested is True
+    assert snapshot.loads["l2"].reason.key == Reason.SOURCE_NOT_ALLOWED
+
+
+def _permit_engine(data: RuntimeData | None = None) -> tuple[Engine, World, RuntimeData]:
+    """A grid site whose tier follows a permission switch."""
+    data = RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()}) if data is None else data
+    engine, world, data = make(
+        sources=(grid(1000),),
+        tiers=(tier("t1", 1, permission_entity="switch.permit"),),
+        loads=(load("l1", min_off_s=300),),
+        data=data,
+    )
+    world.put("switch.l1", "off")
+    world.put("switch.permit", "on")
+    return engine, world, data
+
+
+def test_a_request_made_while_the_tier_is_allowed_survives_the_tier_turning_off() -> None:
+    engine, world, data = _permit_engine()
+    engine.set_override("l1", "keep_on", 3600, "user", at(0))
+    flow(world, 100, 1)
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.loads["l1"].reason.key == Reason.MIN_OFF
+    world.put("switch.permit", "off")
+    flow(world, 100, 100)
+    snapshot, _ = run(engine, world, 100)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    engine.dump_runtime()
+    assert data.release == ["l1"]
+    flow(world, 100, 400)
+    _, actions = run(engine, world, 400)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_a_request_made_while_the_tier_is_allowed_survives_a_restart() -> None:
+    engine, world, data = _permit_engine()
+    engine.set_override("l1", "keep_on", 3600, "user", at(0))
+    flow(world, 100, 1)
+    run(engine, world, 1)
+    world.put("switch.permit", "off")
+    flow(world, 100, 100)
+    run(engine, world, 100)
+    engine.dump_runtime()
+    engine2, world2, _ = _permit_engine(RuntimeData.from_json(data.to_json()))
+    world2.put("switch.permit", "off")
+    flow(world2, 100, 400)
+    snapshot, actions = run(engine2, world2, 400)
+    assert kinds(actions) == [("restore", "l1")]
+    assert snapshot.loads["l1"].turn_on_requested is True
 
 
 def test_a_guard_shed_after_the_restore_starts_a_new_episode() -> None:
