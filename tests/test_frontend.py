@@ -109,6 +109,18 @@ async def test_disabling_the_last_entry_removes_the_panel(hass: HomeAssistant, b
     assert "load-shedder" in hass.data[DATA_PANELS]
 
 
+async def test_disabling_keeps_the_panel_while_another_entry_is_setting_up(hass: HomeAssistant, build: Path) -> None:
+    """An entry that is still setting up may already have registered the panel: another one leaving must not remove it."""
+    first = await _site(hass)
+    second = _second_entry(hass)
+    second.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+
+    assert await hass.config_entries.async_set_disabled_by(first.entry_id, ConfigEntryDisabler.USER)
+
+    assert "load-shedder" in hass.data[DATA_PANELS]
+    assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+
+
 async def test_a_reload_keeps_the_panel_registered(hass: HomeAssistant, build: Path) -> None:
     """Reloading the only entry never unregisters the panel, so a viewer does not hit a not-found page."""
     config_entry = await _site(hass)

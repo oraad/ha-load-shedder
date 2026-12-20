@@ -86,6 +86,8 @@ async def ws_subscribe_status(
                 attached[key] = (coordinator, coordinator.async_add_listener(debouncer.async_schedule_call))
 
     async def _push() -> None:
+        if stopped:  # the client left while the version was looked up
+            return
         _sync()
         connection.send_message(websocket_api.event_message(msg["id"], _payload(hass, version, entry_id)))
         if entry_id is not None and hass.config_entries.async_get_entry(entry_id) is None:

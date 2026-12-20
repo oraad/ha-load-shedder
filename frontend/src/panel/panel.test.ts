@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./load-shedder-household-panel";
+import { createTranslator } from "../i18n";
 import { fetchVersion, subscribeStatus, type StatusPayload } from "./ws";
 import type { HassEntity, HomeAssistant } from "../types/hass";
 
@@ -651,8 +652,10 @@ describe("panel", () => {
         const fx = build(lang);
         site(fx.hass, "s1", "Home");
         const el = await mk(fx);
-        expect(text(el)).not.toContain("recent.unavailable");
-        expect(text(el)).not.toContain("not available yet");
+        const note = createTranslator(lang).t("recent.unavailable");
+        expect(note).not.toBe("recent.unavailable");
+        expect(note).not.toBe(createTranslator("en").t("recent.unavailable"));
+        expect(text(el)).toContain(note);
       }
     });
   });
@@ -674,6 +677,23 @@ describe("panel", () => {
       fx.push(payload);
       await settle(el);
       expect(names(el)).toEqual(["Zzz fine", "Aaa gone"]);
+    });
+    it("keeps a fully offline tier in its place when the feed knows its level", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      addLoad(fx.hass, "s1", "a", "Gone", {});
+      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
+      addLoad(fx.hass, "s1", "b", "Fine", { tier: "Luxury", tier_level: 3 });
+      const el = await mk(fx);
+      const payload = feed();
+      payload.sites[0]!.loads = [
+        { id: "sub_s1_a", name: "Gone", tier: "Essential", tier_level: 1, state: "on" },
+        { id: "sub_s1_b", name: "Fine", tier: "Luxury", tier_level: 3, state: "on" },
+      ];
+      fx.push(payload);
+      await settle(el);
+      expect(names(el)).toEqual(["Gone", "Fine"]);
     });
     it("does not put an unavailable load of unknown tier in front of the tiers", async () => {
       const fx = build();

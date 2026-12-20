@@ -126,10 +126,25 @@ describe("the logical-property guard", () => {
     "left: 0",
     "text-align: right",
     "float: left",
+    "scroll-margin-left: 4px",
+    "scroll-margin-right: 4px",
+    "scroll-padding-left: 4px",
+    "scroll-padding-right: 4px",
+    "border-radius: 4px 0 0 4px",
+    "border-radius: 0 8px",
+    "border-radius: 1px 1px 2px 3px",
+    "border-radius: 4px 4px 0 0 / 1px 2px",
+    "border-left-color: red",
     "width: 10px",
   ])("flags %s", (declaration) => {
     expect(physicalDeclarations(`a { ${declaration} }`)).toEqual([declaration]);
   });
+  it.each(["border-radius: 4px", "border-radius: 4px 4px", "border-radius: 4px 4px 0 0", "border-radius: var(--r)"])(
+    "accepts the symmetric %s",
+    (declaration) => {
+      expect(physicalDeclarations(`a { ${declaration} }`)).toEqual([]);
+    }
+  );
   it("does not flag a custom property named like a physical one", () => {
     expect(physicalDeclarations("a { --margin-left: 1px; color: var(--left, red) }")).toEqual([]);
   });

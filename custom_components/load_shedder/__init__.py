@@ -36,6 +36,8 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.S
 
 RELOAD_DEBOUNCE_S = 2.0
 
+_KEEPS_PANEL = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
+
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -133,9 +135,9 @@ async def async_unload_entry(
 
 
 def _async_unregister_frontend_if_unused(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> None:
-    """Remove the panel and the card when no other entry is loaded."""
+    """Remove the panel and the card when no other entry is loaded or setting up (it may have registered them)."""
     others = hass.config_entries.async_entries(DOMAIN)
-    if not any(other is not entry and other.state is ConfigEntryState.LOADED for other in others):
+    if not any(other is not entry and other.state in _KEEPS_PANEL for other in others):
         async_unregister_frontend(hass)
 
 

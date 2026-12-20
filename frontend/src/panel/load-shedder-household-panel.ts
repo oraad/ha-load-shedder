@@ -314,6 +314,8 @@ export class LoadShedderHouseholdPanel extends LitElement {
   /** Group the loads by tier: the feed names the tier of a load, the entity attributes are the fallback. */
   private _groups(site: SiteView, feed: FeedSite | undefined): TierGroup[] {
     const groups = new Map<number, TierGroup>();
+    // Levels the feed told: a group at such a level sits in its place even when all its loads are offline.
+    const fedLevels = new Set<number>();
     for (const load of site.loads) {
       // By subentry id; the name only for a load device without that identifier (it can be renamed or repeated).
       const known =
@@ -321,15 +323,18 @@ export class LoadShedderHouseholdPanel extends LitElement {
           ? feed?.loads.find((item) => item.id === load.subentryId)
           : feed?.loads.find((item) => item.name === load.name);
       const level = known?.tier_level ?? load.tierLevel;
+      if (known?.tier_level !== undefined) fedLevels.add(level);
       const name = known?.tier ?? load.tierName;
       const group = groups.get(level) ?? { level, name: "", loads: [] };
       if (group.name === "") group.name = name;
       group.loads.push(load);
       groups.set(level, group);
     }
-    // A group of loads that cannot be read goes last, whatever its level; inside a group they come last too.
+    // A group whose level is only a fallback (no feed level, no readable load) goes last; inside a group the loads
+    // that cannot be read come last too.
     for (const group of groups.values()) group.loads.sort((a, b) => Number(!a.available) - Number(!b.available));
-    const unread = (group: TierGroup): number => Number(group.loads.every((load) => !load.available));
+    const unread = (group: TierGroup): number =>
+      Number(!fedLevels.has(group.level) && group.loads.every((load) => !load.available));
     return [...groups.values()].sort((a, b) => unread(a) - unread(b) || a.level - b.level);
   }
 

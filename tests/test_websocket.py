@@ -1,5 +1,6 @@
 """Tests for the read-only household websocket commands."""
 
+import asyncio
 from collections.abc import Callable
 import json
 from pathlib import Path
@@ -241,6 +242,11 @@ async def test_subscription_follows_an_entry_reload(
     assert not old._listeners  # noqa: SLF001
 
 
+def _followers(hass: HomeAssistant) -> int:
+    """How many dispatcher listeners follow the site-changed signal."""
+    return len(hass.data.get("dispatcher", {}).get(SIGNAL_SITES_CHANGED, {}))
+
+
 def _second_site(hass: HomeAssistant) -> MockConfigEntry:
     second = MockConfigEntry(
         domain=DOMAIN,
@@ -317,10 +323,12 @@ async def test_a_subscription_ends_when_its_entry_is_removed(
     second = _second_site(hass)
     assert await hass.config_entries.async_setup(second.entry_id)
     client = await hass_ws_client(hass)
+    followers = _followers(hass)
     await client.send_json({"id": 10, "type": "load_shedder/subscribe_status", "entry_id": "02SECOND"})
     await client.receive_json()
     first = await client.receive_json()
     assert [site["entry_id"] for site in first["event"]["sites"]] == ["02SECOND"]
+    assert _followers(hass) == followers + 1
     assert await hass.config_entries.async_remove("02SECOND")
     builds = Mock(wraps=ws_module.build_status)
     monkeypatch.setattr(ws_module, "build_status", builds)
@@ -332,6 +340,7 @@ async def test_a_subscription_ends_when_its_entry_is_removed(
     assert last["id"] == 10
     assert last["event"]["sites"] == []
     assert builds.call_count == 0
+    assert _followers(hass) == followers  # the dispatcher listener is released
 
     async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, "02SECOND")  # a stopped subscription no longer listens
     for _ in range(3):
@@ -341,3 +350,32 @@ async def test_a_subscription_ends_when_its_entry_is_removed(
     assert result["id"] == 11
     assert result["success"]
     assert builds.call_count == 0
+
+
+async def test_unsubscribing_during_the_version_lookup_leaves_nothing_attached(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client that unsubscribes while the subscription still looks up the version gets no listener re-attached."""
+    coordinator = await _site(hass)
+    client = await hass_ws_client(hass)
+    listeners = len(coordinator._listeners)  # noqa: SLF001
+    followers = _followers(hass)
+    gate = asyncio.Event()
+    real_version = ws_module._version  # noqa: SLF001
+
+    async def slow_version(hass_: HomeAssistant) -> str:
+        await gate.wait()
+        return await real_version(hass_)
+
+    monkeypatch.setattr(ws_module, "_version", slow_version)
+    await client.send_json({"id": 10, "type": "load_shedder/subscribe_status"})
+    await client.send_json({"id": 11, "type": "unsubscribe_events", "subscription": 10})
+    assert (await client.receive_json())["success"]
+
+    gate.set()
+    await client.receive_json()  # the result of the subscription
+    for _ in range(5):
+        await yield_loop()
+
+    assert len(coordinator._listeners) == listeners  # noqa: SLF001
+    assert _followers(hass) == followers
