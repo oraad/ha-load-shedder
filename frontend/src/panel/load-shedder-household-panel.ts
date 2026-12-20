@@ -8,6 +8,7 @@ import "../components/ls-pause-control";
 import "../components/ls-supply-header";
 import { define, fire, type GeneratorRequestDetail, type SelectOptionDetail } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
+import { timeOfDay } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import { discoverSites, type LoadView, type SiteView } from "../lib/hass-model";
 import { HouseholdController } from "../lib/household-controller";
@@ -28,20 +29,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** A feed site with its lists present: a malformed one must not break the render. */
-function normaliseSite(site: Record<string, unknown>): FeedSite {
-  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value.filter(isObject) : []);
-  return { ...site, loads: list(site["loads"]), recent: list(site["recent"]) } as unknown as FeedSite;
+const isString = (value: unknown): value is string => typeof value === "string";
+
+/** A feed load with the fields of the wrong type dropped, so the entity's own values apply instead. */
+function normaliseLoad(load: Record<string, unknown>): Record<string, unknown> {
+  const clean = { ...load };
+  if (typeof clean["tier_level"] !== "number" || !Number.isFinite(clean["tier_level"])) delete clean["tier_level"];
+  if (!isString(clean["tier"])) delete clean["tier"];
+  return clean;
 }
 
-function timeText(iso: string, lang: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    return new Intl.DateTimeFormat(lang, { timeStyle: "short" }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(date);
-  }
+/** A feed site with its lists present and typed: a malformed one must not break the render. */
+function normaliseSite(site: Record<string, unknown>): FeedSite {
+  const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : []);
+  const recent = list(site["recent"]).filter((item) => isString(item["text"]) && isString(item["time"]));
+  return { ...site, loads: list(site["loads"]).map(normaliseLoad), recent } as unknown as FeedSite;
 }
 
 export class LoadShedderHouseholdPanel extends LitElement {
@@ -153,8 +155,30 @@ export class LoadShedderHouseholdPanel extends LitElement {
   private _retry: ReturnType<typeof setTimeout> | undefined;
   private _attempt = 0;
   private _feedVersion: string | undefined;
-  /** Set by each (re)subscribe: the first event after it re-reads the build id. */
+  /** Set by each resubscribe (not the first subscription, the mount read the build id): the first event re-reads it. */
   private _firstEvent = false;
+  /** The connection whose events the panel listens to. */
+  private _listening: HomeAssistant["connection"] | undefined;
+  private readonly _onDisconnected = (): void => {
+    if (this._running) this._lost = true;
+  };
+  private readonly _onReady = (): void => {
+    const hass = this._hass;
+    if (!this._running || hass === undefined) return;
+    // The old subscription belongs to the dropped socket: end it and subscribe again.
+    this._generation += 1;
+    if (this._retry !== undefined) clearTimeout(this._retry);
+    this._retry = undefined;
+    const old = this._unsubscribe;
+    this._unsubscribe = undefined;
+    try {
+      void Promise.resolve(old?.()).catch(() => undefined);
+    } catch {
+      // The socket is already gone; nothing to end.
+    }
+    this._attempt = 0;
+    this._connect(hass, this._generation, true);
+  };
 
   constructor() {
     super();
@@ -194,18 +218,24 @@ export class LoadShedderHouseholdPanel extends LitElement {
     this._stop();
   }
 
-  /** Subscribe to the feed (once per connection) and read the build id. */
+  /** Subscribe to the feed (once per mount) and read the build id (once per mount). */
   private _start(): void {
     const hass = this._hass;
     if (this._running || hass === undefined || !this.isConnected) return;
     this._running = true;
-    this._connect(hass, ++this._generation);
+    this._listening = hass.connection;
+    this._listening?.addEventListener?.("disconnected", this._onDisconnected);
+    this._listening?.addEventListener?.("ready", this._onReady);
+    this._connect(hass, ++this._generation, false);
     this._readBuild(hass, this._generation);
   }
 
   private _stop(): void {
     this._running = false;
     this._generation += 1;
+    this._listening?.removeEventListener?.("disconnected", this._onDisconnected);
+    this._listening?.removeEventListener?.("ready", this._onReady);
+    this._listening = undefined;
     if (this._retry !== undefined) clearTimeout(this._retry);
     this._retry = undefined;
     this._unsubscribe?.();
@@ -215,8 +245,8 @@ export class LoadShedderHouseholdPanel extends LitElement {
     this._firstEvent = false;
   }
 
-  private _connect(hass: HomeAssistant, generation: number): void {
-    this._firstEvent = true;
+  private _connect(hass: HomeAssistant, generation: number, resubscribed: boolean): void {
+    this._firstEvent = resubscribed;
     subscribeStatus(hass, undefined, (payload) => {
       if (generation === this._generation) this._onFeed(payload, hass);
     }).then(
@@ -237,7 +267,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
         this._attempt += 1;
         this._retry = setTimeout(() => {
           this._retry = undefined;
-          if (generation === this._generation) this._connect(this._hass ?? hass, generation);
+          if (generation === this._generation) this._connect(this._hass ?? hass, generation, true);
         }, delay);
       }
     );
@@ -297,7 +327,10 @@ export class LoadShedderHouseholdPanel extends LitElement {
       group.loads.push(load);
       groups.set(level, group);
     }
-    return [...groups.values()].sort((a, b) => a.level - b.level);
+    // A group of loads that cannot be read goes last, whatever its level; inside a group they come last too.
+    for (const group of groups.values()) group.loads.sort((a, b) => Number(!a.available) - Number(!b.available));
+    const unread = (group: TierGroup): number => Number(group.loads.every((load) => !load.available));
+    return [...groups.values()].sort((a, b) => unread(a) - unread(b) || a.level - b.level);
   }
 
   protected override willUpdate(): void {
@@ -340,10 +373,12 @@ export class LoadShedderHouseholdPanel extends LitElement {
     return html`
       ${
         mismatch
-          ? html`<div class="ls-banner" role="status">
-              ${renderIcon("mdi:alert-circle-outline")}<span class="ls-grow">${t("banner.reload_needed")}</span>
-              <button type="button" @click=${() => this.reload()}>${t("banner.reload")}</button>
-            </div>`
+          ? html`<ls-banner
+              kind="warning"
+              .text=${t("banner.reload_needed")}
+              .actionLabel=${t("banner.reload")}
+              @ls-banner-action=${() => this.reload()}
+            ></ls-banner>`
           : nothing
       }
       ${this._lost ? html`<ls-banner kind="warning" .text=${t("banner.connection_lost")}></ls-banner>` : nothing}
@@ -374,6 +409,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
     const feed = this._feedSite(site);
     const groups = this._groups(site, feed);
     const recent = feed?.recent ?? [];
+    const recentNote = feed === undefined ? t("recent.unavailable") : t("recent.empty");
     return html`
       ${this._header(site)}
       <div
@@ -408,11 +444,11 @@ export class LoadShedderHouseholdPanel extends LitElement {
         <h2>${t("recent.title")}</h2>
         ${
           recent.length === 0
-            ? html`<div class="ls-secondary">${t("recent.empty")}</div>`
+            ? html`<div class="ls-secondary">${recentNote}</div>`
             : html`<ul>
                 ${recent.map(
                   (item) =>
-                    html`<li><span class="ls-time">${timeText(item.time, lang)}</span><span>${item.text}</span></li>`
+                    html`<li><span class="ls-time">${timeOfDay(item.time, lang)}</span><span>${item.text}</span></li>`
                 )}
               </ul>`
         }

@@ -204,7 +204,8 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
   }
   const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
   for (const site of sites.values()) {
-    site.loads.sort((a, b) => a.tierLevel - b.tierLevel || byName(a, b));
+    // A load without a status value has no tier to go by: it must not jump to the top as level 0.
+    site.loads.sort((a, b) => Number(!a.available) - Number(!b.available) || a.tierLevel - b.tierLevel || byName(a, b));
     site.generators.sort(byName);
   }
   return [...sites.values()].sort(byName);

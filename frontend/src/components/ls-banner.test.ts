@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "./ls-banner";
-import { mount } from "./helpers.test-util";
+import { listen, mount } from "./helpers.test-util";
 
 type El = HTMLElement & { shadowRoot: ShadowRoot };
 
@@ -19,5 +19,21 @@ describe("ls-banner", () => {
     expect(a.shadowRoot.querySelector(".ls-icon")!.textContent).not.toBe(
       b.shadowRoot.querySelector(".ls-icon")!.textContent
     );
+  });
+  it("has no button without an action label", async () => {
+    const el = await mount<El>("ls-banner", { kind: "info", text: "x" });
+    expect(el.shadowRoot.querySelector("button")).toBeNull();
+  });
+  it("shows an action button that raises ls-banner-action", async () => {
+    const heard = listen("ls-banner-action");
+    const el = await mount<El>("ls-banner", { kind: "warning", text: "Updated", actionLabel: "Reload" });
+    const button = el.shadowRoot.querySelector("button")!;
+    expect(button.textContent!.trim()).toBe("Reload");
+    expect(button.getAttribute("type")).toBe("button");
+    button.click();
+    heard.stop();
+    expect(heard.seen).toHaveLength(1);
+    expect(heard.seen[0]!.bubbles).toBe(true);
+    expect(heard.seen[0]!.composed).toBe(true);
   });
 });

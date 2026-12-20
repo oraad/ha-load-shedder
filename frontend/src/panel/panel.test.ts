@@ -20,6 +20,9 @@ interface Fx {
   unsubscribe: ReturnType<typeof vi.fn>;
   push(payload: StatusPayload): void;
   subscribes: number;
+  /** Fire a connection event ("disconnected", "ready"). */
+  emit(event: string): void;
+  listeners(): number;
 }
 
 interface Options {
@@ -35,6 +38,7 @@ function build(language = "en", options: Options = {}): Fx & { release(): void }
   const calls: Fx["calls"] = [];
   const unsubscribe = vi.fn();
   let listener: ((p: StatusPayload) => void) | undefined;
+  const connectionListeners = new Map<string, Set<() => void>>();
   let release: () => void = () => undefined;
   const fx = {
     messages,
@@ -43,6 +47,8 @@ function build(language = "en", options: Options = {}): Fx & { release(): void }
     subscribes: 0,
     push: (payload: StatusPayload) => listener?.(payload),
     release: () => release(),
+    emit: (event: string) => connectionListeners.get(event)?.forEach((fn) => fn()),
+    listeners: () => [...connectionListeners.values()].reduce((sum, set) => sum + set.size, 0),
   } as Fx & { release(): void };
   fx.hass = {
     states: {} as Record<string, HassEntity>,
@@ -58,6 +64,12 @@ function build(language = "en", options: Options = {}): Fx & { release(): void }
       return { version: "1.0.0", build: options.build ?? "test" };
     },
     connection: {
+      addEventListener: (event: string, fn: () => void) => {
+        connectionListeners.set(event, (connectionListeners.get(event) ?? new Set()).add(fn));
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        connectionListeners.get(event)?.delete(fn);
+      },
       subscribeMessage: async (cb: (p: StatusPayload) => void, message: { type: string }) => {
         messages.push(message);
         fx.subscribes += 1;
@@ -140,9 +152,12 @@ const text = (el: Panel) =>
   root(el).textContent! +
   [...root(el).querySelectorAll("ls-banner")].map((b) => (b as unknown as { text: string }).text).join(" ");
 const clickButton = (el: Panel, label: RegExp) => {
-  const button = [...root(el).querySelectorAll("button")].find((b) =>
-    label.test(`${b.textContent!.trim()} ${b.getAttribute("aria-label") ?? ""}`)
-  );
+  // Buttons of the panel itself and of the ls-banner elements it holds.
+  const buttons = [
+    ...root(el).querySelectorAll("button"),
+    ...[...root(el).querySelectorAll("ls-banner")].flatMap((b) => [...b.shadowRoot!.querySelectorAll("button")]),
+  ];
+  const button = buttons.find((b) => label.test(`${b.textContent!.trim()} ${b.getAttribute("aria-label") ?? ""}`));
   expect(button).toBeDefined();
   button!.click();
 };
@@ -519,25 +534,34 @@ describe("panel", () => {
     expect(text(el)).toContain("No recent actions");
   });
 
-  it("reads the build id again on the first feed event after each subscription", async () => {
+  it("reads the build id once per mount, and again after each resubscribe", async () => {
     vi.useFakeTimers();
     const fx = build("en");
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
     const versions = () => fx.messages.filter((m) => m.type === "load_shedder/version").length;
     expect(versions()).toBe(1);
+    // The mount already read it: the first event of the first subscription does not repeat the call.
     fx.push(feed());
     await settle(el);
-    expect(versions()).toBe(2);
+    expect(versions()).toBe(1);
     fx.push(feed());
     await settle(el);
-    expect(versions()).toBe(2);
+    expect(versions()).toBe(1);
+    // A new mount reads once; its first event adds nothing.
     el.remove();
     document.body.append(el);
     await settle(el);
+    expect(versions()).toBe(2);
     fx.push(feed());
     await settle(el);
-    expect(versions()).toBe(4);
+    expect(versions()).toBe(2);
+    // The first event after a resubscribe checks again.
+    fx.emit("ready");
+    await settle(el);
+    fx.push(feed());
+    await settle(el);
+    expect(versions()).toBe(3);
   });
 
   it("retries with the newest hass", async () => {
@@ -559,5 +583,178 @@ describe("panel", () => {
     site(fx.hass, "s1", "Home");
     const el = await mk(fx, { route: { path: "" }, panel: { config: {} } });
     expect(el.route).toEqual({ path: "" });
+  });
+
+  describe("feed hardening", () => {
+    const rows = (el: Panel) =>
+      [...root(el).querySelectorAll("li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim());
+    it("falls back to the entity tier when the feed tier level is not a finite number", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      addLoad(fx.hass, "s1", "a", "Heater", { tier: "Entity A", tier_level: 4 });
+      addLoad(fx.hass, "s1", "b", "Kettle", { tier: "Entity B", tier_level: 5 });
+      addLoad(fx.hass, "s1", "c", "Toaster", { tier: "Entity C", tier_level: 6 });
+      const el = await mk(fx);
+      const payload = feed();
+      payload.sites[0]!.loads = [
+        { id: "sub_s1_a", name: "Heater", tier: "Feed A", tier_level: "2" as unknown as number, state: "on" },
+        { id: "sub_s1_b", name: "Kettle", tier: "Feed B", tier_level: Number.NaN, state: "on" },
+        { id: "sub_s1_c", name: "Toaster", tier: "Feed C", tier_level: 1, state: "on" },
+      ];
+      fx.push(payload);
+      await settle(el);
+      const headings = [...root(el).querySelectorAll("h3")].map((h) => h.textContent!.trim());
+      expect(headings).toEqual(["Tier: Feed C", "Tier: Feed A", "Tier: Feed B"]);
+      expect(names(el)).toEqual(["Toaster", "Heater", "Kettle"]);
+    });
+    it("drops recent items whose text or time is not a string", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      const payload = feed();
+      payload.sites[0]!.recent = [
+        { time: "2026-12-19T10:30:00+00:00", text: "kept" },
+        { time: "2026-12-19T10:30:00+00:00", text: 5 as unknown as string },
+        { time: 1234 as unknown as string, text: "no time" },
+        { text: "missing time" } as unknown as { time: string; text: string },
+        { time: "2026-12-19T10:30:00+00:00", text: { a: 1 } as unknown as string },
+      ];
+      fx.push(payload);
+      await settle(el);
+      expect(rows(el)).toHaveLength(1);
+      expect(rows(el)[0]).toContain("kept");
+      expect(text(el)).not.toContain("[object Object]");
+    });
+    it("says recent actions are not available yet when the feed lacks the site, not that there are none", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      const el = await mk(fx);
+      expect(text(el)).toContain("Recent actions are not available yet");
+      const payload = feed();
+      payload.sites[0]!.entry_id = "e7";
+      payload.sites[0]!.name = "Elsewhere";
+      fx.push(payload);
+      await settle(el);
+      expect(text(el)).toContain("Recent actions are not available yet");
+      expect(text(el)).not.toContain("No recent actions");
+      payload.sites[0]!.entry_id = "e1";
+      payload.sites[0]!.recent = [];
+      fx.push(payload);
+      await settle(el);
+      expect(text(el)).toContain("No recent actions");
+      expect(text(el)).not.toContain("not available yet");
+    });
+    it("translates the not-available note", async () => {
+      for (const lang of ["ar", "fr"]) {
+        const fx = build(lang);
+        site(fx.hass, "s1", "Home");
+        const el = await mk(fx);
+        expect(text(el)).not.toContain("recent.unavailable");
+        expect(text(el)).not.toContain("not available yet");
+      }
+    });
+  });
+
+  describe("unavailable loads", () => {
+    it("keeps a load whose status is unavailable last within its group", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      addLoad(fx.hass, "s1", "a", "Aaa gone", { tier: "Comfort", tier_level: 2 });
+      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
+      addLoad(fx.hass, "s1", "b", "Zzz fine", { tier: "Comfort", tier_level: 2 });
+      const el = await mk(fx);
+      const payload = feed();
+      payload.sites[0]!.loads = [
+        { id: "sub_s1_a", name: "Aaa gone", tier: "Comfort", tier_level: 2, state: "on" },
+        { id: "sub_s1_b", name: "Zzz fine", tier: "Comfort", tier_level: 2, state: "on" },
+      ];
+      fx.push(payload);
+      await settle(el);
+      expect(names(el)).toEqual(["Zzz fine", "Aaa gone"]);
+    });
+    it("does not put an unavailable load of unknown tier in front of the tiers", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      addLoad(fx.hass, "s1", "a", "Aaa gone", {});
+      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
+      const el = await mk(fx);
+      expect(names(el)[names(el).length - 1]).toBe("Aaa gone");
+    });
+  });
+
+  describe("connection loss", () => {
+    it("shows the connection-lost banner while the socket is down and resubscribes when it is ready", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      fx.push(feed());
+      await settle(el);
+      expect(text(el)).not.toContain("Connection lost");
+      fx.emit("disconnected");
+      await settle(el);
+      expect(text(el)).toContain("Connection lost");
+      expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+      fx.emit("ready");
+      await settle(el);
+      expect(fx.subscribes).toBe(2);
+      expect(fx.unsubscribe).toHaveBeenCalledOnce();
+      expect(text(el)).not.toContain("Connection lost");
+    });
+    it("ignores events of a feed subscription that was replaced", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      fx.emit("ready");
+      await settle(el);
+      fx.push(feed());
+      await settle(el);
+      expect(root(el).querySelectorAll("li")).toHaveLength(2);
+    });
+    it("does not break when ending the old subscription fails", async () => {
+      const fx = build();
+      fx.unsubscribe.mockImplementation(() => Promise.reject(new Error("socket closed")));
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      fx.emit("disconnected");
+      fx.emit("ready");
+      await settle(el);
+      expect(fx.subscribes).toBe(2);
+    });
+    it("ignores a ready event while stopped", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      el.remove();
+      fx.emit("ready");
+      fx.emit("disconnected");
+      expect(fx.subscribes).toBe(1);
+    });
+    it("registers one listener pair and removes it with the panel, leaking no timers", async () => {
+      vi.useFakeTimers();
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx);
+      expect(fx.listeners()).toBe(2);
+      el.hass = { ...fx.hass };
+      await settle(el);
+      expect(fx.listeners()).toBe(2);
+      fx.emit("disconnected");
+      el.remove();
+      expect(fx.listeners()).toBe(0);
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    it("works with a connection that has no event API", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      delete (fx.hass.connection as { addEventListener?: unknown }).addEventListener;
+      delete (fx.hass.connection as { removeEventListener?: unknown }).removeEventListener;
+      const el = await mk(fx);
+      expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+      el.remove();
+    });
   });
 });

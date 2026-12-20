@@ -154,4 +154,28 @@ describe("ls-load-row", () => {
       expect(el.shadowRoot!.textContent).not.toContain("Kept on");
     });
   });
+  describe("override select unavailable", () => {
+    it("says so instead of silently dropping the buttons", async () => {
+      const el = await row({ override: select({ available: false, current: "" }) });
+      expect(buttons(el)).toHaveLength(0);
+      expect(el.shadowRoot!.textContent).toContain("Override unavailable");
+    });
+    it("is translated", async () => {
+      for (const lang of ["ar", "fr"] as const) {
+        const tr = createTranslator(lang);
+        const el = await row({ override: select({ available: false, current: "" }) }, { t: tr.t, lang: tr.lang });
+        expect(tr.t("load.override_unavailable")).not.toBe("load.override_unavailable");
+        expect(el.shadowRoot!.textContent).toContain(tr.t("load.override_unavailable"));
+      }
+    });
+    it("is silent when the load itself is unavailable or has no override select", async () => {
+      const gone = await row({ state: "unavailable", available: false, override: select({ available: false }) });
+      expect(gone.shadowRoot!.textContent).not.toContain("Override unavailable");
+      const none = await row({ override: undefined });
+      expect(none.shadowRoot!.textContent).not.toContain("Override unavailable");
+    });
+    it("is not shown while the select works", async () => {
+      expect((await row()).shadowRoot!.textContent).not.toContain("Override unavailable");
+    });
+  });
 });

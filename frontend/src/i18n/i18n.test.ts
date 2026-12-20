@@ -47,6 +47,8 @@ describe("bundles", () => {
       "tier.heading",
       "recent.title",
       "recent.empty",
+      "recent.unavailable",
+      "load.override_unavailable",
       "banner.connection_lost",
       "banner.reload_needed",
       "banner.reload",
@@ -55,6 +57,9 @@ describe("bundles", () => {
     ]) {
       expect(en, key).toHaveProperty([key]);
     }
+  });
+  it.each(["battery", "off", "undetermined", "ambiguous", "unknown"])("has dropped the dead supply.%s key", (word) => {
+    for (const bundle of [en, ar, fr]) expect(bundle).not.toHaveProperty([`supply.${word}`]);
   });
   it("names all eight load states and all generator states", () => {
     for (const s of ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined", "unavailable"]) {

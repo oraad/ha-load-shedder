@@ -9,39 +9,30 @@ const mk = (s: unknown, t: unknown = en.t) => mount<El>("ls-supply-header", { si
 const text = (el: El) => el.shadowRoot.textContent!;
 
 describe("ls-supply-header", () => {
-  it("shows the supply in words with an icon", async () => {
-    const el = await mk(site({ supplyText: "battery" }));
-    expect(text(el)).toContain("Battery");
+  it("shows the supply text exactly as the entity reports it, with an icon", async () => {
+    const el = await mk(site({ supplyText: "Battery" }));
+    expect(text(el)).toContain("Supply: Battery");
     expect(el.shadowRoot.querySelector(".ls-icon")).not.toBeNull();
   });
-  it.each(["off", "undetermined", "ambiguous", "unknown"])("translates supply %s", async (s) => {
-    expect(text(await mk(site({ supplyText: s })))).toContain(en.t(`supply.${s}`));
-  });
-  it("shows a source without a bundled label unchanged, with a neutral icon", async () => {
-    const el = await mk(site({ supplyText: "grid_main" }));
-    expect(text(el)).toContain("Supply: grid_main");
+  it.each(["battery", "off", "Grid", "grid_main", "الشبكة"])("shows %s unchanged with one neutral icon", async (s) => {
+    const el = await mk(site({ supplyText: s }));
+    expect(text(el)).toContain(`Supply: ${s}`);
     expect(iconNames(el)[0]).toBe("mdi:flash");
   });
-  it("shows a translated supply text unchanged with a neutral icon", async () => {
-    const el = await mk(site({ supplyText: "Grid" }));
-    expect(text(el)).toContain("Grid");
-    expect(iconNames(el)[0]).toBe("mdi:flash");
+  it("has no bundled supply words left", () => {
+    for (const key of ["battery", "off", "undetermined", "ambiguous", "unknown"]) {
+      expect(en.t(`supply.${key}`)).toBe(`supply.${key}`);
+    }
   });
-  it.each([
-    ["battery", "mdi:battery"],
-    ["off", "mdi:power-plug-off"],
-    ["undetermined", "mdi:help-circle"],
-    ["ambiguous", "mdi:help-circle"],
-    ["", "mdi:help-circle"],
-  ])("uses icon for known supply %s", async (supplyText, icon) => {
-    expect(iconNames(await mk(site({ supplyText })))[0]).toBe(icon);
+  it("shows Unavailable, like the rows, when there is no supply value", async () => {
+    const el = await mk(site({ supplyText: "" }));
+    expect(text(el)).toContain("Supply: Unavailable");
+    expect(text(el)).not.toContain("Unknown");
+    expect(iconNames(el)[0]).toBe("mdi:alert-circle-outline");
   });
-  it("picks the icon by the known word in another language", async () => {
+  it("shows Unavailable in the language of the user", async () => {
     const fr = (await import("../i18n")).createTranslator("fr");
-    expect(iconNames(await mk(site({ supplyText: "battery" }), fr.t))[0]).toBe("mdi:battery");
-  });
-  it("shows unknown when there is no supply value", async () => {
-    expect(text(await mk(site({ supplyText: "" })))).toContain("Unknown");
+    expect(text(await mk(site({ supplyText: "" }), fr.t))).toContain(fr.t("common.unavailable"));
   });
   it("shows the battery runtime in words", async () => {
     expect(text(await mk(site({ batteryRuntimeH: 5.2 })))).toContain("about 5 h left");
@@ -51,6 +42,17 @@ describe("ls-supply-header", () => {
     const t = text(await mk(site({ batteryRuntimeH: h })));
     expect(t).toContain("less than a minute left");
     expect(t).not.toContain("1 min");
+  });
+  it("rounds hours and minutes consistently", async () => {
+    expect(text(await mk(site({ batteryRuntimeH: 0.995 })))).toContain("about 1 h left");
+    expect(text(await mk(site({ batteryRuntimeH: 59.5 / 60 })))).toContain("about 1 h left");
+    expect(text(await mk(site({ batteryRuntimeH: 59.4 / 60 })))).toContain("about 59 min left");
+    expect(text(await mk(site({ batteryRuntimeH: 0.995 })))).not.toContain("60 min");
+  });
+  it.each([NaN, Infinity, -Infinity])("treats a runtime of %s as unknown", async (h) => {
+    const el = await mk(site({ batteryRuntimeH: h }));
+    expect(text(el)).not.toContain("left");
+    expect(iconNames(el)).toHaveLength(1);
   });
   it("shows one minute from half a minute up", async () => {
     expect(text(await mk(site({ batteryRuntimeH: 1 / 60 })))).toContain("about 1 min left");

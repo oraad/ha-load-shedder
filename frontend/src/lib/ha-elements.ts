@@ -2,23 +2,24 @@
 
 import { html, type TemplateResult } from "lit";
 
+/** Symbols that show as plain text unless followed by U+FE0F get it, so every glyph looks the same everywhere. */
 const GLYPHS: Record<string, string> = {
   "power-plug": "🔌",
-  "power-plug-off": "⛔",
+  "power-plug-off": "⊘",
   battery: "🔋",
-  "transmission-tower": "🗼",
-  flash: "⚡",
-  "solar-power": "☀",
-  "generator-stationary": "⚙",
+  "transmission-tower": "⌁",
+  flash: "⚡️",
+  "solar-power": "☀️",
+  "generator-stationary": "⚙️",
   "clock-outline": "🕒",
   lock: "🔒",
-  "help-circle": "?",
-  "alert-circle-outline": "⚠",
-  "information-outline": "ℹ",
-  pause: "⏸",
-  play: "▶",
-  "check-circle": "✔",
-  "close-circle": "✖",
+  "help-circle": "❓",
+  "alert-circle-outline": "⚠️",
+  "information-outline": "ℹ️",
+  pause: "⏸️",
+  play: "▶️",
+  "check-circle": "✔️",
+  "close-circle": "✖️",
 };
 
 const UNKNOWN_GLYPH = "•";

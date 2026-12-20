@@ -176,6 +176,18 @@ describe("discoverSites", () => {
     expect(loads[0]?.tierName).toBe("");
   });
 
+  it("sorts a load whose status is unavailable after the others", () => {
+    const f = fixture();
+    house(f);
+    f.device("aaa", "Aaa", "site1");
+    f.entity("sensor.aaa_status", "aaa", "status", "unavailable", {});
+    f.device("zzz", "Zzz", "site1");
+    f.entity("sensor.zzz_status", "zzz", "status", "unavailable", {});
+    const loads = discoverSites(f.hass)[0]?.loads ?? [];
+    expect(loads.map((l) => l.name)).toEqual(["AC", "Boiler", "Aaa", "Zzz"]);
+    expect(loads.slice(2).every((l) => !l.available)).toBe(true);
+  });
+
   it("ignores a load whose device was removed", () => {
     const f = fixture();
     house(f);

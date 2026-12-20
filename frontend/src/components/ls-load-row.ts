@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
-import { formatEta, overrideLabel } from "../lib/format";
+import { formatEta, overrideLabel, timeOfDay } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import type { LoadState, LoadView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
@@ -16,15 +16,6 @@ const STATE_ICONS: Record<LoadState, string> = {
   undetermined: "mdi:help-circle",
   unavailable: "mdi:alert-circle-outline",
 };
-
-function timeText(iso: string, lang: string): string {
-  const date = new Date(iso);
-  try {
-    return new Intl.DateTimeFormat(lang, { timeStyle: "short" }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(date);
-  }
-}
 
 export class LsLoadRow extends LitElement {
   static override properties = {
@@ -54,11 +45,16 @@ export class LsLoadRow extends LitElement {
     return override.options.filter((option) => !(load.state === "locked_out" && option.startsWith("keep_on_")));
   }
 
+  /** The override select exists but has no value while the load itself works: say so instead of hiding it. */
+  private overrideUnavailable(load: LoadView): boolean {
+    return load.available && load.override !== undefined && !load.override.available;
+  }
+
   protected override render() {
     const load = this.load;
     if (load === undefined) return nothing;
     const t = this.t;
-    const eta = formatEta(load.etaIso, this.now, this.lang);
+    const eta = formatEta(load.etaIso, this.now, this.lang, t);
     const options = this.buttons(load);
     return html`
       <div class="ls-row">
@@ -78,8 +74,13 @@ export class LsLoadRow extends LitElement {
         load.overrideUntilIso === undefined
           ? nothing
           : html`<div class="ls-text ls-secondary">
-              ${t("load.override_until", { time: timeText(load.overrideUntilIso, this.lang) })}
+              ${t("load.override_until", { time: timeOfDay(load.overrideUntilIso, this.lang) })}
             </div>`
+      }
+      ${
+        this.overrideUnavailable(load)
+          ? html`<div class="ls-text ls-secondary">${t("load.override_unavailable")}</div>`
+          : nothing
       }
       ${
         options.length === 0

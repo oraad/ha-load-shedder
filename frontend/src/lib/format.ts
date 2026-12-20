@@ -2,20 +2,15 @@
 
 import type { Translate } from "../i18n";
 
-function relativeFormat(lang: string): Intl.RelativeTimeFormat {
-  try {
-    return new Intl.RelativeTimeFormat(lang, { numeric: "always", style: "short" });
-  } catch {
-    return new Intl.RelativeTimeFormat("en", { numeric: "always", style: "short" });
-  }
-}
+/** Latin digits everywhere, so the ETA, the option labels and the clock times never mix digit systems. */
+const LATIN = { numberingSystem: "latn" } as const;
 
-function unitFormat(lang: string, unit: "hour" | "minute", n: number): string {
-  const options: Intl.NumberFormatOptions = { style: "unit", unit, unitDisplay: "short" };
+function relativeFormat(lang: string): Intl.RelativeTimeFormat {
+  const options: Intl.RelativeTimeFormatOptions = { numeric: "always", style: "short", ...LATIN };
   try {
-    return new Intl.NumberFormat(lang, options).format(n);
+    return new Intl.RelativeTimeFormat(lang, options);
   } catch {
-    return new Intl.NumberFormat("en", options).format(n);
+    return new Intl.RelativeTimeFormat("en", options);
   }
 }
 
@@ -29,29 +24,37 @@ function relativePrefix(rtf: Intl.RelativeTimeFormat): string {
     .join("");
 }
 
-/** Time until `iso` as a relative phrase ("in 12 min", "in 2 hr 5 min"); empty for past, now or invalid input. */
-export function formatEta(iso: string | undefined, now: Date, lang: string): string {
-  if (iso === undefined) return "";
-  const target = Date.parse(iso);
-  if (Number.isNaN(target)) return "";
-  const seconds = (target - now.getTime()) / 1000;
-  if (!(seconds > 0)) return "";
-  const minutes = Math.ceil(seconds / 60);
-  const rtf = relativeFormat(lang);
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  const tidy = (s: string): string => s.replace(/\.$/, "");
-  if (hours === 0) return tidy(rtf.format(minutes, "minute"));
-  if (rest === 0) return tidy(rtf.format(hours, "hour"));
-  return `${relativePrefix(rtf)}${unitFormat(lang, "hour", hours)} ${unitFormat(lang, "minute", rest)}`;
-}
-
 function duration(minutes: number, t: Translate): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) return t("duration.min", { n: rest });
   if (rest === 0) return t("duration.hour", { n: hours });
   return t("duration.hour_min", { h: hours, m: rest });
+}
+
+/**
+ * Time until `iso` as a relative phrase ("in 12 min", "in 2 h 5 min"); empty for past, now or invalid input.
+ * The units are the bundle's own, as in the option labels; Intl only supplies the opening words.
+ */
+export function formatEta(iso: string | undefined, now: Date, lang: string, t: Translate): string {
+  if (iso === undefined) return "";
+  const target = Date.parse(iso);
+  if (Number.isNaN(target)) return "";
+  const seconds = (target - now.getTime()) / 1000;
+  if (!(seconds > 0)) return "";
+  return `${relativePrefix(relativeFormat(lang))}${duration(Math.ceil(seconds / 60), t)}`;
+}
+
+/** The clock time of `iso` in this language with Latin digits; empty for an invalid time. */
+export function timeOfDay(iso: string, lang: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const options: Intl.DateTimeFormatOptions = { timeStyle: "short", ...LATIN };
+  try {
+    return new Intl.DateTimeFormat(lang, options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(date);
+  }
 }
 
 function minutesAfter(option: string, prefix: string): number | undefined {

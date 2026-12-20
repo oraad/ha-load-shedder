@@ -29,6 +29,8 @@ export interface HassServiceTarget {
   area_id?: string | string[];
 }
 
+export type ConnectionEvent = "ready" | "disconnected";
+
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
   entities: Record<string, HassEntityRegistryEntry>;
@@ -44,6 +46,9 @@ export interface HomeAssistant {
   ): Promise<unknown>;
   callWS<T = unknown>(message: { type: string; [key: string]: unknown }): Promise<T>;
   connection: {
+    /** Connection events of the Home Assistant websocket ("ready" after a (re)connect, "disconnected" when it drops). */
+    addEventListener?(event: ConnectionEvent, listener: () => void): void;
+    removeEventListener?(event: ConnectionEvent, listener: () => void): void;
     subscribeMessage<T>(
       callback: (message: T) => void,
       subscribeMessage: { type: string; [key: string]: unknown }
