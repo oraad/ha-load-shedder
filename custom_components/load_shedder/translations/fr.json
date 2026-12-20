@@ -1092,7 +1092,7 @@
     "reason_no_surplus": "surplus solaire de {surplus_w} W, sous {min_w} W",
     "reason_lower_than_shed_tier": "le palier {tier} est délesté",
     "reason_overload": "la limite d'alimentation a été dépassée",
-    "reason_admission": "il n'y a pas assez de marge pour la démarrer",
+    "reason_admission": "il n'y a pas assez de marge pour la démarrer, il faut {needed_w} W",
     "reason_waiting_restore": "attend son tour pour revenir",
     "reason_min_on": "elle doit rester allumée un peu plus longtemps",
     "reason_min_off": "elle doit rester éteinte un peu plus longtemps",

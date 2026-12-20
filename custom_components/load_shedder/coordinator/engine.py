@@ -252,6 +252,13 @@ class Engine:
         going_live = data.monitor_only_last is True and not config.site.monitor_only
         self._shed: set[str] = set() if going_live else set(data.shed)
         self._release: set[str] = set() if going_live else set(data.release)
+        # Loads the household asked to keep on while shed, oldest request first. Only the release set is persisted: a
+        # request is a release of a shed load that has a keep-on override, so a restart rebuilds the queue from those.
+        self._requested: list[str] = [
+            lid
+            for lid in sorted(self._release)
+            if lid in self._shed and data.overrides.get(lid, {}).get("mode") == "keep_on"
+        ]
         self._refused: set[str] = set()
         self._commands: dict[str, _ShedCommands] = {}
         self._last_supply: tuple[str, frozenset[str]] | None = None
@@ -320,7 +327,7 @@ class Engine:
         if load is None:
             return "refused_unknown_load"
         until = None if minutes is None else now + timedelta(minutes=minutes)
-        return self._overrides.set(
+        result = self._overrides.set(
             load_id,
             mode,
             until,
@@ -330,6 +337,20 @@ class Engine:
             floor_active=self._floor_active,
             until_supply_changes=until_supply_changes,
         )
+        if result == "granted":
+            if mode == "keep_on" and load_id in self._shed:
+                self._release.add(load_id)  # a shed load that must stay on is restored, whatever its tier allows
+                if load_id not in self._requested:
+                    self._requested.append(load_id)
+            elif load_id in self._requested:
+                self._end_request(load_id)
+        return result
+
+    def _end_request(self, load_id: str) -> None:
+        """End a keep-on request: the load goes back to the normal restore rules."""
+        if load_id in self._requested:
+            self._requested.remove(load_id)
+            self._release.discard(load_id)
 
     def load_state_event(self, load_id: str, *, reached: bool | None) -> None:
         """
@@ -347,8 +368,9 @@ class Engine:
             commands.count = 0
 
     def clear_override(self, load_id: str) -> None:
-        """End a load's override."""
+        """End a load's override, and with it a pending keep-on request."""
         self._overrides.clear(load_id)
+        self._end_request(load_id)
 
     def set_pause(self, minutes: int | None, now: datetime) -> str:
         """Pause shedding for some minutes, or resume with None; refused while the battery floor holds."""
@@ -384,6 +406,7 @@ class Engine:
     def cancel_release(self) -> None:
         """End a release in force; normal policy applies again."""
         self._release.clear()
+        self._requested.clear()
 
     def release_all(self) -> None:
         """Ask every shed load to come back through the normal restore path, ignoring policy."""
@@ -400,6 +423,7 @@ class Engine:
         if verdict == "episode_ended":
             self._shed.discard(load_id)
             self._release.discard(load_id)
+            self._requested = [lid for lid in self._requested if lid != load_id]
             self._refused.discard(load_id)
             return None
         if verdict != "override_request":
@@ -409,6 +433,7 @@ class Engine:
         if result == "granted":
             self._shed.discard(load_id)
             self._release.discard(load_id)
+            self._requested = [lid for lid in self._requested if lid != load_id]
             self._refused.discard(load_id)
         else:
             self._refused.add(load_id)
@@ -434,6 +459,7 @@ class Engine:
                 return
             if action.reason.key in (Reason.OVERLOAD, Reason.LOCKED_OUT):
                 self._release.discard(load.id)
+                self._requested = [lid for lid in self._requested if lid != load.id]
             known = self._commands.get(load.id)
             if action.reason.key == Reason.OVERLOAD and outcome in ("applied", "would_shed") and known is None:
                 self._lockouts.record_guard_shed(load.id, now)  # a retry of a command that failed is no new overload
@@ -445,6 +471,7 @@ class Engine:
                 self._estimator.on_shed(source_id, load.id, self._known_w(load), now)
         elif action.kind == "restore" and outcome in _APPLIED_RESTORE:
             self._shed.discard(load.id)
+            self._end_request(load.id)  # the request is fulfilled
             self._refused.discard(load.id)
             self._commands.pop(load.id, None)  # a restore ends the episode
             self._last_on_change[load.id] = now
@@ -526,6 +553,7 @@ class Engine:
                 self._lockouts.on_supply_change()
                 self._overrides.on_supply_change()
                 self._release.clear()
+                self._requested.clear()
             self._last_supply = current
         if ctx.supply.state == "ambiguous":
             ctx.connected = sorted(ctx.supply.candidates)
@@ -789,10 +817,12 @@ class Engine:
         for load_id in sorted(self._release):
             load = self._config.loads.get(load_id)
             decision = None if load is None else ctx.tiers.get(load.tier_id)
-            if load is None or decision is None or decision.allowed:
-                self._release.discard(load_id)
-                continue
             override = self._overrides.active(load_id, ctx.now)
+            ended = load_id in self._requested and (override is None or override.mode != "keep_on")
+            if load is None or decision is None or decision.allowed or ended:
+                self._release.discard(load_id)
+                self._requested = [lid for lid in self._requested if lid != load_id]
+                continue
             if load_id in self._shed and override is not None and override.mode == "keep_off":
                 self._shed.discard(load_id)
                 self._release.discard(load_id)
@@ -899,8 +929,14 @@ class Engine:
                 ctx.notes[load.id] = gate
             return
         source = ctx.supply.state
+        # Requests come first, oldest first. A request that cannot be restored yet does not take the head slot, so
+        # the normal queue (which keeps its head-of-line rule) and the other requests are tried in the same pass.
+        order = {load_id: index for index, load_id in enumerate(self._requested)}
+        queue = sorted((load for load in shed if load.id in order), key=lambda load: order[load.id])
+        queue += [load for load in shed if load.id not in order]
         head_decided = False
-        for load in shed:
+        for load in queue:
+            requested = load.id in order
             bypass = load.id in self._release
             if ctx.paused and not bypass:
                 ctx.notes[load.id] = StatusReason(Reason.PAUSED)
@@ -922,11 +958,12 @@ class Engine:
             if head_decided:
                 ctx.notes[load.id] = StatusReason(Reason.WAITING_RESTORE)
                 continue
-            head_decided = True
             reason = self._restore_blocker(ctx, load, source)
             if reason is not None:
                 ctx.notes[load.id] = reason
+                head_decided = head_decided or not requested
                 continue
+            head_decided = True
             self._plan(ctx, "restore", load, StatusReason(Reason.ON))
             self._plan_sources[load.id] = [source]
 
@@ -956,7 +993,8 @@ class Engine:
             low_v = live if live is not None and live > 0 else voltage.min_v
             room = _conservative_room_w(headroom, voltage.nominal_v, low_v, live, voltage.pf_estimate)
         if not admission_ok(room, self._known_w(load), load.surge_factor, self._config.site.margin_w):
-            return StatusReason(Reason.ADMISSION)
+            needed_w = self._known_w(load) * load.surge_factor + self._config.site.margin_w
+            return StatusReason(Reason.ADMISSION, {"needed_w": round(needed_w)})
         return None
 
     # --- 11-12: statuses and snapshot ----------------------------------------------------------------------------
