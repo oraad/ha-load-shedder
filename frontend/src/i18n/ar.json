@@ -58,6 +58,7 @@
   "banner.reload_needed": "تم تحديث التكامل. أعد تحميل هذه الصفحة.",
   "banner.reload": "إعادة التحميل",
   "panel.site": "الموقع",
+  "panel.admin": "لوحة الإدارة",
   "panel.menu": "القائمة",
   "panel.connecting": "جارٍ الاتصال بالتحديثات الحية…",
   "card.site": "الموقع",

@@ -442,6 +442,59 @@ describe("panel", () => {
   const names = (el: Panel) =>
     [...root(el).querySelectorAll("ls-load-row")].map((r) => (r as unknown as { load: { name: string } }).load.name);
 
+  describe("admin link", () => {
+    const link = (el: Panel) => root(el).querySelector("a.ls-admin-link") as HTMLAnchorElement | null;
+
+    it("links an admin to the admin panel of the selected site", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      site(fx.hass, "s2", "Cottage", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      fx.hass.devices["s2"]!.identifiers = [["load_shedder", "e2"]];
+      fx.hass.user = { id: "u", is_admin: true };
+      const el = await mk(fx);
+      const payload = feed();
+      payload.sites = [
+        { ...payload.sites[0]!, entry_id: "e1", name: "Home" },
+        { ...payload.sites[0]!, entry_id: "e2", name: "Cottage" },
+      ];
+      fx.push(payload);
+      await settle(el);
+      const select = root(el).querySelector("select") as HTMLSelectElement;
+      select.value = select.options[1]!.value; // Home = e1
+      select.dispatchEvent(new Event("change"));
+      await settle(el);
+      expect(link(el)!.getAttribute("href")).toBe("/load-shedder-admin?config_entry=e1");
+      expect(link(el)!.textContent).toContain("Admin");
+      select.value = select.options[0]!.value; // Cottage = e2
+      select.dispatchEvent(new Event("change"));
+      await settle(el);
+      expect(link(el)!.getAttribute("href")).toBe("/load-shedder-admin?config_entry=e2");
+    });
+
+    it("renders no link before the feed knows the site", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+      fx.hass.user = { id: "u", is_admin: true };
+      const el = await mk(fx);
+      expect(link(el)).toBeNull();
+    });
+
+    it("renders no link for a non-admin or without a user", async () => {
+      for (const user of [{ id: "u", is_admin: false }, undefined]) {
+        const fx = build();
+        site(fx.hass, "s1", "Home", false);
+        fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+        if (user) fx.hass.user = user;
+        const el = await mk(fx);
+        fx.push(feed());
+        await settle(el);
+        expect(link(el)).toBeNull();
+      }
+    });
+  });
+
   it("groups two same-named loads by their ids, and a renamed load by the feed tier", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home", false);

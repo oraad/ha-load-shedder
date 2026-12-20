@@ -58,6 +58,7 @@
   "banner.reload_needed": "The integration was updated. Reload this page.",
   "banner.reload": "Reload",
   "panel.site": "Site",
+  "panel.admin": "Admin",
   "panel.menu": "Menu",
   "panel.connecting": "Connecting to live updates…",
   "card.site": "Site",

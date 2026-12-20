@@ -82,6 +82,18 @@ export class LoadShedderHouseholdPanel extends LitElement {
         font-weight: 600;
         overflow-wrap: anywhere;
       }
+      .ls-admin-link {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-block-size: 48px;
+        min-inline-size: 48px;
+        padding-inline: 12px;
+        color: inherit;
+        text-decoration: none;
+        border-radius: var(--ls-radius);
+      }
       select {
         box-sizing: border-box;
         min-block-size: 48px;
@@ -345,6 +357,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
 
   private _header(site: SiteView | undefined): TemplateResult {
     const { t } = this._translator;
+    const entryId = this._isAdmin() && site ? this._feedSite(site)?.entry_id : undefined;
     return html`<div class="ls-header">
       ${
         this.narrow
@@ -370,7 +383,18 @@ export class LoadShedderHouseholdPanel extends LitElement {
             </select>`
           : nothing
       }
+      ${
+        entryId
+          ? html`<a class="ls-admin-link" href=${`/load-shedder-admin?config_entry=${encodeURIComponent(entryId)}`}>
+              ${renderIcon("mdi:cog")}<span>${t("panel.admin")}</span>
+            </a>`
+          : nothing
+      }
     </div>`;
+  }
+
+  private _isAdmin(): boolean {
+    return this._hass?.user?.is_admin === true;
   }
 
   private _banners(): TemplateResult {
