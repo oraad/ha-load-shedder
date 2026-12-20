@@ -52,6 +52,8 @@ describe("computeBuildId", () => {
     "tsconfig.json",
     "tsconfig.node.json",
     "vite.config.ts",
+    "vitest.config.ts",
+    "scripts/write-manifest.mjs",
   ])("changes when %s changes", (file) => {
     const dir = copyOfFrontend();
     const before = computeBuildId(dir);

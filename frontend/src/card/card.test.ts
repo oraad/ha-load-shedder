@@ -377,7 +377,20 @@ describe("household card", () => {
       el.remove();
       expect(vi.getTimerCount()).toBe(0);
     });
-    it("does not stack timers on reconnect", async () => {
+    it("does not stack timers when connected twice without a disconnect", async () => {
+      vi.useFakeTimers();
+      const { hass } = build();
+      site(hass, "s1", "Home");
+      const el = await mk(hass);
+      expect(vi.getTimerCount()).toBe(1);
+      const again = (el as unknown as { connectedCallback(): void }).connectedCallback.bind(el);
+      again();
+      again();
+      expect(vi.getTimerCount()).toBe(1);
+      el.remove();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    it("starts one timer again after a disconnect and reconnect", async () => {
       vi.useFakeTimers();
       const { hass } = build();
       site(hass, "s1", "Home");
