@@ -41,7 +41,7 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 - no horizontal overflow (document and every element inside the card/panel shadow roots) at 360 px, and for the
   card in `ar` at every width;
 - no console error, page error or HTTP failure from `/load_shedder_static/`;
-- every button, `[role=button]`, select and link in the card and the panel (all shadow levels) is at least 48 px high, at 360 and 1280 px;
+- every button, `[role=button]`, select and link in the card and the panel host (all shadow levels) is at least 48 px high, at 360 and 1280 px;
 - dark mode changes `--ls-text` and `--ls-surface`;
 - `dir` is `rtl` under `ar` and `ltr` under `en` on the card and the panel host;
 - `--ls-*` variables resolve, `window.customCards` lists the card.

@@ -48,13 +48,18 @@ async function cleanup() {
   await browser?.close().catch(() => {});
   hass.proc.kill("SIGTERM");
   const timer = setTimeout(() => hass.proc.kill("SIGKILL"), 10000);
-  await new Promise((r) => (hass.proc.exitCode !== null ? r() : hass.proc.once("exit", r)));
+  await new Promise((r) =>
+    hass.proc.exitCode !== null || hass.proc.signalCode !== null ? r() : hass.proc.once("exit", r)
+  );
   clearTimeout(timer);
 }
-for (const sig of ["SIGINT", "SIGTERM"])
+for (const [sig, exitCode] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+])
   process.on(sig, async () => {
     await cleanup();
-    process.exit(130);
+    process.exit(exitCode);
   });
 try {
   await waitUp();
@@ -381,6 +386,7 @@ try {
             );
             if (shedSeen) check("panel: recent actions list a decision", !panelText.text.includes("No recent actions"));
           }
+          if (width !== 768) checkTargets(tag, "panel", await inspect(page, PANEL));
           check(
             `[${tag}] panel: dir attribute matches language`,
             panelText.dir === (lang === "ar" ? "rtl" : "ltr"),
