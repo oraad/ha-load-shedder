@@ -30,7 +30,7 @@ Load Shedder keeps a house on the power it has. It watches which source supplies
 - **Priority tiers.** Tier 1 is shed first; higher tiers are kept longer. Battery bands, solar-surplus gates and permission entities (for example a utility outage schedule) decide when a tier may run.
 - **Safe restores.** One load at a time, with admission control for start-up surges, minimum on and off times, a staggered gap and a lockout for loads that keep tripping the limit.
 - **Generator control.** Start and stop conditions, quiet hours, warm-up, cool-down, minimum and maximum run, and alarms for a failed start, run or stop.
-- **Household friendly.** Household members get a dashboard card and a sidebar page "Load Shedder" with the supply, a status per load, override and pause controls, generator buttons and the recent actions. All settings stay in admin screens. See [Getting started](docs/user/GETTING_STARTED.md#the-household-card-and-page).
+- **Household friendly.** Household members get a dashboard card and a sidebar page "Load Shedder" with the supply, a status per load, override and pause controls and generator buttons; the page also lists the recent actions. All settings stay in admin screens. See [Getting started](docs/user/GETTING_STARTED.md#the-household-card-and-page).
 - **Plain-language reasons**, a logbook entry per action, and a `load_shedder_action` event for your automations.
 - **English, Arabic and French.**
 

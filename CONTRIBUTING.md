@@ -115,7 +115,7 @@ The household card and panel are Lit and TypeScript sources in `frontend/`. Thei
 ```sh
 cd frontend
 npm ci
-npm run typecheck   # tsc --noEmit
+npm run typecheck   # type check (app and build config)
 npm run test        # vitest, single worker
 npm run build       # card and panel bundles, then the manifest
 ```

@@ -70,17 +70,17 @@ The site has a **Pause** select to stop shedding for one or two hours. The guard
 
 ### The household card and page
 
-Load Shedder brings two screens for the household. Both use only the controls above; they never show or change thresholds, caps or tiers.
+Load Shedder brings two screens for the household. Both use only the controls above plus the generator buttons; they never show or change thresholds, caps or tiers.
 
 - **The card.** In a dashboard, open the three dots → **Edit dashboard** → **Add card** and pick **Load Shedder household**. It shows the supply, each load with its status and override buttons, the pause control and the generators. See [Configuration](CONFIGURATION.md#household-card) for its options and [Examples](EXAMPLES.md) for YAML.
 - **The page.** The sidebar has an entry **Load Shedder**, visible to every user, administrator or not. It shows the same status, the recent actions (what was shed or restored, and why) and the loads grouped by priority tier.
 
 Good to know:
 
-- **Keep on** on a load that is already shed does not switch it on at once. It stops Load Shedder from shedding that load again, and the load comes back in the normal restore order when there is room.
+- **Keep on** on a load that is already shed does not switch it on at once. It keeps the plan from shedding the load again (an overload can still shed it; see [Restore, lockout and overrides](CONFIGURATION.md#restore-lockout-and-overrides)). A load that is already shed comes back in the normal restore order once its tier may run and there is room, so nothing visibly changes straight away.
 - The generator **Start** and **Stop** buttons appear only for a generator whose **Household may start it** option is on (set by an administrator).
 - Settings and administrator actions (such as `load_shedder.release_all` or `load_shedder.set_monitor_only`) stay administrator-only and are not on these screens. A separate admin panel is planned.
-- After an update, a message "The integration was updated — reload this page" can appear. Your browser still holds the old screen; reload the page (or the app) to get the new one.
+- After an update, a message "The integration was updated. Reload this page." can appear, with a **Reload** button. Your browser still holds the old screen; press the button (or reload the page or the app) to get the new one.
 - The screens follow your Home Assistant language (English, Arabic with right-to-left layout, French), and the light or dark theme.
 
 See [Examples](EXAMPLES.md) for a ready dashboard.
