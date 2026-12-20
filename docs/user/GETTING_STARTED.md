@@ -77,7 +77,7 @@ Load Shedder brings two screens for the household. Both use only the controls ab
 
 Good to know:
 
-- **Keep on** on a load that is already shed does not switch it on at once. It keeps the plan from shedding the load again (an overload can still shed it; see [Restore, lockout and overrides](CONFIGURATION.md#restore-lockout-and-overrides)). A load that is already shed comes back in the normal restore order once its tier may run and there is room, so nothing visibly changes straight away.
+- **Turn on now** on a load that is shed asks for it to come back straight away, whatever its priority. It is a request, not a switch: the row shows "Requested…" and says what it waits for, for example the minimum off time of the load or not enough room yet. The load comes back as soon as it is safe. If the supply is overloaded it can be switched off again. **Cancel release**, or setting the load back to **Automatic**, cancels the request. See [Restore, lockout and overrides](CONFIGURATION.md#restore-lockout-and-overrides).
 - The generator **Start** and **Stop** buttons appear only for a generator whose **Household may start it** option is on (set by an administrator).
 - Settings and administrator actions (such as `load_shedder.release_all` or `load_shedder.set_monitor_only`) stay administrator-only and are not on these screens. A separate admin panel is planned.
 - After an update, a message "The integration was updated. Reload this page." can appear, with a **Reload** button. Your browser still holds the old screen; press the button (or reload the page or the app) to get the new one.

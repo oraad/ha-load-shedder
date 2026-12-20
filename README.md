@@ -148,7 +148,7 @@ Entities belong to the site device, to one device per grid or generator source, 
 
 ### Loads
 
-- **Status** (on, shed, restoring, override, locked out, unmanaged, undetermined) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until`, `turn_on_requested` (a keep-on request waits to restore the shed load) and `tier`
+- **Status** (on, shed, restoring, override, locked out, unmanaged, undetermined) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until`, `turn_on_requested` (a "Turn on now" request waits to restore the shed load) and `tier`
 - **Override** (select: Automatic, Keep on for 1 hour, Keep on for 2 hours, Keep off) when overrides are allowed for the load
 - **Clear lockout** (button, admin, disabled by default)
 
