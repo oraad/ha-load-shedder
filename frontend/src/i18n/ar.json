@@ -29,6 +29,7 @@
   "load.back": "يعود {eta}",
   "load.override_until": "التجاوز حتى {time}",
   "load.override": "تجاوز",
+  "load.kept_on": "مُبقى قيد التشغيل: يعود عند توفر القدرة.",
   "override.automatic": "تلقائي",
   "override.keep_on": "إبقاؤه مشغّلًا {duration}",
   "override.keep_off": "إبقاؤه متوقفًا",

@@ -29,6 +29,7 @@
   "load.back": "Retour {eta}",
   "load.override_until": "Forçage jusqu'à {time}",
   "load.override": "Forçage",
+  "load.kept_on": "Maintenu allumé : il revient dès qu'il y a de la marge.",
   "override.automatic": "Automatique",
   "override.keep_on": "Garder allumée {duration}",
   "override.keep_off": "Garder éteinte",

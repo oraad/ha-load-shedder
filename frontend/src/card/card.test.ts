@@ -205,6 +205,19 @@ describe("household card", () => {
     expect(banners(el).some((b) => b.text.includes("not allowed"))).toBe(false);
   });
 
+  it("clears the error banner when the config is set again", async () => {
+    const { hass } = build();
+    (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
+    site(hass, "s1", "Home");
+    const el = await mk(hass);
+    click(rows(el)[0]!, /Keep off/);
+    await tick(el);
+    expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
+    el.setConfig({ type: "custom:load-shedder-household-card", title: "Again" });
+    await tick(el);
+    expect(banners(el).some((b) => b.text.includes("boom"))).toBe(false);
+  });
+
   it("copes with a non-Error rejection", async () => {
     const { hass } = build();
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
@@ -397,7 +410,7 @@ describe("household card", () => {
     it("has the config form", () => {
       const form = ctor().getConfigForm();
       expect(form.schema.map((s) => s.name)).toEqual(["site", "title", "show_generators", "show_pause"]);
-      expect(form.schema[0]!.selector).toEqual({ device: { integration: "load_shedder" } });
+      expect(form.schema[0]!.selector).toEqual({ device: { filter: { integration: "load_shedder" } } });
       expect(form.schema[1]!.selector).toEqual({ text: {} });
       expect(form.schema[2]!.selector).toEqual({ boolean: {} });
       expect(form.computeLabel!({ name: "show_pause" })).toBe("Show pause control");

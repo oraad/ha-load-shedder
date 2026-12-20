@@ -73,7 +73,7 @@ export class LoadShedderHouseholdCard extends LitElement {
     const t = createTranslator(document.documentElement.lang || "en").t;
     return {
       schema: [
-        { name: "site", selector: { device: { integration: "load_shedder" } } },
+        { name: "site", selector: { device: { filter: { integration: "load_shedder" } } } },
         { name: "title", selector: { text: {} } },
         { name: "show_generators", selector: { boolean: {} } },
         { name: "show_pause", selector: { boolean: {} } },
@@ -85,6 +85,7 @@ export class LoadShedderHouseholdCard extends LitElement {
   setConfig(config: CardConfig): void {
     if (config === null || typeof config !== "object") throw new Error("Invalid configuration");
     this._config = { ...config };
+    this._actions.error = undefined;
   }
 
   set hass(hass: HomeAssistant) {

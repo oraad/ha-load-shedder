@@ -70,6 +70,11 @@ export class LsLoadRow extends LitElement {
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}
       ${eta === "" ? nothing : html`<div class="ls-text ls-secondary">${t("load.back", { eta })}</div>`}
       ${
+        load.state === "shed" && load.override?.current?.startsWith("keep_on_")
+          ? html`<div class="ls-text ls-secondary">${t("load.kept_on")}</div>`
+          : nothing
+      }
+      ${
         load.overrideUntilIso === undefined
           ? nothing
           : html`<div class="ls-text ls-secondary">

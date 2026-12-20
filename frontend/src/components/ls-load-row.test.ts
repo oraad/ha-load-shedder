@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LoadState } from "../lib/hass-model";
 import "./ls-load-row";
+import { createTranslator } from "../i18n";
 import { en, iconNames, listen, load, mount, select, stubHaIcon } from "./helpers.test-util";
 
 stubHaIcon();
@@ -130,5 +131,27 @@ describe("ls-load-row", () => {
     const fr = (await import("../i18n")).createTranslator("fr");
     const el = await row({}, { t: fr.t, lang: fr.lang });
     expect(labels(el)[0]).toBe(fr.t("override.automatic"));
+  });
+  describe("kept-on explanation", () => {
+    const keepOn = () => ({
+      override: select({ current: "keep_on_60", options: ["automatic", "keep_on_60", "keep_off"] }),
+    });
+    it.each([
+      ["en", "Kept on: it comes back when there is room."],
+      ["fr", "Maintenu allumé : il revient dès qu'il y a de la marge."],
+      ["ar", "مُبقى قيد التشغيل: يعود عند توفر القدرة."],
+    ])("is shown in %s for a shed load with keep-on", async (lang, text) => {
+      const tr = createTranslator(lang);
+      const el = await row({ state: "shed", ...keepOn() }, { t: tr.t, lang: tr.lang });
+      expect(el.shadowRoot!.textContent).toContain(text);
+    });
+    it.each([
+      ["a shed load with keep-off", { state: "shed", override: select({ current: "keep_off" }) }],
+      ["a shed load on automatic", { state: "shed" }],
+      ["an on load with keep-on", { state: "on", ...keepOn() }],
+    ])("is not shown for %s", async (_name, over) => {
+      const el = await row(over);
+      expect(el.shadowRoot!.textContent).not.toContain("Kept on");
+    });
   });
 });

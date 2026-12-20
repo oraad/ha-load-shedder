@@ -29,6 +29,7 @@
   "load.back": "Back {eta}",
   "load.override_until": "Override until {time}",
   "load.override": "Override",
+  "load.kept_on": "Kept on: it comes back when there is room.",
   "override.automatic": "Automatic",
   "override.keep_on": "Keep on {duration}",
   "override.keep_off": "Keep off",
