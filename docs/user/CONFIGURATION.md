@@ -156,6 +156,19 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 | Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.                                           |
 | Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing.                                 |
 
+## Household card
+
+Add the card from the dashboard card picker (**Load Shedder household**), or write it in YAML as `type: custom:load-shedder-household-card`. The visual editor offers all options.
+
+| Option            | Default | Meaning                                                                                                                                                                      |
+| ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `site`            | first   | The Load Shedder site to show, as a device ID. In the visual editor, choose the site from the device list. With one site you can leave it out; with several, set it.         |
+| `title`           | none    | A heading above the card.                                                                                                                                                    |
+| `show_generators` | `true`  | Show the generators. Their Start and Stop buttons appear only when the generator's "Household may start it" option is on. Set `false` to hide the generators from this card. |
+| `show_pause`      | `true`  | Show the pause control.                                                                                                                                                      |
+
+The card and the sidebar page never show or change thresholds, caps or tiers. They are for the household, not for setup.
+
 ## Actions
 
 | Action                                            | Who                                                                       | Fields                                                                                               |
