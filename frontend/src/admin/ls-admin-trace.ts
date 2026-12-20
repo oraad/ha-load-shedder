@@ -96,14 +96,14 @@ export class LsAdminTrace extends LitElement {
           >${t("admin.trace.filter_target")}
           <select name="target" .value=${this.target} @change=${(e: Event) => this.change("target", e)}>
             <option value="all">${t("admin.trace.filter.all")}</option>
-            ${[...targets].sort((a, b) => a[1].localeCompare(b[1], this.lang)).map(([id, name]) => html`<option value=${id}>${name}</option>`)}
+            ${[...targets].sort((a, b) => a[1].localeCompare(b[1], this.lang)).map(([id, name]) => html`<option value=${id} ?selected=${id === this.target}>${name}</option>`)}
           </select></label
         >
         <label
           >${t("admin.trace.filter_outcome")}
           <select name="outcome" .value=${this.outcome} @change=${(e: Event) => this.change("outcome", e)}>
             <option value="all">${t("admin.trace.filter.all")}</option>
-            ${GROUPS.map((group) => html`<option value=${group}>${t(`admin.trace.filter.${group}`)}</option>`)}
+            ${GROUPS.map((group) => html`<option value=${group} ?selected=${group === this.outcome}>${t(`admin.trace.filter.${group}`)}</option>`)}
           </select></label
         >
         <button

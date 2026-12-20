@@ -145,6 +145,10 @@ function normaliseCheck(check: Record<string, unknown>): WhyCheck {
   } as unknown as WhyCheck;
 }
 
+function normaliseTier(tier: Record<string, unknown>): AdminTier {
+  return { ...tier, level: count(tier["level"]) } as unknown as AdminTier;
+}
+
 function normaliseLoad(load: Record<string, unknown>): AdminLoad {
   const why = objects(load["why"])
     .filter((check) => isString(check["key"]) && isString(check["result"]))
@@ -152,6 +156,7 @@ function normaliseLoad(load: Record<string, unknown>): AdminLoad {
   return {
     ...load,
     why,
+    tier_level: count(load["tier_level"]),
     entity_id: nullableText(load["entity_id"]),
     reason_text: nullableText(load["reason_text"]),
     eta: nullableText(load["eta"]),
@@ -182,7 +187,8 @@ export function normaliseOverview(raw: unknown): AdminOverview {
     supply: normaliseSupply(overview["supply"]),
     sources: withId(overview["sources"]),
     generators: withId(overview["generators"]).map(normaliseGenerator),
-    tiers: withId(overview["tiers"]),
+    active_headroom: isObject(overview["active_headroom"]) ? overview["active_headroom"] : null,
+    tiers: withId(overview["tiers"]).map(normaliseTier),
     loads: withId(overview["loads"]).map(normaliseLoad),
     shed_level: count(overview["shed_level"]),
     overload: flag(overview["overload"]),

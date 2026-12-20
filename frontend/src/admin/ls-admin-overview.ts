@@ -70,6 +70,13 @@ export class LsAdminOverview extends LitElement {
     return html`<span class="ls-state">${renderIcon(icon)}<span>${label}: ${word}</span></span>`;
   }
 
+  /** The bound quantity (`w` power, `a` current) in words; an unknown value is shown as received. */
+  private binding(binding: string): string {
+    const key = `admin.source.binding_${binding}`;
+    const label = this.t(key);
+    return label === key ? binding : label;
+  }
+
   private source(source: AdminSource, capW: number | null): TemplateResult {
     const t = this.t;
     const headroom = source.headroom;
@@ -98,7 +105,7 @@ export class LsAdminOverview extends LitElement {
             : html`<span>${t("admin.source.flow")}: ${t("admin.source.watts", { value: source.flow_w })}</span>`
         }
         ${parts.length === 0 ? nothing : html`<span>${t("admin.source.headroom")}: ${parts.join(" / ")}</span>`}
-        ${headroom?.binding ? html`<span>${t("admin.source.binding", { binding: headroom.binding })}</span>` : nothing}
+        ${headroom?.binding ? html`<span>${this.binding(headroom.binding)}</span>` : nothing}
         ${capW === null ? nothing : html`<span>${t("admin.source.cap", { value: capW })}</span>`}
         ${
           source.update_interval_s === null || source.update_interval_s === undefined
@@ -233,7 +240,7 @@ export class LsAdminOverview extends LitElement {
     const known = new Set(tiers.map((tier) => tier.id));
     const orphans = o.loads.filter((load) => !known.has(load.tier_id));
     const capFor = (id: string): number | null =>
-      o.active_headroom !== null && o.active_headroom.source_id === id ? o.active_headroom.cap_w : null;
+      o.active_headroom != null && o.active_headroom.source_id === id ? o.active_headroom.cap_w : null;
     return html`
       <section class="ls-section">
         <h3>${t("supply.title")}</h3>

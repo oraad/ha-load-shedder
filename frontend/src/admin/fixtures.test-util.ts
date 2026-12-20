@@ -15,7 +15,7 @@ export function source(over: Partial<AdminSource> = {}): AdminSource {
     evidence: "",
     flow_w: 1200,
     update_interval_s: 5,
-    headroom: { watts: 800, amps: 3.5, binding: "watts", over_target: false, over_cap: false },
+    headroom: { watts: 800, amps: 3.5, binding: "w", over_target: false, over_cap: false },
     ...over,
   };
 }

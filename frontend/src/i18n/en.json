@@ -126,12 +126,11 @@
   "admin.source.interval_value": "{n} s",
   "admin.source.watts": "{value} W",
   "admin.source.amps": "{value} A",
-  "admin.source.binding": "Limit: {binding}",
-  "admin.source.cap": "Cap: {value} W",
+  "admin.source.cap": "Active limit: {value} W",
   "admin.source.over_target": "Over target",
-  "admin.source.over_cap": "Over cap",
+  "admin.source.over_cap": "Over active limit",
   "admin.battery.line": "Battery {soc} %",
-  "admin.battery.runtime": "Runtime {hours} h",
+  "admin.battery.runtime": "Battery runtime {hours} h",
   "admin.tier.allowed": "Allowed",
   "admin.tier.shed": "Shed",
   "admin.tier.level": "Level {level}",
@@ -145,5 +144,7 @@
   "admin.trace.action.restore": "Restore",
   "admin.trace.action.gen_start": "Start generator",
   "admin.trace.action.gen_stop": "Stop generator",
-  "admin.trace.action.forget": "Forget"
+  "admin.trace.action.forget": "Forget",
+  "admin.source.binding_w": "Limited by power",
+  "admin.source.binding_a": "Limited by current"
 }

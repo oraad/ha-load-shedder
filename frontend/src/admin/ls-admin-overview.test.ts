@@ -56,11 +56,27 @@ describe("ls-admin-overview", () => {
 
   it("flags a source over its target or cap in words", async () => {
     const el = await mountOverview({
-      sources: [source({ headroom: { watts: -100, amps: null, binding: "watts", over_target: true, over_cap: true } })],
+      sources: [source({ headroom: { watts: -100, amps: null, binding: "w", over_target: true, over_cap: true } })],
     });
     expect(text(el)).toContain("Over target");
-    expect(text(el)).toContain("Over cap");
-    expect(text(el)).toContain("watts");
+    expect(text(el)).toContain("Over active limit");
+    expect(text(el)).toContain("Limited by power");
+    expect(text(el)).not.toContain("binding");
+  });
+
+  it("translates the bound quantity and shows an unknown one as received", async () => {
+    const amps = source({ headroom: { watts: 1, amps: 2, binding: "a", over_target: false, over_cap: false } });
+    expect(text(await mountOverview({ sources: [amps] }))).toContain("Limited by current");
+    const odd = source({ headroom: { watts: 1, amps: 2, binding: "zz", over_target: false, over_cap: false } });
+    expect(text(await mountOverview({ sources: [odd] }))).toContain("zz");
+    const fr = createTranslator("fr");
+    const el = await mountOverview({}, { t: fr.t, lang: fr.lang });
+    expect(text(el)).toContain("Limité par la puissance");
+  });
+
+  it("renders without an active headroom", async () => {
+    const el = await mountOverview({ active_headroom: undefined as never });
+    expect(text(el)).toContain("Grid");
   });
 
   it("shows an empty state without sources", async () => {

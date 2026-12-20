@@ -86,6 +86,35 @@ describe("ls-admin-trace", () => {
     expect(items(el)).toHaveLength(1);
   });
 
+  it("keeps the selected target in sync when an earlier-sorting target arrives", async () => {
+    const el = await trace(records);
+    await choose(el, "target", "l2");
+    (el as unknown as { records: unknown }).records = [
+      ...records,
+      record({ seq: 4, target: "l0", target_name: "Air conditioner", text: "fourth" }),
+    ];
+    await el.updateComplete;
+    const s = selectEl(el, "target");
+    expect(s.options[s.selectedIndex]!.textContent!.trim()).toBe("Pool pump");
+    expect(s.value).toBe("l2");
+    expect(items(el)).toHaveLength(1);
+    expect(items(el)[0]!.textContent).toContain("third");
+  });
+
+  it("keeps the selected target in sync when the internal entries toggle changes the list", async () => {
+    const withForget = [
+      record({ seq: 9, action: "forget", target: "a0", target_name: "Aardvark", text: "x" }),
+      ...records,
+    ];
+    const el = await trace(withForget);
+    await choose(el, "target", "l2");
+    (el.shadowRoot.querySelector("button[aria-pressed]") as HTMLButtonElement).click();
+    await el.updateComplete;
+    const s = selectEl(el, "target");
+    expect(s.options[s.selectedIndex]!.textContent!.trim()).toBe("Pool pump");
+    expect(items(el)).toHaveLength(1);
+  });
+
   it("combines the filters", async () => {
     const el = await trace(records);
     await choose(el, "target", "l1");

@@ -135,5 +135,28 @@ describe("normaliseOverview", () => {
       const o = normaliseOverview({ shed_level: "2", overload: 1, monitor_only: "yes", release_active: null });
       expect(o).toMatchObject({ shed_level: 0, overload: false, monitor_only: false, release_active: false });
     });
+
+    it("defaults active_headroom to null and keeps a good one", () => {
+      expect(normaliseOverview({}).active_headroom).toBeNull();
+      expect(normaliseOverview({ active_headroom: "x" }).active_headroom).toBeNull();
+      const good = { source_id: "s", room_w: 1, room_a: null, cap_w: 2 };
+      expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
+    });
+
+    it("coerces tier level and load tier_level to finite numbers", () => {
+      const o = normaliseOverview({
+        tiers: [
+          { id: "a", level: "2" },
+          { id: "b", level: 3 },
+          { id: "c", level: Number.NaN },
+        ],
+        loads: [
+          { id: "l", tier_level: null },
+          { id: "m", tier_level: 4 },
+        ],
+      });
+      expect(o.tiers.map((t) => t.level)).toEqual([0, 3, 0]);
+      expect(o.loads.map((l) => l.tier_level)).toEqual([0, 4]);
+    });
   });
 });
