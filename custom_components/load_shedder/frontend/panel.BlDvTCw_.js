@@ -321,7 +321,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${this._sites.map(t=>N`<option value=${t.deviceId} ?selected=${t.deviceId===e?.deviceId}>${t.name}</option>`)}
             </select>`:F}
     </div>`}_banners(){let{t:e}=this._translator;return N`
-      ${this._build!==``&&this._build!==`c42894a719bc`?N`<ls-banner
+      ${this._build!==``&&this._build!==`8878576430e4`?N`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

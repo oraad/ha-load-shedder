@@ -25,8 +25,10 @@ from .site_builders import capped_grid, entry, load, setup, tier  # noqa: TID251
 
 CARD = "card.AAAA1111.js"
 PANEL = "panel.BBBB2222.js"
+ADMIN = "admin.CCCC3333.js"
 CARD_URL = f"/load_shedder_static/{CARD}"
 PANEL_URL = f"/load_shedder_static/{PANEL}"
+ADMIN_URL = f"/load_shedder_static/{ADMIN}"
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +44,16 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / PANEL).write_text("console.log('panel');")
     monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", tmp_path / "build-manifest.json")
     return tmp_path
+
+
+@pytest.fixture
+def admin_build(build: Path) -> Path:
+    """The fake build folder with an admin bundle added to its manifest."""
+    (build / ADMIN).write_text("console.log('admin');")
+    (build / "build-manifest.json").write_text(
+        json.dumps({"card": CARD, "panel": PANEL, "admin": ADMIN, "build": "abc"})
+    )
+    return build
 
 
 async def _site(hass: HomeAssistant) -> MockConfigEntry:
@@ -289,12 +301,13 @@ async def test_the_panel_is_listed_for_a_non_admin(
 
 
 def test_the_committed_build_is_complete() -> None:
-    """The manifest of the committed build names two bundles that exist and a build id."""
+    """The manifest of the committed build names three bundles that exist and a build id."""
     folder = ws_module.BUILD_MANIFEST_PATH.parent
     manifest = json.loads((folder / "build-manifest.json").read_text(encoding="utf-8"))
 
     assert (folder / manifest["card"]).is_file()
     assert (folder / manifest["panel"]).is_file()
+    assert (folder / manifest["admin"]).is_file()
     assert manifest["build"]
 
 
@@ -366,3 +379,89 @@ async def test_a_failing_panel_registration_is_undone_and_logged(
     assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
     assert any(r.levelno == logging.ERROR for r in caplog.records)
     assert ws_module.BUILD_ID not in hass.data
+
+
+async def test_admin_panel_registered_with_require_admin(hass: HomeAssistant, admin_build: Path) -> None:
+    """The admin panel is admin-only, has no sidebar entry and takes over no config cog."""
+    await _site(hass)
+
+    panel = hass.data[DATA_PANELS]["load-shedder-admin"]
+    assert panel.require_admin is True
+    assert panel.sidebar_title is None
+    assert panel.sidebar_icon is None
+    assert panel.config_panel_domain is None
+    assert panel.config["_panel_custom"]["name"] == "load-shedder-admin-panel"
+    assert panel.config["_panel_custom"]["module_url"] == ADMIN_URL
+    assert "load-shedder" in hass.data[DATA_PANELS]
+
+
+async def test_manifest_without_admin_registers_household_only(hass: HomeAssistant, build: Path) -> None:
+    """An older build manifest with no admin key still registers the household UI."""
+    await _site(hass)
+
+    assert "load-shedder" in hass.data[DATA_PANELS]
+    assert "load-shedder-admin" not in hass.data[DATA_PANELS]
+
+
+async def test_failing_admin_registration_keeps_household_ui(
+    hass: HomeAssistant, admin_build: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A ValueError from the admin registration is logged; the card and the household panel stay."""
+    real_register = frontend_module.panel_custom.async_register_panel
+
+    async def fail_admin(*args: Any, **kwargs: Any) -> None:
+        if kwargs["frontend_url_path"] == "load-shedder-admin":
+            msg = "taken"
+            raise ValueError(msg)
+        await real_register(*args, **kwargs)
+
+    with (
+        patch.object(frontend_module.panel_custom, "async_register_panel", fail_admin),
+        caplog.at_level(logging.ERROR),
+    ):
+        config_entry = await _site(hass)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "load-shedder" in hass.data[DATA_PANELS]
+    assert "load-shedder-admin" not in hass.data[DATA_PANELS]
+    assert CARD_URL in hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+    assert any(r.levelno == logging.ERROR and "admin" in r.getMessage() for r in caplog.records)
+    assert hass.data[ws_module.BUILD_ID] == "abc"
+
+
+async def test_last_entry_removal_removes_admin_panel(hass: HomeAssistant, admin_build: Path) -> None:
+    """Removing the last entry removes the admin panel with the household panel."""
+    config_entry = await _site(hass)
+    assert "load-shedder-admin" in hass.data[DATA_PANELS]
+
+    assert await hass.config_entries.async_remove(config_entry.entry_id)
+
+    assert "load-shedder-admin" not in hass.data[DATA_PANELS]
+    assert "load-shedder" not in hass.data[DATA_PANELS]
+
+
+async def test_admin_panel_hidden_from_non_admin(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+    hass_read_only_user: MockUser,
+    hass_admin_user: MockUser,
+    hass_access_token: str,
+    admin_build: Path,
+) -> None:
+    """frontend/get_panels lists the admin panel for an administrator and not for anyone else."""
+    assert await async_setup_component(hass, "frontend", {})
+    await _site(hass)
+    assert not hass_read_only_user.is_admin
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    await reader.send_json_auto_id({"type": "get_panels"})
+    result = await reader.receive_json()
+    assert result["success"]
+    assert "load-shedder" in result["result"]
+    assert "load-shedder-admin" not in result["result"]
+
+    admin = await hass_ws_client(hass, hass_access_token)
+    await admin.send_json_auto_id({"type": "get_panels"})
+    result = await admin.receive_json()
+    assert result["result"]["load-shedder-admin"]["require_admin"] is True
