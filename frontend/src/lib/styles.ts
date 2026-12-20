@@ -107,14 +107,17 @@ export const sharedStyles = css`
     font-weight: 600;
   }
   button[aria-disabled="true"] {
-    opacity: 0.7;
+    background: transparent;
+    color: var(--ls-text);
+    border: 2px dashed var(--ls-accent);
     cursor: default;
   }
   button[aria-pressed="true"],
   .ls-button[aria-pressed="true"] {
-    background: var(--ls-accent);
-    color: var(--ls-accent-text);
+    background: transparent;
+    color: var(--ls-text);
     border-color: var(--ls-accent);
+    box-shadow: inset 0 0 0 2px var(--ls-accent);
     font-weight: 600;
   }
   button:disabled,

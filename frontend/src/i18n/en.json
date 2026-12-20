@@ -25,7 +25,7 @@
   "load.override_until": "Override until {time}",
   "load.override": "Override",
   "load.turn_on_now": "Turn on now",
-  "load.turn_on_now_named": "Turn on {name} now for {duration}",
+  "load.turn_on_now_named": "Turn on now · {duration}, {name}",
   "load.keep_on_longer": "Or keep on longer",
   "load.requested": "Requested…",
   "load.may_shed_again": "May be switched off again if the supply is overloaded.",

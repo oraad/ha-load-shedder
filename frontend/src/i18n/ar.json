@@ -25,7 +25,7 @@
   "load.override_until": "التجاوز حتى {time}",
   "load.override": "تجاوز",
   "load.turn_on_now": "تشغيل الآن",
-  "load.turn_on_now_named": "تشغيل {name} الآن لمدة {duration}",
+  "load.turn_on_now_named": "تشغيل الآن · {duration}، {name}",
   "load.keep_on_longer": "أو إبقاؤه مشغّلًا لمدة أطول",
   "load.requested": "تم الطلب…",
   "load.may_shed_again": "قد يُفصل مجددًا عند زيادة الحمل على مصدر التغذية.",

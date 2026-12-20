@@ -178,9 +178,11 @@ describe("ls-load-row", () => {
       expect(seen).toHaveLength(1);
       expect(seen[0]!.detail).toEqual({ entityId: "select.heater_override", option: expected });
     });
-    it("names the load in the accessible name of the primary button", async () => {
+    it("names the load in the accessible name and contains the visible label", async () => {
       const el = await row(withOpts("shed", opts(60)));
-      expect(buttons(el)[0]!.getAttribute("aria-label")).toBe("Turn on Water heater now for 1 h");
+      const primary = buttons(el)[0]!;
+      expect(primary.getAttribute("aria-label")).toBe("Turn on now · 1 h, Water heater");
+      expect(primary.getAttribute("aria-label")).toContain(primary.textContent!.trim());
     });
     it("lists only the longer durations in the secondary group", async () => {
       const el = await row(withOpts("shed", opts(240, 30, 60, 120)));
