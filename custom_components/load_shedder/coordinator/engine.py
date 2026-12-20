@@ -259,7 +259,7 @@ class Engine:
             lid for lid in data.release if lid in self._shed and data.overrides.get(lid, {}).get("mode") == "keep_on"
         ]
         # The requests whose release entry the request itself created; a release_all entry outlives its request.
-        self._owned_release: set[str] = set(self._requested)
+        self._owned_release: set[str] = set(data.owned_release) & set(self._requested)
         self._refused: set[str] = set()
         self._commands: dict[str, _ShedCommands] = {}
         self._last_supply: tuple[str, frozenset[str]] | None = None
@@ -297,6 +297,7 @@ class Engine:
         data.last_on_change = {lid: ts.isoformat() for lid, ts in self._last_on_change.items()}
         data.shed = sorted(self._shed)
         data.release = [*self._requested, *sorted(self._release - set(self._requested))]
+        data.owned_release = [lid for lid in self._requested if lid in self._owned_release]
         data.monitor_only_last = self._config.site.monitor_only
 
     def reanchor_generators(self) -> None:

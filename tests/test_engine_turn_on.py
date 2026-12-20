@@ -527,3 +527,39 @@ def test_a_request_works_during_a_pause_but_a_normal_load_waits() -> None:
     snapshot, actions = run(engine, world)
     assert kinds(actions) == [("restore", "b")]
     assert snapshot.loads["a"].reason.key == Reason.PAUSED
+
+
+def test_a_restart_keeps_a_release_all_entry_of_a_load_that_is_also_requested() -> None:
+    data = RuntimeData(shed=["l1"], last_on_change={"l1": at(-60).isoformat()})
+    engine, _world, data = _held(load("l1", min_off_s=300), data=data)
+    engine.release_all()
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    engine.dump_runtime()
+    assert data.release == ["l1"]
+    assert data.owned_release == []
+    restored = RuntimeData.from_json(data.to_json())
+    engine2, world2, _ = _held(load("l1", min_off_s=300), data=restored)
+    assert run(engine2, world2, 1)[0].loads["l1"].turn_on_requested is True
+    engine2.clear_override("l1")
+    engine2.dump_runtime()
+    assert restored.release == ["l1"]
+
+
+def test_a_restart_still_ends_a_release_that_only_the_request_owns() -> None:
+    engine, _world, data = _held(load("l1", min_off_s=300), data=RuntimeData(shed=["l1"]))
+    engine.set_override("l1", "keep_on", 600, "user", at(0))
+    engine.dump_runtime()
+    assert data.owned_release == ["l1"]
+    restored = RuntimeData.from_json(data.to_json())
+    engine2, _world2, _ = _held(load("l1", min_off_s=300), data=restored)
+    engine2.clear_override("l1")
+    engine2.dump_runtime()
+    assert restored.release == []
+    assert restored.owned_release == []
+
+
+def test_stored_ownership_outside_the_requests_is_ignored() -> None:
+    data = RuntimeData(shed=["l1", "l2"], release=["l1"], owned_release=["l1", "l2", "ghost"])
+    engine, _world, data = _held(load("l1"), load("l2", order=1), data=data)
+    engine.dump_runtime()
+    assert data.owned_release == []
