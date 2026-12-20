@@ -115,7 +115,10 @@ describe("normaliseOverview", () => {
     });
 
     it("fills nullable and scalar fields", () => {
-      const o = normaliseOverview({ loads: [{ id: "l", why: [{ key: "tier", result: "ok" }] }], generators: [{ id: "g" }] });
+      const o = normaliseOverview({
+        loads: [{ id: "l", why: [{ key: "tier", result: "ok" }] }],
+        generators: [{ id: "g" }],
+      });
       expect(o.loads[0]).toMatchObject({
         reason_text: null,
         eta: null,
