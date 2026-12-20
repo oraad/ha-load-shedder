@@ -178,11 +178,50 @@ describe("site and subscriptions", () => {
     expect(fx.subs.some((s) => s.entryId === "e1")).toBe(false);
   });
 
-  it("ignores an unknown ?config_entry=", async () => {
+  it("opens the first site and says so when ?config_entry= names a site that is not loaded", async () => {
     window.history.replaceState(null, "", "/?config_entry=zzz");
     const fx = build();
-    await mk(fx);
+    const el = await mk(fx);
     expect(fx.overviewSub("e1")).toBeDefined();
+    expect(text(el)).toContain("The requested site is not loaded");
+  });
+
+  it("shows no such banner when ?config_entry= names a loaded site or is absent", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e2");
+    expect(text(await mk(build()))).not.toContain("not loaded");
+    window.history.replaceState(null, "", "/");
+    expect(text(await mk(build()))).not.toContain("not loaded");
+  });
+
+  it("does not repeat the trace after a reconnect, however the backend sends the first event", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await press(el, /^Trace/);
+    const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
+    fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
+    await settle(el);
+    fx.emit("ready");
+    await settle(el);
+    expect(trace.records).toEqual([]);
+    fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
+    await settle(el);
+    expect(trace.records.map((r) => r.seq)).toEqual([1, 2]);
+  });
+
+  it("does not repeat the trace after a failed attempt is retried", async () => {
+    vi.useFakeTimers();
+    const fx = build({ subscribeFails: 1 });
+    const el = await mk(fx);
+    await press(el, /^Trace/);
+    const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
+    const stale = fx.subs.find((s) => s.type.endsWith("subscribe_trace"))!;
+    stale.emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
+    await settle(el);
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle(el);
+    fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
+    await settle(el);
+    expect(trace.records.map((r) => r.seq)).toEqual([1, 2]);
   });
 
   it("a site switch closes the old subscriptions and opens new ones", async () => {
@@ -442,14 +481,16 @@ describe("export", () => {
     const revoked = vi.fn();
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
     const names: string[] = [];
+    const attached: boolean[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       names.push(this.download);
+      attached.push(this.isConnected);
     });
-    return { blobs, names, revoked };
+    return { blobs, names, revoked, attached };
   }
 
   it("downloads load-shedder-<slug>-<date>.json with the exported JSON", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
     vi.setSystemTime(new Date(2026, 11, 5, 23, 59));
     const dl = stubDownload();
     const fx = build({ sites: [{ entry_id: "e1", name: "  My Home #1! " }] });
@@ -457,7 +498,11 @@ describe("export", () => {
     await press(el, /Export/);
     await settle(el);
     expect(dl.names).toEqual(["load-shedder-my-home-1-2026-12-05.json"]);
+    expect(dl.attached).toEqual([true]);
+    expect(document.querySelectorAll("a[download]")).toHaveLength(0);
     expect(JSON.parse(await dl.blobs[0]!.text())).toMatchObject({ format: "load_shedder", entry: { id: "e1" } });
+    expect(dl.revoked).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
     expect(dl.revoked).toHaveBeenCalledWith("blob:x");
     expect(fx.messages.some((m) => m.type === "load_shedder/admin/export" && m.entry_id === "e1")).toBe(true);
   });

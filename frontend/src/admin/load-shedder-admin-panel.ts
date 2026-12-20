@@ -29,6 +29,7 @@ import {
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30_000;
 const TICK_MS = 30_000;
+const REVOKE_DELAY_MS = 1000;
 /** The trace the panel keeps: the backend bounds its own list, this only guards a long-open page. */
 const MAX_RECORDS = 1000;
 
@@ -62,6 +63,7 @@ export class LoadShedderAdminPanel extends LitElement {
     _records: { state: true },
     _tab: { state: true },
     _removed: { state: true },
+    _missing: { state: true },
     _lost: { state: true },
     _build: { state: true },
     _error: { state: true },
@@ -134,6 +136,8 @@ export class LoadShedderAdminPanel extends LitElement {
   declare _records: TraceRecord[];
   declare _tab: Tab;
   declare _removed: boolean;
+  /** The address names a site that is not loaded; the first site is shown instead. */
+  declare _missing: boolean;
   declare _lost: boolean;
   /** The build id of the integration's bundled frontend; empty while unknown. */
   declare _build: string;
@@ -175,6 +179,7 @@ export class LoadShedderAdminPanel extends LitElement {
     this._records = [];
     this._tab = "overview";
     this._removed = false;
+    this._missing = false;
     this._lost = false;
     this._build = "";
     this._error = undefined;
@@ -216,7 +221,9 @@ export class LoadShedderAdminPanel extends LitElement {
         if (generation !== this._generation || !this._running) return;
         this._sites = [...sites].sort((a, b) => a.name.localeCompare(b.name));
         const wanted = new URLSearchParams(location.search).get("config_entry");
-        const first = this._sites.find((s) => s.entry_id === wanted) ?? this._sites[0];
+        const named = this._sites.find((s) => s.entry_id === wanted);
+        this._missing = wanted !== null && named === undefined && this._sites.length > 0;
+        const first = named ?? this._sites[0];
         if (first !== undefined) this._select(first.entry_id);
       },
       (error: unknown) => {
@@ -274,6 +281,8 @@ export class LoadShedderAdminPanel extends LitElement {
 
   private _connect(hass: HomeAssistant, entryId: string, generation: number): void {
     const live = (): boolean => generation === this._generation;
+    // Every attempt starts from the whole log again: records a failed attempt delivered would otherwise repeat.
+    this._records = [];
     Promise.allSettled([
       subscribeOverview(hass, entryId, (event) => {
         if (live()) this._onOverview(event);
@@ -389,8 +398,12 @@ export class LoadShedderAdminPanel extends LitElement {
       const link = document.createElement("a");
       link.href = url;
       link.download = `load-shedder-${slugify(this._siteName())}-${localDate(new Date())}.json`;
+      link.hidden = true;
+      document.body.append(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      // Some browsers read the URL after the click returns; revoke it only later.
+      setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
       this._error = undefined;
     } catch (error) {
       this._error = this._translator.t("admin.export.failed", { message: errorMessage(error) });
@@ -423,7 +436,10 @@ export class LoadShedderAdminPanel extends LitElement {
         sites.length > 1
           ? html`<select
               aria-label=${t("admin.site")}
-              @change=${(e: Event) => this._select((e.target as HTMLSelectElement).value)}
+              @change=${(e: Event) => {
+                this._missing = false;
+                this._select((e.target as HTMLSelectElement).value);
+              }}
             >
               ${sites.map(
                 (s) => html`<option value=${s.entry_id} ?selected=${s.entry_id === this._selected}>${s.name}</option>`
@@ -451,6 +467,7 @@ export class LoadShedderAdminPanel extends LitElement {
       ${this._lost ? html`<ls-banner kind="warning" .text=${t("banner.connection_lost")}></ls-banner>` : nothing}
       ${this._error === undefined ? nothing : html`<ls-banner kind="warning" .text=${this._error}></ls-banner>`}
       ${this._removed ? html`<ls-banner kind="warning" .text=${t("admin.banner.removed")}></ls-banner>` : nothing}
+      ${this._missing ? html`<ls-banner kind="warning" .text=${t("admin.banner.site_not_loaded")}></ls-banner>` : nothing}
       ${
         this._overview?.monitor_only === true
           ? html`<ls-banner kind="info" .text=${t("admin.banner.monitor_only")}></ls-banner>`

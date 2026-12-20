@@ -107,6 +107,7 @@
   "admin.confirm.monitor_only_on": "تشغيل وضع المراقبة فقط؟ لن يُفصل أي حمل أو يُوصل حتى تُوقفه.",
   "admin.confirm.monitor_only_off": "إيقاف وضع المراقبة فقط؟ ستُفصل الأحمال وتُوصل من جديد.",
   "admin.banner.removed": "أُزيل هذا الموقع. اختر موقعًا آخر.",
+  "admin.banner.site_not_loaded": "الموقع المطلوب غير محمّل. يُعرض الموقع الأول بدلًا منه.",
   "admin.banner.render_error": "تعذّر عرض هذه الواجهة. استخدم إجراءات load_shedder.* في أدوات المطور بدلًا منها.",
   "admin.empty.loads": "لا توجد أحمال",
   "admin.empty.sources": "لا توجد مصادر",

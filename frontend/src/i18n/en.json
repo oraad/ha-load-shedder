@@ -107,6 +107,7 @@
   "admin.confirm.monitor_only_on": "Turn monitor only on? Nothing is switched until you turn it off.",
   "admin.confirm.monitor_only_off": "Turn monitor only off? Loads are switched again.",
   "admin.banner.removed": "This site was removed. Choose another site.",
+  "admin.banner.site_not_loaded": "The requested site is not loaded. Showing the first site instead.",
   "admin.banner.render_error": "This view could not be drawn. Use the load_shedder.* actions in Developer tools instead.",
   "admin.empty.loads": "No loads",
   "admin.empty.sources": "No sources",

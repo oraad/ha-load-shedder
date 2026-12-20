@@ -85,6 +85,7 @@ describe("bundles", () => {
       "admin.action.cancel",
       "admin.banner.removed",
       "admin.banner.render_error",
+      "admin.banner.site_not_loaded",
       "admin.trace.filter.all",
       "admin.trace.filter.applied",
       "admin.trace.filter.would",

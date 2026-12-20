@@ -107,6 +107,7 @@
   "admin.confirm.monitor_only_on": "Activer l'observation seule ? Rien n'est commuté tant que vous ne la désactivez pas.",
   "admin.confirm.monitor_only_off": "Désactiver l'observation seule ? Les charges sont de nouveau commutées.",
   "admin.banner.removed": "Ce site a été supprimé. Choisissez un autre site.",
+  "admin.banner.site_not_loaded": "Le site demandé n'est pas chargé. Le premier site est affiché à la place.",
   "admin.banner.render_error": "Cette vue n'a pas pu être affichée. Utilisez plutôt les actions load_shedder.* des outils de développement.",
   "admin.empty.loads": "Aucune charge",
   "admin.empty.sources": "Aucune source",
