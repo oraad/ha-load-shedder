@@ -2,7 +2,20 @@
 
 Entity IDs below assume a site named **Home** and loads named **Water heater**, **Air conditioner** and **Pool pump**. Home Assistant builds IDs from the names, so adjust them to yours (**Settings** → **Devices & services** → **Load Shedder**).
 
-There is no custom Load Shedder card yet; these examples use standard Home Assistant cards.
+The easiest dashboard is the Load Shedder household card. The standard-card example further down is an alternative if you want your own layout.
+
+## Household card
+
+Add it from the card picker (**Load Shedder household**), or paste YAML. The `site` value is a device ID; in the visual editor you pick the site from a list instead of typing it.
+
+```yaml
+type: custom:load-shedder-household-card
+site: 0123456789abcdef0123456789abcdef
+title: Power
+show_generators: false
+```
+
+With one site you can leave out `site`. See [Configuration](CONFIGURATION.md#household-card) for all options.
 
 ## Household dashboard view
 

@@ -189,7 +189,12 @@
         }
       },
       "supply_source": {
-        "name": "Supply source"
+        "name": "Supply source",
+        "state_attributes": {
+          "monitor_only": {
+            "name": "Monitor only"
+          }
+        }
       },
       "headroom_power": {
         "name": "Headroom power"
@@ -225,6 +230,9 @@
         "state_attributes": {
           "alarm": {
             "name": "Alarm"
+          },
+          "household_may_start": {
+            "name": "Household may start it"
           }
         }
       },
@@ -257,6 +265,9 @@
           },
           "reason_text": {
             "name": "Reason in words"
+          },
+          "tier_level": {
+            "name": "Tier level"
           }
         }
       }

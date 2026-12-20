@@ -189,7 +189,12 @@
         }
       },
       "supply_source": {
-        "name": "مصدر التغذية"
+        "name": "مصدر التغذية",
+        "state_attributes": {
+          "monitor_only": {
+            "name": "المراقبة فقط"
+          }
+        }
       },
       "headroom_power": {
         "name": "القدرة المتاحة"
@@ -225,6 +230,9 @@
         "state_attributes": {
           "alarm": {
             "name": "إنذار"
+          },
+          "household_may_start": {
+            "name": "يُسمح لأفراد المنزل بتشغيله"
           }
         }
       },
@@ -257,6 +265,9 @@
           },
           "reason_text": {
             "name": "نص السبب"
+          },
+          "tier_level": {
+            "name": "رتبة المستوى"
           }
         }
       }

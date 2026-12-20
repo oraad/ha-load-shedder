@@ -87,15 +87,15 @@ One or more power sensors; their readings are added up. Used for the solar surpl
 
 Available on a generator with a start output. The household cannot start a generator unless you allow it.
 
-| Section                | Options                                                                                                                                                               |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start output           | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or toggle helper only). **Pulse** presses it once.      |
-| Starting state         | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects.                         |
-| Start conditions       | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.     |
-| Stop conditions        | Battery above, house load below, or another source (for example the grid) connected again.                                                                            |
-| Quiet hours            | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.                                              |
-| Timings                | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down.           |
-| Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. |
+| Section                | Options                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start output           | A `switch`, `input_boolean`, `button`, `input_button` or `script`. **Hold** keeps it on while running (switch or toggle helper only). **Pulse** presses it once.                                                                                                                                                                            |
+| Starting state         | Optional entity with a state map to starting, running, connected or off. Warm-up (default 60 s) delays restores after the generator connects.                                                                                                                                                                                               |
+| Start conditions       | Battery below, house load above, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) on. Any enabled condition that holds starts the generator.                                                                                                                                                                           |
+| Stop conditions        | Battery above, house load below, or another source (for example the grid) connected again.                                                                                                                                                                                                                                                  |
+| Quiet hours            | From and until (local time, may cross midnight), with stricter start thresholds (battery below, load above) during them.                                                                                                                                                                                                                    |
+| Timings                | Minimum run 30 min; maximum run off; cool-down 180 s; rest before a new start (0); failed start after 90 s; failed stop 5 min after the stop and cool-down.                                                                                                                                                                                 |
+| Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. The household card's Start/Stop buttons depend on this switch, administrators included; administrators can still use the actions from Developer tools or automations. |
 
 Failures (failed start, run, or stop) raise a notification and a repair issue. The generator is not started again until you clear it: repair flow, **Clear failed start** button (disabled by default) or `load_shedder.clear_failed_start`. The inverter's own low-battery generator start stays in firmware and works without Home Assistant.
 
@@ -147,6 +147,27 @@ Before the first shed of an episode the load's state is stored. Restoring re-app
 - **Lockout:** three guard sheds within 30 minutes of a restore keep the load off until the supply changes or an administrator clears it (repair flow, **Clear lockout** button or `load_shedder.clear_lockout`).
 - **Overrides** are refused for a locked-out load, a load that does not allow them, and (keep on) while the battery is at its floor. Overrides do not protect a load from the guard. A shed load that a person turns on becomes a timed override if overrides are allowed, otherwise the load is shed again. A shed load turned on without a person (a device button, an automation) counts as running: policy sheds it again while its tier is still held off, and the guard may shed it under overload. Three foreign reverts within 10 minutes raise "another automation fights Load Shedder".
 - **Pause** is refused while the battery is at its floor. The battery floor ends overrides and pauses.
+
+## Entity attributes read by the household view
+
+| Entity                        | Attribute             | Meaning                                                                               |
+| ----------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| Load **Status** sensor        | `tier_level`          | The level (number) of the load's priority tier; empty when the tier no longer exists. |
+| Generator state sensor        | `household_may_start` | `true` when "Household may start it" is on.                                           |
+| Site **Supply source** sensor | `monitor_only`        | `true` while the site only watches and sheds nothing.                                 |
+
+## Household card
+
+Add the card from the dashboard card picker (**Load Shedder household**), or write it in YAML as `type: custom:load-shedder-household-card`. The visual editor offers all options.
+
+| Option            | Default   | Meaning                                                                                                                                                                      |
+| ----------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `site`            | first     | The Load Shedder site to show, as a device ID. In the visual editor, choose the site from the device list. With one site you can leave it out; with several, set it.         |
+| `title`           | site name | The heading above the card.                                                                                                                                                  |
+| `show_generators` | `true`    | Show the generators. Their Start and Stop buttons appear only when the generator's "Household may start it" option is on. Set `false` to hide the generators from this card. |
+| `show_pause`      | `true`    | Show the pause control.                                                                                                                                                      |
+
+The card and the sidebar page never show or change thresholds, caps or tiers. They are for the household, not for setup.
 
 ## Actions
 

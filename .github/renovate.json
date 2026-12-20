@@ -178,7 +178,7 @@
     },
     {
       "description": "Each release tracks one Home Assistant version; a pre-release dependency is closed by the HA stability check workflow. In the blueprint the minimum moves in the same pull request, so a new project starts on the newest release.",
-      "matchPackageNames": ["pytest-homeassistant", "homeassistant"],
+      "matchPackageNames": ["pytest-homeassistant", "homeassistant", "home-assistant-frontend"],
       "groupName": "Home Assistant test environment",
       "addLabels": ["home-assistant"]
     },

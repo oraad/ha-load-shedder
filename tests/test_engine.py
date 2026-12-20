@@ -898,7 +898,7 @@ def test_decisions_keep_the_last_fifty() -> None:
     assert len(snapshot.decisions) == 50
     assert snapshot.decisions.maxlen == 50
     assert snapshot.decisions[-1]["time"] == at(59).isoformat()
-    assert set(snapshot.decisions[0]) == {"time", "action", "target", "reason", "outcome"}
+    assert set(snapshot.decisions[0]) == {"time", "action", "target", "reason", "outcome", "reason_params"}
 
 
 def test_set_override_results() -> None:

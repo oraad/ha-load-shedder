@@ -1,6 +1,7 @@
-# Translations, test fixtures and documentation name passwords without holding one.
+# Translations, test fixtures and documentation name passwords without holding one. The end-to-end smoke script
+# (frontend/e2e) creates throwaway users on a scratch Home Assistant instance and needs fixed test passwords.
 filter = '''
-finding["rule_id"] == "generic-password" && filter.matchesAny(attributes["path"], ["(^|/)translations/[^/]+\\.json$", "^tests/", "\\.md$"])
+finding["rule_id"] == "generic-password" && filter.matchesAny(attributes["path"], ["(^|/)translations/[^/]+\\.json$", "^tests/", "^frontend/e2e/", "\\.md$"])
 '''
 
 [extend]
