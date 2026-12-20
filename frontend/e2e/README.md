@@ -49,5 +49,12 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" and a specific waiting reason, and under the seeded overload the pump never goes silent; the panel lists the
 three tiers and, after the shed, recent actions.
 
-For the non-admin user: the panel opens at `/load-shedder`, is in the sidebar, and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
+Admin panel (`/load-shedder-admin?config_entry=<id>`): in every matrix cell the owner sees the household panel's Admin link, the admin
+panel opens, its host has the right `dir`, no console error from our bundles, touch targets >= 48 px, and no horizontal overflow at
+360 px (`en` and `ar`). Once (en, light, 1280), as the owner: the overview lists three loads; expanding the "Why now" of a shed load shows
+at least one `blocks` check; the Trace tab shows a shed record; Export downloads JSON (Playwright download event) with 8 `subentries`;
+Release all + confirmation closes the confirmation and within 100 s a shed load restores or shows a specific restore
+reason (the grid stays over the cap, so an `admission` reason is fine). Screenshots: `*-admin.png`, `admin-*.png`.
+
+For the non-admin user: the household panel shows no Admin link, `/load-shedder-admin` does not render `load-shedder-admin-panel`, the panel opens at `/load-shedder`, is in the sidebar, and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
 The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.

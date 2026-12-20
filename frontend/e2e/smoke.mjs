@@ -1,5 +1,5 @@
 // Real-instance smoke test of the household card and panel (not part of CI). See README.md.
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -263,6 +263,7 @@ try {
 
   const CARD = "load-shedder-household-card";
   const PANEL = "load-shedder-household-panel";
+  const ADMIN = "load-shedder-admin-panel";
   const setLanguage = (lang) => ws.call({ type: "frontend/set_user_data", key: "language", value: { language: lang } });
 
   for (const lang of ["en", "ar"]) {
@@ -449,6 +450,33 @@ try {
               `${panelOverflow.scrollWidth}/${panelOverflow.clientWidth} ${panelOverflow.wide.slice(0, 5).join(" | ")}`
             );
           check(`[${tag}] no console errors from our bundles`, problems.length === 0, problems.slice(0, 3).join(" | "));
+          // Admin link on the household panel, then the admin panel itself
+          const adminHref = await page.locator(`${PANEL} a.ls-admin-link`).first().getAttribute("href");
+          check(
+            `[${tag}] panel: the owner sees the Admin link to the admin panel`,
+            adminHref === `/load-shedder-admin?config_entry=${ENTRY_ID}`,
+            `href=${adminHref}`
+          );
+          await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
+          await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 60000 });
+          await sleep(800);
+          await snap(page, `${tag}-admin`);
+          const adminInfo = await inspect(page, ADMIN);
+          check(
+            `[${tag}] admin: dir attribute matches language`,
+            adminInfo.dir === (lang === "ar" ? "rtl" : "ltr"),
+            `dir=${adminInfo.dir}`
+          );
+          if (width === 360) {
+            const adminOverflow = await overflow(page, ADMIN);
+            check(
+              `[${tag}] admin: no horizontal overflow`,
+              !adminOverflow.docOverflow && adminOverflow.wide.length === 0,
+              `${adminOverflow.scrollWidth}/${adminOverflow.clientWidth} ${adminOverflow.wide.slice(0, 5).join(" | ")}`
+            );
+          }
+          if (width !== 768) checkTargets(tag, "admin", adminInfo);
+          check(`[${tag}] admin: no console errors from our bundles`, problems.length === 0, problems.slice(0, 3).join(" | "));
         } catch (e) {
           check(`[${tag}] page flow`, false, String(e).split("\n")[0]);
           await snap(page, `${tag}-error`).catch(() => {});
@@ -457,6 +485,99 @@ try {
         }
       }
     }
+  }
+
+  // Admin panel, functional flow (owner, en, light, 1280). Runs before the guest's release_all call.
+  await setLanguage("en");
+  {
+    const { page, context, problems } = await newPage(owner, { lang: "en", dark: false, width: 1280 });
+    const statusOf = async (id) =>
+      (await states(ownerToken)).find((s) => s.entity_id === `sensor.${id}_status`) ?? { state: "", attributes: {} };
+    const loadIds = ["water_heater", "air_conditioner", "garden_pump"];
+    try {
+      await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
+      await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 60000 });
+      await sleep(800);
+      const rows = page.locator(`${ADMIN} ls-admin-overview li[data-load]`);
+      check("admin: the overview lists three loads", (await rows.count()) === 3, `n=${await rows.count()}`);
+      const shedRows = rows.filter({ hasText: /Shed/ });
+      const shedCount = await shedRows.count();
+      check("admin: at least one load is shown as shed", shedCount > 0, `shed rows=${shedCount}`);
+      for (let i = 0; i < shedCount; i++)
+        await shedRows.nth(i).getByRole("button", { name: /^Why now:/ }).click();
+      await sleep(500);
+      const blocks = await page.locator(`${ADMIN} ls-admin-overview ls-admin-load-why .ls-result-blocks`).count();
+      check("admin: a shed load's 'why now' has at least one blocks check", blocks > 0, `blocks=${blocks}`);
+      await snap(page, "admin-why-now");
+
+      await page.getByRole("tab", { name: "Trace" }).click();
+      await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
+      const records = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).count();
+      const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: /shed/i }).count();
+      check("admin: the Trace tab shows at least one shed record", records > 0 && shedRecords > 0, `records=${records} shed=${shedRecords}`);
+      await snap(page, "admin-trace");
+      await page.getByRole("tab", { name: "Overview" }).click();
+      await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
+
+      // Export
+      const [download] = await Promise.all([
+        page.waitForEvent("download", { timeout: 30000 }),
+        page.getByRole("button", { name: /Export/ }).click(),
+      ]);
+      const file = join(OUT, "export.json");
+      await download.saveAs(file);
+      const exported = JSON.parse(readFileSync(file, "utf8"));
+      check(
+        "admin: Export downloads JSON with 8 subentries",
+        Array.isArray(exported.subentries) && exported.subentries.length === 8,
+        `${download.suggestedFilename()} subentries=${exported.subentries?.length}`
+      );
+
+      // Release all
+      const before = Object.fromEntries(await Promise.all(loadIds.map(async (id) => [id, (await statusOf(id)).state])));
+      console.log(`INFO  statuses before release: ${JSON.stringify(before)}`);
+      const wasShed = loadIds.filter((id) => before[id] === "shed");
+      // The earlier "Turn on now" request is itself a release, so the toolbar may offer "Cancel release": end it first.
+      const cancel = page.getByRole("button", { name: /^Cancel release/ });
+      if ((await cancel.count()) > 0) {
+        await cancel.click();
+        await page.getByRole("button", { name: /^Release all/ }).waitFor({ timeout: 30000 });
+        console.log("INFO  cancelled the pending 'Turn on now' release before testing Release all");
+      }
+      await page.getByRole("button", { name: /^Release all/ }).click();
+      await page.locator(`${ADMIN} ls-admin-confirm [role=alertdialog]`).waitFor({ timeout: 10000 });
+      await snap(page, "admin-release-confirm");
+      await page.locator(`${ADMIN} ls-admin-confirm button.ls-primary`).click();
+      // The release may end at once (an allowed tier drops it), so "Cancel release" is not guaranteed to show.
+      await page.locator(`${ADMIN} ls-admin-confirm [role=alertdialog]`).waitFor({ state: "detached", timeout: 30000 });
+      check("admin: confirming Release all closes the confirmation", true);
+      let moved = "";
+      const trail = [];
+      for (let i = 0; i < 20 && moved === ""; i++) {
+        for (const id of wasShed) {
+          const st = await statusOf(id);
+          const reason = st.attributes.reason ?? "";
+          const text = (st.attributes.reason_text ?? "").trim();
+          trail.push(`${i * 5}s:${id}:${st.state}/${reason}`);
+          if (st.state === "restoring" || st.state === "on" || (st.state === "shed" && reason && reason !== "waiting_restore" && text))
+            moved = `${id}:${st.state}/${reason}/${text}`;
+        }
+        if (moved === "") await sleep(5000);
+      }
+      console.log(`INFO  after release all: ${trail.slice(-6).join(" ")}`);
+      check(
+        "admin: within 100 s a shed load restores or shows a specific restore reason",
+        wasShed.length > 0 && moved !== "",
+        moved || `shed before: ${wasShed.join(",")}`
+      );
+      await snap(page, "admin-after-release");
+      await page.getByRole("button", { name: /^Cancel release/ }).click().catch(() => {});
+      check("admin: no console errors from our bundles (functional flow)", problems.length === 0, problems.slice(0, 3).join(" | "));
+    } catch (e) {
+      check("admin: functional flow", false, String(e).split("\n")[0]);
+      await snap(page, "admin-error").catch(() => {});
+    }
+    await context.close();
   }
 
   // Non-admin user
@@ -471,6 +592,17 @@ try {
       const link = await page.locator('ha-sidebar a[href="/load-shedder"]').count();
       check("non-admin: the panel is in the sidebar", link > 0);
       await snap(page, "non-admin-panel");
+      check(
+        "non-admin: the household panel shows no Admin link",
+        (await page.locator(`${PANEL} a.ls-admin-link`).count()) === 0
+      );
+      await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
+      await sleep(8000);
+      check(
+        "non-admin: /load-shedder-admin does not render the admin panel",
+        (await page.locator(ADMIN).count()) === 0
+      );
+      await snap(page, "non-admin-admin-url");
       check("non-admin: no console errors from our bundles", problems.length === 0, problems.join(" | "));
     } catch (e) {
       check("non-admin: panel flow", false, String(e).split("\n")[0]);
