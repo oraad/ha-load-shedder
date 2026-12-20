@@ -21,6 +21,8 @@ from custom_components.load_shedder.coordinator.engine import Engine, PlannedAct
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.store import DecisionStore, RuntimeStore
 from custom_components.load_shedder.data import parse_entry
+from custom_components.load_shedder.utils.admin_feed import trace_records
+from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
@@ -620,13 +622,59 @@ async def test_evaluation_without_new_records_does_not_schedule_a_decisions_save
         save.assert_called_once()
 
 
-@pytest.mark.parametrize("raw", ["x", {"decisions": "x"}, {"decisions": [1]}])
+@pytest.mark.parametrize("raw", ["x", {"decisions": "x"}])
 async def test_unreadable_decision_log_is_discarded(
     hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture, raw: Any
 ) -> None:
     hass_storage[DECISIONS_KEY] = {"version": 1, "minor_version": 1, "key": DECISIONS_KEY, "data": raw}
     assert await DecisionStore(hass, ENTRY_ID).async_load() == []
     assert "Discarding unreadable decision log" in caplog.text
+
+
+def _record(seq: Any, **changes: Any) -> Any:
+    record = {
+        "seq": seq,
+        "time": "2026-01-01T00:00:00+00:00",
+        "action": "shed",
+        "target": "l1",
+        "reason": "overload",
+        "outcome": "applied",
+    }
+    return {**record, **changes}
+
+
+async def test_malformed_decision_records_are_dropped_one_by_one(
+    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture
+) -> None:
+    good = _record(1, reason_params={"a": 1}, supply=None)
+    records = [good, _record("2"), _record(3, time=None), 7, _record(4, reason_params="x"), _record(True)]
+    hass_storage[DECISIONS_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": DECISIONS_KEY,
+        "data": {"decisions": records},
+    }
+    assert await DecisionStore(hass, ENTRY_ID).async_load() == [good]
+    assert "Discarding 5 unreadable decision records" in caplog.text
+
+
+async def test_decision_log_with_malformed_records_still_feeds_status_and_trace(
+    hass: HomeAssistant, hass_storage: Storage
+) -> None:
+    entry = _shed_entry()
+    hass_storage[DECISIONS_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": DECISIONS_KEY,
+        "data": {"decisions": [_record(1), {"seq": 2, "time": 5}, _record(3, target="l1")]},
+    }
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 100, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.heater", "on")
+    coordinator = await _setup(hass, entry)
+    assert [record["seq"] for record in coordinator.engine.recent_decisions()] == [1, 3]
+    assert trace_records(hass, entry, None)
+    assert build_status(hass, entry)
 
 
 async def test_missing_decision_log_is_empty(hass: HomeAssistant) -> None:
