@@ -79,7 +79,7 @@ Good to know:
 
 - **Turn on now** on a load that is shed asks for it to come back straight away, whatever its priority. It also works while shedding is paused. It is a request, not a switch: the row shows "Requested…" and says what it waits for, for example the minimum off time of the load or not enough room yet. The load comes back as soon as it is safe. If the supply is overloaded it can be switched off again. Setting the load back to **Automatic** cancels the request (so does an administrator's **Cancel release**). See [Restore, lockout and overrides](CONFIGURATION.md#restore-lockout-and-overrides).
 - The generator **Start** and **Stop** buttons appear only for a generator whose **Household may start it** option is on (set by an administrator).
-- Settings and administrator actions (such as `load_shedder.release_all` or `load_shedder.set_monitor_only`) stay administrator-only and are not on these screens. A separate admin panel is planned.
+- Settings and administrator actions (such as `load_shedder.release_all` or `load_shedder.set_monitor_only`) stay administrator-only and are not on these screens. Administrators have a separate admin panel at `/load-shedder-admin`; the page shows an **Admin** link to administrators only. See the [README](../../README.md#admin-panel).
 - After an update, a message "The integration was updated. Reload this page." can appear, with a **Reload** button. Your browser still holds the old screen; press the button (or reload the page or the app) to get the new one.
 - The screens follow your Home Assistant language (English, Arabic with right-to-left layout, French), and the light or dark theme.
 

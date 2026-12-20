@@ -31,6 +31,7 @@ Load Shedder keeps a house on the power it has. It watches which source supplies
 - **Safe restores.** One load at a time, with admission control for start-up surges, minimum on and off times, a staggered gap and a lockout for loads that keep tripping the limit.
 - **Generator control.** Start and stop conditions, quiet hours, warm-up, cool-down, minimum and maximum run, and alarms for a failed start, run or stop.
 - **Household friendly.** Household members get a dashboard card and a sidebar page "Load Shedder" with the supply, a status per load, override and pause controls and generator buttons; the page also lists the recent actions. All settings stay in admin screens. See [Getting started](docs/user/GETTING_STARTED.md#the-household-card-and-page).
+- **Admin panel.** Administrators get a page with the full picture: sources, headroom, tiers, a "Why now" list for every load, the action trace, maintenance buttons and a configuration export. See [Admin panel](#admin-panel).
 - **Plain-language reasons**, a logbook entry per action, and a `load_shedder_action` event for your automations.
 - **English, Arabic and French.**
 
@@ -179,6 +180,17 @@ Entities belong to the site device, to one device per grid or generator source, 
 7. **Battery floor**: while the battery supplies the house and its charge is below the floor, every tier is shed, and overrides and pauses end.
 8. State is saved: after a restart nothing is restored en masse.
 
+## Admin panel
+
+The admin panel is a page for administrators. It has no sidebar entry. Open it with the **Admin** link on the household page (shown to administrators only) or go to `/load-shedder-admin`. Add `?config_entry=<entry_id>` to pick a site; without it the first site by name opens and a picker lets you switch. Other users get no access.
+
+- **Overview.** Supply state with its evidence and candidates, each source (available, connected, starting), flow, headroom in W and A (which limit binds and the active limit), the measured update interval, the battery, generator states, the tiers in level order and every load with its status, reason and ETA. A status line shows overload, shed level, pause and a release in force. Open **Why now** on a load to see the checks behind its state (supply, tier, guard, restore, lockout, override, release, monitor only). Each check says ok, blocks or info.
+- **Trace.** The action log of the engine: sheds, restores and generator starts and stops. It keeps the last 500 entries, also across restarts (saved at most once a minute). Filter by load or source and by outcome (applied, would, refused, failed). Bookkeeping entries are hidden until you show them. Diagnostics still carry the last 50 decisions.
+- **Maintenance.** **Monitor only** on or off, **Release all** and **Cancel release** (shown while a Release all is in force), each with a confirmation. **Clear lockout** and **Clear failed start** sit on the affected rows. They use the same admin actions as before, so the logbook entries are the same. A household "Turn on now" request does not count as a release in force.
+- **Export.** Downloads `load-shedder-<site>-<date>.json` with the whole site configuration as stored, including item ids. Import comes in a later release.
+
+Settings, tiers and loads are still edited in **Settings** → **Devices & services** → **Load Shedder**. The integration's **Configure** cog still opens that form until the editors arrive in a later release.
+
 ## Examples
 
 See [docs/user/EXAMPLES.md](docs/user/EXAMPLES.md): a household dashboard with standard cards and an automation on the `load_shedder_action` event.
@@ -189,7 +201,7 @@ Load Shedder is calculated locally from entity states (`iot_class: calculated`).
 
 ## Known limitations
 
-- The household card and the sidebar page exist, but they show and control only what a household needs. The admin panel (settings, tiers, release all) is still pending; use the integration's screens and actions meanwhile. Standard tile and entities cards still work (see [Examples](docs/user/EXAMPLES.md)).
+- The household card and the sidebar page exist, but they show and control only what a household needs. The [admin panel](#admin-panel) shows and maintains the running site, but it does not edit settings, tiers or loads yet; use the integration's screens for that. Standard tile and entities cards still work (see [Examples](docs/user/EXAMPLES.md)).
 - Per-phase budgets are not supported: each source has one total budget.
 - Utility outage schedules are supported through a tier's permission entity (a schedule or sensor exposed as an entity); there is no built-in schedule.
 - Hint state maps are informational; they never raise a limit (status maps count as evidence).

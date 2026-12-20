@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 import probatio
 
 from custom_components.load_shedder.const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED
+from custom_components.load_shedder.utils.entries import loaded_entries
 from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -18,7 +18,6 @@ from homeassistant.util.hass_dict import HassKey
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.coordinator import LoadShedderCoordinator
-    from custom_components.load_shedder.data import LoadShedderConfigEntry
 
 BUILD_MANIFEST_PATH = Path(__file__).parent.parent / "frontend" / "build-manifest.json"
 PUSH_DEBOUNCE_S = 1.0
@@ -29,23 +28,8 @@ BUILD_ID: HassKey[str] = HassKey("load_shedder_build_id")
 _ENTRY_ID = {probatio.Optional("entry_id"): str}
 
 
-def _loaded_entries(hass: HomeAssistant, entry_id: str | None) -> list[LoadShedderConfigEntry] | None:
-    """
-    Return the loaded entries, or the one named; None when that one is not a loaded entry of this integration.
-
-    Returns:
-        The entries, or None for an unknown entry id.
-
-    """
-    entries = [entry for entry in hass.config_entries.async_entries(DOMAIN) if entry.state is ConfigEntryState.LOADED]
-    if entry_id is None:
-        return entries
-    named = [entry for entry in entries if entry.entry_id == entry_id]
-    return named or None
-
-
 def _payload(hass: HomeAssistant, version: str, entry_id: str | None) -> dict[str, Any]:
-    entries = _loaded_entries(hass, entry_id) or []
+    entries = loaded_entries(hass, entry_id) or []
     return {"version": version, "sites": [build_status(hass, entry) for entry in entries]}
 
 
@@ -58,7 +42,7 @@ async def _version(hass: HomeAssistant) -> str:
 async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the status of every loaded site, or of the one named."""
     entry_id = msg.get("entry_id")
-    if _loaded_entries(hass, entry_id) is None:
+    if loaded_entries(hass, entry_id) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown entry")
         return
     connection.send_result(msg["id"], _payload(hass, await _version(hass), entry_id))
@@ -71,14 +55,14 @@ async def ws_subscribe_status(
 ) -> None:
     """Send the status now, then again after each update of a site, at most once a second."""
     entry_id = msg.get("entry_id")
-    if _loaded_entries(hass, entry_id) is None:
+    if loaded_entries(hass, entry_id) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown entry")
         return
     attached: dict[str, tuple[LoadShedderCoordinator, Callable[[], None]]] = {}
 
     def _sync() -> None:
         """Listen to the coordinators of the loaded sites now: a reload makes a new one, a new site may appear."""
-        current = {entry.entry_id: entry.runtime_data.coordinator for entry in _loaded_entries(hass, entry_id) or []}
+        current = {entry.entry_id: entry.runtime_data.coordinator for entry in loaded_entries(hass, entry_id) or []}
         for key in [key for key, (coordinator, _) in attached.items() if current.get(key) is not coordinator]:
             attached.pop(key)[1]()
         for key, coordinator in current.items():

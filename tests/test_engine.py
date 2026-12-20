@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import json
 from typing import Any
 
 import pytest
@@ -122,6 +123,7 @@ def make(
     loads: tuple[LoadSpec, ...] | None = None,
     groups: tuple[InputGroupSpec, ...] = (),
     data: RuntimeData | None = None,
+    decisions: list[dict[str, Any]] | None = None,
     house: HouseLoadSpec = HouseLoadSpec("none"),
     grid_status: str = "connected",
     **site: Any,
@@ -143,7 +145,7 @@ def make(
         if source.kind == "grid":
             world.put(f"sensor.{source.id}_status", grid_status)
     data = RuntimeData() if data is None else data
-    return Engine(config, data), world, data
+    return Engine(config, data, decisions or ()), world, data
 
 
 def run(engine: Engine, world: World, seconds: float = 0) -> tuple[EngineSnapshot, list[PlannedAction]]:
@@ -890,15 +892,58 @@ def test_apply_result_ignores_unknown_targets_and_logs_generator_actions() -> No
     assert snapshot.decisions[1]["outcome"] == "error"
 
 
-def test_decisions_keep_the_last_fifty() -> None:
+def test_decision_log_keeps_500() -> None:
     engine, world, _ = make()
-    for index in range(60):
+    for index in range(520):
         engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(index))
-    snapshot, _ = run(engine, world, 60)
-    assert len(snapshot.decisions) == 50
-    assert snapshot.decisions.maxlen == 50
-    assert snapshot.decisions[-1]["time"] == at(59).isoformat()
-    assert set(snapshot.decisions[0]) == {"time", "action", "target", "reason", "outcome", "reason_params"}
+    snapshot, _ = run(engine, world, 520)
+    assert len(snapshot.decisions) == 500
+    assert snapshot.decisions.maxlen == 500
+    assert len(engine.recent_decisions()) == 500
+    assert snapshot.decisions[0]["time"] == at(20).isoformat()
+    assert snapshot.decisions[-1]["time"] == at(519).isoformat()
+    seqs = [entry["seq"] for entry in snapshot.decisions]
+    assert seqs == sorted(set(seqs))
+    assert set(snapshot.decisions[0]) == {
+        "time",
+        "action",
+        "target",
+        "reason",
+        "outcome",
+        "reason_params",
+        "seq",
+        "supply",
+    }
+
+
+def test_decision_records_supply() -> None:
+    engine, world, _ = make()
+    engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(0))
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.decisions[0]["supply"] is None  # nothing evaluated yet
+    engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(2))
+    assert engine.recent_decisions()[-1]["supply"] == "grid"
+
+
+def test_decision_seq_continues_after_a_restart() -> None:
+    engine, _, _ = make()
+    for index in range(3):
+        engine.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(index))
+    engine2, _, _ = make(decisions=json.loads(json.dumps(list(engine.recent_decisions()))))
+    engine2.apply_result(PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD)), "applied", at(3))
+    assert [entry["seq"] for entry in engine2.recent_decisions()] == [1, 2, 3, 4]
+
+
+def test_snapshot_reports_released() -> None:
+    engine, world, _ = _release_engine()
+    snapshot, _ = run(engine, world)
+    assert snapshot.released == frozenset()
+    engine.release_all()
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.released == {"l1", "l2", "l3"}
+    engine.cancel_release()
+    snapshot, _ = run(engine, world, 2)
+    assert snapshot.released == frozenset()
 
 
 def test_set_override_results() -> None:

@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 STATIC_URL = "/load_shedder_static"
 PANEL_URL_PATH = "load-shedder"
 PANEL_ELEMENT = "load-shedder-household-panel"
+ADMIN_PANEL_URL_PATH = "load-shedder-admin"
+ADMIN_PANEL_ELEMENT = "load-shedder-admin-panel"
 
 # Whether the static path is mounted (a route cannot be removed, so a reload must not mount it again), and the card URL
 # this integration added, so unregistering removes exactly that one.
@@ -27,16 +29,21 @@ _LOCK: HassKey[asyncio.Lock] = HassKey("load_shedder_frontend_lock")
 _UNREADABLE = (OSError, ValueError, AttributeError)
 
 
-def _read_bundles() -> tuple[str, str, str] | None:
-    """Read the card and panel file names and the build id from the build manifest; None when there is no usable build."""
+def _read_bundles() -> tuple[str, str, str | None, str] | None:
+    """
+    Read the card, panel and admin file names and the build id from the build manifest.
+
+    None when there is no usable build; the admin file name is None when the manifest has no admin bundle.
+    """
     try:
         manifest = json.loads(websocket.BUILD_MANIFEST_PATH.read_text(encoding="utf-8"))
         card, panel, build = manifest["card"], manifest["panel"], manifest["build"]
     except (*_UNREADABLE, KeyError, TypeError):
         return None
+    admin = manifest.get("admin")
     if not isinstance(card, str) or not isinstance(panel, str) or not isinstance(build, str):
         return None
-    return card, panel, build
+    return card, panel, admin if isinstance(admin, str) else None, build
 
 
 async def async_register_frontend(hass: HomeAssistant) -> None:
@@ -57,7 +64,7 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
                 websocket.BUILD_MANIFEST_PATH,
             )
             return
-        card, panel, build = bundles
+        card, panel, admin, build = bundles
         if not hass.data.get(_STATIC_MOUNTED):
             await hass.http.async_register_static_paths(
                 [StaticPathConfig(STATIC_URL, str(websocket.BUILD_MANIFEST_PATH.parent), cache_headers=True)]
@@ -80,15 +87,28 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
             frontend.remove_extra_js_url(hass, card_url)
             LOGGER.exception("The household panel could not be registered")
             return
+        if admin is not None:
+            try:
+                await panel_custom.async_register_panel(
+                    hass,
+                    frontend_url_path=ADMIN_PANEL_URL_PATH,
+                    webcomponent_name=ADMIN_PANEL_ELEMENT,
+                    module_url=f"{STATIC_URL}/{admin}",
+                    require_admin=True,
+                    config={},
+                )
+            except ValueError:
+                LOGGER.exception("The admin panel could not be registered")
         hass.data[_CARD_URL] = card_url
         hass.data[websocket.BUILD_ID] = build
 
 
 def async_unregister_frontend(hass: HomeAssistant) -> None:
-    """Remove the panel and the card; do nothing when they were never registered."""
+    """Remove the panels and the card; do nothing when they were never registered."""
     card_url = hass.data.pop(_CARD_URL, None)
     hass.data.pop(websocket.BUILD_ID, None)
     if card_url is None:
         return
     frontend.remove_extra_js_url(hass, card_url)
     frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+    frontend.async_remove_panel(hass, ADMIN_PANEL_URL_PATH, warn_if_unknown=False)

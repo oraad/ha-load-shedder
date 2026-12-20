@@ -6,6 +6,7 @@ planned actions through the actuator and reports each outcome back with ``apply_
 """
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
@@ -102,7 +103,7 @@ __all__ = ["Engine", "EngineSnapshot", "LoadStatus", "PlannedAction", "StateView
 _LOGGER = logging.getLogger(__name__)
 
 _BATTERY = "battery"
-_DECISIONS_KEPT = 50
+_DECISIONS_KEPT = 500
 _UNREADABLE = ("unavailable", "unknown")
 _APPLIED_SHED = frozenset({"applied", "would_shed", "already_off"})
 _APPLIED_RESTORE = frozenset({"applied", "would_restore", "was_off", "no_snapshot"})
@@ -220,8 +221,8 @@ def _parse_time(value: str) -> datetime | None:
 class Engine:
     """Own the stateful pieces of the decision logic and run one evaluation at a time."""
 
-    def __init__(self, config: SiteConfig, data: RuntimeData) -> None:
-        """Rebuild every owned piece from the persisted runtime data."""
+    def __init__(self, config: SiteConfig, data: RuntimeData, decisions: Sequence[dict[str, Any]] = ()) -> None:
+        """Rebuild every owned piece from the persisted runtime data and the stored decision log."""
         self._config = config
         self._data = data
         self._tiers = {tier.id: tier for tier in config.tiers}
@@ -269,7 +270,8 @@ class Engine:
         self._over_since: dict[str, datetime] = {}
         self._plan_sources: dict[str, list[str]] = {}
         self._active_sources: list[str] = []
-        self._decisions: deque[dict[str, Any]] = deque(maxlen=_DECISIONS_KEPT)
+        self._decisions: deque[dict[str, Any]] = deque(decisions[-_DECISIONS_KEPT:], maxlen=_DECISIONS_KEPT)
+        self._next_seq = 1 + max((seq for record in decisions if isinstance(seq := record.get("seq"), int)), default=0)
         self._battery = battery_source(config)
         self._battery_cap: CapSpec | None = None
         if self._battery is not None and self._battery.battery is not None:
@@ -309,6 +311,11 @@ class Engine:
         """Say whether a waiting generator command is still wanted by its controller."""
         controller = self._generators.get(source_id)
         return controller is not None and controller.command_still_wanted(kind)
+
+    @property
+    def decisions_version(self) -> int:
+        """Return a number that changes whenever a record is appended to the decision log."""
+        return self._next_seq
 
     def recent_decisions(self) -> deque[dict[str, Any]]:
         """Return a copy of the decision log, including outcomes reported after the last evaluation."""
@@ -455,6 +462,8 @@ class Engine:
         """Learn what the actuator did; a failed action changes nothing so it is retried."""
         self._decisions.append(
             {
+                "seq": self._next_seq,
+                "supply": None if self._last_supply is None else self._last_supply[0],
                 "time": now.isoformat(),
                 "action": action.kind,
                 "target": action.target_id,
@@ -463,6 +472,7 @@ class Engine:
                 "reason_params": dict(action.reason.params),
             }
         )
+        self._next_seq += 1
         load = self._config.loads.get(action.target_id)
         if load is None:
             return
@@ -1111,6 +1121,8 @@ class Engine:
             generators=ctx.gen_steps,
             warnings=ctx.warnings,
             decisions=deque(self._decisions, maxlen=_DECISIONS_KEPT),
+            released=frozenset(self._release),
+            release_all_active=bool(self._release - self._owned_release),
             new_alarms=ctx.new_alarms,
             house_w=ctx.house_w,
             conflict_groups=ctx.conflicts,

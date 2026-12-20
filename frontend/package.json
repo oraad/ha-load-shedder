@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run --maxWorkers=1",
-    "build": "vite build --config vite.config.ts --mode card && vite build --config vite.config.ts --mode panel && node scripts/write-manifest.mjs"
+    "build": "vite build --config vite.config.ts --mode card && vite build --config vite.config.ts --mode panel && vite build --config vite.config.ts --mode admin && node scripts/write-manifest.mjs"
   },
   "dependencies": {
     "lit": "3.3.3"

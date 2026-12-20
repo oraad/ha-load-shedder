@@ -1,7 +1,7 @@
 """Coordinator: listens to states, runs the engine, carries out its actions and publishes the snapshot."""
 
 import asyncio
-from collections.abc import Coroutine, Iterable
+from collections.abc import Coroutine, Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -22,7 +22,7 @@ from custom_components.load_shedder.coordinator.generator_output import Generato
 from custom_components.load_shedder.coordinator.notify import SITE, Level, Notifier
 from custom_components.load_shedder.coordinator.overrides import OverrideMode
 from custom_components.load_shedder.coordinator.reasons import Reason
-from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore
+from custom_components.load_shedder.coordinator.store import DecisionStore, RuntimeData, RuntimeStore
 from custom_components.load_shedder.data import SiteConfig
 from custom_components.load_shedder.repairs import async_reconcile_issues, async_sync_issues, desired_issues
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -102,6 +102,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         config: SiteConfig,
         store: RuntimeStore,
         data: RuntimeData,
+        decisions: Sequence[dict[str, Any]] = (),
     ) -> None:
         """Build the engine, actuator and tracker from the parsed config and the stored runtime data."""
         super().__init__(
@@ -115,7 +116,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.site = config
         self.store = store
         self.runtime = data
-        self.engine = Engine(config, data)
+        self.engine = Engine(config, data, decisions)
+        self.decision_store = DecisionStore(hass, config_entry.entry_id)
+        self._decisions_saved = self.engine.decisions_version
         self.actuator = Actuator(hass, store, config.site.monitor_only, data)
         self.fights: set[str] = set()
         self.notifier = Notifier(hass, config, config_entry.entry_id)
@@ -204,6 +207,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         """Write the runtime data to storage at once, for unload."""
         self.engine.dump_runtime()
         await self.store.async_save_now(self.runtime)
+        await self.decision_store.async_save_now(list(self.engine.recent_decisions()))
 
     async def _async_hass_stopping(self, _event: Event) -> None:
         self._unsub_stop = None
@@ -297,6 +301,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
     def _persist(self) -> None:
         self.engine.dump_runtime()
         self.store.async_save(self.runtime)
+        if self.engine.decisions_version != self._decisions_saved:
+            self._decisions_saved = self.engine.decisions_version
+            self.decision_store.async_save(lambda: list(self.engine.recent_decisions()))
 
     def _presences_known(self, snapshot: EngineSnapshot) -> bool:
         for sid in self._watching_sources:

@@ -20,10 +20,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED
 from .coordinator import LoadShedderCoordinator
 from .coordinator.still_shed import async_dismiss_still_shed, async_notify_still_shed
-from .coordinator.store import RuntimeStore
+from .coordinator.store import DecisionStore, RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
+from .utils.admin_ws import async_register_admin_commands
 from .utils.frontend import async_register_frontend, async_unregister_frontend
 from .utils.texts import async_load_texts
 from .utils.websocket import async_register_commands
@@ -46,7 +47,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
-    Set up the integration and register its service actions and household websocket commands.
+    Set up the integration and register its service actions and websocket commands.
 
     Returns:
         True always.
@@ -54,6 +55,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """
     async_setup_services(hass)
     async_register_commands(hass)
+    async_register_admin_commands(hass)
     return True
 
 
@@ -94,7 +96,9 @@ async def _async_setup_entry(
             translation_placeholders={"error": f"{type(err).__name__}: {err}"},
         ) from err
     await async_load_texts(hass)
-    coordinator = LoadShedderCoordinator(hass, entry, site, store, await store.async_load())
+    coordinator = LoadShedderCoordinator(
+        hass, entry, site, store, await store.async_load(), await DecisionStore(hass, entry.entry_id).async_load()
+    )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = LoadShedderRuntime(coordinator=coordinator)
 
@@ -167,3 +171,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: LoadShedderConfigEntry)
     store = RuntimeStore(hass, entry.entry_id)
     await async_notify_still_shed(hass, entry, await store.async_load())
     await store.async_remove()
+    await DecisionStore(hass, entry.entry_id).async_remove()

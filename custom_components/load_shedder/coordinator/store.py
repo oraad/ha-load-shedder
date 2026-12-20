@@ -145,3 +145,59 @@ class RuntimeStore:
     async def async_save_now(self, data: RuntimeData) -> None:
         """Save immediately, for unload."""
         await self._store.async_save(data.to_json())
+
+
+DECISIONS_SAVE_DELAY_S = 60
+
+_DECISION_STRINGS = ("time", "action", "target", "reason", "outcome")
+
+
+def _valid_decision(record: Any) -> bool:
+    """Whether a stored decision record has the shape every reader of the log relies on."""
+    if not isinstance(record, dict):
+        return False
+    seq = record.get("seq")
+    if not isinstance(seq, int) or isinstance(seq, bool):
+        return False
+    if not all(isinstance(record.get(field), str) for field in _DECISION_STRINGS):
+        return False
+    if "reason_params" in record and not isinstance(record["reason_params"], dict):
+        return False
+    return not ("supply" in record and record["supply"] is not None and not isinstance(record["supply"], str))
+
+
+class DecisionStore:
+    """Persist the decision log of one config entry, apart from the runtime data: it is large and changes rarely."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        """Bind the store to the entry."""
+        self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"load_shedder.{entry_id}.decisions")
+
+    async def async_load(self) -> list[dict[str, Any]]:
+        """Load the log; missing or unreadable data gives an empty log."""
+        raw = await self._store.async_load()
+        if raw is None:
+            return []
+        records = raw.get("decisions") if isinstance(raw, dict) else None
+        if not isinstance(records, list):
+            _LOGGER.warning("Discarding unreadable decision log for %s", self._store.key)
+            return []
+        kept = [dict(record) for record in records if _valid_decision(record)]
+        if len(kept) != len(records):
+            _LOGGER.warning(
+                "Discarding %d unreadable decision records for %s", len(records) - len(kept), self._store.key
+            )
+        return kept
+
+    @callback
+    def async_save(self, records: Callable[[], list[dict[str, Any]]]) -> None:
+        """Schedule a save a minute from now; later calls within it coalesce and the log is read when it is written."""
+        self._store.async_delay_save(lambda: {"decisions": records()}, DECISIONS_SAVE_DELAY_S)
+
+    async def async_save_now(self, records: list[dict[str, Any]]) -> None:
+        """Save immediately, for unload."""
+        await self._store.async_save({"decisions": records})
+
+    async def async_remove(self) -> None:
+        """Delete the stored file, for removal of the entry."""
+        await self._store.async_remove()

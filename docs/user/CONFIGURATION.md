@@ -173,6 +173,8 @@ The card and the sidebar page never show or change thresholds, caps or tiers. Th
 
 ## Actions
 
+The admin panel (`/load-shedder-admin`, see the [README](../../README.md#admin-panel)) has buttons for Monitor only, Release all, Cancel release, Clear lockout and Clear failed start. They call the admin actions below, so the logbook entries are the same.
+
 | Action                                            | Who                                                                       | Fields                                                                                               |
 | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `load_shedder.override`                           | anyone                                                                    | target load entities; `mode` (`keep_on`/`keep_off`), `duration` or `until_supply_changes` (not both) |

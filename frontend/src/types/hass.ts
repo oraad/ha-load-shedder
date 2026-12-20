@@ -36,6 +36,7 @@ export interface HomeAssistant {
   entities: Record<string, HassEntityRegistryEntry>;
   devices: Record<string, HassDeviceRegistryEntry>;
   language: string;
+  user?: { id: string; name?: string; is_admin: boolean };
   locale?: { language: string; [key: string]: unknown };
   callService(
     domain: string,

@@ -17,9 +17,12 @@ from pytest_homeassistant.common import (
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.base import referenced_entities
-from custom_components.load_shedder.coordinator.engine import Engine
-from custom_components.load_shedder.coordinator.store import RuntimeStore
+from custom_components.load_shedder.coordinator.engine import Engine, PlannedAction
+from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
+from custom_components.load_shedder.coordinator.store import DecisionStore, RuntimeStore
 from custom_components.load_shedder.data import parse_entry
+from custom_components.load_shedder.utils.admin_feed import trace_records
+from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
@@ -549,6 +552,133 @@ async def test_corrupt_runtime_data_does_not_crash_setup(hass: HomeAssistant, ha
     )
     hass.states.async_set("switch.heater", "on")
     await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+
+DECISIONS_KEY = f"{STORE_KEY}.decisions"
+
+
+async def _shed_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entry: MockConfigEntry
+) -> LoadShedderCoordinator:
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 1200, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.heater", "on")
+    async_mock_service(hass, "switch", "turn_off")
+    coordinator = await _setup(hass, entry)
+    hass.states.async_set("sensor.grid_w", 1300, {"unit_of_measurement": "W"})
+    await _advance(hass, freezer, 1.5)
+    assert coordinator.runtime.shed == ["l1"]
+    return coordinator
+
+
+def _shed_entry() -> MockConfigEntry:
+    grid = _grid(flow={"entity_id": "sensor.grid_w", "role": "flow"}, cap={"max_power_w": 1000, "max_current_a": None})
+    return _entry([grid, _tier(), _load()])
+
+
+async def test_decision_log_survives_restart(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = _shed_entry()
+    coordinator = await _shed_once(hass, freezer, entry)
+    await coordinator.async_save_now()
+    before = list(coordinator.engine.recent_decisions())
+    assert before
+    assert hass_storage[DECISIONS_KEY]["data"]["decisions"] == before
+    assert "decisions" not in hass_storage[STORE_KEY]["data"]
+    store = RuntimeStore(hass, entry.entry_id)
+    decisions = await DecisionStore(hass, entry.entry_id).async_load()
+    restarted = LoadShedderCoordinator(hass, entry, parse_entry(entry), store, await store.async_load(), decisions)
+    assert list(restarted.engine.recent_decisions()) == before
+    action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))
+    restarted.engine.apply_result(action, "applied", dt_util.utcnow())
+    assert restarted.engine.recent_decisions()[-1]["seq"] == max(record["seq"] for record in before) + 1
+
+
+async def test_decision_log_is_saved_a_minute_after_it_grows(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    await _shed_once(hass, freezer, _shed_entry())
+    await _advance(hass, freezer, 5)
+    assert DECISIONS_KEY not in hass_storage
+    await _advance(hass, freezer, 60)
+    assert [record["action"] for record in hass_storage[DECISIONS_KEY]["data"]["decisions"]] == ["shed"]
+
+
+async def test_evaluation_without_new_records_does_not_schedule_a_decisions_save(
+    hass: HomeAssistant, hass_storage: Storage, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = await _shed_once(hass, freezer, _shed_entry())
+    await _advance(hass, freezer, 65)
+    assert DECISIONS_KEY in hass_storage
+    with patch.object(coordinator.decision_store, "async_save") as save:
+        coordinator._persist()  # noqa: SLF001 - what every evaluation ends with
+        coordinator._persist()  # noqa: SLF001
+        save.assert_not_called()
+        action = PlannedAction("shed", "l1", StatusReason(Reason.OVERLOAD))
+        coordinator.engine.apply_result(action, "applied", dt_util.utcnow())
+        coordinator._persist()  # noqa: SLF001
+        coordinator._persist()  # noqa: SLF001
+        save.assert_called_once()
+
+
+@pytest.mark.parametrize("raw", ["x", {"decisions": "x"}])
+async def test_unreadable_decision_log_is_discarded(
+    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture, raw: Any
+) -> None:
+    hass_storage[DECISIONS_KEY] = {"version": 1, "minor_version": 1, "key": DECISIONS_KEY, "data": raw}
+    assert await DecisionStore(hass, ENTRY_ID).async_load() == []
+    assert "Discarding unreadable decision log" in caplog.text
+
+
+def _record(seq: Any, **changes: Any) -> Any:
+    record = {
+        "seq": seq,
+        "time": "2026-01-01T00:00:00+00:00",
+        "action": "shed",
+        "target": "l1",
+        "reason": "overload",
+        "outcome": "applied",
+    }
+    return {**record, **changes}
+
+
+async def test_malformed_decision_records_are_dropped_one_by_one(
+    hass: HomeAssistant, hass_storage: Storage, caplog: pytest.LogCaptureFixture
+) -> None:
+    good = _record(1, reason_params={"a": 1}, supply=None)
+    records = [good, _record("2"), _record(3, time=None), 7, _record(4, reason_params="x"), _record(True)]
+    hass_storage[DECISIONS_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": DECISIONS_KEY,
+        "data": {"decisions": records},
+    }
+    assert await DecisionStore(hass, ENTRY_ID).async_load() == [good]
+    assert "Discarding 5 unreadable decision records" in caplog.text
+
+
+async def test_decision_log_with_malformed_records_still_feeds_status_and_trace(
+    hass: HomeAssistant, hass_storage: Storage
+) -> None:
+    entry = _shed_entry()
+    hass_storage[DECISIONS_KEY] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": DECISIONS_KEY,
+        "data": {"decisions": [_record(1), {"seq": 2, "time": 5}, _record(3, target="l1")]},
+    }
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 100, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.heater", "on")
+    coordinator = await _setup(hass, entry)
+    assert [record["seq"] for record in coordinator.engine.recent_decisions()] == [1, 3]
+    assert trace_records(hass, entry, None)
+    assert build_status(hass, entry)
+
+
+async def test_missing_decision_log_is_empty(hass: HomeAssistant) -> None:
+    assert await DecisionStore(hass, ENTRY_ID).async_load() == []
 
 
 async def test_unload_writes_nothing_to_loads_and_saves(hass: HomeAssistant, hass_storage: Storage) -> None:

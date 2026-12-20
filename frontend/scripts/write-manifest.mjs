@@ -1,4 +1,4 @@
-// Writes build-manifest.json next to the two hashed bundles; run after both Vite builds.
+// Writes build-manifest.json next to the three hashed bundles; run after all Vite builds.
 import { readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { computeBuildId } from "./build-id.mjs";
@@ -15,5 +15,5 @@ function bundle(name) {
   return found[0];
 }
 
-const manifest = { card: bundle("card"), panel: bundle("panel"), build: computeBuildId() };
+const manifest = { card: bundle("card"), panel: bundle("panel"), admin: bundle("admin"), build: computeBuildId() };
 writeFileSync(`${outDir}build-manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);

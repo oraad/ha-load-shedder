@@ -1,9 +1,9 @@
 import { defineConfig } from "vite";
 import { computeBuildId } from "./scripts/build-id.mjs";
 
-const MODES = ["card", "panel"];
+const MODES = ["card", "panel", "admin"];
 
-// Two sequential builds (`--mode card`, then `--mode panel`): each a self-contained ES bundle, no shared chunks.
+// Three sequential builds (`--mode card`, `panel`, then `admin`): each a self-contained ES bundle, no shared chunks.
 export default defineConfig(({ mode }) => {
   if (!MODES.includes(mode)) {
     throw new Error(`Unknown build mode "${mode}"; use one of: ${MODES.join(", ")}`);

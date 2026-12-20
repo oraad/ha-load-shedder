@@ -58,6 +58,45 @@ describe("bundles", () => {
       expect(en, key).toHaveProperty([key]);
     }
   });
+  it("has the admin panel strings in every language", () => {
+    for (const key of [
+      "admin.tab.overview",
+      "admin.tab.trace",
+      "admin.site",
+      "admin.check.supply",
+      "admin.check.tier",
+      "admin.check.guard",
+      "admin.check.restore",
+      "admin.check.lockout",
+      "admin.check.override",
+      "admin.check.release",
+      "admin.check.monitor_only",
+      "admin.result.ok",
+      "admin.result.blocks",
+      "admin.result.info",
+      "admin.action.release_all",
+      "admin.action.cancel_release",
+      "admin.action.monitor_only_on",
+      "admin.action.monitor_only_off",
+      "admin.action.clear_lockout",
+      "admin.action.clear_failed_start",
+      "admin.action.export",
+      "admin.action.confirm",
+      "admin.action.cancel",
+      "admin.banner.removed",
+      "admin.banner.render_error",
+      "admin.banner.site_not_loaded",
+      "admin.trace.filter.all",
+      "admin.trace.filter.applied",
+      "admin.trace.filter.would",
+      "admin.trace.filter.refused",
+      "admin.trace.filter.failed",
+    ]) {
+      for (const bundle of [en, ar, fr]) expect(bundle, key).toHaveProperty([key]);
+    }
+    expect(ar["admin.action.release_all"]).toContain("رفع الفصل");
+    expect(fr["admin.action.release_all"]).toContain("Rétablir");
+  });
   it.each(["battery", "off", "undetermined", "ambiguous", "unknown"])("has dropped the dead supply.%s key", (word) => {
     for (const bundle of [en, ar, fr]) expect(bundle).not.toHaveProperty([`supply.${word}`]);
   });
