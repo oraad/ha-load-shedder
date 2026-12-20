@@ -21,6 +21,8 @@ export interface LoadView {
   state: LoadState;
   available: boolean;
   reasonText: string;
+  /** The household asked to turn the load on now and the request is still waiting (the backend says so). */
+  turnOnRequested: boolean;
   etaIso?: string;
   overrideUntilIso?: string;
   tierName: string;
@@ -139,6 +141,7 @@ function loadView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     state,
     available,
     reasonText: available ? text(attributes["reason_text"]) : "",
+    turnOnRequested: available && attributes["turn_on_requested"] === true,
     tierName: text(attributes["tier"]),
     tierLevel: numberOrUndefined(attributes["tier_level"]) ?? 0,
   };

@@ -45,6 +45,28 @@ export class LsLoadRow extends LitElement {
     return override.options.filter((option) => !(load.state === "locked_out" && option.startsWith("keep_on_")));
   }
 
+  /** The keep-on options of a shed or restoring load that may be turned on now, shortest first; empty otherwise. */
+  private turnOnOptions(load: LoadView, options: string[]): string[] {
+    if (load.state !== "shed" && load.state !== "restoring") return [];
+    return options
+      .filter((option) => option.startsWith("keep_on_"))
+      .sort((a, b) => Number(a.slice(8)) - Number(b.slice(8)));
+  }
+
+  private select(load: LoadView, option: string): void {
+    fire<SelectOptionDetail>(this, "ls-select-option", { entityId: load.override?.entityId ?? "", option });
+  }
+
+  private pressable(load: LoadView, option: string) {
+    return html`<button
+      type="button"
+      aria-pressed=${load.override?.current === option ? "true" : "false"}
+      @click=${() => this.select(load, option)}
+    >
+      ${overrideLabel(option, this.t)}
+    </button>`;
+  }
+
   /** The override select exists but has no value while the load itself works: say so instead of hiding it. */
   private overrideUnavailable(load: LoadView): boolean {
     return load.available && load.override !== undefined && !load.override.available;
@@ -56,6 +78,9 @@ export class LsLoadRow extends LitElement {
     const t = this.t;
     const eta = formatEta(load.etaIso, this.now, this.lang, t);
     const options = this.buttons(load);
+    const turnOn = this.turnOnOptions(load, options);
+    const rest = options.filter((option) => !option.startsWith("keep_on_") || turnOn.length === 0);
+    const standing = load.turnOnRequested || load.state === "restoring";
     return html`
       <div class="ls-row">
         <span class="ls-grow"><strong>${load.name}</strong></span>
@@ -66,10 +91,13 @@ export class LsLoadRow extends LitElement {
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}
       ${eta === "" ? nothing : html`<div class="ls-text ls-secondary">${t("load.back", { eta })}</div>`}
       ${
-        load.state === "shed" && load.override?.current?.startsWith("keep_on_")
-          ? html`<div class="ls-text ls-secondary">${t("load.kept_on")}</div>`
+        load.turnOnRequested
+          ? html`<div class="ls-text ls-state" aria-live="polite">
+              ${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>
+            </div>`
           : nothing
       }
+      ${standing ? html`<div class="ls-text ls-secondary">${t("load.may_shed_again")}</div>` : nothing}
       ${
         load.overrideUntilIso === undefined
           ? nothing
@@ -83,23 +111,30 @@ export class LsLoadRow extends LitElement {
           : nothing
       }
       ${
-        options.length === 0
+        turnOn.length === 0
+          ? nothing
+          : html`<div class="ls-row">
+              <button
+                type="button"
+                aria-label=${t("load.turn_on_now_named", { name: load.name })}
+                @click=${() => this.select(load, turnOn[0] ?? "")}
+              >
+                ${t("load.turn_on_now")}
+              </button>
+            </div>`
+      }
+      ${
+        turnOn.length < 2
+          ? nothing
+          : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.keep_on_for")}`}>
+              ${turnOn.map((option) => this.pressable(load, option))}
+            </div>`
+      }
+      ${
+        rest.length === 0
           ? nothing
           : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.override")}`}>
-              ${options.map(
-                (option) =>
-                  html`<button
-                    type="button"
-                    aria-pressed=${load.override?.current === option ? "true" : "false"}
-                    @click=${() =>
-                      fire<SelectOptionDetail>(this, "ls-select-option", {
-                        entityId: load.override?.entityId ?? "",
-                        option,
-                      })}
-                  >
-                    ${overrideLabel(option, t)}
-                  </button>`
-              )}
+              ${rest.map((option) => this.pressable(load, option))}
             </div>`
       }
     `;

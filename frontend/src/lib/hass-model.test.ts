@@ -325,4 +325,28 @@ describe("device identifiers", () => {
     expect(site.entryId).toBeUndefined();
     expect(site.loads.every((l) => l.subentryId === undefined)).toBe(true);
   });
+
+  describe("turn_on_requested", () => {
+    const read = (value: unknown, present = true): boolean => {
+      const f = fixture();
+      f.device("site1", "Home");
+      f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
+      f.device("boiler", "Boiler", "site1");
+      f.entity("sensor.boiler_status", "boiler", "status", "shed", present ? { turn_on_requested: value } : {});
+      return discoverSites(f.hass)[0]!.loads[0]!.turnOnRequested;
+    };
+    it("is true only for the boolean true", () => expect(read(true)).toBe(true));
+    it.each([[false], [null], ["true"], [1], ["yes"], [{}]])("is false for %j", (value) =>
+      expect(read(value)).toBe(false)
+    );
+    it("is false when the attribute is missing", () => expect(read(undefined, false)).toBe(false));
+    it("is false for an unavailable status", () => {
+      const f = fixture();
+      f.device("site1", "Home");
+      f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
+      f.device("boiler", "Boiler", "site1");
+      f.entity("sensor.boiler_status", "boiler", "status", "unavailable", { turn_on_requested: true });
+      expect(discoverSites(f.hass)[0]!.loads[0]!.turnOnRequested).toBe(false);
+    });
+  });
 });

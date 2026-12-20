@@ -132,26 +132,98 @@ describe("ls-load-row", () => {
     const el = await row({}, { t: fr.t, lang: fr.lang });
     expect(labels(el)[0]).toBe(fr.t("override.automatic"));
   });
-  describe("kept-on explanation", () => {
-    const keepOn = () => ({
-      override: select({ current: "keep_on_60", options: ["automatic", "keep_on_60", "keep_off"] }),
+  describe("turn on now", () => {
+    const opts = (...keepOn: number[]) => ["automatic", ...keepOn.map((m) => `keep_on_${m}`), "keep_off"];
+    const withOpts = (state: string, options: string[], extra = {}) => ({
+      state,
+      override: select({ entityId: "select.heater_override", options }),
+      ...extra,
+    });
+    it.each(["shed", "restoring"])("offers the primary button for a %s load with two durations", async (state) => {
+      const el = await row(withOpts(state, opts(60, 120)));
+      expect(labels(el)).toEqual(["Turn on now", "Keep on 1 h", "Keep on 2 h", "Automatic", "Keep off"]);
+    });
+    it("offers no secondary group with a single duration", async () => {
+      const el = await row(withOpts("shed", opts(45)));
+      expect(labels(el)).toEqual(["Turn on now", "Automatic", "Keep off"]);
+    });
+    it("keeps today's buttons when there is no keep-on option", async () => {
+      const el = await row(withOpts("shed", ["automatic", "keep_off"]));
+      expect(labels(el)).toEqual(["Automatic", "Keep off"]);
+    });
+    it.each(["on", "override", "unmanaged", "undetermined"])("does not offer it for a %s load", async (state) => {
+      const el = await row(withOpts(state, opts(60, 120)));
+      expect(labels(el)).toEqual(["Automatic", "Keep on 1 h", "Keep on 2 h", "Keep off"]);
+    });
+    it("does not offer it when locked out", async () => {
+      expect(labels(await row(withOpts("locked_out", opts(60, 120))))).toEqual(["Automatic", "Keep off"]);
+    });
+    it("does not offer it when unavailable", async () => {
+      const el = await row(withOpts("unavailable", opts(60), { available: false }));
+      expect(buttons(el)).toHaveLength(0);
+    });
+    it("does not offer it when the override select is unavailable", async () => {
+      const el = await row({ state: "shed", override: select({ available: false, options: opts(60) }) });
+      expect(buttons(el)).toHaveLength(0);
     });
     it.each([
-      ["en", "Kept on: it comes back when there is room."],
-      ["fr", "Maintenue allumée : elle revient dès qu'il y a de la marge."],
-      ["ar", "مُبقى مشغّلًا: يعود عند توفر القدرة المتاحة."],
-    ])("is shown in %s for a shed load with keep-on", async (lang, text) => {
+      [[60, 120], "keep_on_60"],
+      [[120, 30, 60], "keep_on_30"],
+      [[45], "keep_on_45"],
+    ])("sends the shortest option for %j", async (durations, expected) => {
+      const el = await row(withOpts("shed", opts(...durations)));
+      const { seen, stop } = listen("ls-select-option");
+      buttons(el)[0]!.click();
+      stop();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.detail).toEqual({ entityId: "select.heater_override", option: expected });
+    });
+    it("names the load in the accessible name of the primary button", async () => {
+      const el = await row(withOpts("shed", opts(60)));
+      expect(buttons(el)[0]!.getAttribute("aria-label")).toBe("Turn on Water heater now");
+    });
+    it("labels the secondary group", async () => {
+      const el = await row(withOpts("shed", opts(60, 120)));
+      const groups = [...el.shadowRoot!.querySelectorAll("[role=group]")].map((g) => g.getAttribute("aria-label"));
+      expect(groups).toContain("Water heater: Keep on for");
+    });
+    it("shows Requested only when the backend says so, politely announced, with an icon", async () => {
+      const idle = await row(
+        withOpts("shed", opts(60), { override: select({ current: "keep_on_60", options: opts(60) }) })
+      );
+      expect(idle.shadowRoot!.textContent).not.toContain("Requested");
+      const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }));
+      const live = el.shadowRoot!.querySelector("[aria-live=polite]")!;
+      expect(live.textContent).toContain("Requested…");
+      expect(live.querySelector(".ls-icon")).not.toBeNull();
+    });
+    it("keeps the reason and ETA lines while requested", async () => {
+      const el = await row(
+        withOpts("shed", opts(60), { turnOnRequested: true, reasonText: "Battery low", etaIso: "2026-12-19T12:12:00Z" })
+      );
+      expect(el.shadowRoot!.textContent).toContain("Battery low");
+      expect(el.shadowRoot!.textContent).toMatch(/Back .*12/);
+    });
+    const standing = "May be switched off again if the supply is overloaded.";
+    it.each([
+      ["a pending request", withOpts("shed", opts(60), { turnOnRequested: true }), true],
+      ["a restoring load", withOpts("restoring", opts(60)), true],
+      ["a shed load without a request", withOpts("shed", opts(60)), false],
+      ["a running load", withOpts("on", opts(60)), false],
+    ])("standing line for %s", async (_n, over, shown) => {
+      const text = (await row(over)).shadowRoot!.textContent!;
+      expect(text.includes(standing)).toBe(shown);
+      expect(text).not.toContain("Kept on");
+    });
+    it.each([
+      ["fr", "Allumer maintenant", "Demandé…"],
+      ["ar", "تشغيل الآن", "تم الطلب…"],
+    ])("is translated in %s", async (lang, turnOn, requested) => {
       const tr = createTranslator(lang);
-      const el = await row({ state: "shed", ...keepOn() }, { t: tr.t, lang: tr.lang });
-      expect(el.shadowRoot!.textContent).toContain(text);
-    });
-    it.each([
-      ["a shed load with keep-off", { state: "shed", override: select({ current: "keep_off" }) }],
-      ["a shed load on automatic", { state: "shed" }],
-      ["an on load with keep-on", { state: "on", ...keepOn() }],
-    ])("is not shown for %s", async (_name, over) => {
-      const el = await row(over);
-      expect(el.shadowRoot!.textContent).not.toContain("Kept on");
+      const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }), { t: tr.t, lang: tr.lang });
+      expect(labels(el)[0]).toBe(turnOn);
+      expect(el.shadowRoot!.textContent).toContain(requested);
+      expect(el.shadowRoot!.textContent).toContain(tr.t("load.may_shed_again"));
     });
   });
   describe("override select unavailable", () => {
