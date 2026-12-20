@@ -517,9 +517,6 @@ try {
       check("admin: the Trace tab shows at least one shed record", records > 0 && shedRecords > 0, `records=${records} shed=${shedRecords}`);
       await snap(page, "admin-trace");
       const RELEASE_RECORD = /release|restor/i;
-      const releaseRecordsBefore = await page
-        .locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD })
-        .count();
       await page.getByRole("tab", { name: "Overview" }).click();
       await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
 
@@ -550,6 +547,22 @@ try {
       const reasonBefore = Object.fromEntries(
         await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).attributes.reason ?? ""]))
       );
+      // Baseline taken now, after the settle: only release/restore records of the loads still shed count as Release all's effect.
+      const NAMES = { water_heater: "Water heater", air_conditioner: "Air conditioner", garden_pump: "Garden pump" };
+      const countRecords = async () => {
+        await page.getByRole("tab", { name: "Trace" }).click();
+        await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
+        let n = 0;
+        for (const id of wasShed)
+          n += await page
+            .locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD })
+            .filter({ hasText: NAMES[id] })
+            .count();
+        await page.getByRole("tab", { name: "Overview" }).click();
+        await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
+        return n;
+      };
+      const releaseRecordsBefore = await countRecords();
       // The earlier household "Turn on now" request is not a release in force: the toolbar still offers Release all.
       const releaseButton = page.getByRole("button", { name: /^Release all/ });
       await releaseButton.waitFor({ timeout: 30000 });
@@ -575,18 +588,20 @@ try {
           if (st.state === "restoring" || st.state === "on" || (st.state === "shed" && text && reason !== reasonBefore[id]))
             moved = `${id}:${st.state}/${reason}/${text}`;
         }
+        // Behave like a real meter: restores are paced by a fresh reading, so republish the value (a changed state).
+        if (moved === "")
+          await setState(ownerToken, "input_number", "set_value", {
+            entity_id: "input_number.grid_w",
+            value: i % 2 === 0 ? 51 : 50,
+          });
         if (moved === "") await sleep(5000);
       }
       console.log(`INFO  after release all: ${trail.slice(-6).join(" ")}`);
       let releaseRecords = releaseRecordsBefore;
       if (moved === "") {
-        // The reason may stay the same (admission): then a new release/restore trace record must show.
-        await page.getByRole("tab", { name: "Trace" }).click();
-        await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
-        releaseRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD }).count();
+        // The reason may stay the same: then a new release/restore record of a still-shed load must show.
+        releaseRecords = await countRecords();
         if (releaseRecords > releaseRecordsBefore) moved = `new trace record (${releaseRecordsBefore} -> ${releaseRecords})`;
-        await page.getByRole("tab", { name: "Overview" }).click();
-        await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
       }
       check(
         "admin: within 100 s a shed load restores, changes its reason, or a new release/restore trace record shows",

@@ -54,8 +54,10 @@ panel opens, its host has the right `dir`, no console error from our bundles, to
 360 px (`en` and `ar`). Once (en, light, 1280), as the owner: the overview lists three loads; expanding the "Why now" of a shed load shows
 at least one `blocks` check; the Trace tab shows a shed record; Export downloads JSON (Playwright download event) with 8 `subentries`;
 right after the household "Turn on now" the toolbar still offers Release all and no Cancel release (a request is not a
-release in force); Release all + confirmation closes the confirmation and within 100 s a shed load restores, changes its
-reason from the one recorded before, or a new release/restore record shows in the Trace tab. Screenshots: `*-admin.png`, `admin-*.png`.
+release in force); before Release all the script drops the grid reading to 50 W (under the cap), waits 15 s and takes the baseline (reasons of
+the loads still shed, their release/restore trace records); after the click it republishes the grid value every 5 s
+(50/51 W, as a real meter would) because restores are paced by a fresh reading; then Release all + confirmation closes the confirmation and within 100 s a shed load restores, changes its
+reason from the one recorded before, or a new release/restore record of a still-shed load shows in the Trace tab. Screenshots: `*-admin.png`, `admin-*.png`.
 
 For the non-admin user: the household panel shows no Admin link, `/load-shedder-admin` does not render `load-shedder-admin-panel`, the panel opens at `/load-shedder`, is in the sidebar, Home Assistant rendered (`home-assistant` element present), and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
 The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.
