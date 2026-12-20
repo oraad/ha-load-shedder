@@ -58,7 +58,7 @@ export interface AdminLoad {
   entity_id: string | null;
   state: string;
   reason: string;
-  reason_text: string;
+  reason_text: string | null;
   eta: string | null;
   override_mode: string | null;
   override_until: string | null;
@@ -128,27 +128,66 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isString = (value: unknown): value is string => typeof value === "string";
 
 const objects = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : []);
+const withId = (value: unknown): Record<string, unknown>[] => objects(value).filter((item) => isString(item["id"]));
+
+const text = (value: unknown, fallback = ""): string => (isString(value) ? value : fallback);
+const nullableText = (value: unknown): string | null => (isString(value) ? value : null);
+const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const flag = (value: unknown): boolean => value === true;
 
 function normaliseCheck(check: Record<string, unknown>): WhyCheck {
-  return { ...check, params: isObject(check["params"]) ? check["params"] : {} } as unknown as WhyCheck;
+  return {
+    ...check,
+    reason: nullableText(check["reason"]),
+    text: nullableText(check["text"]),
+    eta: nullableText(check["eta"]),
+    params: isObject(check["params"]) ? check["params"] : {},
+  } as unknown as WhyCheck;
 }
 
 function normaliseLoad(load: Record<string, unknown>): AdminLoad {
   const why = objects(load["why"])
     .filter((check) => isString(check["key"]) && isString(check["result"]))
     .map(normaliseCheck);
-  return { ...load, why } as unknown as AdminLoad;
+  return {
+    ...load,
+    why,
+    entity_id: nullableText(load["entity_id"]),
+    reason_text: nullableText(load["reason_text"]),
+    eta: nullableText(load["eta"]),
+    override_mode: nullableText(load["override_mode"]),
+    override_until: nullableText(load["override_until"]),
+  } as unknown as AdminLoad;
 }
 
-/** Shape a raw overview: lists that are missing or malformed become empty, malformed entries are dropped. */
+function normaliseGenerator(generator: Record<string, unknown>): AdminGenerator {
+  return { ...generator, entity_id: nullableText(generator["entity_id"]) } as unknown as AdminGenerator;
+}
+
+function normaliseSupply(raw: unknown): AdminOverview["supply"] {
+  const supply = isObject(raw) ? raw : {};
+  return {
+    state: text(supply["state"], "undetermined"),
+    source: text(supply["source"]),
+    candidates: Array.isArray(supply["candidates"]) ? supply["candidates"].filter(isString) : [],
+    evidence: text(supply["evidence"]),
+  };
+}
+
+/** Shape a raw overview: lists that are missing or malformed become empty, entries without an id are dropped. */
 export function normaliseOverview(raw: unknown): AdminOverview {
   const overview = isObject(raw) ? raw : {};
   return {
     ...overview,
-    sources: objects(overview["sources"]),
-    generators: objects(overview["generators"]),
-    tiers: objects(overview["tiers"]),
-    loads: objects(overview["loads"]).map(normaliseLoad),
+    supply: normaliseSupply(overview["supply"]),
+    sources: withId(overview["sources"]),
+    generators: withId(overview["generators"]).map(normaliseGenerator),
+    tiers: withId(overview["tiers"]),
+    loads: withId(overview["loads"]).map(normaliseLoad),
+    shed_level: count(overview["shed_level"]),
+    overload: flag(overview["overload"]),
+    monitor_only: flag(overview["monitor_only"]),
+    release_active: flag(overview["release_active"]),
   } as unknown as AdminOverview;
 }
 

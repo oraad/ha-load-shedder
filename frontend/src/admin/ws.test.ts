@@ -87,4 +87,50 @@ describe("normaliseOverview", () => {
     const o = normaliseOverview({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2, loads: [] });
     expect(o).toMatchObject({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2 });
   });
+
+  describe("hardening", () => {
+    it("defaults a missing or malformed supply", () => {
+      const empty = { state: "undetermined", source: "", candidates: [], evidence: "" };
+      expect(normaliseOverview({}).supply).toEqual(empty);
+      expect(normaliseOverview({ supply: "x" }).supply).toEqual(empty);
+      expect(normaliseOverview({ supply: [] }).supply).toEqual(empty);
+    });
+
+    it("keeps a good supply and repairs its fields", () => {
+      const o = normaliseOverview({ supply: { state: "battery", source: "s1", candidates: ["s1", 3], evidence: 5 } });
+      expect(o.supply).toEqual({ state: "battery", source: "s1", candidates: ["s1"], evidence: "" });
+    });
+
+    it("drops sources, tiers, generators and loads without a string id", () => {
+      const o = normaliseOverview({
+        sources: [{ id: "s" }, { name: "x" }, { id: 1 }],
+        tiers: [{ id: "t" }, { id: null }],
+        generators: [{ id: "g" }, {}],
+        loads: [{ id: "l" }, { id: 2 }],
+      });
+      expect(o.sources.map((s) => s.id)).toEqual(["s"]);
+      expect(o.tiers.map((s) => s.id)).toEqual(["t"]);
+      expect(o.generators.map((s) => s.id)).toEqual(["g"]);
+      expect(o.loads.map((s) => s.id)).toEqual(["l"]);
+    });
+
+    it("fills nullable and scalar fields", () => {
+      const o = normaliseOverview({ loads: [{ id: "l", why: [{ key: "tier", result: "ok" }] }], generators: [{ id: "g" }] });
+      expect(o.loads[0]).toMatchObject({
+        reason_text: null,
+        eta: null,
+        override_mode: null,
+        override_until: null,
+        entity_id: null,
+      });
+      expect(o.loads[0]?.why[0]).toMatchObject({ reason: null, text: null, eta: null, params: {} });
+      expect(o.generators[0]?.entity_id).toBeNull();
+      expect(o).toMatchObject({ shed_level: 0, overload: false, monitor_only: false, release_active: false });
+    });
+
+    it("replaces wrongly typed scalars", () => {
+      const o = normaliseOverview({ shed_level: "2", overload: 1, monitor_only: "yes", release_active: null });
+      expect(o).toMatchObject({ shed_level: 0, overload: false, monitor_only: false, release_active: false });
+    });
+  });
 });
