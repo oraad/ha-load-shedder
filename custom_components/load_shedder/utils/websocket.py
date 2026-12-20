@@ -1,7 +1,6 @@
 """The read-only websocket commands of the household card and panel; none needs an administrator."""
 
 from collections.abc import Callable
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.loader import async_get_integration
+from homeassistant.util.hass_dict import HassKey
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.coordinator import LoadShedderCoordinator
@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 BUILD_MANIFEST_PATH = Path(__file__).parent.parent / "frontend" / "build-manifest.json"
 PUSH_DEBOUNCE_S = 1.0
 
-# Bound to a name: pyright 1.1.414 cannot parse the unparenthesised tuple ruff writes for Python 3.14.
-_UNREADABLE = (OSError, ValueError, AttributeError)
+# The build id of the frontend registered at startup. Browsers load the bundle names registered then, so a build that
+# changes on disk later (an update before a restart) must not change what is reported.
+BUILD_ID: HassKey[str] = HassKey("load_shedder_build_id")
 _ENTRY_ID = {probatio.Optional("entry_id"): str}
 
 
@@ -52,15 +53,6 @@ async def _version(hass: HomeAssistant) -> str:
     return str((await async_get_integration(hass, DOMAIN)).version)
 
 
-def _read_build() -> str:
-    """Read the build id of the bundled frontend; empty when there is no build or it cannot be read."""
-    try:
-        build = json.loads(BUILD_MANIFEST_PATH.read_text(encoding="utf-8")).get("build", "")
-    except _UNREADABLE:
-        return ""
-    return build if isinstance(build, str) else ""
-
-
 @websocket_api.websocket_command({"type": "load_shedder/status", **_ENTRY_ID})
 @websocket_api.async_response
 async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -82,8 +74,6 @@ async def ws_subscribe_status(
     if _loaded_entries(hass, entry_id) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown entry")
         return
-    version = await _version(hass)
-
     attached: dict[str, tuple[LoadShedderCoordinator, Callable[[], None]]] = {}
 
     def _sync() -> None:
@@ -99,6 +89,7 @@ async def ws_subscribe_status(
         _sync()
         connection.send_message(websocket_api.event_message(msg["id"], _payload(hass, version, entry_id)))
 
+    version = ""
     debouncer: Debouncer[Any] = Debouncer(hass, LOGGER, cooldown=PUSH_DEBOUNCE_S, immediate=False, function=_push)
     stop_following = async_dispatcher_connect(hass, SIGNAL_SITES_CHANGED, debouncer.async_schedule_call)
 
@@ -111,6 +102,7 @@ async def ws_subscribe_status(
         debouncer.async_shutdown()
 
     connection.subscriptions[msg["id"]] = _unsubscribe
+    version = await _version(hass)
     connection.send_result(msg["id"])
     await _push()
 
@@ -119,8 +111,7 @@ async def ws_subscribe_status(
 @websocket_api.async_response
 async def ws_version(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the integration version and the build id of its bundled frontend."""
-    build = await hass.async_add_executor_job(_read_build)
-    connection.send_result(msg["id"], {"version": await _version(hass), "build": build})
+    connection.send_result(msg["id"], {"version": await _version(hass), "build": hass.data.get(BUILD_ID, "")})
 
 
 @callback

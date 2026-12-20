@@ -1,16 +1,18 @@
 """Tests for serving and registering the household card and panel."""
 
+import asyncio
 import json
 import logging
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerator
 
 from custom_components.load_shedder.const import DOMAIN
-from custom_components.load_shedder.utils import websocket as ws_module
+from custom_components.load_shedder.utils import frontend as frontend_module, websocket as ws_module
 from homeassistant.components import frontend as ha_frontend
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryState
@@ -188,3 +190,59 @@ async def test_a_failed_setup_leaves_no_panel(hass: HomeAssistant, build: Path) 
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
     assert "load-shedder" not in hass.data[DATA_PANELS]
     assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+
+
+async def test_concurrent_registration_registers_once(hass: HomeAssistant, build: Path) -> None:
+    """Two registrations that both wait on the build read leave one panel and one card URL, and neither raises."""
+    assert await async_setup_component(hass, "frontend", {})
+    hass.http = Mock()
+    hass.http.async_register_static_paths = AsyncMock()
+    real_job = hass.async_add_executor_job
+
+    async def slow_job(func: Any, *args: Any) -> Any:
+        result = await real_job(func, *args)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        return result
+
+    with patch.object(hass, "async_add_executor_job", slow_job):
+        await asyncio.gather(
+            frontend_module.async_register_frontend(hass), frontend_module.async_register_frontend(hass)
+        )
+
+    assert list(hass.data[DATA_PANELS]).count("load-shedder") == 1
+    assert hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls == {CARD_URL}
+
+
+async def test_two_entries_set_up_at_once_both_load(hass: HomeAssistant, build: Path) -> None:
+    """Entries set up concurrently both load and share the one panel."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    first = entry([capped_grid(), tier(), load("l1", name="Fridge")])
+    first.add_to_hass(hass)
+    second = _second_entry(hass)
+
+    await asyncio.gather(
+        hass.config_entries.async_setup(first.entry_id), hass.config_entries.async_setup(second.entry_id)
+    )
+
+    assert first.state is ConfigEntryState.LOADED
+    assert second.state is ConfigEntryState.LOADED
+    assert list(hass.data[DATA_PANELS]).count("load-shedder") == 1
+    assert hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls == {CARD_URL}
+
+
+async def test_a_failing_panel_registration_is_undone_and_logged(
+    hass: HomeAssistant, build: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """If the panel cannot be registered the card is removed again, the error is logged and setup goes on."""
+    with (
+        patch.object(frontend_module.panel_custom, "async_register_panel", side_effect=ValueError("taken")),
+        caplog.at_level(logging.ERROR),
+    ):
+        config_entry = await _site(hass)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert not hass.data[ha_frontend.DATA_EXTRA_MODULE_URL].urls
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    assert ws_module.BUILD_ID not in hass.data

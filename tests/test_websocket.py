@@ -47,7 +47,7 @@ async def test_status_available_to_non_admin(
 ) -> None:
     """A non-admin user gets the status and the version."""
     build_manifest = tmp_path / "build-manifest.json"
-    build_manifest.write_text(json.dumps({"build": "abc123"}))
+    build_manifest.write_text(json.dumps({"card": "card.js", "panel": "panel.js", "build": "abc123"}))
     monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", build_manifest)
     await _site(hass)
     assert not hass_read_only_user.is_admin
@@ -70,25 +70,32 @@ async def test_status_available_to_non_admin(
 async def test_version_build_is_empty_without_a_build(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No build manifest, or one without an id, reads as an empty build."""
+    """No usable build is registered, so the build id is empty."""
     monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", tmp_path / "missing.json")
     await _site(hass)
     client = await hass_ws_client(hass)
 
     await client.send_json_auto_id({"type": "load_shedder/version"})
     missing = await client.receive_json()
-    broken = tmp_path / "broken.json"
-    broken.write_text("{not json")
-    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", broken)
-    await client.send_json_auto_id({"type": "load_shedder/version"})
-    unreadable = await client.receive_json()
-    empty = tmp_path / "empty.json"
-    empty.write_text("{}")
-    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", empty)
-    await client.send_json_auto_id({"type": "load_shedder/version"})
-    no_key = await client.receive_json()
 
-    assert missing["result"]["build"] == unreadable["result"]["build"] == no_key["result"]["build"] == ""
+    assert missing["result"]["build"] == ""
+
+
+async def test_version_build_is_the_one_registered_at_startup(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A build that changes on disk after setup (an update before a restart) does not change the reported id."""
+    manifest = tmp_path / "build-manifest.json"
+    manifest.write_text(json.dumps({"card": "card.js", "panel": "panel.js", "build": "old"}))
+    monkeypatch.setattr(ws_module, "BUILD_MANIFEST_PATH", manifest)
+    await _site(hass)
+    manifest.write_text(json.dumps({"card": "card2.js", "panel": "panel2.js", "build": "new"}))
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/version"})
+    version = await client.receive_json()
+
+    assert version["result"]["build"] == "old"
 
 
 async def test_unknown_entry_id_errors(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
