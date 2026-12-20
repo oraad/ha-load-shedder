@@ -138,8 +138,8 @@ describe("ls-load-row", () => {
     });
     it.each([
       ["en", "Kept on: it comes back when there is room."],
-      ["fr", "Maintenu allumé : il revient dès qu'il y a de la marge."],
-      ["ar", "مُبقى قيد التشغيل: يعود عند توفر القدرة."],
+      ["fr", "Maintenue allumée : elle revient dès qu'il y a de la marge."],
+      ["ar", "مُبقى مشغّلًا: يعود عند توفر القدرة المتاحة."],
     ])("is shown in %s for a shed load with keep-on", async (lang, text) => {
       const tr = createTranslator(lang);
       const el = await row({ state: "shed", ...keepOn() }, { t: tr.t, lang: tr.lang });
