@@ -839,9 +839,6 @@ class Engine:
             if decision.allowed:
                 self._release.discard(load_id)  # policy lets the load back by itself; a request stays queued first
                 continue
-            if load_id in self._requested and (override is None or override.mode != "keep_on"):
-                self._end_request(load_id)
-                continue
             if load_id in self._shed and override is not None and override.mode == "keep_off":
                 self._shed.discard(load_id)
                 self._release.discard(load_id)
@@ -965,7 +962,7 @@ class Engine:
         for load in queue:
             requested = load.id in order
             bypass = load.id in self._release
-            if ctx.paused and not bypass:
+            if ctx.paused and not bypass and not requested:  # a household request also works during a pause
                 ctx.notes[load.id] = StatusReason(Reason.PAUSED)
                 continue
             if self._lockouts.is_locked(load.id):

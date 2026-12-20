@@ -427,3 +427,53 @@ def test_a_pending_request_ends_when_the_override_is_cleared() -> None:
     flow(world, 500, 2)
     snapshot, _ = run(engine, world, 2)
     assert snapshot.loads["l1"].turn_on_requested is False
+
+
+def test_a_pending_request_on_an_allowed_tier_ends_when_the_override_expires() -> None:
+    engine, world = _guard_shed()
+    engine.set_override("l1", "keep_on", 1, "user", at(0))
+    flow(world, 500)
+    snapshot, _ = run(engine, world)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    flow(world, 500, 120)
+    snapshot, _ = run(engine, world, 120)
+    assert snapshot.loads["l1"].turn_on_requested is False
+    assert snapshot.loads["l1"].state == "shed"
+
+
+def test_the_battery_floor_ends_a_pending_request_on_an_allowed_tier() -> None:
+    from .test_engine import battery  # noqa: PLC0415, TID251
+
+    data = RuntimeData(shed=["l1"])
+    engine, world, _ = make(
+        sources=(grid(1000), battery()),
+        tiers=(tier("t1", 1, ("grid", "battery")),),
+        loads=(load("l1", rated_w=300, surge_factor=2.0),),
+        data=data,
+        battery_floor_pct=20,
+    )
+    world.put("switch.l1", "off")
+    world.put("sensor.grid_status", "on")
+    world.put("sensor.soc", 30, "%")
+    assert engine.set_override("l1", "keep_on", 60, "user", at(0)) == "granted"
+    flow(world, 500)
+    snapshot, _ = run(engine, world)
+    assert snapshot.loads["l1"].turn_on_requested is True
+    world.put("sensor.grid_status", "off", None, at(1))
+    world.put("sensor.soc", 15, "%", at(1))
+    snapshot, _ = run(engine, world, 1)
+    assert snapshot.loads["l1"].turn_on_requested is False
+
+
+def test_a_request_works_during_a_pause_but_a_normal_load_waits() -> None:
+    loads = (load("a"), load("b", order=1))
+    data = RuntimeData(shed=["a", "b"])
+    engine, world, _ = make(sources=(grid(5000),), tiers=(tier("t1", 1),), loads=loads, data=data)
+    world.put("switch.a", "off")
+    world.put("switch.b", "off")
+    engine.set_pause(60, at(0))
+    engine.set_override("b", "keep_on", 600, "user", at(0))
+    flow(world, 0)
+    snapshot, actions = run(engine, world)
+    assert kinds(actions) == [("restore", "b")]
+    assert snapshot.loads["a"].reason.key == Reason.PAUSED
