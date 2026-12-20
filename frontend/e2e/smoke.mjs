@@ -516,6 +516,10 @@ try {
       const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: /shed/i }).count();
       check("admin: the Trace tab shows at least one shed record", records > 0 && shedRecords > 0, `records=${records} shed=${shedRecords}`);
       await snap(page, "admin-trace");
+      const RELEASE_RECORD = /release|restor/i;
+      const releaseRecordsBefore = await page
+        .locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD })
+        .count();
       await page.getByRole("tab", { name: "Overview" }).click();
       await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
 
@@ -536,14 +540,23 @@ try {
       // Release all
       const before = Object.fromEntries(await Promise.all(loadIds.map(async (id) => [id, (await statusOf(id)).state])));
       console.log(`INFO  statuses before release: ${JSON.stringify(before)}`);
-      const wasShed = loadIds.filter((id) => before[id] === "shed");
-      // The earlier "Turn on now" request is itself a release, so the toolbar may offer "Cancel release": end it first.
-      const cancel = page.getByRole("button", { name: /^Cancel release/ });
-      if ((await cancel.count()) > 0) {
-        await cancel.click();
-        await page.getByRole("button", { name: /^Release all/ }).waitFor({ timeout: 30000 });
-        console.log("INFO  cancelled the pending 'Turn on now' release before testing Release all");
-      }
+      let wasShed = loadIds.filter((id) => before[id] === "shed");
+      // Under the seeded overload every restore is blocked (admission), so Release all could change nothing visible.
+      // Bring the grid reading under the cap and let the engine settle first: the release is then what restores a load.
+      await setState(ownerToken, "input_number", "set_value", { entity_id: "input_number.grid_w", value: 50 });
+      await sleep(15000);
+      wasShed = (await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).state]))).filter(([, st]) => st === "shed").map(([id]) => id);
+      console.log(`INFO  still shed after the grid dropped under the cap: ${wasShed.join(",")}`);
+      const reasonBefore = Object.fromEntries(
+        await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).attributes.reason ?? ""]))
+      );
+      // The earlier household "Turn on now" request is not a release in force: the toolbar still offers Release all.
+      const releaseButton = page.getByRole("button", { name: /^Release all/ });
+      await releaseButton.waitFor({ timeout: 30000 });
+      check(
+        "admin: after a household 'Turn on now' the toolbar offers Release all and no Cancel release",
+        (await releaseButton.count()) > 0 && (await page.getByRole("button", { name: /^Cancel release/ }).count()) === 0
+      );
       await page.getByRole("button", { name: /^Release all/ }).click();
       await page.locator(`${ADMIN} ls-admin-confirm [role=alertdialog]`).waitFor({ timeout: 10000 });
       await snap(page, "admin-release-confirm");
@@ -559,19 +572,30 @@ try {
           const reason = st.attributes.reason ?? "";
           const text = (st.attributes.reason_text ?? "").trim();
           trail.push(`${i * 5}s:${id}:${st.state}/${reason}`);
-          if (st.state === "restoring" || st.state === "on" || (st.state === "shed" && reason && reason !== "waiting_restore" && text))
+          if (st.state === "restoring" || st.state === "on" || (st.state === "shed" && text && reason !== reasonBefore[id]))
             moved = `${id}:${st.state}/${reason}/${text}`;
         }
         if (moved === "") await sleep(5000);
       }
       console.log(`INFO  after release all: ${trail.slice(-6).join(" ")}`);
+      let releaseRecords = releaseRecordsBefore;
+      if (moved === "") {
+        // The reason may stay the same (admission): then a new release/restore trace record must show.
+        await page.getByRole("tab", { name: "Trace" }).click();
+        await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
+        releaseRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD }).count();
+        if (releaseRecords > releaseRecordsBefore) moved = `new trace record (${releaseRecordsBefore} -> ${releaseRecords})`;
+        await page.getByRole("tab", { name: "Overview" }).click();
+        await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
+      }
       check(
-        "admin: within 100 s a shed load restores or shows a specific restore reason",
+        "admin: within 100 s a shed load restores, changes its reason, or a new release/restore trace record shows",
         wasShed.length > 0 && moved !== "",
-        moved || `shed before: ${wasShed.join(",")}`
+        moved || `shed before: ${wasShed.join(",")} reasons=${JSON.stringify(reasonBefore)}`
       );
       await snap(page, "admin-after-release");
-      await page.getByRole("button", { name: /^Cancel release/ }).click().catch(() => {});
+      const cancelButton = page.getByRole("button", { name: /^Cancel release/ });
+      if ((await cancelButton.count()) > 0) await cancelButton.click();
       check("admin: no console errors from our bundles (functional flow)", problems.length === 0, problems.slice(0, 3).join(" | "));
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
@@ -589,6 +613,7 @@ try {
       await page.locator(PANEL).first().waitFor({ timeout: 60000 });
       await page.locator(`${PANEL} .ls-header-title`).first().waitFor({ timeout: 30000 });
       check("non-admin: the panel opens at /load-shedder", true);
+      check("non-admin: Home Assistant rendered", (await page.locator("home-assistant").count()) > 0);
       const link = await page.locator('ha-sidebar a[href="/load-shedder"]').count();
       check("non-admin: the panel is in the sidebar", link > 0);
       await snap(page, "non-admin-panel");
