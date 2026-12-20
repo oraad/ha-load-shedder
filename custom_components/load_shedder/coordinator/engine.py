@@ -509,6 +509,7 @@ class Engine:
         self._policy(ctx)
         self._step_generators(ctx)
         self._release_step(ctx)
+        self._requests_step(ctx)
         self._track_commands(ctx)
         self._guard(ctx)
         self._reshed_running(ctx)
@@ -831,9 +832,12 @@ class Engine:
             load = self._config.loads.get(load_id)
             decision = None if load is None else ctx.tiers.get(load.tier_id)
             override = self._overrides.active(load_id, ctx.now)
-            if load is None or decision is None or decision.allowed:
+            if load is None or decision is None:
                 self._release.discard(load_id)
                 self._drop_request(load_id)
+                continue
+            if decision.allowed:
+                self._release.discard(load_id)  # policy lets the load back by itself; a request stays queued first
                 continue
             if load_id in self._requested and (override is None or override.mode != "keep_on"):
                 self._end_request(load_id)
@@ -842,6 +846,14 @@ class Engine:
                 self._shed.discard(load_id)
                 self._release.discard(load_id)
                 ctx.actions.append(PlannedAction("forget", load_id, StatusReason(Reason.OVERRIDE_OFF)))
+
+    def _requests_step(self, ctx: _Context) -> None:
+        """End the keep-on requests whose load, tier or keep-on override is gone."""
+        for load_id in list(self._requested):
+            load = self._config.loads.get(load_id)
+            override = self._overrides.active(load_id, ctx.now)
+            if load is None or load_id not in self._shed or override is None or override.mode != "keep_on":
+                self._end_request(load_id)
 
     def _reshed_running(self, ctx: _Context) -> None:
         """Shed again a shed load that something turned back on, when policy still wants it off."""

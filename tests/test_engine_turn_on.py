@@ -390,3 +390,40 @@ def test_a_release_all_after_a_request_makes_the_release_entry_its_own() -> None
     engine.clear_override("l1")
     engine.dump_runtime()
     assert data.release == ["l1"]
+
+
+def _guard_shed(**kw: Any) -> tuple[Engine, World]:
+    """A load the guard shed although its tier is allowed: the request must still be kept and shown."""
+    data = RuntimeData(shed=["l1"])
+    engine, world, _ = make(
+        sources=(grid(1000),),
+        tiers=(tier("t1", 1),),
+        loads=(load("l1", rated_w=300, surge_factor=2.0, **kw),),
+        data=data,
+    )
+    world.put("switch.l1", "off")
+    return engine, world
+
+
+def test_a_request_on_a_load_whose_tier_is_allowed_stays_pending_with_a_reason() -> None:
+    engine, world = _guard_shed()
+    assert engine.set_override("l1", "keep_on", 60, "user", at(0)) == "granted"
+    flow(world, 500)
+    snapshot, actions = run(engine, world)
+    assert actions == []
+    assert snapshot.loads["l1"].turn_on_requested is True
+    assert snapshot.loads["l1"].reason.key == Reason.ADMISSION
+    flow(world, 100, 5)
+    snapshot, actions = run(engine, world, 5)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_a_pending_request_ends_when_the_override_is_cleared() -> None:
+    engine, world = _guard_shed()
+    engine.set_override("l1", "keep_on", 60, "user", at(0))
+    flow(world, 500)
+    run(engine, world)
+    engine.set_override("l1", "automatic", None, "user", at(1))
+    flow(world, 500, 2)
+    snapshot, _ = run(engine, world, 2)
+    assert snapshot.loads["l1"].turn_on_requested is False
