@@ -24,7 +24,8 @@ function relativePrefix(rtf: Intl.RelativeTimeFormat): string {
     .join("");
 }
 
-function duration(minutes: number, t: Translate): string {
+/** A length of time in the bundle's units ("1 h", "45 min"). */
+export function duration(minutes: number, t: Translate): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) return t("duration.min", { n: rest });
@@ -57,7 +58,8 @@ export function timeOfDay(iso: string, lang: string): string {
   }
 }
 
-function minutesAfter(option: string, prefix: string): number | undefined {
+/** The minutes of an option id such as `keep_on_60`; undefined when the id has another prefix or no positive number. */
+export function minutesAfter(option: string, prefix: string): number | undefined {
   if (!option.startsWith(prefix)) return undefined;
   const digits = option.slice(prefix.length);
   const minutes = /^\d+$/.test(digits) ? Number(digits) : NaN;

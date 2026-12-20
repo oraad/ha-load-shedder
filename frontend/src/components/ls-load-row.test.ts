@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LoadState } from "../lib/hass-model";
+import type { LoadState, LoadView } from "../lib/hass-model";
 import "./ls-load-row";
 import { createTranslator } from "../i18n";
 import { en, iconNames, listen, load, mount, select, stubHaIcon } from "./helpers.test-util";
@@ -141,11 +141,11 @@ describe("ls-load-row", () => {
     });
     it.each(["shed", "restoring"])("offers the primary button for a %s load with two durations", async (state) => {
       const el = await row(withOpts(state, opts(60, 120)));
-      expect(labels(el)).toEqual(["Turn on now", "Keep on 1 h", "Keep on 2 h", "Automatic", "Keep off"]);
+      expect(labels(el)).toEqual(["Turn on now · 1 h", "Keep on 2 h", "Automatic", "Keep off"]);
     });
     it("offers no secondary group with a single duration", async () => {
       const el = await row(withOpts("shed", opts(45)));
-      expect(labels(el)).toEqual(["Turn on now", "Automatic", "Keep off"]);
+      expect(labels(el)).toEqual(["Turn on now · 45 min", "Automatic", "Keep off"]);
     });
     it("keeps today's buttons when there is no keep-on option", async () => {
       const el = await row(withOpts("shed", ["automatic", "keep_off"]));
@@ -180,12 +180,63 @@ describe("ls-load-row", () => {
     });
     it("names the load in the accessible name of the primary button", async () => {
       const el = await row(withOpts("shed", opts(60)));
-      expect(buttons(el)[0]!.getAttribute("aria-label")).toBe("Turn on Water heater now");
+      expect(buttons(el)[0]!.getAttribute("aria-label")).toBe("Turn on Water heater now for 1 h");
+    });
+    it("lists only the longer durations in the secondary group", async () => {
+      const el = await row(withOpts("shed", opts(240, 30, 60, 120)));
+      expect(labels(el)).toEqual([
+        "Turn on now · 30 min",
+        "Keep on 1 h",
+        "Keep on 2 h",
+        "Keep on 4 h",
+        "Automatic",
+        "Keep off",
+      ]);
+    });
+    it("ignores a malformed keep-on option", async () => {
+      const el = await row(withOpts("shed", ["automatic", "keep_on_x", "keep_on_60", "keep_off"]));
+      const { seen, stop } = listen("ls-select-option");
+      buttons(el)[0]!.click();
+      stop();
+      expect(seen[0]!.detail.option).toBe("keep_on_60");
+      expect(labels(el)).not.toContain("keep_on_x");
+    });
+    it("shows today's buttons when every keep-on option is malformed", async () => {
+      const el = await row(withOpts("shed", ["automatic", "keep_on_x", "keep_off"]));
+      expect(labels(el)).toEqual(["Automatic", "keep_on_x", "Keep off"]);
+    });
+    it("keeps the live region in place and fills it when the request starts", async () => {
+      const el = await row(withOpts("shed", opts(60)));
+      const region = el.shadowRoot!.querySelector("[aria-live=polite]")!;
+      expect(region.textContent!.trim()).toBe("");
+      (el as unknown as { load: unknown }).load = load({
+        ...withOpts("shed", opts(60)),
+        turnOnRequested: true,
+      } as Partial<LoadView>);
+      await (el as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+      expect(el.shadowRoot!.querySelector("[aria-live=polite]")).toBe(region);
+      expect(region.textContent).toContain("Requested…");
+    });
+    it("marks the primary button aria-disabled and ignores clicks while requested", async () => {
+      const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }));
+      const primary = buttons(el)[0]!;
+      expect(primary.getAttribute("aria-disabled")).toBe("true");
+      expect(primary.disabled).toBe(false);
+      const { seen, stop } = listen("ls-select-option");
+      primary.click();
+      stop();
+      expect(seen).toHaveLength(0);
+      const idle = await row(withOpts("shed", opts(60)));
+      expect(buttons(idle)[0]!.hasAttribute("aria-disabled")).toBe(false);
+    });
+    it("emphasises the primary button", async () => {
+      const el = await row(withOpts("shed", opts(60)));
+      expect(buttons(el)[0]!.classList.contains("ls-primary")).toBe(true);
     });
     it("labels the secondary group", async () => {
       const el = await row(withOpts("shed", opts(60, 120)));
       const groups = [...el.shadowRoot!.querySelectorAll("[role=group]")].map((g) => g.getAttribute("aria-label"));
-      expect(groups).toContain("Water heater: Keep on for");
+      expect(groups).toContain("Water heater: Or keep on longer");
     });
     it("shows Requested only when the backend says so, politely announced, with an icon", async () => {
       const idle = await row(
@@ -216,8 +267,8 @@ describe("ls-load-row", () => {
       expect(text).not.toContain("Kept on");
     });
     it.each([
-      ["fr", "Allumer maintenant", "Demandé…"],
-      ["ar", "تشغيل الآن", "تم الطلب…"],
+      ["fr", "Allumer maintenant · 1 h", "Demandé…"],
+      ["ar", "تشغيل الآن · 1 س", "تم الطلب…"],
     ])("is translated in %s", async (lang, turnOn, requested) => {
       const tr = createTranslator(lang);
       const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }), { t: tr.t, lang: tr.lang });

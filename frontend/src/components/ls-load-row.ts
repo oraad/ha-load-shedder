@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
-import { formatEta, overrideLabel, timeOfDay } from "../lib/format";
+import { duration, formatEta, minutesAfter, overrideLabel, timeOfDay } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import type { LoadState, LoadView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
@@ -45,12 +45,12 @@ export class LsLoadRow extends LitElement {
     return override.options.filter((option) => !(load.state === "locked_out" && option.startsWith("keep_on_")));
   }
 
-  /** The keep-on options of a shed or restoring load that may be turned on now, shortest first; empty otherwise. */
+  /** The valid keep-on options of a shed or restoring load that may be turned on now, shortest first; empty otherwise. */
   private turnOnOptions(load: LoadView, options: string[]): string[] {
     if (load.state !== "shed" && load.state !== "restoring") return [];
     return options
-      .filter((option) => option.startsWith("keep_on_"))
-      .sort((a, b) => Number(a.slice(8)) - Number(b.slice(8)));
+      .filter((option) => minutesAfter(option, "keep_on_") !== undefined)
+      .sort((a, b) => (minutesAfter(a, "keep_on_") ?? 0) - (minutesAfter(b, "keep_on_") ?? 0));
   }
 
   private select(load: LoadView, option: string): void {
@@ -79,7 +79,8 @@ export class LsLoadRow extends LitElement {
     const eta = formatEta(load.etaIso, this.now, this.lang, t);
     const options = this.buttons(load);
     const turnOn = this.turnOnOptions(load, options);
-    const rest = options.filter((option) => !option.startsWith("keep_on_") || turnOn.length === 0);
+    const shortest = turnOn[0];
+    const rest = options.filter((option) => !option.startsWith("keep_on_") || shortest === undefined);
     const standing = load.turnOnRequested || load.state === "restoring";
     return html`
       <div class="ls-row">
@@ -91,9 +92,13 @@ export class LsLoadRow extends LitElement {
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}
       ${eta === "" ? nothing : html`<div class="ls-text ls-secondary">${t("load.back", { eta })}</div>`}
       ${
-        load.turnOnRequested
+        turnOn.length > 0 || load.turnOnRequested
           ? html`<div class="ls-text ls-state" aria-live="polite">
-              ${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>
+              ${
+                load.turnOnRequested
+                  ? html`${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>`
+                  : nothing
+              }
             </div>`
           : nothing
       }
@@ -111,23 +116,27 @@ export class LsLoadRow extends LitElement {
           : nothing
       }
       ${
-        turnOn.length === 0
+        shortest === undefined
           ? nothing
           : html`<div class="ls-row">
               <button
                 type="button"
-                aria-label=${t("load.turn_on_now_named", { name: load.name })}
-                @click=${() => this.select(load, turnOn[0] ?? "")}
+                class="ls-primary"
+                aria-label=${t("load.turn_on_now_named", { name: load.name, duration: duration(minutesAfter(shortest, "keep_on_") ?? 0, t) })}
+                aria-disabled=${load.turnOnRequested ? "true" : nothing}
+                @click=${() => {
+                  if (!load.turnOnRequested) this.select(load, shortest);
+                }}
               >
-                ${t("load.turn_on_now")}
+                ${t("load.turn_on_now")} · ${duration(minutesAfter(shortest, "keep_on_") ?? 0, t)}
               </button>
             </div>`
       }
       ${
         turnOn.length < 2
           ? nothing
-          : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.keep_on_for")}`}>
-              ${turnOn.map((option) => this.pressable(load, option))}
+          : html`<div class="ls-row" role="group" aria-label=${`${load.name}: ${t("load.keep_on_longer")}`}>
+              ${turnOn.slice(1).map((option) => this.pressable(load, option))}
             </div>`
       }
       ${
