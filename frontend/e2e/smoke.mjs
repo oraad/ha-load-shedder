@@ -278,7 +278,7 @@ try {
           await page.locator(`${CARD} ls-load-row`).first().waitFor({ timeout: 60000 });
           await sleep(500);
           const rows = await page.locator(`${CARD} ls-load-row`).count();
-          const texts = await page.locator(`${CARD} ls-load-row .ls-state`).allInnerTexts();
+          const texts = await page.locator(`${CARD} ls-load-row span.ls-state`).allInnerTexts();
           check(
             `[${tag}] card: three load rows with state text`,
             rows === 3 && texts.every((t) => t.trim().length > 0),
@@ -323,34 +323,70 @@ try {
               `${overrideId}=${before}`
             );
             const row = page.locator(`${CARD} ls-load-row`, { hasText: "Garden pump" });
-            await row.getByRole("button", { name: "Keep on 1 h" }).click();
+            const shortest = (
+              (await states(ownerToken)).find((s) => s.entity_id === overrideId)?.attributes?.options ?? []
+            )
+              .filter((o) => /^keep_on_\d+$/.test(o))
+              .sort((x, y) => Number(x.slice(8)) - Number(y.slice(8)))[0];
+            const statusAttrs = async () =>
+              (await states(ownerToken)).find((s) => s.entity_id === "sensor.garden_pump_status") ?? {
+                state: "",
+                attributes: {},
+              };
+            check(
+              "card: the shed pump is not yet requested before the press",
+              (await statusAttrs()).attributes.turn_on_requested !== true,
+              `state=${(await statusAttrs()).state}`
+            );
+            await row.getByRole("button", { name: /^Turn on now/ }).click();
             let state = "";
+            let requested = false;
             for (let i = 0; i < 20; i++) {
               await sleep(500);
               state = await readState(overrideId);
-              if (state === "keep_on_60") break;
+              requested = (await statusAttrs()).attributes.turn_on_requested === true;
+              if (state === shortest && requested) break;
             }
             check(
-              "card: pressing 'Keep on 1 h' sets the override select",
-              state === "keep_on_60",
-              `${overrideId}=${state}`
+              "card: pressing 'Turn on now' sets the override select to the shortest keep-on option",
+              Boolean(shortest) && state === shortest,
+              `${overrideId}=${state} (shortest=${shortest})`
             );
-            await sleep(500);
+            check("card: the pump status sensor reports turn_on_requested=true", requested);
+            await sleep(1500);
+            const rowText = (await row.evaluate((el) => el.shadowRoot.textContent)).replace(/\s+/g, " ").trim();
+            check("card: the row shows 'Requested…'", rowText.includes("Requested…"), rowText);
+            const reasonText = (await statusAttrs()).attributes.reason_text ?? "";
+            console.log(
+              `INFO  pump reason_text: ${JSON.stringify(reasonText)} reason: ${(await statusAttrs()).attributes.reason}`
+            );
+            check(
+              "card: a specific waiting reason is shown (not empty) in the status and in the row",
+              reasonText.trim().length > 0 && rowText.includes(reasonText.trim().slice(0, 20)),
+              reasonText
+            );
             await snap(page, `${tag}-card-after-override`);
-            // Investigation (report only): does a shed load come back after keep_on?
+            // Observation: the grid stays overloaded (3000 W vs the 1000 W cap), so the load must stay shed, never silently.
             const trail = [];
+            let silent = false;
             for (let i = 0; i < 20; i++) {
-              const status = await readState("sensor.garden_pump_status");
+              const status = await statusAttrs();
               const sw = await readState("input_boolean.pump");
-              trail.push(`${i * 5}s:${status}/${sw}`);
-              if (sw === "on" && (status === "override" || status === "on")) break;
+              trail.push(`${i * 5}s:${status.state}/${sw}/${status.attributes.reason ?? "-"}`);
+              if (status.state === "shed" && !(status.attributes.reason_text ?? "").trim()) silent = true;
+              if (sw === "on" && (status.state === "override" || status.state === "on")) break;
               await sleep(5000);
             }
-            console.log(`INFO  after keep_on_60 (status/pump switch): ${trail.join(" ")}`);
-            const attrs =
-              (await states(ownerToken)).find((s) => s.entity_id === "sensor.garden_pump_status")?.attributes ?? {};
+            console.log(`INFO  after turn on now (status/pump switch/reason): ${trail.join(" ")}`);
+            const final = await statusAttrs();
+            check(
+              "card: with the overload the pump stays shed (or restores) and never goes silent",
+              !silent && (final.state !== "shed" || (final.attributes.reason_text ?? "").trim().length > 0),
+              `${final.state}: ${final.attributes.reason_text}`
+            );
+            const attrs = final.attributes;
             console.log(
-              `INFO  pump status attributes: ${JSON.stringify({ reason: attrs.reason, reason_text: attrs.reason_text, eta: attrs.eta, override_until: attrs.override_until })}`
+              `INFO  pump status attributes: ${JSON.stringify({ reason: attrs.reason, reason_text: attrs.reason_text, eta: attrs.eta, override_until: attrs.override_until, turn_on_requested: attrs.turn_on_requested })}`
             );
             console.log(
               `INFO  supply: ${await readState("sensor.home_supply")}  grid_w: ${await readState("input_number.grid_w")}`

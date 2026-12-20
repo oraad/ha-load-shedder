@@ -46,8 +46,8 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 - `dir` is `rtl` under `ar` and `ltr` under `en` on the card and the panel host;
 - `--ls-*` variables resolve, `window.customCards` lists the card.
 
-Once (en, light, 1280): the pump override is `automatic` before, then pressing "Keep on 1 h" sets `select.garden_pump_override` to `keep_on_60`; the panel lists the
+Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" and a specific waiting reason, and under the seeded overload the pump never goes silent; the panel lists the
 three tiers and, after the shed, recent actions.
 
 For the non-admin user: the panel opens at `/load-shedder`, is in the sidebar, and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
-The script also logs (INFO, no assertion) how the pump status evolves for up to 100 s after the keep-on press.
+The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.
