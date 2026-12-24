@@ -2,141 +2,1248 @@
   "config": {
     "step": {
       "user": {
-        "description": "If you need help with the configuration have a look at the [documentation]({documentation_url}).",
+        "description": "Name the site this Load Shedder protects, for example \"Home\". Loads and power sources are added afterwards.",
         "data": {
-          "username": "Username",
-          "password": "Password"
+          "name": "Site name"
         },
         "data_description": {
-          "username": "The account name you use to sign in to the device.",
-          "password": "The password for that account. It is stored encrypted and never written to the log."
+          "name": "A name for the house or building whose power you want to protect."
         }
       },
-      "reconfigure": {
-        "description": "Update the credentials for this integration.",
+      "energy": {
+        "title": "Use your Energy dashboard",
+        "description": "Your Energy dashboard already describes some power sources. Choose which ones Load Shedder should start with; you can change them later. Skipped because they are not Home Assistant entities: {skipped}",
         "data": {
-          "username": "Username",
-          "password": "Password"
+          "import": "Sources to import"
         },
         "data_description": {
-          "username": "The account name you use to sign in to the device.",
-          "password": "The password for that account."
-        }
-      },
-      "reauth_confirm": {
-        "title": "Reauthenticate integration",
-        "description": "The credentials for {username} are no longer valid. Provide updated credentials to restore access.",
-        "data": {
-          "username": "Username",
-          "password": "Password"
-        },
-        "data_description": {
-          "username": "The account name you use to sign in to the device.",
-          "password": "The current password for that account."
+          "import": "One source is created per kind. The grid is read as consumption when positive; export is ignored for a two-sensor grid."
         }
       }
     },
     "error": {
-      "cannot_connect": "Unable to connect to the server.",
-      "invalid_auth": "The username or password is wrong.",
-      "unknown": "An unknown error occurred."
-    },
-    "abort": {
-      "already_configured": "This entry is already configured."
+      "name_required": "Enter a name for the site."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Integration options",
-        "description": "Adjust how this integration interprets the device.",
+        "title": "Site settings",
+        "description": "Monitor only watches and reports what Load Shedder would do, without switching anything.",
         "data": {
-          "filter_replacement_threshold": "Filter replacement threshold"
+          "monitor_only": "Monitor only",
+          "margin_w": "Safety margin",
+          "nominal_v": "Nominal voltage",
+          "battery_floor_pct": "Battery floor",
+          "notify_targets": "Notify",
+          "override_durations_min": "Override durations",
+          "pause_durations_min": "Pause durations"
         },
         "data_description": {
-          "filter_replacement_threshold": "Report that the filter needs replacing once its remaining life drops below this percentage."
+          "monitor_only": "Nothing is switched while this is on. Turn it off once you trust the plan.",
+          "margin_w": "Extra watts kept free below the supply limit.",
+          "nominal_v": "Mains voltage of the site; used to turn amps into watts.",
+          "battery_floor_pct": "Loads are shed before the battery falls below this charge.",
+          "notify_targets": "Notify services that receive alerts.",
+          "override_durations_min": "Choices offered when a load is overridden, in minutes. You can type your own.",
+          "pause_durations_min": "Choices offered when shedding is paused, in minutes. You can type your own."
+        },
+        "sections": {
+          "house_load": {
+            "name": "House load",
+            "description": "How Load Shedder learns the total house load.",
+            "data": {
+              "mode": "Source",
+              "entity_id": "House load sensor"
+            },
+            "data_description": {
+              "mode": "Measured needs a sensor; derived and sum of loads work from other data.",
+              "entity_id": "A sensor reporting the whole house power."
+            }
+          },
+          "advanced": {
+            "name": "Timings",
+            "description": "Change these only if you know you need to.",
+            "data": {
+              "restore_gap_s": "Restore gap",
+              "settle_s": "Settle time",
+              "slow_sensor_warn_s": "Slow sensor warning",
+              "notify_rate_limit_s": "Notification rate limit"
+            },
+            "data_description": {
+              "restore_gap_s": "Seconds between restoring one load and the next.",
+              "settle_s": "Seconds to wait for a reading to settle after switching a load.",
+              "slow_sensor_warn_s": "Warn when a sensor takes longer than this to update.",
+              "notify_rate_limit_s": "Minimum seconds between two notifications of the same type."
+            }
+          }
         }
       }
+    },
+    "error": {
+      "invalid_duration": "Enter whole minutes greater than 0.",
+      "house_load_entity_required": "Choose the house load sensor."
     }
   },
-  "exceptions": {
-    "authentication_failed": {
-      "message": "Authentication failed during the data update."
+  "selector": {
+    "energy_import": {
+      "options": {
+        "grid": "Grid",
+        "battery": "Battery",
+        "solar": "Solar"
+      }
     },
-    "update_failed": {
-      "message": "Failed to fetch data from the device."
+    "house_load_mode": {
+      "options": {
+        "none": "Not used",
+        "measured": "Measured by a sensor",
+        "derived": "Derived from the supply",
+        "sum_of_loads": "Sum of the managed loads"
+      }
     },
-    "switch_set_failed": {
-      "message": "Failed to change the {name} setting on the device."
+    "source_kind": {
+      "options": {
+        "grid": "Grid",
+        "generator": "Generator",
+        "battery": "Battery",
+        "solar": "Solar"
+      }
     },
-    "number_set_failed": {
-      "message": "Failed to set the target humidity on the device."
+    "sign": {
+      "options": {
+        "normal": "Normal",
+        "inverted": "Reversed"
+      }
     },
-    "reset_filter_failed": {
-      "message": "Failed to reset the filter timer on the device."
+    "cap_profile": {
+      "options": {
+        "strict": "Strict",
+        "tolerant": "Tolerant"
+      }
     },
-    "fan_speed_set_failed": {
-      "message": "Failed to change the fan speed on the device."
+    "output_mode": {
+      "options": {
+        "hold": "Hold",
+        "pulse": "Pulse"
+      }
     },
-    "fan_state_set_failed": {
-      "message": "Failed to turn the fan on or off."
+    "group_mode": {
+      "options": {
+        "manual": "Manual",
+        "ats": "Automatic transfer switch"
+      }
     },
-    "invalid_fan_speed": {
-      "message": "{speed} is not a fan speed this device supports."
+    "tier_preset": {
+      "options": {
+        "none": "No preset",
+        "conservative": "Conservative (25 / 40)",
+        "balanced": "Balanced (35 / 50)",
+        "aggressive": "Aggressive (45 / 60)"
+      }
+    },
+    "stale_policy": {
+      "options": {
+        "hold": "Hold the loads as they are",
+        "shed": "Shed the loads"
+      }
+    },
+    "shed_action": {
+      "options": {
+        "turn_off": "Turn off",
+        "set_hvac_mode": "Set the HVAC mode",
+        "set_preset": "Set the preset",
+        "set_temperature": "Set the temperature",
+        "set_operation_mode": "Set the operation mode",
+        "set_water_temperature": "Set the water temperature",
+        "set_number": "Set the number",
+        "set_option": "Select an option"
+      }
+    },
+    "override_mode": {
+      "options": {
+        "keep_on": "Keep on",
+        "keep_off": "Keep off"
+      }
     }
   },
   "entity": {
     "sensor": {
-      "filter_life": {
-        "name": "Filter life remaining"
-      },
-      "runtime": {
-        "name": "Total runtime"
-      }
-    },
-    "binary_sensor": {
-      "filter_replacement": {
-        "name": "Filter replacement needed"
-      }
-    },
-    "switch": {
-      "child_lock": {
-        "name": "Child lock"
-      },
-      "led_display": {
-        "name": "LED display"
-      }
-    },
-    "select": {
-      "fan_speed": {
-        "name": "Fan speed",
+      "supply_state": {
+        "name": "Supply",
         "state": {
-          "low": "Low",
-          "medium": "Medium",
-          "high": "High",
-          "auto": "Auto"
+          "battery": "Battery",
+          "off": "Off",
+          "undetermined": "Undetermined",
+          "ambiguous": "Ambiguous"
+        },
+        "state_attributes": {
+          "evidence": {
+            "name": "Evidence"
+          },
+          "candidates": {
+            "name": "Candidates"
+          },
+          "source_names": {
+            "name": "Source names"
+          }
+        }
+      },
+      "supply_source": {
+        "name": "Supply source",
+        "state_attributes": {
+          "monitor_only": {
+            "name": "Monitor only"
+          }
+        }
+      },
+      "headroom_power": {
+        "name": "Headroom power"
+      },
+      "headroom_current": {
+        "name": "Headroom current"
+      },
+      "active_cap": {
+        "name": "Active cap"
+      },
+      "battery_runtime": {
+        "name": "Battery runtime"
+      },
+      "solar_surplus": {
+        "name": "Solar surplus"
+      },
+      "shed_level": {
+        "name": "Shed level"
+      },
+      "flow": {
+        "name": "Flow"
+      },
+      "generator_state": {
+        "name": "Generator state",
+        "state": {
+          "idle": "Idle",
+          "start_requested": "Start requested",
+          "starting": "Starting",
+          "running": "Running",
+          "cooldown": "Cooling down",
+          "failed": "Failed"
+        },
+        "state_attributes": {
+          "alarm": {
+            "name": "Alarm"
+          },
+          "household_may_start": {
+            "name": "Household may start it"
+          }
+        }
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "on": "On",
+          "shed": "Shed",
+          "restoring": "Restoring",
+          "override": "Override",
+          "locked_out": "Locked out",
+          "unmanaged": "Unmanaged",
+          "undetermined": "Undetermined"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason"
+          },
+          "reason_params": {
+            "name": "Reason parameters"
+          },
+          "eta": {
+            "name": "Expected at"
+          },
+          "override_until": {
+            "name": "Override until"
+          },
+          "tier": {
+            "name": "Tier"
+          },
+          "reason_text": {
+            "name": "Reason in words"
+          },
+          "turn_on_requested": {
+            "name": "Turn-on requested"
+          },
+          "tier_level": {
+            "name": "Tier level"
+          }
         }
       }
     },
-    "number": {
-      "target_humidity": {
-        "name": "Target humidity"
+    "binary_sensor": {
+      "overload": {
+        "name": "Overload"
+      },
+      "available": {
+        "name": "Available"
+      },
+      "connected": {
+        "name": "Connected"
+      },
+      "starting": {
+        "name": "Starting"
+      }
+    },
+    "select": {
+      "pause": {
+        "name": "Pause",
+        "state": {
+          "automatic": "Automatic",
+          "pause_60": "Pause for 1 hour",
+          "pause_120": "Pause for 2 hours"
+        },
+        "state_attributes": {
+          "paused_until": {
+            "name": "Paused until"
+          }
+        }
+      },
+      "override": {
+        "name": "Override",
+        "state": {
+          "automatic": "Automatic",
+          "keep_on_60": "Keep on for 1 hour",
+          "keep_on_120": "Keep on for 2 hours",
+          "keep_off": "Keep off"
+        }
       }
     },
     "button": {
-      "reset_filter": {
-        "name": "Reset filter timer"
+      "clear_lockout": {
+        "name": "Clear lockout"
+      },
+      "clear_failed_start": {
+        "name": "Clear failed start"
       }
     }
   },
+  "exceptions": {
+    "invalid_configuration": {
+      "message": "The configuration cannot be read ({error}). Check the sources, tiers and loads of this site."
+    },
+    "refused_locked": {
+      "message": "This load is locked out after repeated overloads. An administrator must clear the lockout first."
+    },
+    "refused_not_allowed": {
+      "message": "Overrides are not allowed for this load."
+    },
+    "refused_floor": {
+      "message": "The battery is at its floor, so this request is refused."
+    },
+    "refused_unknown_load": {
+      "message": "This load is not configured."
+    },
+    "invalid_target": {
+      "message": "Choose a load or generator of Load Shedder that matches this action."
+    },
+    "entry_not_loaded": {
+      "message": "This Load Shedder site is not loaded. Check its status under Integrations."
+    },
+    "household_start_not_allowed": {
+      "message": "Only an administrator may start or stop this generator. Ask the administrator to allow the household to do it."
+    },
+    "refused_no_output": {
+      "message": "This generator has no output to switch, so it cannot be started or stopped by hand."
+    },
+    "refused_failed": {
+      "message": "The generator failed to start. An administrator must clear the failed start first."
+    },
+    "refused_rest": {
+      "message": "The generator has only just stopped and must rest before it starts again."
+    },
+    "refused_quiet_hours": {
+      "message": "It is quiet hours for this generator, so the household cannot start it now."
+    },
+    "refused_targets": {
+      "message": "Some targets were refused: {targets}. Targets that are not listed were done."
+    },
+    "duration_or_until_supply": {
+      "message": "Give either a duration or \"until the supply changes\", not both."
+    },
+    "duration_too_long": {
+      "message": "The duration is longer than the longest one set up for this site. Pick a shorter one or ask an administrator."
+    }
+  },
+  "config_subentries": {
+    "source": {
+      "initiate_flow": {
+        "user": "Add power source",
+        "reconfigure": "Edit power source"
+      },
+      "entry_type": "Power source",
+      "step": {
+        "user": {
+          "title": "Add a power source",
+          "description": "Name the source and say what it is. A site has at most one battery.",
+          "data": {
+            "name": "Name",
+            "kind": "Kind"
+          },
+          "data_description": {
+            "name": "For example \"Mains\" or \"Generator\".",
+            "kind": "Grid and generator are the sources Load Shedder protects with a limit."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a power source",
+          "description": "The kind of a source cannot be changed.",
+          "data": {
+            "name": "Name"
+          },
+          "data_description": {
+            "name": "The name shown for this source."
+          }
+        },
+        "external": {
+          "title": "How to tell the source is working",
+          "description": "Choose at least one of power flow, line voltage or status. Readings appear on the next step so you can check signs and units.",
+          "sections": {
+            "flow": {
+              "name": "Power flow",
+              "description": "A power or current sensor on this source. The source counts as carrying load above the threshold.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "sign": "Direction",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A power (W, kW) or current (A) sensor.",
+                "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
+                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while importing.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "line_live": {
+              "name": "Line voltage or presence",
+              "description": "A sensor that shows the line is energised: a voltage sensor with a threshold, or a binary sensor.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor: the line counts as live above this value.",
+                "on_states": "For a binary or text sensor: the states that mean the line is live.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "status": {
+              "name": "Status",
+              "description": "A sensor that reports the source's state, such as a transfer switch or generator controller.",
+              "data": {
+                "entity_id": "Entity",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the entity to connected, running, starting or off. Leave empty when the entity already reports those words.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "hint": {
+              "name": "Hint",
+              "description": "A weaker clue. A hint never raises a limit by itself.",
+              "data": {
+                "entity_id": "Entity",
+                "state_map": "State map"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the entity to connected, running, starting or off."
+              }
+            }
+          }
+        },
+        "limits": {
+          "title": "Limits",
+          "description": "This source now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s. Line: {line_now}. Status: {status_now}.",
+          "sections": {
+            "cap": {
+              "name": "Breaker cap",
+              "description": "Turn this on to keep the load under the source's limit.",
+              "data": {
+                "enabled": "Has a cap",
+                "max_current_a": "Maximum current",
+                "max_power_w": "Maximum power",
+                "target_pct": "Target",
+                "profile": "Profile",
+                "tolerant_over_pct": "Allowed overload",
+                "tolerant_duration_s": "Allowed for",
+                "inverter_enforced": "Inverter enforces the limit",
+                "inverter_limit_entity": "Inverter limit entity"
+              },
+              "data_description": {
+                "enabled": "Needs a current or a power limit.",
+                "max_current_a": "Breaker rating in amps.",
+                "max_power_w": "Limit in watts.",
+                "target_pct": "Load Shedder keeps the load below this share of the limit.",
+                "profile": "Strict reacts at once. Tolerant allows a short overload.",
+                "tolerant_over_pct": "Tolerant only: how far over the limit is allowed.",
+                "tolerant_duration_s": "Tolerant only: how long that overload is allowed, in seconds.",
+                "inverter_enforced": "The inverter already limits the draw by itself.",
+                "inverter_limit_entity": "A number entity that holds the inverter limit."
+              }
+            },
+            "voltage": {
+              "name": "Voltage",
+              "description": "Used to turn amps into watts. Voltage now: {voltage_now}. Current now: {current_now}.",
+              "data": {
+                "current_entity": "Current sensor",
+                "voltage_entity": "Voltage sensor",
+                "nominal_v": "Nominal voltage",
+                "min_v": "Lowest voltage",
+                "pf_estimate": "Power factor"
+              },
+              "data_description": {
+                "current_entity": "Used when the flow sensor reports watts.",
+                "voltage_entity": "Live voltage; the nominal voltage is used when this is empty.",
+                "nominal_v": "Defaults to the site's voltage.",
+                "min_v": "Defaults to 85 % of the nominal voltage.",
+                "pf_estimate": "Used to estimate amps from watts."
+              }
+            }
+          }
+        },
+        "generator": {
+          "title": "Generator",
+          "description": "How the generator is started and stopped. Flow now: {flow_now}; status: {status_now}.",
+          "data": {
+            "household_may_start": "Household may start it"
+          },
+          "data_description": {
+            "household_may_start": "Allow starting from the household instead of only from the plan."
+          },
+          "sections": {
+            "output": {
+              "name": "Start output",
+              "data": {
+                "output_entity": "Output",
+                "output_mode": "Mode"
+              },
+              "data_description": {
+                "output_entity": "A switch, toggle helper, button, button helper or script that starts the generator.",
+                "output_mode": "Hold keeps the output on while running and needs a switch or toggle helper. Pulse presses it once."
+              }
+            },
+            "starting": {
+              "name": "Starting state",
+              "data": {
+                "entity_id": "Starting sensor",
+                "state_map": "State map",
+                "warmup_s": "Warm-up"
+              },
+              "data_description": {
+                "entity_id": "An entity that shows the generator is starting.",
+                "state_map": "Map its states to starting, running, connected or off.",
+                "warmup_s": "Time before the generator carries load."
+              }
+            },
+            "start_conditions": {
+              "name": "Start conditions",
+              "data": {
+                "start_soc_below": "Battery below",
+                "start_load_above_w": "House load above",
+                "start_permission_entity": "Permission"
+              },
+              "data_description": {
+                "start_soc_below": "Start when the battery falls below this level, in {battery_unit}.",
+                "start_load_above_w": "Start when the house load rises above this.",
+                "start_permission_entity": "Start only while this entity is on."
+              }
+            },
+            "stop_conditions": {
+              "name": "Stop conditions",
+              "data": {
+                "stop_soc_above": "Battery above",
+                "stop_load_below_w": "House load below",
+                "stop_when_source_available": "Stop when this is back"
+              },
+              "data_description": {
+                "stop_soc_above": "Stop when the battery rises above this level, in {battery_unit}.",
+                "stop_load_below_w": "Stop when the house load falls below this.",
+                "stop_when_source_available": "Stop when this source is connected again."
+              }
+            },
+            "quiet_hours": {
+              "name": "Quiet hours",
+              "data": {
+                "quiet_start": "From",
+                "quiet_end": "Until",
+                "quiet_start_soc_below": "Battery below",
+                "quiet_start_load_above_w": "House load above"
+              },
+              "data_description": {
+                "quiet_start": "Start of the quiet period.",
+                "quiet_end": "End of the quiet period.",
+                "quiet_start_soc_below": "During quiet hours start only below this level, in {battery_unit}.",
+                "quiet_start_load_above_w": "During quiet hours start only above this load."
+              }
+            },
+            "timings": {
+              "name": "Timings",
+              "data": {
+                "min_run_s": "Minimum run",
+                "max_run_s": "Maximum run",
+                "cooldown_s": "Cool-down",
+                "rest_s": "Rest",
+                "fail_start_s": "Failed start after",
+                "fail_stop_s": "Failed stop after"
+              },
+              "data_description": {
+                "min_run_s": "Once started, run at least this long.",
+                "max_run_s": "Stop after this long; empty means no limit.",
+                "cooldown_s": "Run unloaded before stopping.",
+                "rest_s": "Wait this long before starting again.",
+                "fail_start_s": "Report a failed start after this long.",
+                "fail_stop_s": "Report a failed stop after this long."
+              }
+            }
+          }
+        },
+        "battery": {
+          "title": "Battery",
+          "description": "Choose a state-of-charge sensor or a voltage sensor, not both. Readings appear on the next step.",
+          "data": {
+            "soc_entity": "State of charge",
+            "voltage_entity": "Voltage",
+            "power_entity": "Power",
+            "power_sign": "Power direction",
+            "capacity_kwh": "Capacity",
+            "capacity_entity": "Capacity sensor",
+            "inverter_limit_w": "Inverter limit",
+            "inverter_output_entity": "Inverter output"
+          },
+          "data_description": {
+            "soc_entity": "A battery sensor in %.",
+            "voltage_entity": "Use this when there is no state of charge.",
+            "power_entity": "Positive means discharging unless reversed.",
+            "power_sign": "Choose \"Reversed\" when the sensor shows negative numbers while discharging.",
+            "capacity_kwh": "Usable capacity in kWh.",
+            "capacity_entity": "A sensor that reports the capacity.",
+            "inverter_limit_w": "Most the inverter can deliver.",
+            "inverter_output_entity": "A sensor with the inverter's output power."
+          }
+        },
+        "solar": {
+          "title": "Solar",
+          "description": "Choose the sensors that report solar power. Readings appear on the next step.",
+          "data": {
+            "solar_entities": "Solar power sensors"
+          },
+          "data_description": {
+            "solar_entities": "Their readings are added up."
+          }
+        },
+        "confirm": {
+          "title": "Check the readings",
+          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel to discard this source and start again."
+        },
+        "confirm_reconfigure": {
+          "title": "Check the readings",
+          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel; nothing is changed."
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "evidence_required": "Choose a flow, line voltage or status sensor.",
+        "threshold_required": "A voltage sensor needs a threshold.",
+        "invalid_state_map": "Use only connected, running, starting or off as values, in a list of state: value pairs.",
+        "cap_required": "Enter a maximum current or a maximum power.",
+        "tolerant_incomplete": "A tolerant cap needs both the allowed overload and how long it is allowed.",
+        "hold_needs_switch": "Hold mode needs a switch or toggle helper output. Choose one, or switch to pulse.",
+        "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
+        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
+        "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage."
+      },
+      "abort": {
+        "battery_exists": "This site already has a battery source. Edit it instead."
+      }
+    },
+    "input_group": {
+      "initiate_flow": {
+        "user": "Add input group",
+        "reconfigure": "Edit input group"
+      },
+      "entry_type": "Input group",
+      "step": {
+        "user": {
+          "title": "Add an input group",
+          "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
+          "data": {
+            "name": "Name",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "name": "For example \"House input\".",
+            "members": "At least two grid or generator sources. A source can be in one group only.",
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Input present",
+              "description": "A sensor that shows power reaches the shared input.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor.",
+                "on_states": "For a binary or text sensor: the states that mean power is present.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "position": {
+              "name": "Switch position",
+              "description": "An optional sensor that shows which source the switch is on.",
+              "data": {
+                "entity_id": "Position sensor",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the sensor to the source it means.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Edit an input group",
+          "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
+          "data": {
+            "name": "Name",
+            "members": "Sources",
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "name": "For example \"House input\".",
+            "members": "At least two grid or generator sources. A source can be in one group only.",
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          },
+          "sections": {
+            "input_present": {
+              "name": "Input present",
+              "description": "A sensor that shows power reaches the shared input.",
+              "data": {
+                "entity_id": "Sensor",
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A voltage sensor or a binary sensor.",
+                "threshold": "Required for a voltage sensor.",
+                "on_states": "For a binary or text sensor: the states that mean power is present.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "position": {
+              "name": "Switch position",
+              "description": "An optional sensor that shows which source the switch is on.",
+              "data": {
+                "entity_id": "Position sensor",
+                "state_map": "State map",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor.",
+                "state_map": "Map each state of the sensor to the source it means.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "members_required": "Choose at least two sources.",
+        "member_in_other_group": "A source can be in only one group.",
+        "preferred_required": "Choose the preferred source from the members.",
+        "threshold_required": "A voltage sensor needs a threshold.",
+        "evidence_required": "Choose the sensor that shows the input is present.",
+        "invalid_position_map": "Map each state to one of the members."
+      },
+      "abort": {
+        "group_created": "The input group was saved."
+      }
+    },
+    "tier": {
+      "initiate_flow": {
+        "user": "Add priority tier",
+        "reconfigure": "Edit priority tier"
+      },
+      "entry_type": "Priority tier",
+      "step": {
+        "user": {
+          "title": "Add a priority tier",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
+          "data": {
+            "name": "Name",
+            "level": "Level",
+            "allowed_sources": "Allowed sources",
+            "permission_entity": "Permission",
+            "surplus_min_w": "Minimum surplus",
+            "stale_policy": "When readings go stale"
+          },
+          "data_description": {
+            "name": "For example \"Comfort\".",
+            "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
+            "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
+            "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
+            "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
+            "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
+          },
+          "sections": {
+            "battery_band": {
+              "name": "Battery band",
+              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
+              "data": {
+                "preset": "Preset",
+                "shed_below": "Shed below",
+                "restore_above": "Restore above",
+                "band_applies_on": "Apply the band on"
+              },
+              "data_description": {
+                "preset": "Fills the two values when you leave them empty.",
+                "shed_below": "The tier is shed when the battery is below this.",
+                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
+                "band_applies_on": "The band counts only while one of these sources supplies the house."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a priority tier",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
+          "data": {
+            "name": "Name",
+            "level": "Level",
+            "allowed_sources": "Allowed sources",
+            "permission_entity": "Permission",
+            "surplus_min_w": "Minimum surplus",
+            "stale_policy": "When readings go stale"
+          },
+          "data_description": {
+            "name": "For example \"Comfort\".",
+            "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
+            "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
+            "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
+            "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
+            "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
+          },
+          "sections": {
+            "battery_band": {
+              "name": "Battery band",
+              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
+              "data": {
+                "preset": "Preset",
+                "shed_below": "Shed below",
+                "restore_above": "Restore above",
+                "band_applies_on": "Apply the band on"
+              },
+              "data_description": {
+                "preset": "Fills the two values when you leave them empty.",
+                "shed_below": "The tier is shed when the battery is below this.",
+                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
+                "band_applies_on": "The band counts only while one of these sources supplies the house."
+              }
+            }
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "level_in_use": "Another tier already has this level.",
+        "allowed_sources_required": "Choose at least one source.",
+        "band_incomplete": "Enter both values or neither.",
+        "band_hysteresis": "Restore above must be higher than shed below.",
+        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts."
+      },
+      "abort": {
+        "no_sources": "Add a grid, generator or battery source first, then add tiers."
+      }
+    },
+    "load": {
+      "initiate_flow": {
+        "user": "Add load",
+        "reconfigure": "Edit load"
+      },
+      "entry_type": "Load",
+      "step": {
+        "user": {
+          "title": "Add a load",
+          "description": "Choose what to manage and in which tier.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Target entity",
+            "tier_id": "Tier",
+            "order": "Order"
+          },
+          "data_description": {
+            "name": "For example \"Water heater\".",
+            "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
+            "tier_id": "Shown as level · name.",
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit a load",
+          "description": "Choose what to manage and in which tier.",
+          "data": {
+            "name": "Name",
+            "entity_id": "Target entity",
+            "tier_id": "Tier",
+            "order": "Order"
+          },
+          "data_description": {
+            "name": "For example \"Water heater\".",
+            "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
+            "tier_id": "Shown as level · name.",
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+          }
+        },
+        "action": {
+          "title": "What to do when shedding",
+          "description": "The choices depend on the type of the target entity.",
+          "data": {
+            "kind": "Action"
+          },
+          "data_description": {
+            "kind": "Turn off, or move the entity to a lower setting."
+          }
+        },
+        "value": {
+          "title": "Value for the action",
+          "description": "The choices come from the target entity itself.",
+          "data": {
+            "value": "Value"
+          },
+          "data_description": {
+            "value": "What the entity is set to while the load is shed."
+          }
+        },
+        "power": {
+          "title": "Power and timing",
+          "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available.",
+          "data": {
+            "power_entity": "Power sensor",
+            "current_entity": "Current sensor",
+            "rated_w": "Rated power",
+            "surge_factor": "Surge factor",
+            "min_on_s": "Minimum on time",
+            "min_off_s": "Minimum off time",
+            "related_entities": "Related entities",
+            "override_allowed": "Allow manual override"
+          },
+          "data_description": {
+            "power_entity": "A power sensor for this load.",
+            "current_entity": "A current sensor, used when there is no power sensor.",
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading.",
+            "surge_factor": "How many times the rated power the load draws when it starts. 3 for a compressor, 1 for a heating element.",
+            "min_on_s": "Seconds the load stays on before it may be shed again.",
+            "min_off_s": "Seconds the load stays off before it may be restored. Protects compressors.",
+            "related_entities": "Entities that belong to this load, such as the device's other sensors.",
+            "override_allowed": "Let people keep this load on or off by hand."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "entity_in_use": "Another load already manages this entity.",
+        "tier_missing": "This tier no longer exists.",
+        "value_required": "Choose a value.",
+        "rated_required": "Enter the rated power, above 0 W."
+      },
+      "abort": {
+        "no_tiers": "Add a priority tier first, then add loads to it."
+      }
+    }
+  },
+  "issues": {
+    "source_removed_referenced": {
+      "title": "A tier uses a power source that was removed",
+      "description": "The tier {tier} still allows the source {source}, which no longer exists. Edit the tier and choose the sources it should allow."
+    },
+    "tier_missing": {
+      "title": "A load has lost its tier",
+      "description": "The tier of {name} was deleted. The load stays in its current state until you move it to another tier."
+    },
+    "entity_missing": {
+      "title": "A managed entity is missing",
+      "description": "{name} cannot be managed because {entity_id} does not exist. Load Shedder leaves it alone and keeps managing the other loads. Bring the entity back or edit the load."
+    },
+    "evidence_entity_missing": {
+      "title": "An evidence entity is missing",
+      "description": "{name} reads {entity_id}, which does not exist. Load Shedder treats that reading as unknown and never assumes the source is connected. Bring the entity back or edit the source."
+    },
+    "unit_unusable": {
+      "title": "A sensor reports a unit Load Shedder cannot read",
+      "description": "{entity_id} reports its value in {unit}. Its readings are ignored until it reports power in W or kW, current in A or mA, voltage in V, or a charge in %."
+    },
+    "evidence_conflict": {
+      "title": "The sensors of an input group disagree",
+      "description": "The sensors of {name} contradict each other, so Load Shedder cannot tell which source supplies the house. Check the input and the flow sensors of its sources."
+    },
+    "lockout": {
+      "title": "A load is locked out",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the lockout",
+            "description": "{name} was shed three times in a row soon after it was restored, so it stays off. Clear the lockout to let it come back, or use the action \"Clear the lockout of a load\". Clear it now?"
+          }
+        }
+      }
+    },
+    "failed_start": {
+      "title": "A generator failed to start",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} did not connect in time after the start command. It will not be started again until you have checked it and cleared the failure, or used the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "failed_run": {
+      "title": "A generator lost power without being stopped",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} lost power while it was meant to run and its output was released. Check it, then clear the failure or use the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "failed_stop": {
+      "title": "A generator did not stop",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Clear the failure",
+            "description": "The generator {name} is still connected after the stop command. Check it, then clear the failure or use the action \"Clear a failed generator start\". Clear the failure now?"
+          }
+        }
+      }
+    },
+    "load_not_responding": {
+      "title": "A load does not respond",
+      "description": "{name} stayed on after three shed commands. Load Shedder stops commanding it until its state changes. Check the device or its entity."
+    },
+    "controller_fight": {
+      "title": "Another automation fights Load Shedder",
+      "description": "Another automation or device keeps turning {name} back on after Load Shedder shed it. Load Shedder keeps shedding it. Check your automations."
+    },
+    "house_load_unavailable": {
+      "title": "The house load has no value",
+      "description": "The house load is set up but never produced a value, and a supply limit depends on it. The limit cannot be watched until the sensor works. Check the house load setting in the site's options."
+    }
+  },
+  "common": {
+    "logbook_shed": "shed: {reason}",
+    "logbook_shed_would": "would shed: {reason}",
+    "logbook_restore": "restored",
+    "logbook_restore_would": "would restore",
+    "logbook_override": "override set: {reason}",
+    "logbook_override_cleared": "override ended, back to automatic",
+    "logbook_override_refused": "override refused: {reason}",
+    "logbook_lockout": "locked out after repeated overloads",
+    "logbook_lockout_cleared": "lockout cleared",
+    "logbook_pause": "shedding paused",
+    "logbook_resume": "shedding resumed",
+    "logbook_monitor_only_on": "monitor only switched on",
+    "logbook_monitor_only_off": "monitor only switched off",
+    "logbook_release_all": "all shed loads released",
+    "logbook_cancel_release": "release cancelled",
+    "logbook_generator_start": "started: {reason}",
+    "logbook_generator_start_would": "would start: {reason}",
+    "logbook_generator_stop": "stopped: {reason}",
+    "logbook_generator_stop_would": "would stop: {reason}",
+    "logbook_generator_failed": "failed: {reason}",
+    "logbook_generator_request_start": "start requested",
+    "logbook_generator_request_stop": "stop requested",
+    "logbook_failed_cleared": "failure cleared",
+    "alarm_failed_start": "it did not start in time",
+    "alarm_failed_run": "it lost power without being stopped",
+    "alarm_failed_stop": "it did not stop in time",
+    "reason_on": "back to normal",
+    "reason_source_not_allowed": "the power source in use is not allowed for it",
+    "reason_battery_band": "battery {soc} %, below {shed_below} %",
+    "reason_battery_band_volts": "battery {level} V, below {shed_below} V",
+    "reason_battery_floor": "battery {soc} %, at the {floor} % floor",
+    "reason_permission_off": "its permission is off",
+    "reason_no_surplus": "solar surplus {surplus_w} W, below {min_w} W",
+    "reason_lower_than_shed_tier": "tier {tier} is shed",
+    "reason_overload": "the supply limit was exceeded",
+    "reason_admission": "there is not enough room to start it, it needs {needed_w} W",
+    "reason_waiting_restore": "waiting its turn to come back",
+    "reason_min_on": "it must stay on a little longer",
+    "reason_min_off": "it must stay off a little longer",
+    "reason_warmup": "the generator is warming up",
+    "reason_locked_out": "it is locked out after repeated overloads",
+    "reason_override_on": "kept on by request",
+    "reason_override_off": "kept off by request",
+    "reason_paused": "shedding is paused",
+    "reason_stale_hold": "readings are too old, holding as it is",
+    "reason_stale_shed": "readings are too old, shedding",
+    "reason_ambiguous_supply": "it is not clear which source supplies the house",
+    "reason_monitor_only": "monitor only, nothing is switched",
+    "reason_unmanaged": "its entity is missing",
+    "reason_tier_missing": "its tier no longer exists",
+    "reason_snapshot_unavailable": "its state cannot be read",
+    "reason_override_refused": "its override was refused",
+    "reason_not_responding": "it does not respond to the shed command",
+    "reason_generator_start_condition": "start condition met",
+    "reason_generator_stop_condition": "stop condition met",
+    "reason_generator_manual": "requested by hand",
+    "reason_generator_failed": "{alarm}",
+    "reason_refused_locked": "it is locked out",
+    "reason_refused_not_allowed": "overrides are not allowed for it",
+    "reason_refused_floor": "the battery is at its floor",
+    "reason_refused_unknown_load": "it is not configured",
+    "notify_title": "Load Shedder: {site}",
+    "notify_lockout": "{name} was locked out after repeated overloads. It stays off until the lockout is cleared.",
+    "notify_resolved_lockout": "{name} is no longer locked out.",
+    "notify_overload_shed": "{name} was shed because the supply limit was exceeded.",
+    "notify_resolved_overload_shed": "The supply is back under its limit.",
+    "notify_failed_start": "The generator {name} did not start in time. Check it, then clear the failed start.",
+    "notify_resolved_failed_start": "The generator {name} is no longer in a failed state.",
+    "notify_failed_run": "The generator {name} lost power without being stopped. Check it, then clear the failure.",
+    "notify_resolved_failed_run": "The generator {name} is no longer in a failed state.",
+    "notify_failed_stop": "The generator {name} did not stop in time. Check it, then clear the failure.",
+    "notify_resolved_failed_stop": "The generator {name} is no longer in a failed state.",
+    "notify_supply_unknown": "Load Shedder cannot tell which source supplies the house. Loads stay as they are.",
+    "notify_resolved_supply_unknown": "Load Shedder knows the supply again.",
+    "notify_override_refused": "{name} was turned on by hand but its override was refused ({reason}).",
+    "notify_controller_fight": "Another automation keeps turning {name} back on. Check your automations.",
+    "notify_resolved_controller_fight": "No automation is fighting Load Shedder any more.",
+    "notify_grid_lost": "The grid is down.",
+    "notify_grid_back": "The grid is back.",
+    "notify_generator_started": "The generator {name} started.",
+    "notify_generator_stopped": "The generator {name} stopped.",
+    "still_shed_intro": "Load Shedder is no longer running. These loads were shed and stay as they are; switch them back on yourself if needed.",
+    "still_shed_item_on": "{name} — was on",
+    "still_shed_item_off": "{name} — was off",
+    "still_shed_item_unknown": "{name} — was unknown",
+    "supply_battery": "Battery",
+    "supply_off": "Off",
+    "supply_undetermined": "Undetermined",
+    "supply_ambiguous": "Ambiguous"
+  },
   "services": {
-    "refresh_data": {
-      "name": "Refresh data",
-      "description": "Fetches the current device state immediately instead of waiting for the next poll.",
+    "override": {
+      "name": "Override a load",
+      "description": "Keep a load on or off for a while, whatever the shedding plan says.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "Keep the load on or keep it off."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long the override lasts. Leave empty to keep a load on for the site's first override duration, or to keep it off until you clear it. Without administrator rights, no longer than your longest configured duration."
+        },
+        "until_supply_changes": {
+          "name": "Until the supply changes",
+          "description": "End the override when the power source changes instead of after a duration."
+        }
+      }
+    },
+    "clear_override": {
+      "name": "Clear the override of a load",
+      "description": "Return a load to automatic control."
+    },
+    "pause": {
+      "name": "Pause shedding",
+      "description": "Stop shedding loads for a while. Refused while the battery is at its floor.",
       "fields": {
         "config_entry_id": {
-          "name": "Integration entry",
-          "description": "The configuration entry to refresh."
+          "name": "Site",
+          "description": "The Load Shedder site."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long shedding stays paused."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume shedding",
+      "description": "End a pause so loads are shed again when needed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        }
+      }
+    },
+    "generator_start": {
+      "name": "Start a generator",
+      "description": "Ask a generator to start through its usual safeties. Households may do this only when the administrator allowed it."
+    },
+    "generator_stop": {
+      "name": "Stop a generator",
+      "description": "Ask a generator to stop through its usual safeties. Households may do this only when the administrator allowed it."
+    },
+    "clear_lockout": {
+      "name": "Clear the lockout of a load",
+      "description": "Let a load that was locked out after repeated overloads come back. Administrators only."
+    },
+    "clear_failed_start": {
+      "name": "Clear a failed generator start",
+      "description": "Release the failed-start latch of a generator so it can be started again. Administrators only."
+    },
+    "set_monitor_only": {
+      "name": "Set monitor only",
+      "description": "Watch and report what Load Shedder would do, without switching anything. The site reloads to apply it. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        },
+        "enabled": {
+          "name": "Monitor only",
+          "description": "Turn monitor-only mode on or off."
+        }
+      }
+    },
+    "release_all": {
+      "name": "Release all shed loads",
+      "description": "Bring every shed load back, one at a time, whatever the plan says. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
+        }
+      }
+    },
+    "cancel_release": {
+      "name": "Cancel the release",
+      "description": "End a release in progress so the normal plan applies again. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The Load Shedder site."
         }
       }
     }

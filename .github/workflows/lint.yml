@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - "main"
+      - "dev"
     # A draft spends no minutes; marking it ready for review runs everything.
     types: [opened, synchronize, reopened, ready_for_review]
 

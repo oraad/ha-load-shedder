@@ -55,6 +55,9 @@ async-timeout>=4.0.0
 **Includes:**
 
 - `pytest-homeassistant` - Test fixtures from Home Assistant Core, one release per Home Assistant version
+- `home-assistant-frontend` - The frontend package the household panel tests set up, pinned to the version Home Assistant Core pins for that release (`requirements_test.txt` is kept out of template sync for this pin)
+
+**Template sync follow-ups:** `requirements_test.txt` is merged by hand on every sync, so copy new or removed blueprint test dependencies yourself. Re-check these project edits on every template-sync PR, because the sync overwrites their files and `script/template-sync-guard` only restores raised versions: the `home-assistant-frontend` ignore in `.github/dependabot.yml`, and `home-assistant-frontend` in the "Home Assistant test environment" group of `.github/renovate.json`.
 
 **Note:** Core testing tools (pytest, pytest-asyncio, pytest-aiohttp, pytest-cov, pytest-timeout, pytest-xdist, coverage, freezegun, requests-mock, respx) are already provided by Home Assistant core's `requirements_test.txt`, which is installed automatically via `script/setup/bootstrap`.
 

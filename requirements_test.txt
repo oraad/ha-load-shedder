@@ -16,3 +16,6 @@
 
 # Home Assistant's own test fixtures; each release matches one Home Assistant version
 pytest-homeassistant==2026.12.0
+
+# The Home Assistant frontend package, which the household panel tests set up; the version Core 2026.12.0 pins
+home-assistant-frontend==20261125.2

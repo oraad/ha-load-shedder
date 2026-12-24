@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from "vitest";
+import type { HomeAssistant } from "../types/hass";
+import { exportConfig, listSites, normaliseOverview, subscribeOverview, subscribeTrace } from "./ws";
+
+function fakeHass() {
+  const callWS = vi.fn(async (message: { type: string }) =>
+    message.type === "load_shedder/admin/sites"
+      ? { sites: [{ entry_id: "e1", name: "Home" }, { bad: 1 }] }
+      : { format: "x" }
+  );
+  const stop = vi.fn();
+  const subscribeMessage = vi.fn(async (_cb: (m: unknown) => void, _msg: unknown, _opts?: unknown) => stop);
+  const hass = { callWS, connection: { subscribeMessage } } as unknown as HomeAssistant;
+  return { hass, callWS, subscribeMessage, stop };
+}
+
+describe("admin ws calls", () => {
+  it("lists the sites and drops malformed ones", async () => {
+    const { hass, callWS } = fakeHass();
+    expect(await listSites(hass)).toEqual([{ entry_id: "e1", name: "Home" }]);
+    expect(callWS).toHaveBeenCalledWith({ type: "load_shedder/admin/sites" });
+  });
+
+  it("exports with the entry id", async () => {
+    const { hass, callWS } = fakeHass();
+    await exportConfig(hass, "e1");
+    expect(callWS).toHaveBeenCalledWith({ type: "load_shedder/admin/export", entry_id: "e1" });
+  });
+
+  it("subscribes to the overview without resubscribe and normalises events", async () => {
+    const { hass, subscribeMessage, stop } = fakeHass();
+    const seen: unknown[] = [];
+    const unsub = await subscribeOverview(hass, "e1", (o) => seen.push(o));
+    const [cb, msg, opts] = subscribeMessage.mock.calls[0] ?? [];
+    expect(msg).toEqual({ type: "load_shedder/admin/subscribe_overview", entry_id: "e1" });
+    expect(opts).toEqual({ resubscribe: false });
+    cb?.({ removed: true });
+    cb?.({ entry_id: "e1", loads: "nope" });
+    expect(seen[0]).toEqual({ removed: true });
+    expect((seen[1] as { loads: unknown[] }).loads).toEqual([]);
+    expect(unsub).toBe(stop);
+  });
+
+  it("subscribes to the trace and passes the whole event", async () => {
+    const { hass, subscribeMessage } = fakeHass();
+    const seen: unknown[] = [];
+    await subscribeTrace(hass, "e1", (e) => seen.push(e));
+    const [cb, msg, opts] = subscribeMessage.mock.calls[0] ?? [];
+    expect(msg).toEqual({ type: "load_shedder/admin/subscribe_trace", entry_id: "e1" });
+    expect(opts).toEqual({ resubscribe: false });
+    const record = { seq: 1, text: "t", time: "2026-01-01T00:00:00Z", reason_params: {} };
+    cb?.({ records: [record, 5], reset: true });
+    cb?.({ records: [], removed: true });
+    cb?.({});
+    expect(seen).toEqual([{ records: [record], reset: true }, { records: [], removed: true }, { records: [] }]);
+  });
+});
+
+describe("normaliseOverview", () => {
+  it("survives an empty object", () => {
+    const o = normaliseOverview({});
+    expect(o.loads).toEqual([]);
+    expect(o.sources).toEqual([]);
+    expect(o.tiers).toEqual([]);
+    expect(o.generators).toEqual([]);
+  });
+
+  it("gives a load without why an empty list and drops non-objects", () => {
+    const o = normaliseOverview({ loads: [{ id: "a", name: "A" }, "junk", null] });
+    expect(o.loads).toHaveLength(1);
+    expect(o.loads[0]?.why).toEqual([]);
+  });
+
+  it("turns a non-array why into an empty list and drops malformed checks", () => {
+    const o = normaliseOverview({
+      loads: [
+        { id: "a", why: "x" },
+        { id: "b", why: [{ key: "tier", result: "ok" }, 3, { key: 1 }] },
+      ],
+    });
+    expect(o.loads[0]?.why).toEqual([]);
+    expect(o.loads[1]?.why).toHaveLength(1);
+    expect(o.loads[1]?.why[0]?.key).toBe("tier");
+  });
+
+  it("keeps good fields untouched", () => {
+    const o = normaliseOverview({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2, loads: [] });
+    expect(o).toMatchObject({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2 });
+  });
+
+  describe("hardening", () => {
+    it("defaults a missing or malformed supply", () => {
+      const empty = { state: "undetermined", source: "", candidates: [], evidence: "" };
+      expect(normaliseOverview({}).supply).toEqual(empty);
+      expect(normaliseOverview({ supply: "x" }).supply).toEqual(empty);
+      expect(normaliseOverview({ supply: [] }).supply).toEqual(empty);
+    });
+
+    it("keeps a good supply and repairs its fields", () => {
+      const o = normaliseOverview({ supply: { state: "battery", source: "s1", candidates: ["s1", 3], evidence: 5 } });
+      expect(o.supply).toEqual({ state: "battery", source: "s1", candidates: ["s1"], evidence: "" });
+    });
+
+    it("drops sources, tiers, generators and loads without a string id", () => {
+      const o = normaliseOverview({
+        sources: [{ id: "s" }, { name: "x" }, { id: 1 }],
+        tiers: [{ id: "t" }, { id: null }],
+        generators: [{ id: "g" }, {}],
+        loads: [{ id: "l" }, { id: 2 }],
+      });
+      expect(o.sources.map((s) => s.id)).toEqual(["s"]);
+      expect(o.tiers.map((s) => s.id)).toEqual(["t"]);
+      expect(o.generators.map((s) => s.id)).toEqual(["g"]);
+      expect(o.loads.map((s) => s.id)).toEqual(["l"]);
+    });
+
+    it("fills nullable and scalar fields", () => {
+      const o = normaliseOverview({
+        loads: [{ id: "l", why: [{ key: "tier", result: "ok" }] }],
+        generators: [{ id: "g" }],
+      });
+      expect(o.loads[0]).toMatchObject({
+        reason_text: null,
+        eta: null,
+        override_mode: null,
+        override_until: null,
+        entity_id: null,
+      });
+      expect(o.loads[0]?.why[0]).toMatchObject({ reason: null, text: null, eta: null, params: {} });
+      expect(o.generators[0]?.entity_id).toBeNull();
+      expect(o).toMatchObject({ shed_level: 0, overload: false, monitor_only: false, release_active: false });
+    });
+
+    it("replaces wrongly typed scalars", () => {
+      const o = normaliseOverview({ shed_level: "2", overload: 1, monitor_only: "yes", release_active: null });
+      expect(o).toMatchObject({ shed_level: 0, overload: false, monitor_only: false, release_active: false });
+    });
+
+    it("defaults active_headroom to null and keeps a good one", () => {
+      expect(normaliseOverview({}).active_headroom).toBeNull();
+      expect(normaliseOverview({ active_headroom: "x" }).active_headroom).toBeNull();
+      const good = { source_id: "s", room_w: 1, room_a: null, cap_w: 2 };
+      expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
+    });
+
+    it("coerces tier level and load tier_level to finite numbers", () => {
+      const o = normaliseOverview({
+        tiers: [
+          { id: "a", level: "2" },
+          { id: "b", level: 3 },
+          { id: "c", level: Number.NaN },
+        ],
+        loads: [
+          { id: "l", tier_level: null },
+          { id: "m", tier_level: 4 },
+        ],
+      });
+      expect(o.tiers.map((t) => t.level)).toEqual([0, 3, 0]);
+      expect(o.loads.map((l) => l.tier_level)).toEqual([0, 4]);
+    });
+  });
+});

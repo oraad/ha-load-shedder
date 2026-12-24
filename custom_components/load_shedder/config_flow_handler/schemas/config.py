@@ -1,70 +1,43 @@
-"""Config flow schemas for the user, reconfigure and reauth steps."""
-
-from collections.abc import Mapping
-from typing import Any
+"""Schemas of the setup steps."""
 
 import probatio
 
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
-_USERNAME_SELECTOR = selector.TextSelector(
-    selector.TextSelectorConfig(
-        type=selector.TextSelectorType.TEXT,
-        autocomplete="username",
-    ),
-)
-_PASSWORD_SELECTOR = selector.TextSelector(
-    selector.TextSelectorConfig(
-        type=selector.TextSelectorType.PASSWORD,
-        autocomplete="current-password",
-    ),
-)
+CONF_IMPORT = "import"
+IMPORT_OPTIONS = ("grid", "battery", "solar")
 
 
-def get_user_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schema:
+def user_schema(name: str | None = None) -> probatio.Schema:
     """
-    Build the schema for the user step.
-
-    Args:
-        defaults: Previously submitted values, used to pre-fill the form.
+    Build the schema of the user step.
 
     Returns:
-        The probatio schema for the credentials form.
+        A schema asking for the site name, pre-filled with ``name`` when given.
 
     """
-    defaults = defaults or {}
-    return probatio.Schema(
-        {
-            probatio.Required(
-                CONF_USERNAME,
-                default=defaults.get(CONF_USERNAME, probatio.UNDEFINED),
-            ): _USERNAME_SELECTOR,
-            probatio.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
-        },
-    )
+    marker = probatio.Required(CONF_NAME, description={"suggested_value": name} if name else None)
+    return probatio.Schema({marker: selector.TextSelector()})
 
 
-def get_credentials_schema(username: str) -> probatio.Schema:
+def energy_schema(proposed: list[str]) -> probatio.Schema:
     """
-    Build the schema for the reconfigure and reauth steps.
-
-    Args:
-        username: The entry's current username, used to pre-fill the form.
+    Build the schema of the energy step.
 
     Returns:
-        The probatio schema for the credentials form.
+        A schema with a multi-select of the proposed source kinds, all chosen by default.
 
     """
     return probatio.Schema(
         {
-            probatio.Required(CONF_USERNAME, default=username): _USERNAME_SELECTOR,
-            probatio.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
-        },
+            probatio.Optional(CONF_IMPORT, default=proposed): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=proposed,
+                    multiple=True,
+                    translation_key="energy_import",
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
+        }
     )
-
-
-__all__ = [
-    "get_credentials_schema",
-    "get_user_schema",
-]

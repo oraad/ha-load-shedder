@@ -25,8 +25,18 @@ pyproject.toml
 # ── Runtime dependencies ──────────────────────────────────────
 # requirements.txt lists your integration's PyPI dependencies (synced with
 # manifest.json → requirements). This is user-owned content; requirements_dev.txt
-# and requirements_test.txt are blueprint-managed tooling and do get synced.
+# is blueprint-managed tooling and does get synced.
 requirements.txt
+
+# requirements_test.txt carries a project pin the blueprint does not have: home-assistant-frontend, which the
+# household panel tests set up. Kept out of sync (as script/.lib/ha_envs.sh suggests); the pytest-homeassistant pin
+# is bumped here by Renovate and must move with the minimum Home Assistant version by hand.
+# The file is therefore merged by hand on every template sync: copy new or removed blueprint test dependencies
+# yourself. The same pin has two project edits in files the sync DOES overwrite, and script/template-sync-guard only
+# restores raised versions, not these; re-check them on every template-sync PR:
+#   - .github/dependabot.yml: the pip ignore of home-assistant-frontend
+#   - .github/renovate.json: home-assistant-frontend in the "Home Assistant test environment" group
+requirements_test.txt
 
 # ── Command-line tools ──────────────────────────────────────
 # Your integration's own tools; mise.toml holds the blueprint's and does get synced.

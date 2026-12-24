@@ -11,13 +11,6 @@
 
 <!-- ha-marketplace:exclude-end -->
 
-<!--
-Uncomment and customize these badges if you want to use them:
-
-[![BuyMeCoffee][buymecoffeebadge]][buymecoffee]
-[![Discord][discord-shield]][discord]
--->
-
 <!-- ha-marketplace:exclude-start -->
 
 **✨ Develop in the cloud:** Want to contribute or customize this integration? Open it directly in GitHub Codespaces - no local setup required!
@@ -26,273 +19,249 @@ Uncomment and customize these badges if you want to use them:
 
 <!-- ha-marketplace:exclude-end -->
 
+Load Shedder keeps a house on the power it has. It watches which source supplies the house (grid, generator, battery), switches off the least important loads in priority tiers when power is short or a breaker limit is near, and brings them back one at a time when there is room. It can also start and stop a generator, and it explains every decision in plain words.
+
+> [!IMPORTANT]
+> After setup Load Shedder is in **watch-only (monitor-only) mode**: it decides, reports and writes "would shed" entries to the logbook, but **switches nothing**. Watch it for a few days, then turn it off. See [Getting started](docs/user/GETTING_STARTED.md).
+
 ## ✨ Features
 
-- **Easy Setup**: Simple configuration through the UI - no YAML required
-- **Air Quality Monitoring**: Track AQI and PM2.5 levels in real-time
-- **Filter Management**: Monitor filter life and get replacement alerts
-- **Smart Control**: Adjust fan speed, target humidity, and operating modes
-- **Child Lock**: Safety feature to prevent accidental changes
+- **Sources are optional.** Use any mix of grid, generator, battery and solar. Give a source evidence (power flow, line voltage, status) and a breaker cap in A and/or W.
+- **Priority tiers.** Tier 1 is shed first; higher tiers are kept longer. Battery bands, solar-surplus gates and permission entities (for example a utility outage schedule) decide when a tier may run.
+- **Safe restores.** One load at a time, with admission control for start-up surges, minimum on and off times, a staggered gap and a lockout for loads that keep tripping the limit.
+- **Generator control.** Start and stop conditions, quiet hours, warm-up, cool-down, minimum and maximum run, and alarms for a failed start, run or stop.
+- **Household friendly.** Household members get a dashboard card and a sidebar page "Load Shedder" with the supply, a status per load, override and pause controls and generator buttons; the page also lists the recent actions. All settings stay in admin screens. See [Getting started](docs/user/GETTING_STARTED.md#the-household-card-and-page).
+- **Admin panel.** Administrators get a page with the full picture: sources, headroom, tiers, a "Why now" list for every load, the action trace, maintenance buttons and a configuration export. See [Admin panel](#admin-panel).
+- **Plain-language reasons**, a logbook entry per action, and a `load_shedder_action` event for your automations.
+- **English, Arabic and French.**
 
-<details>
-<summary><strong>Setup and maintenance features</strong></summary>
+**This integration sets up the following platforms.**
 
-- **Diagnostic Info**: View filter life, runtime hours, and device statistics
-- **Reconfigurable**: Change credentials anytime without removing the integration
-- **Options Flow**: Choose when the filter replacement warning turns on
-- **Custom Actions**: Advanced control with built-in actions
+| Platform        | Description                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `sensor`        | Supply state, supply source, headroom, active cap, battery runtime, solar surplus, shed level, flow, generator state, load status |
+| `binary_sensor` | Overload, and per source: available, connected, starting                                                                          |
+| `select`        | Pause (site) and override (per load)                                                                                              |
+| `button`        | Clear lockout and clear failed start (admin, disabled by default)                                                                 |
 
-</details>
-
-**This integration will set up the following platforms.**
-
-| Platform        | Description                                              |
-| --------------- | -------------------------------------------------------- |
-| `sensor`        | Air quality index (AQI), PM2.5, filter life, and runtime |
-| `binary_sensor` | API connection status and filter replacement alert       |
-| `switch`        | Child lock and LED display controls                      |
-| `select`        | Fan speed selection (Low/Medium/High/Auto)               |
-| `number`        | Target humidity setting (30-80%)                         |
-| `button`        | Reset filter timer after replacement                     |
-| `fan`           | Air purifier fan control with speed settings             |
-
-> [!TIP]
-> **Interactive Demo:** The entities are interconnected for demonstration.
-> Press the **Reset Filter Timer** button to see **Filter Life Remaining** update to 100%.
-> Changing the **Air Purifier** fan speed syncs the **Fan Speed** select, and vice versa.
-
-## 🚀 Quick Start
-
-### Step 1: Install the Integration
-
-**Prerequisites:** Home Assistant 2026.12 or newer, which has the Marketplace built in (**Settings** → **Marketplace**).
-
-In the Marketplace, open this repository and select **Download**. It loads right away, without a restart.
+## 🚀 Quick start
 
 <!-- ha-marketplace:exclude-start -->
 
-Click the button below to open this repository in the Marketplace:
+### Install
 
-[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jpawlowski&repository=ha-load-shedder&category=integration)
+Requires Home Assistant **2026.12.0** or newer.
 
-An installation made through HACS earlier carries over to the Marketplace on its own.
+1. **Marketplace (recommended).** Go to **Settings** → **Marketplace**, add `https://github.com/oraad/ha-load-shedder` as a custom repository with category **Integration**, open **Load Shedder** and select **Download**. [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=oraad&repository=ha-load-shedder&category=integration)
+2. **Manual.** Download `load_shedder.zip` from the [latest release][releases], unpack it into `custom_components/load_shedder/` in your configuration directory (the files are at the root of the archive) and restart Home Assistant.
 
-> [!NOTE]
-> The My Home Assistant redirect will first take you to a landing page. Click the button there to open your Home Assistant instance.
-
-<details>
-<summary><strong>Manual Installation (Advanced)</strong></summary>
-
-If you prefer not to use the Marketplace:
-
-1. Download `load_shedder.zip` from the [latest release][releases]
-2. Unpack it into a new folder `custom_components/load_shedder/` in your Home Assistant configuration directory; its files are at the root of the archive
-3. Restart Home Assistant
-
-</details>
 <!-- ha-marketplace:exclude-end -->
 
-### Step 2: Add and Configure the Integration
-
-**Important:** Install the integration first (see Step 1).
-
-#### Option 1: One-Click Setup (Quick)
-
-Click the button below to open the configuration dialog:
+### Add the integration
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=load_shedder)
 
-Follow the setup wizard:
+Or go to **Settings** → **Devices & services** → **Add integration** → **Load Shedder**. Name your site (for example "Home"). If your Energy dashboard already describes a grid, battery or solar source, you can import it as a starting point. Then add power sources, tiers and loads as described in [Configuration](#configuration).
 
-1. Enter your username
-2. Enter your password
-3. Click Submit
+## Supported devices
 
-That's it! The integration will start loading your data.
+Load Shedder works with entities, not brands. It needs:
 
-#### Option 2: Manual Configuration
+- **Loads**: any `switch`, `input_boolean`, `light`, `fan`, `climate`, `water_heater`, `humidifier`, `number`, `input_number`, `select` or `input_select` entity. A load can be turned off, or moved to a lower setting (HVAC mode, preset, temperature, water-heater operation mode or temperature, number value, select option).
+- **Sensors (all optional)**: power (W, kW) or current (A, mA) on a source, a voltage sensor or a binary sensor that shows a line is live, a battery state of charge (%) or voltage (V), solar power, and a power or current sensor per load.
+- **A generator start output (optional)**: a `switch`, `input_boolean`, `button`, `input_button` or `script`.
 
-1. Go to **Settings** → **Devices & Services**
-2. Click **"+ Add Integration"**
-3. Search for "Load Shedder"
-4. Follow the same setup steps as Option 1
+Sensors that report another unit are ignored and raise a repair issue.
 
-### Step 3: Adjust Settings (Optional)
+## Prerequisites
 
-After setup, you can adjust options:
+- At least one **tier** and one **load** to manage something.
+- For a breaker cap: a power or current sensor on that source. A sensor that updates every second or faster is strongly recommended (see [Breaker caps](#breaker-caps)).
+- Admin rights to configure. Household members need none.
 
-1. Go to **Settings** → **Devices & Services**
-2. Find **Load Shedder**
-3. Click **Configure** to adjust:
-   - Update interval (how often to refresh data)
-   - Enable debug logging
+## Configuration
 
-You can also **Reconfigure** your credentials anytime without removing the integration.
+All settings are in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Users who are not administrators cannot reach them.
 
-### Step 4: Start Using!
+- **Add power source / Add input group / Add priority tier / Add load** on the integration card (each is a sub-entry you can edit or delete later).
+- **Configure** on the integration card for site settings.
 
-The integration creates several entities for your air purifier:
+Order: sources first, then tiers (a tier needs at least one source or battery), then loads (a load needs a tier). Full field reference: [docs/user/CONFIGURATION.md](docs/user/CONFIGURATION.md).
 
-- **Sensors**: Air quality index, PM2.5 levels, filter life remaining, total runtime
-- **Binary Sensors**: API connection status, filter replacement alert
-- **Switches**: Child lock, LED display control
-- **Select**: Fan speed (Low/Medium/High/Auto)
-- **Number**: Target humidity (30-80%)
-- **Button**: Reset filter timer
-- **Fan**: Air purifier fan control
+### Power sources
 
-Find all entities in **Settings** → **Devices & Services** → **Load Shedder** → click on the device.
+Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**.
 
-## Available Entities
+- **Evidence kinds** (grid and generator; use at least one): _power flow_ (sensor above a threshold; default 50 W or 0.2 A), _line voltage or presence_ (voltage sensor with a threshold, or a binary sensor), _status_ (an entity mapped to connected, running, starting or off). A _hint_ is a weaker clue that never raises a limit by itself; its state map is informational. A status map counts as evidence.
+- **Separate or shared input.** If each source has its own port or meter, it is judged by its own evidence. If two or more sources sit behind one input (for example grid and generator behind one transfer switch), create an **input group**. Choose manual or automatic transfer switch (ATS, with a preferred source), an "input present" sensor and an optional switch-position sensor. When the evidence cannot tell which source is connected, the supply is **ambiguous**: the tightest cap applies and nothing is restored.
 
-### Sensors
+### Breaker caps
 
-- **Air Quality Index (AQI)**: Real-time air quality measurement (0-500 scale)
-  - Includes air quality category (Good/Moderate/Unhealthy/etc.)
-  - Health recommendations based on current AQI
-- **PM2.5**: Fine particulate matter concentration in µg/m³
-- **Filter Life Remaining** (Diagnostic): Shows remaining filter life as percentage
-- **Total Runtime** (Diagnostic): Total operating hours of the device
+<a id="breaker-caps"></a>
 
-### Binary Sensors
+- Set a cap in **amps, watts or both**; each is checked on its own. Load Shedder keeps the load under the **target** (default 90 %) of the limit.
+- **Profile.** **Strict** (default) sheds as soon as a fresh or estimated reading exceeds the target. Choose it unless you know your breaker: old breakers drift, hot enclosures derate them, and electronic limiters cut exactly at the rating. **Tolerant** allows an overload you enter (percent over and seconds) and is only for a standard breaker with a known curve.
+- **Voltage.** Prefer a current sensor (amps are measured, never estimated), then a live voltage sensor, then the nominal voltage (default by country: 230 V, Lebanon 220 V, US/Canada/Mexico 120 V, Japan 100 V, Taiwan 110 V). Conversions are conservative: amps from watts use the lowest plausible voltage (default 85 % of nominal) and a power factor of 0.85; watts from amps use the nominal or live voltage and a power factor of 1.
+- **Use a fast meter on a capped source.** The setup warns when the flow sensor updates slower than 5 s. A software limit cannot beat a magnetic trip; a meter that updates about every second (for example a Shelly Pro EM) narrows the gap. Admission control and the target margin do the rest.
+- **Inverter-enforced caps.** If the inverter already holds the source at its limit (for example peak shaving or an input-current limit) tick "Inverter enforces the limit" and optionally pick the entity that holds the limit. The guard then protects the battery and the loads wired before the inverter, not the breaker.
 
-- **API Connection**: Shows whether the connection to the API is active
-  - On: Connected and receiving data
-  - Off: Connection lost or authentication failed
-  - Shows update interval and API endpoint information
-- **Filter Replacement Needed**: Alerts when filter needs replacement
-  - Shows estimated days remaining
-  - Turns on when filter life is low
+### Tiers and loads
 
-### Switches
+- A **tier** has a level (1 is shed first, each level used once), the sources it may run on, an optional battery band (shed below, restore above; presets 25/40, 35/50, 45/60 %), an optional permission entity (a `binary_sensor`, `input_boolean` or `schedule`, for example a utility outage schedule), an optional minimum solar surplus, and what to do when readings go stale (hold or shed).
+- A **load** names its target entity, tier, order inside the tier and the shed action. Optional: a power or current sensor, the rated power (its size when no reading is available), the surge factor (3 for a compressor, 1 for a heating element), minimum on and off times (climate and water heater default to 5 min off) and related entities to snapshot and restore. "Allow manual override" lets people keep it on or off.
+- One entity belongs to one load only.
 
-- **Child Lock**: Prevents accidental button presses on the device
-  - Icon changes based on state (locked/unlocked)
-- **LED Display**: Enable/disable the LED display
-  - Disabled by default - enable in entity settings if needed
+### Site options (Configure)
 
-### Select
+Monitor only, safety margin (watts kept free below a limit), nominal voltage, battery floor (default 20 %), notify targets, the choices offered for overrides and pauses, and the house load source (measured, derived from the supply, or the sum of loads). A timings section holds the restore gap (30 s), settle time (5 s), slow-sensor warning (5 s) and notification rate limit (1 per type per hour).
 
-- **Fan Speed**: Choose from Low, Medium, High, or Auto
-  - Icon changes dynamically based on selected speed
-  - Auto mode adjusts speed based on air quality
-  - Syncs bidirectionally with the Air Purifier fan entity
+### Generator control
 
-### Number
+Optional per generator (needs a start output):
 
-- **Target Humidity**: Set desired humidity level (30-80%)
-  - Adjustable in 5% increments
-  - Displayed as a slider in the UI
+- **Output**: _hold_ keeps a switch on while running; _pulse_ presses it once.
+- **Start** when any enabled condition holds: battery below a level, house load above a value, or a permission entity (`binary_sensor`, `input_boolean` or `switch`) is on.
+- **Stop** when battery is above a level, house load is below a value, or a source you choose becomes available (for example the grid).
+- **Quiet hours**: stricter start thresholds (battery below, load above) between two local times; they work across midnight.
+- **Timings**: warm-up 60 s, minimum run 30 min, maximum run (off by default), cool-down 180 s, rest, failed start after 90 s, failed stop after 5 min.
+- **Household may start it** (off by default): lets non-admin users ask for a start or stop through the same safeties.
+- **Failures** (failed start, run or stop) raise a notification and a repair issue and block automatic starts until cleared.
 
-### Button
+## Supported functionality
 
-- **Reset Filter Timer**: Reset the filter life to 100%
-  - Press to reset after replacing the filter
-  - Instantly updates the Filter Life Remaining sensor
+Entities belong to the site device, to one device per grid or generator source, and to one device per load. Statuses are readable by everyone; configuration is not an entity.
 
-### Fan
+### Site
 
-- **Air Purifier**: Control the air purifier fan speed and power
-  - Three speed levels: Low, Medium, High
-  - Syncs bidirectionally with the Fan Speed select entity
-  - Turn on/off functionality
+- **Supply source** (sensor, text): the supplying source in words (its name, or Battery, Off, Unknown, Ambiguous; for an ambiguous supply the candidate names joined with " / "). **Use this one on dashboards.**
+- **Supply** (sensor, enum): the sub-entry id of the supplying source, or `battery`, `off`, `undetermined`, `ambiguous`; attributes `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
+- **Headroom power**, **Headroom current**, **Active cap** (only when a cap exists)
+- **Battery runtime** (only when a battery is set up), **Solar surplus** (only with solar), **Shed level**
+- **Overload** (binary sensor, problem)
+- **Pause** (select: Automatic, Pause for 1 hour, Pause for 2 hours; the choices follow your pause durations). The guard, battery floor, lockouts and generator safeties keep running while paused.
 
-## Custom Actions
+### Sources
 
-The integration provides actions for advanced automation:
+- **Available**, **Connected**, **Starting** (starting only for generators)
+- **Flow** (when a flow sensor is set)
+- **Generator state** (idle, start requested, starting, running, cooling down, failed; attribute `alarm`) when a start output is set
+- **Clear failed start** (button, admin, disabled by default)
 
-### `load_shedder.your_action_name`
+### Loads
 
-Perform a custom action (customize this for your needs).
+- **Status** (on, shed, restoring, override, locked out, unmanaged, undetermined) with the attributes `reason` (a key), `reason_text` (the reason in plain words), `reason_params`, `eta` (expected at), `override_until`, `turn_on_requested` (a "Turn on now" request waits to restore the shed load) and `tier`
+- **Override** (select: Automatic, Keep on for 1 hour, Keep on for 2 hours, Keep off) when overrides are allowed for the load
+- **Clear lockout** (button, admin, disabled by default)
 
-<details>
-<summary><strong>Example</strong></summary>
+### Actions
 
-```yaml
-action: load_shedder.your_action_name
-data:
-  # Add your parameters here
-```
+| Action                                                                                                  | Who                         | What it does                                                                                             |
+| ------------------------------------------------------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `load_shedder.override` (`mode`, `duration` or `until_supply_changes`)                                  | anyone, on load entities    | Keep a load on or off for a while. Refused when locked out, not allowed, or the battery is at its floor. |
+| `load_shedder.clear_override`                                                                           | anyone                      | Back to automatic.                                                                                       |
+| `load_shedder.pause` (`config_entry_id`, `duration`) / `resume`                                         | anyone                      | Stop or resume shedding. Pause is refused at the battery floor.                                          |
+| `load_shedder.generator_start` / `generator_stop`                                                       | admin; household if allowed | Ask a generator to start or stop through its safeties. Automations are allowed.                          |
+| `load_shedder.clear_lockout`, `clear_failed_start`, `set_monitor_only`, `release_all`, `cancel_release` | admin only                  | Maintenance. `release_all` restores every shed load one by one through the normal restore path.          |
 
-</details>
+### Events, logbook and notifications
 
-### `load_shedder.refresh_data`
+- Every action fires `load_shedder_action` (data: `kind`, `entry_id`, `name`, `load_id`/`source_id`, `tier_id`, `reason`, `reason_params`, `monitor_only`) and appears in the logbook, as "would shed" while watch-only.
+- Notifications go to the notify targets you choose (lockout, overload shed, failed generator, unknown supply, refused override, another automation fighting Load Shedder, grid lost or back, generator started or stopped), rate limited per type and per load, source or site (two generators failing are both reported) with a "resolved" follow-up. "Generator started" is sent when the generator connects, not when the command goes out. Watch-only mode sends no notifications.
+- Repair issues: removed source in use, missing tier or entity, unusable unit, input group conflict, lockout, generator failures, another automation fighting Load Shedder, house load without a value.
 
-Manually refresh data from the API without waiting for the update interval.
+## How decisions are made
 
-<details>
-<summary><strong>Example</strong></summary>
+1. Which source supplies the house? Unknown or ambiguous supply never raises a limit and never restores a load.
+2. A tier is allowed when the supply is in its allowed sources, its battery band permits, its permission entity is on and its surplus gate passes. If a tier is shed, every lower tier is shed too.
+3. The guard sheds as many loads as the estimate needs when flow passes the target, lowest tier first, and waits for a fresh reading to verify. Overrides do not protect a load from the guard.
+4. **Admission**: a load comes back only when headroom covers its rated power times its surge factor.
+5. **Restores** are strictly ordered: highest tier first, one at a time, after the minimum off time, with a gap of at least 30 s (and twice the source sensor's update interval). A big load waiting for headroom holds smaller ones behind it.
+6. **Lockout**: three guard sheds within 30 minutes of a restore lock the load out until the supply changes or an admin clears it.
+7. **Battery floor**: while the battery supplies the house and its charge is below the floor, every tier is shed, and overrides and pauses end.
+8. State is saved: after a restart nothing is restored en masse.
 
-```yaml
-action: load_shedder.refresh_data
-data:
-  config_entry_id: 01JG3T2Q6Z9K4V8P0N5R7X2M1A # your config entry; the action editor lets you pick it
-```
+## Admin panel
 
-</details>
+The admin panel is a page for administrators. It has no sidebar entry. Open it with the **Admin** link on the household page (shown to administrators only) or go to `/load-shedder-admin`. Add `?config_entry=<entry_id>` to pick a site; without it the first site by name opens and a picker lets you switch. Other users get no access.
 
-Use these actions in automations or scripts for more control.
+- **Overview.** Supply state with its evidence and candidates, each source (available, connected, starting), flow, headroom in W and A (which limit binds and the active limit), the measured update interval, the battery, generator states, the tiers in level order and every load with its status, reason and ETA. A status line shows overload, shed level, pause and a release in force. Open **Why now** on a load to see the checks behind its state (supply, tier, guard, restore, lockout, override, release, monitor only). Each check says ok, blocks or info.
+- **Trace.** The action log of the engine: sheds, restores and generator starts and stops. It keeps the last 500 entries, also across restarts (saved at most once a minute). Filter by load or source and by outcome (applied, would, refused, failed). Bookkeeping entries are hidden until you show them. Diagnostics still carry the last 50 decisions.
+- **Maintenance.** **Monitor only** on or off, **Release all** and **Cancel release** (shown while a Release all is in force), each with a confirmation. **Clear lockout** and **Clear failed start** sit on the affected rows. They use the same admin actions as before, so the logbook entries are the same. A household "Turn on now" request does not count as a release in force.
+- **Export.** Downloads `load-shedder-<site>-<date>.json` with the whole site configuration as stored, including item ids. Import comes in a later release.
 
-## Configuration Options
+Settings, tiers and loads are still edited in **Settings** → **Devices & services** → **Load Shedder**. The integration's **Configure** cog still opens that form until the editors arrive in a later release.
 
-### During Setup
+## Examples
 
-| Name     | Required | Description           |
-| -------- | -------- | --------------------- |
-| Username | Yes      | Your account username |
-| Password | Yes      | Your account password |
+See [docs/user/EXAMPLES.md](docs/user/EXAMPLES.md): a household dashboard with standard cards and an automation on the `load_shedder_action` event.
 
-### After Setup (Options)
+## Data updates
 
-You can change these anytime by clicking **Configure**:
+Load Shedder is calculated locally from entity states (`iot_class: calculated`). It re-evaluates about a second after any input changes, plus a 10-second timer tick. It does no polling of devices and calls no cloud service. The first 60 seconds after start-up are a grace period without writes.
 
-| Name             | Default | Description                |
-| ---------------- | ------- | -------------------------- |
-| Update Interval  | 1 hour  | How often to refresh data  |
-| Enable Debugging | Off     | Enable extra debug logging |
+## Known limitations
+
+- The household card and the sidebar page exist, but they show and control only what a household needs. The [admin panel](#admin-panel) shows and maintains the running site, but it does not edit settings, tiers or loads yet; use the integration's screens for that. Standard tile and entities cards still work (see [Examples](docs/user/EXAMPLES.md)).
+- Per-phase budgets are not supported: each source has one total budget.
+- Utility outage schedules are supported through a tier's permission entity (a schedule or sensor exposed as an entity); there is no built-in schedule.
+- Hint state maps are informational; they never raise a limit (status maps count as evidence).
+- Restores are strictly ordered: a big load waiting for headroom holds smaller ones behind it.
+- Only English, Arabic and French.
+- Software cannot beat a magnetic breaker trip. Use a fast meter, the target margin, admission control or an inverter-enforced cap.
 
 ## Troubleshooting
 
-### Authentication Issues
+<details>
+<summary><strong>Nothing is switched</strong></summary>
 
-#### Reauthentication
+Watch-only mode is on by default. Turn off **Monitor only** under **Configure** (or call `load_shedder.set_monitor_only` as admin). The site reloads to apply it.
 
-If your credentials expire or change, Home Assistant will automatically prompt you to reauthenticate:
-
-1. Go to **Settings** → **Devices & Services**
-2. Look for **"Action Required"** or **"Configuration Required"** message on the integration
-3. Click **"Reconfigure"** or follow the prompt
-4. Enter your updated credentials
-5. Click Submit
-
-The integration will automatically resume normal operation with the new credentials.
-
-#### Manual Credential Update
-
-You can also update credentials at any time without waiting for an error:
-
-1. Go to **Settings** → **Devices & Services**
-2. Find **Load Shedder**
-3. Click the **3 dots menu** → **Reconfigure**
-4. Enter new username/password
-5. Click Submit
-
-#### Connection Status
-
-Monitor your connection status with the **API Connection** binary sensor:
-
-- **On** (Connected): Integration is receiving data normally
-- **Off** (Disconnected): Connection lost or authentication failed
-  - Check the binary sensor attributes for diagnostic information
-  - Verify credentials if authentication failed
-  - Check network connectivity
-
-### Enable Debug Logging
-
-To enable debug logging for this integration, add a `logger` entry to your `configuration.yaml`:
+</details>
 
 <details>
-<summary><strong>Debug logging configuration</strong></summary>
+<summary><strong>Supply is "undetermined" or "ambiguous"</strong></summary>
+
+Check the source's evidence sensors and their maximum age (default 120 s). For sources behind one input, add an input group, and a position sensor if you have one. Open the supply sensor and read its `evidence` attribute. Loads stay as they are while the supply is unclear.
+
+</details>
+
+<details>
+<summary><strong>A load is "locked out"</strong></summary>
+
+It was shed three times soon after restoring. Fix the cause (limit too low, load too big), then press **Clear lockout** (enable the button first) or call `load_shedder.clear_lockout` as admin.
+
+</details>
+
+<details>
+<summary><strong>A load is "unmanaged"</strong></summary>
+
+Its target entity is missing. Bring it back or edit the load. The other loads keep running.
+
+</details>
+
+<details>
+<summary><strong>"An evidence entity is missing"</strong></summary>
+
+A source reads an entity that does not exist (status, flow, generator starting signal, input present or position). That reading counts as unknown, so Load Shedder never assumes the source is connected. Bring the entity back or edit the source.
+
+</details>
+
+<details>
+<summary><strong>Another automation fights Load Shedder</strong></summary>
+
+Something turns a shed load back on. Find and change that automation, or set a longer override.
+
+</details>
+
+<details>
+<summary><strong>Generator failed</strong></summary>
+
+Check the generator, then clear the repair issue, press **Clear failed start**, or call `load_shedder.clear_failed_start`.
+
+</details>
+
+<details>
+<summary><strong>Debug logging and diagnostics</strong></summary>
 
 ```yaml
 logger:
@@ -301,35 +270,17 @@ logger:
     custom_components.load_shedder: debug
 ```
 
-</details>
-
-<details>
-<summary><strong>Download diagnostics</strong></summary>
-
-1. Go to **Settings** → **Devices & Services** → **Load Shedder**
-2. Open the **3 dots menu** and select **Download diagnostics**
+Download diagnostics from the integration card (3 dots menu). It holds the redacted configuration, inputs, evidence, supply state, snapshots and recent decisions.
 
 </details>
 
-### Common Issues
+## Removing the integration
 
-#### Authentication Errors
+Load Shedder leaves loads as they are when you disable or remove it. So **before you remove it**, call `load_shedder.release_all` as admin (Developer tools → Actions). It restores every shed load, one at a time, through the normal restore path. Wait until no load status shows `shed` or `restoring`, then remove the integration.
 
-If you receive authentication errors:
+If you disable or remove it with loads still shed, a notification lists each of them and its previous state, and you switch them back yourself.
 
-1. Verify your username and password are correct
-2. Check that your account has the necessary permissions
-3. Wait for the automatic reauthentication prompt, or manually reconfigure
-4. Check the API Connection binary sensor for status
-
-#### Device Not Responding
-
-If your device is not responding:
-
-1. Check the **API Connection** binary sensor - it should be "On"
-2. Check your network connection
-3. Verify the device is powered on
-4. Check the integration diagnostics (see **Download diagnostics** above)
+Then go to **Settings** → **Devices & services** → **Load Shedder** → 3 dots menu → **Delete**. Remove the repository in the Marketplace if you no longer want it.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -359,7 +310,7 @@ Develop directly in your browser without installing anything locally!
 
 ### Option 2: Local Development with VS Code 💻
 
-#### Prerequisites
+#### Local development requirements
 
 You'll need these installed locally:
 
@@ -460,12 +411,6 @@ script/develop          # Home Assistant runs at http://localhost:8123
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
----
-
-**Made with ❤️ by [@oraad][user_profile]**
-
----
-
 [checks]: https://github.com/oraad/ha-load-shedder/actions/workflows/lint.yml
 [checks-shield]: https://img.shields.io/github/actions/workflow/status/oraad/ha-load-shedder/lint.yml?branch=main&label=checks&style=for-the-badge
 [commits-shield]: https://img.shields.io/github/commit-activity/y/oraad/ha-load-shedder.svg?style=for-the-badge
@@ -474,11 +419,3 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 [maintenance-shield]: https://img.shields.io/badge/maintainer-%40oraad-blue.svg?style=for-the-badge
 [releases-shield]: https://img.shields.io/github/release/oraad/ha-load-shedder.svg?style=for-the-badge
 [releases]: https://github.com/oraad/ha-load-shedder/releases
-[user_profile]: https://github.com/jpawlowski
-
-<!-- Optional badge definitions - uncomment if needed:
-[buymecoffee]: https://www.buymeacoffee.com/jpawlowski
-[buymecoffeebadge]: https://img.shields.io/badge/buy%20me%20a%20coffee-donate-yellow.svg?style=for-the-badge
-[discord]: https://discord.gg/Qa5fW2R
-[discord-shield]: https://img.shields.io/discord/330944238910963714.svg?style=for-the-badge
--->
