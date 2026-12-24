@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 4 250 250" width="256" height="256">
+  <title>Load Shedder</title>
+  <path fill="#03A9F4" fill-rule="evenodd" d="M128 4L244 58V128C244 192 192 236 128 254C64 236 12 192 12 128V58Z M98 74H110V66Q110 62 114 62H142Q146 62 146 66V74H158Q174 74 174 90V206Q174 222 158 222H98Q82 222 82 206V90Q82 74 98 74Z"/>
+  <rect fill="#03A9F4" x="96" y="86" width="64" height="40" rx="8"/>
+  <rect fill="#03A9F4" x="96" y="134" width="64" height="30" rx="8"/>
+  <rect fill="#F59E0B" x="96" y="172" width="64" height="38" rx="8"/>
+</svg>
