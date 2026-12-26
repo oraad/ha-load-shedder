@@ -5,6 +5,7 @@ from types import MappingProxyType
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import probatio
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
@@ -1617,3 +1618,279 @@ async def test_load_reconfigure_new_tier_gets_next_order(hass: HomeAssistant) ->
     assert entry.subentries["load1"].data["tier_id"] == "tier2"
     await move(6)  # same tier now: order stays
     assert entry.subentries["load1"].data["order"] == 6
+
+
+# --- source validators, driven through reconfigure (the steps stay live until Edit replaces them) --------------------
+
+_GEN_EMPTY: dict[str, Any] = {
+    "output": {},
+    "starting": {},
+    "start_conditions": {},
+    "stop_conditions": {},
+    "quiet_hours": {},
+    "timings": {},
+}
+
+
+def _section_selectors(result: dict[str, Any], name: str) -> dict[str, Any]:
+    schema = result["data_schema"].schema
+    return {str(key): value for key, value in schema[next(k for k in schema if k == name)].schema.schema.items()}
+
+
+async def _walk(
+    hass: HomeAssistant,
+    kind: str = "grid",
+    *,
+    to: str = "limits",
+    external: dict[str, Any] | None = None,
+    others: tuple[ConfigSubentryData, ...] = (),
+) -> tuple[MockConfigEntry, dict[str, Any]]:
+    """Reconfigure a stored source and walk to the ``external``, ``limits`` or ``generator`` step."""
+    hass.states.async_set(MAINS, "on")
+    stored = ConfigSubentryData(
+        subentry_id="src1",
+        subentry_type=SUBENTRY_SOURCE,
+        title="Src",
+        unique_id=None,
+        data={
+            "kind": kind,
+            "name": "Src",
+            "evidence": [{"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
+        },
+    )
+    entry = MockConfigEntry(domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[stored, *others])
+    entry.add_to_hass(hass)
+    result = await _next(hass, await _reconfigure(hass, entry, "src1"), {CONF_NAME: "Src"})
+    assert result["step_id"] == "external"
+    if to != "external":
+        result = await _next(hass, result, external or _external(line_live={"entity_id": MAINS}))
+        assert result["step_id"] == "limits"
+    if to == "generator":
+        result = await _next(hass, result, LIMITS_EMPTY)
+        assert result["step_id"] == "generator"
+    return entry, result
+
+
+async def test_reconfigure_line_live_numeric_needs_threshold(hass: HomeAssistant) -> None:
+    """A voltage sensor as line-live evidence needs a threshold."""
+    _power_state(hass, "sensor.line_v", "229", "V", "voltage")
+    _, result = await _walk(hass, to="external")
+
+    bad = await _next(hass, result, _external(line_live={"entity_id": "sensor.line_v"}))
+    good = await _next(hass, result, _external(line_live={"entity_id": "sensor.line_v", "threshold": 180}))
+
+    assert bad["step_id"] == "external"
+    assert bad["errors"] == {"line_live": "threshold_required"}
+    assert good["step_id"] == "limits"
+
+
+async def test_reconfigure_evidence_required(hass: HomeAssistant) -> None:
+    """A hint alone is not evidence."""
+    _, result = await _walk(hass, to="external")
+
+    bad = await _next(hass, result, _external(hint={"entity_id": "sensor.hint"}))
+
+    assert bad["errors"] == {"base": "evidence_required"}
+
+
+async def test_reconfigure_status_and_hint_state_maps(hass: HomeAssistant) -> None:
+    """Status and hint evidence keep their state maps; only the four engine values are allowed."""
+    entry, result = await _walk(hass, to="external")
+
+    bad = await _next(
+        hass, result, _external(status={"entity_id": "sensor.st", "state_map": {"on": "connected", "x": "bogus"}})
+    )
+    not_a_dict = await _next(hass, result, _external(status={"entity_id": "sensor.st", "state_map": ["a"]}))
+    bad_hint = await _next(
+        hass,
+        result,
+        _external(status={"entity_id": "sensor.st"}, hint={"entity_id": "sensor.h", "state_map": {"a": "nope"}}),
+    )
+    good = await _next(
+        hass,
+        result,
+        _external(
+            status={"entity_id": "sensor.st", "state_map": {"grid": "connected", "gen": "off"}},
+            hint={"entity_id": "sensor.h", "state_map": {"grid": "connected"}},
+        ),
+    )
+    done = await _next(hass, await _next(hass, good, LIMITS_EMPTY), {})
+
+    assert bad["errors"] == {"status": "invalid_state_map"}
+    assert not_a_dict["errors"] == {"status": "invalid_state_map"}
+    assert bad_hint["errors"] == {"hint": "invalid_state_map"}
+    assert done["reason"] == "reconfigure_successful"
+    assert entry.subentries["src1"].data["evidence"] == [
+        {
+            "entity_id": "sensor.st",
+            "role": "status",
+            "state_map": {"grid": "connected", "gen": "off"},
+            "max_age_s": 120,
+        },
+        {"entity_id": "sensor.h", "role": "hint", "state_map": {"grid": "connected"}},
+    ]
+
+
+async def test_reconfigure_cap_needs_a_limit(hass: HomeAssistant) -> None:
+    """Turning the cap on without a current or power limit is refused."""
+    _, result = await _walk(hass)
+
+    bad = await _next(hass, result, {"cap": {"enabled": True}, "voltage": {}})
+
+    assert bad["errors"] == {"cap": "cap_required"}
+
+
+@pytest.mark.parametrize(
+    "cap",
+    [
+        {"profile": "tolerant"},
+        {"profile": "tolerant", "tolerant_over_pct": 10},
+        {"profile": "tolerant", "tolerant_duration_s": 30},
+    ],
+)
+async def test_reconfigure_tolerant_cap_needs_both_allowances(hass: HomeAssistant, cap: dict[str, Any]) -> None:
+    """A tolerant cap needs both the over-limit percentage and the duration, with no pre-filled defaults."""
+    _, result = await _walk(hass)
+    for field in ("tolerant_over_pct", "tolerant_duration_s"):
+        assert _section_fields(result, "cap")[field].default is probatio.UNDEFINED
+
+    bad = await _next(hass, result, {"cap": {"enabled": True, "max_current_a": 32, **cap}, "voltage": {}})
+
+    assert bad["errors"] == {"cap": "tolerant_incomplete"}
+
+
+async def test_reconfigure_voltage_defaults_follow_site_nominal(hass: HomeAssistant) -> None:
+    """The voltage section defaults to the site's nominal voltage, 85 % of it for the minimum, and PF 0.85."""
+    entry, result = await _walk(hass)
+    hass.config_entries.async_update_entry(entry, options={"nominal_v": 120})
+    result = await _next(hass, await _reconfigure(hass, entry, "src1"), {CONF_NAME: "Src"})
+    result = await _next(hass, result, _external(line_live={"entity_id": MAINS}))
+
+    fields = _section_fields(result, "voltage")
+
+    assert fields["nominal_v"].default() == 120
+    assert fields["min_v"].default() == 102
+    assert fields["pf_estimate"].default() == 0.85
+
+
+async def test_reconfigure_min_v_follows_a_changed_nominal_voltage(hass: HomeAssistant) -> None:
+    """Changing the nominal voltage while leaving the minimum at its default recomputes it (85 %)."""
+    entry, result = await _walk(hass)
+
+    result = await _next(hass, result, {"cap": {}, "voltage": {"nominal_v": 120, "min_v": 195.5}})
+    await _next(hass, result, {})
+
+    assert entry.subentries["src1"].data["voltage"]["min_v"] == 102
+
+
+async def test_reconfigure_min_v_above_nominal_refused(hass: HomeAssistant) -> None:
+    """A minimum voltage above the nominal voltage is refused."""
+    _, result = await _walk(hass)
+
+    bad = await _next(hass, result, {"cap": {}, "voltage": {"nominal_v": 230, "min_v": 240}})
+
+    assert bad["errors"] == {"voltage": "min_v_above_nominal"}
+
+
+async def test_reconfigure_inverter_limit_entity_allows_number_and_sensor(hass: HomeAssistant) -> None:
+    """The inverter limit may be a number or a sensor entity."""
+    _, result = await _walk(hass)
+
+    assert _section_selectors(result, "cap")["inverter_limit_entity"].config["domain"] == ["number", "sensor"]
+
+
+async def test_reconfigure_generator_hold_needs_switch(hass: HomeAssistant) -> None:
+    """Hold mode needs a switch or input boolean output; a script or button must pulse (Edit can still choose pulse)."""
+    _, result = await _walk(hass, "generator", to="generator")
+
+    for entity in ("script.start_gen", "button.start_gen", "input_button.start_gen"):
+        bad = await _next(hass, result, {**_GEN_EMPTY, "output": {"output_entity": entity, "output_mode": "hold"}})
+        assert bad["errors"] == {"output": "hold_needs_switch"}, entity
+    pulse = await _next(
+        hass, result, {**_GEN_EMPTY, "output": {"output_entity": "script.start_gen", "output_mode": "pulse"}}
+    )
+    _, again = await _walk(hass, "generator", to="generator")
+    switch = await _next(
+        hass, again, {**_GEN_EMPTY, "output": {"output_entity": "switch.start_gen", "output_mode": "hold"}}
+    )
+
+    assert pulse["step_id"] == "confirm_reconfigure"
+    assert switch["step_id"] == "confirm_reconfigure"
+
+
+async def test_reconfigure_generator_names_the_battery_unit(hass: HomeAssistant) -> None:
+    """Battery thresholds are percent for a charge sensor and volts for a voltage-only battery."""
+    _, percent = await _walk(hass, "generator", to="generator")
+    bank = _sub("bat1", SUBENTRY_SOURCE, "Bank", {"kind": "battery", "battery": {"voltage_entity": "sensor.bat_v"}})
+    _, volts = await _walk(hass, "generator", to="generator", others=(bank,))
+
+    assert percent["description_placeholders"]["battery_unit"] == "%"
+    assert volts["description_placeholders"]["battery_unit"] == "V"
+
+
+async def test_reconfigure_generator_stop_when_source_available_lists_other_sources(hass: HomeAssistant) -> None:
+    """The stop-when-available choice lists the site's other grid and generator sources by name, not the source itself."""
+    grid = _sub("grid1", SUBENTRY_SOURCE, "Mains", {"kind": "grid"})
+    entry, result = await _walk(hass, "generator", to="generator", others=(grid,))
+
+    options = _section_selectors(result, "stop_conditions")["stop_when_source_available"].config["options"]
+    result = await _next(hass, result, {**_GEN_EMPTY, "stop_conditions": {"stop_when_source_available": "grid1"}})
+    await _next(hass, result, {})
+
+    assert options == [{"value": "grid1", "label": "Mains"}]
+    assert entry.subentries["src1"].data["generator"]["stop_when_source_available"] == "grid1"
+
+
+async def _slow_flow(hass: HomeAssistant, cap: dict[str, Any], times: list[datetime]) -> list[dict[str, Any]]:
+    """Walk a grid with a power flow to the limits step, submit ``cap`` with slow history, and return both results."""
+    _power_state(hass, GRID_POWER, "820")
+    _, result = await _walk(hass, external=_external(flow={"entity_id": GRID_POWER}))
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+        first = await _next(hass, result, {"cap": cap, "voltage": {}})
+        second = await _next(hass, first, {"cap": cap, "voltage": {}}) if first["step_id"] == "limits" else first
+    return [first, second]
+
+
+async def test_reconfigure_slow_sensor_warns_once_under_a_strict_cap(hass: HomeAssistant) -> None:
+    """The limits step warns once about a slow flow sensor under a strict cap; the second submit goes on."""
+    slow = [dt_util.utcnow() + timedelta(seconds=10 * index) for index in range(5)]
+
+    first, second = await _slow_flow(hass, {"enabled": True, "max_current_a": 32}, slow)
+
+    assert first["step_id"] == "limits"
+    assert first["errors"] == {"base": "slow_sensor"}
+    assert first["description_placeholders"]["interval_s"] == "10"
+    assert second["step_id"] == "confirm_reconfigure"
+
+
+async def test_reconfigure_slow_sensor_exempt_when_inverter_enforces(hass: HomeAssistant) -> None:
+    """No slow-sensor warning when the inverter enforces the limit, and the save goes through."""
+    slow = [dt_util.utcnow() + timedelta(seconds=10 * index) for index in range(5)]
+
+    first, _ = await _slow_flow(hass, {"enabled": True, "max_current_a": 32, "inverter_enforced": True}, slow)
+    assert first["step_id"] == "confirm_reconfigure"
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=slow)):
+        done = await _next(hass, first, {})
+
+    assert done["type"] is FlowResultType.ABORT
+    assert done["reason"] == "reconfigure_successful"
+
+
+@pytest.mark.parametrize("kind", ["tolerant", "fast", "unknown", "no_cap"])
+async def test_reconfigure_slow_sensor_no_warning_cases(hass: HomeAssistant, kind: str) -> None:
+    """No warning for a tolerant cap, a fast sensor, an unknown interval or a source without a cap."""
+    now = dt_util.utcnow()
+    slow = [now + timedelta(seconds=10 * index) for index in range(5)]
+    fast = [now + timedelta(seconds=index) for index in range(5)]
+    strict = {"enabled": True, "max_current_a": 32}
+    tolerant = {**strict, "profile": "tolerant", "tolerant_over_pct": 10, "tolerant_duration_s": 30}
+    cap, times = {
+        "tolerant": (tolerant, slow),
+        "fast": (strict, fast),
+        "unknown": (strict, []),
+        "no_cap": ({}, slow),
+    }[kind]
+
+    first, _ = await _slow_flow(hass, cap, times)
+
+    assert first["step_id"] == "confirm_reconfigure"
