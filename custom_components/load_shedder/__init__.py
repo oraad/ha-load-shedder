@@ -120,12 +120,14 @@ async def _async_setup_entry(
     groups = {group.subentry_id: dict(group.data) for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
 
     async def _async_entry_updated(_hass: HomeAssistant, _entry: LoadShedderConfigEntry) -> None:
-        # A group deleted with Home Assistant's own subentry delete never ran the leave rule: do it from what was loaded.
-        current = {group.subentry_id for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
-        if gone := {group_id: data for group_id, data in groups.items() if group_id not in current}:
-            # Forget them first: each write below runs this listener again at once.
-            for group_id in gone:
-                del groups[group_id]
+        # A group deleted with Home Assistant's own subentry delete never ran the leave rule: do it from the last data
+        # this listener saw. The snapshot follows every change, since the reload is debounced.
+        current = {group.subentry_id: dict(group.data) for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+        gone = {group_id: data for group_id, data in groups.items() if group_id not in current}
+        # Replace it before writing: each write below runs this listener again at once.
+        groups.clear()
+        groups.update(current)
+        if gone:
             give_back_group_sensors(hass, entry, gone)
         reload_debouncer.async_schedule_call()
 
