@@ -1,0 +1,371 @@
+"""Infer what each chosen sensor is for, producing the same stored data the detailed forms produce."""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from custom_components.load_shedder.config_flow_handler.live import SensorInfo
+from custom_components.load_shedder.config_flow_handler.validators.source import STATUS_VALUES, SourceInvalid
+from custom_components.load_shedder.const import (
+    DEFAULT_EVIDENCE_MAX_AGE_S,
+    DEFAULT_FLOW_THRESHOLD_A,
+    DEFAULT_FLOW_THRESHOLD_W,
+    DEFAULT_MIN_VOLTAGE_PCT,
+    DEFAULT_PF_AMPS_FROM_WATTS,
+)
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower
+
+__all__ = [
+    "STATUS_WORDS",
+    "Inferred",
+    "SensorClass",
+    "SensorInfo",
+    "classify",
+    "entities_of",
+    "infer_battery",
+    "infer_external",
+    "infer_solar",
+    "match_states",
+]
+
+type SensorClass = Literal["power", "current", "voltage", "binary", "enum", "percent", "energy"]
+
+SENSORS = "sensors"
+STATUS_WORDS: Mapping[str, str] = {}
+_LINE_LIVE_PCT = 50
+_UNITS: tuple[tuple[SensorClass, frozenset[str]], ...] = (
+    ("power", frozenset(UnitOfPower)),
+    ("current", frozenset(UnitOfElectricCurrent)),
+    ("voltage", frozenset(UnitOfElectricPotential)),
+    ("energy", frozenset(UnitOfEnergy)),
+    ("percent", frozenset({PERCENTAGE})),
+)
+_DEVICE_CLASSES: Mapping[str, SensorClass] = {
+    "power": "power",
+    "current": "current",
+    "voltage": "voltage",
+    "energy": "energy",
+    "battery": "percent",
+}
+_EXTERNAL_PRIORITY: tuple[SensorClass, ...] = ("binary", "power", "current", "voltage", "enum")
+
+
+@dataclass(frozen=True, slots=True)
+class Inferred:
+    """
+    The result of inferring roles.
+
+    ``unmatched_states`` are status states that could not be matched to a known status; ``notes`` are keys of
+    things the flow tells the user about.
+    """
+
+    data: dict[str, Any]
+    unmatched_states: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+def classify(info: SensorInfo) -> SensorClass | None:
+    """
+    Tell what kind of sensor this is.
+
+    Returns:
+        The class, or None when the sensor cannot be used (no unit, no device class and no state options).
+
+    """
+    if info.domain == "binary_sensor":
+        return "binary"
+    if info.domain in ("select", "input_select"):
+        return "enum"
+    if not info.numeric:
+        return "enum" if info.options else None
+    for kind, units in _UNITS:
+        if info.unit in units:
+            return kind
+    return _DEVICE_CLASSES.get(info.device_class or "")
+
+
+def match_states(
+    states: Iterable[str], words: Mapping[str, str] = STATUS_WORDS
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """
+    Match the states of a status sensor to the statuses the integration knows.
+
+    Returns:
+        The state map, and the states that stay unmatched.
+
+    """
+    del words
+    return {}, tuple(state for state in states if state.casefold() not in STATUS_VALUES)
+
+
+def _classified(infos: Iterable[SensorInfo]) -> dict[str, SensorClass]:
+    """
+    Classify sensors, refusing those no role fits.
+
+    Returns:
+        The class of each entity id.
+
+    Raises:
+        SourceInvalid: A sensor cannot be classified.
+
+    """
+    classes: dict[str, SensorClass] = {}
+    for info in infos:
+        if (kind := classify(info)) is None:
+            raise SourceInvalid("sensor_unusable", SENSORS, info.entity_id)
+        classes[info.entity_id] = kind
+    return classes
+
+
+def _take(slots: dict[str, Any], slot: str, value: Any, entity_id: str) -> None:
+    """
+    Fill a role.
+
+    Raises:
+        SourceInvalid: The role is already held.
+
+    """
+    if slot in slots:
+        raise SourceInvalid("role_taken", SENSORS, entity_id)
+    slots[slot] = value
+
+
+def _line_live_threshold(nominal_v: float) -> float:
+    return round(nominal_v * _LINE_LIVE_PCT / 100, 1)
+
+
+def _external_stored(stored: Mapping[str, Any], chosen: set[str]) -> dict[str, Any]:
+    """
+    Pick the stored entries of a grid or generator whose sensor is still chosen.
+
+    Returns:
+        The kept entries by role.
+
+    """
+    slots: dict[str, Any] = {}
+    if (flow := stored.get("flow")) and flow.get("entity_id") in chosen:
+        slots["flow"] = flow
+    for item in stored.get("evidence") or ():
+        if item.get("entity_id") in chosen:
+            slots[item["role"]] = item
+    voltage = stored.get("voltage") or {}
+    for key, slot in (("current_entity", "current"), ("voltage_entity", "voltage")):
+        if voltage.get(key) in chosen:
+            slots[slot] = voltage[key]
+    return slots
+
+
+def _held(slots: Mapping[str, Any]) -> set[str]:
+    return {value if isinstance(value, str) else value["entity_id"] for value in slots.values()}
+
+
+def _external_rank(kind: SensorClass) -> int:
+    return _EXTERNAL_PRIORITY.index(kind) if kind in _EXTERNAL_PRIORITY else len(_EXTERNAL_PRIORITY)
+
+
+def _status_evidence(info: SensorInfo) -> tuple[dict[str, Any], tuple[str, ...]]:
+    mapping, unmatched = match_states(info.options)
+    evidence: dict[str, Any] = {"entity_id": info.entity_id, "role": "status"}
+    if mapping:
+        evidence["state_map"] = mapping
+    evidence["max_age_s"] = DEFAULT_EVIDENCE_MAX_AGE_S
+    return evidence, unmatched
+
+
+def infer_external(
+    infos: Sequence[SensorInfo],
+    *,
+    nominal_v: float,
+    signs: Mapping[str, int],
+    stored: Mapping[str, Any] | None = None,
+    allow_empty: bool = False,
+) -> Inferred:
+    """
+    Infer the evidence of a grid or generator from the chosen sensors.
+
+    ``signs`` holds the flow direction found for a power sensor; ``stored`` is the source's current data, whose
+    entries for sensors still chosen are kept untouched.
+
+    Returns:
+        The ``flow``, ``evidence`` and ``voltage`` entries of the stored data.
+
+    Raises:
+        SourceInvalid: A sensor is unusable, two sensors want the same role, or no evidence is left.
+
+    """
+    stored = stored or {}
+    chosen = {info.entity_id for info in infos}
+    slots = _external_stored(stored, chosen)
+    held = _held(slots)
+    new = [info for info in infos if info.entity_id not in held]
+    classes = _classified(new)
+    present = {kind for info in infos if (kind := classify(info)) is not None}
+    unmatched: tuple[str, ...] = ()
+    for info in sorted(new, key=lambda item: _external_rank(classes[item.entity_id])):
+        entity_id = info.entity_id
+        match classes[entity_id]:
+            case "power":
+                flow = {
+                    "entity_id": entity_id,
+                    "role": "flow",
+                    "threshold": DEFAULT_FLOW_THRESHOLD_W,
+                    "sign": signs.get(entity_id, 1),
+                    "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S,
+                }
+                _take(slots, "flow", flow, entity_id)
+            case "current" if "power" in present:
+                _take(slots, "current", entity_id, entity_id)
+            case "current":
+                flow = {
+                    "entity_id": entity_id,
+                    "role": "flow",
+                    "threshold": DEFAULT_FLOW_THRESHOLD_A,
+                    "sign": signs.get(entity_id, 1),
+                    "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S,
+                }
+                _take(slots, "flow", flow, entity_id)
+            case "voltage":
+                _take(slots, "voltage", entity_id, entity_id)
+                if "binary" not in present and "line_live" not in slots:
+                    slots["line_live"] = {
+                        "entity_id": entity_id,
+                        "role": "line_live",
+                        "threshold": _line_live_threshold(nominal_v),
+                        "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S,
+                    }
+            case "binary":
+                line_live = {
+                    "entity_id": entity_id,
+                    "role": "line_live",
+                    "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S,
+                    "on_states": ["on"],
+                }
+                _take(slots, "line_live", line_live, entity_id)
+            case "enum":
+                evidence, unmatched = _status_evidence(info)
+                _take(slots, "status", evidence, entity_id)
+            case _:
+                raise SourceInvalid("sensor_unusable", SENSORS, entity_id)
+    data: dict[str, Any] = {}
+    if "flow" in slots:
+        data["flow"] = slots["flow"]
+    if evidence_list := [slots[role] for role in ("line_live", "status", "hint") if role in slots]:
+        data["evidence"] = evidence_list
+    if "current" in slots or "voltage" in slots:
+        data["voltage"] = _voltage(slots, stored.get("voltage") or {}, nominal_v)
+    if not allow_empty and not any(role in slots for role in ("flow", "line_live", "status")):
+        raise SourceInvalid("evidence_required", SENSORS)
+    return Inferred(data, unmatched)
+
+
+def _voltage(slots: Mapping[str, Any], stored: Mapping[str, Any], nominal_v: float) -> dict[str, Any]:
+    """
+    Build the voltage settings: the chosen sensors and the defaults, or the stored values.
+
+    Returns:
+        The stored ``voltage`` dict.
+
+    """
+    nominal = stored.get("nominal_v", nominal_v)
+    voltage: dict[str, Any] = {}
+    if "current" in slots:
+        voltage["current_entity"] = slots["current"]
+    if "voltage" in slots:
+        voltage["voltage_entity"] = slots["voltage"]
+    return voltage | {
+        "nominal_v": nominal,
+        "min_v": stored.get("min_v", round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)),
+        "pf_estimate": stored.get("pf_estimate", DEFAULT_PF_AMPS_FROM_WATTS),
+    }
+
+
+_BATTERY_SLOTS: Mapping[SensorClass, str] = {
+    "percent": "soc_entity",
+    "voltage": "voltage_entity",
+    "power": "power_entity",
+    "energy": "capacity_entity",
+}
+
+
+def infer_battery(
+    infos: Sequence[SensorInfo],
+    *,
+    signs: Mapping[str, int],
+    capacity_kwh: float | None = None,
+    stored: Mapping[str, Any] | None = None,
+) -> Inferred:
+    """
+    Infer the battery settings from the chosen sensors.
+
+    Returns:
+        The ``battery`` entry of the stored data; a note when the voltage sensor is dropped for the state of charge.
+
+    Raises:
+        SourceInvalid: A sensor is unusable or two want the same role, or there is no state of charge or voltage.
+
+    """
+    kept = dict((stored or {}).get("battery") or {})
+    chosen = {info.entity_id for info in infos}
+    battery = {key: value for key, value in kept.items() if key not in (*_BATTERY_SLOTS.values(), "power_sign")}
+    held = {key: kept[key] for key in _BATTERY_SLOTS.values() if kept.get(key) in chosen}
+    if "power_entity" in held:
+        battery["power_sign"] = kept.get("power_sign", 1)
+    new = [info for info in infos if info.entity_id not in held.values()]
+    for info, kind in zip(new, _classified(new).values(), strict=True):
+        if (slot := _BATTERY_SLOTS.get(kind)) is None:
+            raise SourceInvalid("sensor_unusable", SENSORS, info.entity_id)
+        _take(held, slot, info.entity_id, info.entity_id)
+        if kind == "power":
+            battery["power_sign"] = signs.get(info.entity_id, 1)
+    battery |= held
+    notes: tuple[str, ...] = ()
+    if "soc_entity" in held and "voltage_entity" in held:
+        del battery["voltage_entity"]
+        notes = ("battery_voltage_dropped",)
+    elif "soc_entity" not in held and "voltage_entity" not in held:
+        raise SourceInvalid("battery_level_required", SENSORS)
+    battery.setdefault("power_sign", 1)
+    if capacity_kwh is not None:
+        battery["capacity_kwh"] = capacity_kwh
+    return Inferred({"battery": battery}, notes=notes)
+
+
+def infer_solar(infos: Sequence[SensorInfo]) -> Inferred:
+    """
+    Infer the solar settings: every chosen sensor must be a power sensor.
+
+    Returns:
+        The ``solar_entities`` entry of the stored data.
+
+    Raises:
+        SourceInvalid: A sensor is not a power sensor, or none was chosen.
+
+    """
+    classes = _classified(infos)
+    for info in infos:
+        if classes[info.entity_id] != "power":
+            raise SourceInvalid("sensor_unusable", SENSORS, info.entity_id)
+    if not infos:
+        raise SourceInvalid("evidence_required", SENSORS)
+    return Inferred({"solar_entities": [info.entity_id for info in infos]})
+
+
+def entities_of(data: Mapping[str, Any]) -> frozenset[str]:
+    """
+    List every entity a stored source reads.
+
+    Returns:
+        The entity ids of its flow, evidence, voltage, battery, solar and generator starting sensors.
+
+    """
+    found: set[Any] = set()
+    if flow := data.get("flow"):
+        found.add(flow.get("entity_id"))
+    found.update(item.get("entity_id") for item in data.get("evidence") or ())
+    voltage = data.get("voltage") or {}
+    found.update(voltage.get(key) for key in ("current_entity", "voltage_entity"))
+    battery = data.get("battery") or {}
+    found.update(battery.get(key) for key in _BATTERY_SLOTS.values())
+    found.update(data.get("solar_entities") or ())
+    found.add(((data.get("generator") or {}).get("starting") or {}).get("entity_id"))
+    return frozenset(entity for entity in found if entity)

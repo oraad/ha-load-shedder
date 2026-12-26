@@ -1,6 +1,7 @@
 """Live values and measured update intervals shown on the subentry forms."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 
 from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
@@ -10,10 +11,48 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_last_state_changes
 from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfPower
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 NO_VALUE = "-"
 _HISTORY_STATES = 20
 _UNREADABLE = ("unknown", "unavailable", "")
+
+
+@dataclass(frozen=True, slots=True)
+class SensorInfo:
+    """What the flow knows about a chosen sensor: enough to infer its role without reading Home Assistant."""
+
+    entity_id: str
+    domain: str
+    device_class: str | None
+    unit: str | None
+    numeric: bool
+    options: tuple[str, ...]
+    name: str
+
+
+def describe_entity(hass: HomeAssistant, entity_id: str) -> SensorInfo:
+    """
+    Collect what role inference needs to know about an entity.
+
+    Returns:
+        The entity's domain, device class, unit, numeric-ness, options and display name.
+
+    """
+    state = hass.states.get(entity_id)
+    attributes = {} if state is None else state.attributes
+    device_class = attributes.get("device_class")
+    if device_class is None and (entry := er.async_get(hass).async_get(entity_id)) is not None:
+        device_class = entry.device_class or entry.original_device_class
+    return SensorInfo(
+        entity_id=entity_id,
+        domain=entity_id.partition(".")[0],
+        device_class=device_class,
+        unit=attributes.get("unit_of_measurement"),
+        numeric=is_numeric_entity(hass, entity_id),
+        options=tuple(str(option) for option in attributes.get("options") or ()),
+        name=attributes.get("friendly_name") or entity_id,
+    )
 
 
 def is_numeric_entity(hass: HomeAssistant, entity_id: str) -> bool:

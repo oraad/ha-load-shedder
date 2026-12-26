@@ -18,13 +18,18 @@ SIGN_VALUES = {"normal": 1, "inverted": -1}
 
 
 class SourceInvalid(Exception):
-    """A form cannot be saved; ``key`` is the translated error and ``field`` the form field it belongs to."""
+    """
+    A form cannot be saved; ``key`` is the translated error and ``field`` the form field it belongs to.
 
-    def __init__(self, key: str, field: str = BASE) -> None:
-        """Remember the error key and the field."""
+    ``sensor`` is the entity id of the sensor the error is about, when there is one.
+    """
+
+    def __init__(self, key: str, field: str = BASE, sensor: str | None = None) -> None:
+        """Remember the error key, the field and the sensor."""
         super().__init__(key)
         self.key = key
         self.field = field
+        self.sensor = sensor
 
 
 def _domain(entity_id: str) -> str:
