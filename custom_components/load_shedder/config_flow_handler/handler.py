@@ -85,14 +85,18 @@ def _power(hass: HomeAssistant, proposal: EnergyProposal, source: dict[str, Any]
     """
     Pick the power entity of an Energy source.
 
-    Energy's own top-level ``stat_rate`` is its normalised power sensor (positive = import /
-    discharge), so it is used with sign 1 when it is an entity. Otherwise the raw ``power_config``
-    is read; statistic ids that are not entities are noted as skipped.
+    A sensor Energy inverts is used itself with sign -1 rather than through Energy's inverted helper, which the
+    user never chose. Otherwise Energy's own top-level ``stat_rate`` is its normalised power sensor (positive =
+    import / discharge), so it is used with sign 1 when it is an entity; failing that the raw ``power_config`` is
+    read. Statistic ids that are not entities are noted as skipped.
 
     Returns:
         The entity id and the sign, or None when nothing usable exists.
 
     """
+    inverted = (source.get("power_config") or {}).get("stat_rate_inverted")
+    if _is_entity(hass, inverted):
+        return str(inverted), -1
     top: str | None = source.get("stat_rate")
     if top is not None and _is_entity(hass, top):
         return top, 1

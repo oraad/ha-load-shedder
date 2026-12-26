@@ -106,6 +106,20 @@ async def test_grid_from_energy_with_sign(hass: HomeAssistant) -> None:
     assert suggestion.signs == {"sensor.house_import": -1}
 
 
+async def test_energy_inverted_power_suggests_the_original_sensor(hass: HomeAssistant) -> None:
+    """Energy's own inverted helper is skipped for the sensor it inverts, with a reversed sign."""
+    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": "sensor.grid_power"}}])
+    manager = await async_get_manager(hass)
+    helper = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    _power(hass, "sensor.grid_power", state="-1500")
+    _power(hass, helper, state="1500")
+
+    suggestion = await async_suggest_sensors(hass, None, "grid")
+
+    assert suggestion.entity_ids == ("sensor.grid_power",)
+    assert suggestion.signs == {"sensor.grid_power": -1}
+
+
 async def test_battery_and_solar_from_energy(hass: HomeAssistant) -> None:
     """Battery and solar sensors come from the Energy dashboard."""
     hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%", "device_class": "battery"})

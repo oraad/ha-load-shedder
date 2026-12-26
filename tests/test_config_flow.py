@@ -216,8 +216,8 @@ async def test_found_step_placeholder_dash_when_nothing_skipped(hass: HomeAssist
     assert "Grid" in result["description_placeholders"]["found"]
 
 
-async def test_found_prefers_normalised_stat_rate(hass: HomeAssistant) -> None:
-    """Energy's normalised top-level stat_rate is used with sign 1 when it is an entity."""
+async def test_found_prefers_the_sensor_energy_inverts(hass: HomeAssistant) -> None:
+    """For an inverted Energy power source, the user's own sensor is used reversed, not Energy's helper."""
     await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
     manager = await async_get_manager(hass)
     normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
@@ -230,12 +230,26 @@ async def test_found_prefers_normalised_stat_rate(hass: HomeAssistant) -> None:
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert subentry.data["flow"] == {
-        "entity_id": normalised,
+        "entity_id": GRID_ENTITY,
         "role": "flow",
         "threshold": 50,
-        "sign": 1,
+        "sign": -1,
         "max_age_s": 120,
     }
+
+
+async def test_found_uses_energy_helper_when_inverted_sensor_is_missing(hass: HomeAssistant) -> None:
+    """When the inverted sensor is no entity, Energy's normalised stat_rate is used with sign 1."""
+    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
+    manager = await async_get_manager(hass)
+    normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    hass.states.async_set(normalised, "1500", POWER)
+
+    result = await _start_with_name(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["grid"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert (subentry.data["flow"]["entity_id"], subentry.data["flow"]["sign"]) == (normalised, 1)
 
 
 async def test_found_battery_entity_capacity_imported(hass: HomeAssistant) -> None:
