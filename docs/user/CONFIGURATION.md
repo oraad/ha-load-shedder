@@ -117,43 +117,73 @@ Failures (failed start, run, or stop) raise a notification and a repair issue. T
 
 Use when two or more grid or generator sources sit behind one physical input. A source can be in one group only.
 
-Usually you do not add a group yourself. When you add a grid or generator source, the form asks whether it shares an inverter input with another source (pre-answered when their sensors overlap). The group is then created for you, in **Manual** mode (change it under the source's Edit → Shared input). An overlapping voltage or on/off sensor becomes the group's "input present" sensor; an overlapping power or current sensor stays on both sources for measuring only. A source in a group may have no sensors of its own: while the input is live, Load Shedder then assumes the tighter limit. **Add input group** remains for editing groups and for groups of three or more.
+Usually you do not add a group yourself. When you add a grid or generator source, the form asks whether it shares an inverter input with another source (pre-answered when their sensors overlap). The group is then created for you, in **Manual** mode (change it under the source's Edit → Shared input). An overlapping voltage or on/off sensor becomes the group's "input present" sensor; an overlapping power or current sensor stays on both sources for measuring only. A source in a group may have no sensors of its own: while the input is live, Load Shedder then assumes the tighter limit.
 
-| Option          | Description                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| Sources         | At least two.                                                                                          |
-| Mode            | **Manual**: you move the switch (worst case, default). **ATS**: an automatic transfer switch moves it. |
-| Preferred       | ATS only: the source the switch returns to.                                                            |
-| Input present   | A voltage sensor (with threshold) or a binary sensor that shows power reaches the shared input.        |
-| Switch position | Optional sensor with a state map to the member sources.                                                |
+**Add input group** is one short form: a name, the sources (at least two), and the input sensor. Everything else has a default: **Manual** mode, a threshold for a voltage sensor, "on" as the live state for an on/off sensor, and a maximum age of 120 s. To change them, open the group's pencil icon.
+
+The Edit menu has one page for each topic. Nothing is stored until you choose **Save**; closing the dialog stores nothing, and saving without a change keeps the group exactly as it was.
+
+| Edit page        | Description                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| Name and sources | The name and the member sources (at least two).                                                        |
+| Input sensor     | A voltage sensor (with threshold) or an on/off sensor that shows power reaches the shared input.       |
+| Mode             | **Manual**: you move the switch (worst case, default). **ATS**: an automatic transfer switch moves it. |
+| Switch position  | Optional. A sensor, then a map that says which member source each of its states means.                 |
+
+The switch position sensor has no maximum age: it is pushed on change and never goes stale.
+
+In **ATS** mode, "Preferred" is the source the switch returns to. If that source leaves the group, the group goes back to **Manual**.
+
+What joining and leaving does to a source's own sensors:
+
+- **Joining a group:** the source gives up its own line sensor if it is the group's input sensor. The group's sensor takes over, so the same sensor is not counted twice.
+- **Leaving a group that still has two or more members:** only the link is removed. The source keeps whatever sensors it has. A source left with no sensor at all cannot leave.
+- **A group with fewer than two members is deleted.** Its input sensor goes back to each former member as its own line sensor. The group form never lets you drop below two members by itself; to dissolve a group, remove it or take its sources out one by one from their own Edit → Shared input.
+- A source that was deleted but is still named by a group shows as "Removed source" in the choices, so you can take it out.
 
 If the evidence cannot tell which member is connected the supply is **ambiguous**: the tightest cap of the candidates applies, tiers must allow every candidate, nothing is restored. Contradicting evidence raises a repair issue.
 
 ## Priority tiers
 
-| Option                 | Description                                                                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name, **Level**        | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too.                                                                                           |
-| Allowed sources        | The loads of this tier may run on these sources (including the battery). At least one.                                                                                                                                        |
-| Battery band           | Shed below X, restore above Y (Y must be higher). Presets: conservative 25/40, balanced 35/50, aggressive 45/60 %. Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
-| Permission entity      | A `binary_sensor`, `input_boolean` or `schedule`. The tier runs only while it is on. Use it for a utility outage schedule exposed as an entity.                                                                               |
-| Minimum surplus        | Run only while at least this much solar power is spare.                                                                                                                                                                       |
-| When readings go stale | **Hold** the loads as they are (default) or **shed** them.                                                                                                                                                                    |
+**Add priority tier** is one form: a name, the level and the allowed sources. It also offers a **Preset** for the battery band when a battery reports a percentage. By default a new tier may run on the grid and generator sources. To change anything else, open the tier's pencil icon.
+
+- **Preset and the battery.** Picking a battery band preset (conservative, balanced or aggressive) also lets the tier run on the battery, because a band on a source that is not allowed would do nothing. This only happens when you left the list of allowed sources as it was pre-filled. If you chose the sources yourself, your choice wins: the form warns once that the band needs the battery, and submitting it again keeps your list.
+- **No battery percentage.** If no battery reports a percentage any more, a band is useless. Saving the tier's **Advanced** page then removes the band; the page says so.
+
+The Edit menu has two pages, plus **Save**. Only **Save** stores changes, and saving without a change keeps the tier as it was.
+
+| Edit page               | Option                 | Description                                                                                                                                                  |
+| ----------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name, level and sources | Name, **Level**        | **1 is shed first**; higher levels are kept longer. Each tier has its own level. If level N is shed, every lower level is shed too.                          |
+| Name, level and sources | Allowed sources        | The loads of this tier may run on these sources (including the battery). At least one.                                                                       |
+| Name, level and sources | Preset                 | Fills the battery band: conservative 25/40, balanced 35/50, aggressive 45/60 %. Picking one adds the battery to the allowed sources (see above).             |
+| Advanced                | Battery band           | Shed below X, restore above Y (Y must be higher). Leave both empty to use the preset; "Apply the band on" picks the sources it counts for (default battery). |
+| Advanced                | Permission entity      | A `binary_sensor`, `input_boolean` or `schedule`. The tier runs only while it is on. Use it for a utility outage schedule exposed as an entity.              |
+| Advanced                | Minimum surplus        | Run only while at least this much solar power is spare.                                                                                                      |
+| Advanced                | When readings go stale | **Hold** the loads as they are (default) or **shed** them.                                                                                                   |
 
 ## Loads
 
-| Option                 | Default                                                                                               | Description                                                                                                                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Target entity          | -                                                                                                     | The entity to switch. One entity belongs to one load only.                                                                                         |
-| Tier, order            | last in the tier                                                                                      | Within a tier, a lower order is shed first.                                                                                                        |
-| Shed action            | turn off                                                                                              | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
-| Power / current sensor | -                                                                                                     | Used for the load's size when available.                                                                                                           |
-| Rated power            | -                                                                                                     | Typical watts while on; required when there is no power sensor.                                                                                    |
-| Surge factor           | 3 for climate and humidifier; 1 otherwise (a fridge on a plain switch defaults to 1: set it yourself) | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw.                           |
-| Minimum on time        | 0                                                                                                     | Seconds on before it may be shed again.                                                                                                            |
-| Minimum off time       | 5 min for climate, water heater                                                                       | Seconds off before it may be restored.                                                                                                             |
-| Related entities       | -                                                                                                     | Entities to snapshot and restore with the load (for example the climate behind a power switch).                                                    |
-| Allow manual override  | on                                                                                                    | Off means the load is installer-locked: no override select exists.                                                                                 |
+**Add load** takes two short forms, or three when the shed action needs a value:
+
+1. **The load:** a name, the target entity, the tier and the order in the tier.
+2. **What to do when shedding.** Only shown when the entity allows more than "turn off". The value field (a temperature, a preset, an option and so on) shows and hides as you change the action. For an entity that can only be turned off, this step is skipped.
+3. **Power:** a power sensor and the rated power. The form also names the other entities of the same device, such as the climate behind a power switch. They are saved with the load and restored after shedding ("Also restored after shedding: ...").
+
+Everything else has a default (see the table). To change it, open the load's pencil icon. The Edit menu has one page for each topic, plus **Save**. Only **Save** stores changes; closing the dialog stores nothing, and saving without a change keeps the load as it was. If you change the target to an entity of another kind, the action is checked again, and a load never stores an action its entity cannot run.
+
+| Option                 | Where to set it (Edit page) | Default                                                                                               | Description                                                                                                                                        |
+| ---------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target entity          | Name, target and tier       | -                                                                                                     | The entity to switch. One entity belongs to one load only.                                                                                         |
+| Tier, order            | Name, target and tier       | last in the tier                                                                                      | Within a tier, a lower order is shed first.                                                                                                        |
+| Shed action            | Action when shedding        | turn off                                                                                              | Turn off, or set a lower value; the choices follow the entity (HVAC mode, preset, temperature, operation mode, water temperature, number, option). |
+| Power / current sensor | Power sensors               | -                                                                                                     | Used for the load's size when available.                                                                                                           |
+| Rated power            | Power sensors               | -                                                                                                     | Typical watts while on; required when there is no power sensor.                                                                                    |
+| Surge factor           | Advanced                    | 3 for climate and humidifier; 1 otherwise (a fridge on a plain switch defaults to 1: set it yourself) | Multiplier on the rated power for **admission control**: a load is restored only when headroom covers its start-up draw.                           |
+| Minimum on time        | Advanced                    | 0                                                                                                     | Seconds on before it may be shed again.                                                                                                            |
+| Minimum off time       | Advanced                    | 5 min for climate, water heater                                                                       | Seconds off before it may be restored.                                                                                                             |
+| Related entities       | Advanced                    | the other entities of the target's device                                                             | Entities to snapshot and restore with the load (for example the climate behind a power switch). Remove any you do not want restored.               |
+| Allow manual override  | Advanced                    | on                                                                                                    | Off means the load is installer-locked: no override select exists.                                                                                 |
 
 Before the first shed of an episode the load's state is stored. Restoring re-applies exactly that; a load that was off is not turned on. Snapshots survive restarts. If the target entity is deleted the load becomes **unmanaged** with a repair issue; other loads keep running.
 
