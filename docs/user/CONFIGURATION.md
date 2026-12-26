@@ -138,7 +138,7 @@ What joining and leaving does to a source's own sensors:
 
 - **Joining a group:** the source gives up its own line sensor if it is the group's input sensor. The group's sensor takes over, so the same sensor is not counted twice.
 - **Leaving a group that still has two or more members:** only the link is removed. The source keeps whatever sensors it has. A source left with no sensor at all cannot leave.
-- **A group with fewer than two members is deleted.** Its input sensor goes back to each former member as its own line sensor. The group form never lets you drop below two members by itself; to dissolve a group, remove it or take its sources out one by one from their own Edit → Shared input.
+- **A group with fewer than two members is deleted.** Its input sensor goes back to each former member as its own line sensor. The group form never lets you drop below two members by itself; to dissolve a group, remove it or take its sources out one by one from their own Edit → Shared input. Deleting the group with the ⋮ menu does the same: each former member gets the input sensor back (a member with its own line sensor keeps that one).
 - A source that was deleted but is still named by a group shows as "Removed source" in the choices, so you can take it out.
 
 If the evidence cannot tell which member is connected the supply is **ambiguous**: the tightest cap of the candidates applies, tiers must allow every candidate, nothing is restored. Contradicting evidence raises a repair issue.

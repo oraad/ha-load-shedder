@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Any
 
 from custom_components.load_shedder.const import SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
+from custom_components.load_shedder.utils.group_members import left_member
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -182,23 +183,6 @@ class GroupPlan:
     added: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
 
 
-def with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict[str, Any]:
-    """
-    Give a source the input sensor of a group that ends back as its own line-live evidence.
-
-    A source that already has a line-live sensor keeps it: its own sensor is the more specific one.
-
-    Returns:
-        A copy of the data without its group link, with the evidence first.
-
-    """
-    rest = {key: value for key, value in data.items() if key != "group_id"}
-    if any(item["role"] == "line_live" for item in rest.get("evidence", ())):
-        return rest
-    rest["evidence"] = [dict(present), *rest.get("evidence", ())]
-    return rest
-
-
 def joined_member(data: Mapping[str, Any], group: Mapping[str, Any], group_id: str) -> dict[str, Any]:
     """
     Work out a source that joins a group: its evidence on the group's sensors moves to the group.
@@ -209,20 +193,6 @@ def joined_member(data: Mapping[str, Any], group: Mapping[str, Any], group_id: s
 
     """
     return {**strip_group_sensors(data, group), "group_id": group_id}
-
-
-def left_member(data: Mapping[str, Any], group: Mapping[str, Any], *, group_dissolves: bool) -> dict[str, Any]:
-    """
-    Work out a source that is no longer in a group: the one leave rule, for stored and draft data alike.
-
-    Returns:
-        A copy of the data without its group link; when the group dissolves, with the group's input sensor given back
-        as its own line-live evidence.
-
-    """
-    if group_dissolves:
-        return with_line_live(data, group["input_present"])
-    return {key: value for key, value in data.items() if key != "group_id"}
 
 
 def plan_leaving(
