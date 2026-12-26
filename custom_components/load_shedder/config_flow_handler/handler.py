@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 import unicodedata
 
+from custom_components.load_shedder.config_flow_handler.groups import group_sensors
 from custom_components.load_shedder.config_flow_handler.live import SensorInfo, describe_entity, live_text
 from custom_components.load_shedder.config_flow_handler.validators.roles import (
     SensorClass,
@@ -192,7 +193,24 @@ _CLASSES_BY_KIND: Mapping[str, tuple[SensorClass, ...]] = {
     "battery": ("percent", "voltage", "power", "energy"),
     "solar": ("power",),
 }
-_SEARCHED_DOMAINS = frozenset({"sensor", "binary_sensor", "select", "input_select"})
+_SEARCHED_DOMAINS = frozenset({"sensor", "binary_sensor"})
+_UNRELATED_BINARY = frozenset(
+    {
+        "problem",
+        "safety",
+        "tamper",
+        "smoke",
+        "gas",
+        "moisture",
+        "heat",
+        "cold",
+        "battery",
+        "battery_charging",
+        "update",
+        "lock",
+    }
+)
+_PRESENCE_BINARY = frozenset({"power", "plug", "connectivity", "running"})
 _EXTERNAL_KINDS = frozenset({"grid", "generator"})
 _LOAD_KEYS = ("entity_id", "power_entity", "current_entity")
 _MAX_HINT_WORDS = 4
@@ -226,6 +244,21 @@ def _hinted(texts: Iterable[str | None], hints: frozenset[str]) -> bool:
             if any("-".join(words[start : start + size]) in hints for start in range(len(words) - size + 1)):
                 return True
     return False
+
+
+def _hint_rank(sensor_class: SensorClass, info: SensorInfo) -> int | None:
+    """
+    Rank a name-hint candidate; a lower rank wins, and entity-id order breaks a tie.
+
+    Returns:
+        None for a binary sensor whose device class says it is no presence sensor; 0 for one that is; 1 otherwise.
+
+    """
+    if sensor_class != "binary":
+        return 1
+    if info.device_class in _UNRELATED_BINARY:
+        return None
+    return 0 if info.device_class in _PRESENCE_BINARY else 1
 
 
 def _name_texts(hass: HomeAssistant, info: SensorInfo) -> list[str | None]:
@@ -268,6 +301,31 @@ def _source_entities(entry: ConfigEntry, subentry_ids: Iterable[str] | None = No
         for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)
         if subentry_ids is None or subentry.subentry_id in subentry_ids
     }
+
+
+def _group_entities(
+    entry: ConfigEntry, kind: str, exclude_source: str | None, excluded: set[str], sharing: dict[str, set[str]]
+) -> None:
+    """
+    Sort the input and position sensors of the site's groups: members read them through the group.
+
+    A kind that cannot share, and a member of the group being edited, may not take them; for a new grid or generator
+    they count as read by the first grid or generator source of the group.
+    """
+    for entity_id, group_id in group_sensors(entry).items():
+        members = entry.subentries[group_id].data.get("members", ())
+        member = next(
+            (
+                m
+                for m in members
+                if (source := entry.subentries.get(m)) is not None and source.data.get("kind") in _EXTERNAL_KINDS
+            ),
+            None,
+        )
+        if exclude_source in members or kind not in _EXTERNAL_KINDS or member is None:
+            excluded.add(entity_id)
+        else:
+            sharing.setdefault(member, set()).add(entity_id)
 
 
 def _energy_picks(proposal: EnergyProposal, kind: str) -> tuple[list[str], dict[str, int], float | None]:
@@ -330,6 +388,7 @@ async def async_suggest_sensors(
                 sharing[subentry_id] = entities
             else:
                 excluded.update(entities)
+        _group_entities(entry, kind, exclude_source, excluded, sharing)
 
     registry = er.async_get(hass)
 
@@ -348,7 +407,7 @@ async def async_suggest_sensors(
     taken = {kind_ for info in infos.values() if (kind_ := classify(info)) is not None}
 
     if hints := NAME_HINTS.get(kind):
-        found: dict[SensorClass, str] = {}
+        found: dict[SensorClass, tuple[int, str]] = {}
         classes = _CLASSES_BY_KIND[kind]
         for state in sorted(hass.states.async_all(), key=lambda item: item.entity_id):
             entity_id = state.entity_id
@@ -356,11 +415,14 @@ async def async_suggest_sensors(
                 continue
             info = describe_entity(hass, entity_id)
             sensor_class = classify(info)
-            if sensor_class not in classes or sensor_class in taken or sensor_class in found:
+            if sensor_class not in classes or sensor_class in taken:
+                continue
+            rank = _hint_rank(sensor_class, info)
+            if rank is None or (sensor_class in found and found[sensor_class][0] <= rank):
                 continue
             if _hinted(_name_texts(hass, info), hints):
-                found[sensor_class] = entity_id
-        chosen.extend(found[sensor_class] for sensor_class in classes if sensor_class in found)
+                found[sensor_class] = (rank, entity_id)
+        chosen.extend(found[sensor_class][1] for sensor_class in classes if sensor_class in found)
 
     shared = {
         entity_id: subentry_id
@@ -452,7 +514,8 @@ async def async_propose_sources(hass: HomeAssistant) -> EnergyProposal:
             data["generator"] = {"household_may_start": False}
         title = await async_kind_label(hass, kind)
         proposal.sources[kind] = _subentry(kind, title, data)
-        proposal.readings[kind] = _reading(hass, title, suggestion, entity_ids)
+        used = entities_of(data)
+        proposal.readings[kind] = _reading(hass, title, suggestion, [e for e in entity_ids if e in used])
         if kind == "grid":
             grid_entities = entities_of(data)
     return proposal

@@ -537,7 +537,7 @@
         },
         "position_map": {
           "title": "Quelle source est connectée ?",
-          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position."
+          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position. Laissez un état vide s'il signifie qu'aucune source n'est connectée."
         },
         "edit_sensors": {
           "title": "Nom et capteurs",

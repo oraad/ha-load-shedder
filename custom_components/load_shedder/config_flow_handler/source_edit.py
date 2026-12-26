@@ -13,7 +13,7 @@ from homeassistant.config_entries import SubentryFlowResult
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers.selector import SelectOptionDict
 
-from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_change
+from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_change, strip_group_sensors
 from .live import default_flow_threshold, describe_entity, is_numeric_entity
 from .schemas.source import (
     SENSORS,
@@ -148,6 +148,8 @@ class SourceEditMixin(SourceFlowBase):
             )
             new = {key: value for key, value in draft.items() if key not in ("flow", "evidence", "voltage")}
             new |= inferred.data
+            if (group_id := self._live_group_id(draft)) is not None:
+                new = strip_group_sensors(new, self._get_entry().subentries[group_id].data)
             self._keep_voltage_settings(new, draft)
             order = [item["role"] for item in draft.get("evidence", ())]
             if "evidence" in new:
@@ -510,6 +512,7 @@ class SourceEditMixin(SourceFlowBase):
             change=change,
             is_numeric=lambda entity_id: is_numeric_entity(self.hass, entity_id),
             nominal_v=self._site_nominal_v(),
+            states_of=lambda entity_id: describe_entity(self.hass, entity_id).options,
         )
 
     # --- save --------------------------------------------------------------------------------------------------------

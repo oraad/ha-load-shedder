@@ -1,6 +1,6 @@
 """Writing input groups and the sources that belong to them, in one go and all or nothing."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -11,8 +11,47 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.util.ulid import ulid_now
 
-from .validators.roles import drop_line_live, line_live_threshold
+from .validators.roles import (
+    auto_position_map,
+    drop_line_live,
+    drop_status,
+    line_live_threshold,
+    restore_status,
+    split_shared,
+)
 from .validators.source import SourceInvalid, validate_group
+
+
+def group_sensors(entry: ConfigEntry) -> dict[str, str]:
+    """
+    List the sensors the input groups of a site hold: each group's input and position sensor.
+
+    Returns:
+        The group id by entity id; the members of that group use the sensor through it.
+
+    """
+    sensors: dict[str, str] = {}
+    for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP):
+        for key in ("input_present", "position"):
+            if entity_id := (group.data.get(key) or {}).get("entity_id"):
+                sensors[entity_id] = group.subentry_id
+    return sensors
+
+
+def strip_group_sensors(data: Mapping[str, Any], group: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Take the evidence on a group's input and position sensors out of a member's data.
+
+    Returns:
+        A copy of the data without line-live evidence on the input sensor and status evidence on the position sensor.
+
+    """
+    result = dict(data)
+    if entity_id := (group.get("input_present") or {}).get("entity_id"):
+        result = drop_line_live(result, entity_id)
+    if entity_id := (group.get("position") or {}).get("entity_id"):
+        result = drop_status(result, entity_id)
+    return result
 
 
 def link_members(
@@ -181,6 +220,7 @@ def plan_group_change(
     change: GroupChange,
     is_numeric: Callable[[str], bool],
     nominal_v: float,
+    states_of: Callable[[str], Sequence[str]] = lambda _entity_id: (),
 ) -> GroupPlan:
     """
     Work out the writes that leave, join or form a group for one source.
@@ -233,7 +273,7 @@ def plan_group_change(
         raw = {**group, "members": list(group["members"])}
         if target == change.join:
             raw["members"] = [*raw["members"], source_id]
-            plan.source = drop_line_live(plan.source, group["input_present"]["entity_id"])
+            plan.source = strip_group_sensors(plan.source, group)
             plan.source["group_id"] = target
         if change.mode is not None:
             raw["mode"] = change.mode
@@ -241,7 +281,7 @@ def plan_group_change(
             raw["preferred"] = change.preferred
         rebuild(target, raw)
     if change.form_with is not None:
-        _form_group(entry, plan, groups, change, source_id, source_title, is_numeric, nominal_v)
+        _form_group(entry, plan, groups, change, source_id, source_title, is_numeric, nominal_v, states_of)
     plan.groups = {gid: data for gid, data in groups.items() if gid in entry.subentries and gid not in plan.removed}
     plan.groups = {gid: data for gid, data in plan.groups.items() if data != entry.subentries[gid].data}
     return plan
@@ -256,9 +296,14 @@ def _form_group(
     source_title: str,
     is_numeric: Callable[[str], bool],
     nominal_v: float,
+    states_of: Callable[[str], Sequence[str]],
 ) -> None:
     """
     Plan a new group of the source and another one, around the input sensor the user chose.
+
+    Sensors both read move out of their own evidence (spec D): a shared flow stays on both without a threshold, and a
+    shared status sensor becomes the group's position when every one of its states names a member by its kind;
+    otherwise it stays on both sources.
 
     Raises:
         SourceInvalid: The other source is in a group, no input sensor was chosen, or the group is invalid.
@@ -274,23 +319,37 @@ def _form_group(
     present: dict[str, Any] = {"entity_id": entity_id}
     if is_numeric(entity_id):
         present["threshold"] = line_live_threshold(nominal_v)
+    split = split_shared(plan.source, other_data)
+    source_rest, other_rest = split.new_data, split.other_data
+    for rest, original in ((source_rest, plan.source), (other_rest, other_data)):
+        for item in original.get("evidence") or ():
+            if item["role"] == "line_live" and item["entity_id"] in split.overlap and item["entity_id"] != entity_id:
+                rest["evidence"] = [*rest.get("evidence", ()), item]
+    position: dict[str, Any] | None = None
+    if split.position_entity is not None:
+        kinds = {other_id: str(other_data.get("kind")), source_id: str(plan.source.get("kind"))}
+        states = states_of(split.position_entity)
+        if state_map := auto_position_map(states, kinds):
+            position = {"entity_id": split.position_entity, "state_map": state_map}
+        else:
+            source_rest = restore_status(source_rest, plan.source, split.position_entity)
+            other_rest = restore_status(other_rest, other_data, split.position_entity)
     taken: Collection[str] = {member for data in groups.values() for member in data.get("members", ())}
-    data = validate_group(
-        {
-            "members": [other_id, source_id],
-            "mode": change.mode or "manual",
-            "preferred": change.preferred,
-            "input_present": present,
-        },
-        is_numeric=is_numeric,
-        taken=taken,
-    )
+    raw: dict[str, Any] = {
+        "members": [other_id, source_id],
+        "mode": change.mode or "manual",
+        "preferred": change.preferred,
+        "input_present": present,
+    }
+    if position is not None:
+        raw["position"] = position
+    data = validate_group(raw, is_numeric=is_numeric, taken=taken)
     group_id = ulid_now()
     title = f"{other.title} / {source_title}"
     groups[group_id] = {CONF_NAME: title, **data}
     plan.added[group_id] = (title, groups[group_id])
-    plan.source = {**drop_line_live(plan.source, entity_id), "group_id": group_id}
-    plan.sources[other_id] = {**drop_line_live(other_data, entity_id), "group_id": group_id}
+    plan.source = {**drop_line_live(source_rest, entity_id), "group_id": group_id}
+    plan.sources[other_id] = {**drop_line_live(other_rest, entity_id), "group_id": group_id}
 
 
 def apply_group_change(

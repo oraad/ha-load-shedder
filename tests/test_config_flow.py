@@ -527,3 +527,15 @@ async def test_found_drops_status_sensor_with_unmatched_states(hass: HomeAssista
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert "sensor.generator_mode" not in str(subentry.data)
     assert subentry.data["flow"]["entity_id"] == "sensor.generator_power"
+
+
+async def test_found_text_lists_only_sensors_the_proposal_uses(hass: HomeAssistant) -> None:
+    """A status sensor with states nobody can match is dropped from the proposal and from the found text."""
+    hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set("sensor.generator_state", "weird", {"options": ["weird", "strange"]})
+
+    result = await _start_with_name(hass)
+
+    assert result["step_id"] == "found"
+    assert "sensor.generator_power" in result["description_placeholders"]["found"]
+    assert "generator_state" not in result["description_placeholders"]["found"]

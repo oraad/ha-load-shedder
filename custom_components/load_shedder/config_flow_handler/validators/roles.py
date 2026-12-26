@@ -21,14 +21,18 @@ __all__ = [
     "SensorClass",
     "SensorInfo",
     "SharedSplit",
+    "auto_position_map",
     "classify",
     "drop_line_live",
+    "drop_status",
     "entities_of",
     "infer_battery",
     "infer_external",
     "infer_solar",
     "line_live_threshold",
     "match_states",
+    "position_hits",
+    "restore_status",
     "source_words",
     "split_shared",
 ]
@@ -433,6 +437,18 @@ class SharedSplit:
     overlap: frozenset[str]
 
 
+def _drop_evidence(data: Mapping[str, Any], entity_id: str, role: str) -> dict[str, Any]:
+    result = dict(data)
+    kept = [
+        item for item in data.get("evidence") or () if not (item["role"] == role and item["entity_id"] == entity_id)
+    ]
+    if kept:
+        result["evidence"] = kept
+    else:
+        result.pop("evidence", None)
+    return result
+
+
 def drop_line_live(data: Mapping[str, Any], entity_id: str) -> dict[str, Any]:
     """
     Remove the line-live evidence on one sensor from a stored source.
@@ -441,17 +457,68 @@ def drop_line_live(data: Mapping[str, Any], entity_id: str) -> dict[str, Any]:
         A copy of the data; its ``evidence`` entry is gone when nothing is left in it.
 
     """
+    return _drop_evidence(data, entity_id, "line_live")
+
+
+def drop_status(data: Mapping[str, Any], entity_id: str) -> dict[str, Any]:
+    """
+    Remove the status evidence on one sensor from a stored source.
+
+    Returns:
+        A copy of the data; its ``evidence`` entry is gone when nothing is left in it.
+
+    """
+    return _drop_evidence(data, entity_id, "status")
+
+
+def restore_status(data: Mapping[str, Any], original: Mapping[str, Any], entity_id: str) -> dict[str, Any]:
+    """
+    Put the status evidence on one sensor back into a source it was taken out of.
+
+    Returns:
+        A copy of the data with the status items ``original`` held on that sensor added to its evidence.
+
+    """
     result = dict(data)
-    kept = [
-        item
-        for item in data.get("evidence") or ()
-        if not (item["role"] == "line_live" and item["entity_id"] == entity_id)
+    items = [
+        item for item in original.get("evidence") or () if item["role"] == "status" and item["entity_id"] == entity_id
     ]
-    if kept:
-        result["evidence"] = kept
-    else:
-        result.pop("evidence", None)
+    if items:
+        result["evidence"] = [*result.get("evidence", ()), *items]
     return result
+
+
+def auto_position_map(states: Sequence[str], kinds: Mapping[str, str]) -> dict[str, str] | None:
+    """
+    Map every state of a position sensor to the one member whose kind the state names.
+
+    ``kinds`` maps each member id to its source kind.
+
+    Returns:
+        The map, or None when there are no states or a state names no member or more than one.
+
+    """
+    mapping = position_hits(states, kinds)
+    if not states or len(mapping) != len(states):
+        return None
+    return mapping
+
+
+def position_hits(states: Sequence[str], kinds: Mapping[str, str]) -> dict[str, str]:
+    """
+    Pick, for each state, the member whose kind the state names; states that name none or several are left out.
+
+    Returns:
+        The member id by state.
+
+    """
+    chosen: dict[str, str] = {}
+    for state in states:
+        words = set(state.casefold().replace("_", " ").replace("-", " ").split())
+        hits = [member for member, kind in kinds.items() if words & source_words(kind)]
+        if len(hits) == 1:
+            chosen[state] = hits[0]
+    return chosen
 
 
 def _strip_shared(data: Mapping[str, Any], overlap: frozenset[str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:

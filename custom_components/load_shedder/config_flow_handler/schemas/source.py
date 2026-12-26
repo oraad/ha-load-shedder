@@ -360,12 +360,12 @@ def position_map_schema(
     Build the form that says which source is connected in each state of the position sensor.
 
     Returns:
-        The schema; one dropdown of the two members per state, pre-selected from ``chosen``.
+        The schema; one optional dropdown of the members per state, pre-selected from ``chosen``.
 
     """
     return probatio.Schema(
         {
-            probatio.Required(state, description={"suggested_value": chosen.get(state)} if state in chosen else None): (
+            probatio.Optional(state, description={"suggested_value": chosen.get(state)} if state in chosen else None): (
                 selector.SelectSelector(
                     selector.SelectSelectorConfig(options=list(members), mode=selector.SelectSelectorMode.DROPDOWN)
                 )

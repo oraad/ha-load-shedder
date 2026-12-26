@@ -537,7 +537,7 @@
         },
         "position_map": {
           "title": "Which source is connected?",
-          "description": "Choose which source feeds the input in each state of the position sensor."
+          "description": "Choose which source feeds the input in each state of the position sensor. Leave a state empty when it means that no source is connected."
         },
         "edit_sensors": {
           "title": "Name and sensors",

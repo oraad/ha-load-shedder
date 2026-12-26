@@ -542,3 +542,165 @@ async def test_write_rolls_back_on_failure(hass: HomeAssistant, joining: bool) -
         await _next(hass, result, {})
 
     assert {sid: (sub.title, dict(sub.data)) for sid, sub in entry.subentries.items()} == before
+
+
+# --- joining a group whose input sensor lives on the group ------------------------------------------------------------
+
+
+def _grouped_entry(*, position: dict[str, Any] | None = None) -> MockConfigEntry:
+    """Grid and Generator 1 in a group; the input sensor is only on the group, neither source holds it."""
+    present = {"entity_id": AC_V, "role": "line_live", "threshold": 115, "max_age_s": 120}
+    group: dict[str, Any] = {
+        "name": "Grid / Generator 1",
+        "members": ["grid1", "gen1"],
+        "mode": "manual",
+        "input_present": present,
+    }
+    if position is not None:
+        group["position"] = position
+    sources = {
+        "grid1": ("Grid", {"kind": "grid", "flow": {"entity_id": AC_W, "role": "flow", "sign": 1, "max_age_s": 120}}),
+        "gen1": (
+            "Generator 1",
+            {"kind": "generator", "flow": {"entity_id": GEN_POWER, "role": "flow", "threshold": 50, "sign": 1}},
+        ),
+    }
+    subentries = [
+        ConfigSubentryData(
+            subentry_id=sid,
+            subentry_type=SUBENTRY_SOURCE,
+            title=title,
+            unique_id=None,
+            data={"name": title, "group_id": "grp1", **data},
+        )
+        for sid, (title, data) in sources.items()
+    ]
+    subentries.append(
+        ConfigSubentryData(
+            subentry_id="grp1", subentry_type=SUBENTRY_INPUT_GROUP, title=group["name"], unique_id=None, data=group
+        )
+    )
+    return MockConfigEntry(domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=subentries)
+
+
+async def test_join_group_does_not_keep_group_input_as_own_line_live(hass: HomeAssistant) -> None:
+    """Joining a group never leaves the group's input sensor on the new source as its own line-live evidence."""
+    _voltage(hass, AC_V)
+    _power(hass, "sensor.gen2_power", "300")
+    entry = _grouped_entry()
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, "sensor.gen2_power"], shared_with="gen1")
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    new = next(s for s in entry.get_subentries_of_type(SUBENTRY_SOURCE) if s.data["name"] == "Generator")
+    assert new.data["group_id"] == "grp1"
+    assert not any(item["role"] == "line_live" for item in new.data.get("evidence", ()))
+    assert new.data["flow"]["entity_id"] == "sensor.gen2_power"
+    assert entry.subentries["grp1"].data["members"] == ["grid1", "gen1", new.subentry_id]
+    assert parse_entry(entry).groups["grp1"].members == ("grid1", "gen1", new.subentry_id)
+
+
+async def test_group_input_sensor_alone_triggers_shared_prompt(hass: HomeAssistant) -> None:
+    """A sensor held only by a group is detected as shared, pre-answered with a member of that group."""
+    _voltage(hass, AC_V)
+    _power(hass, "sensor.gen2_power", "300")
+    entry = _grouped_entry()
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, "sensor.gen2_power"], shared_with=None)
+
+    assert result["step_id"] == "add_generator"
+    assert result["errors"] == {"base": "shared_detected"}
+    assert _field(result, "shared_with").description == {"suggested_value": "grid1"}
+
+
+async def test_join_group_without_position_takes_shared_status_as_position(hass: HomeAssistant) -> None:
+    """A status sensor the new source and a member read becomes the group's position, states mapped by the user."""
+    _voltage(hass, AC_V)
+    hass.states.async_set(POSITION, "grid", {"options": ["grid", "generator", "none"]})
+    entry = _grouped_entry()
+    status = {"entity_id": POSITION, "role": "status", "max_age_s": 120}
+    entry.add_to_hass(hass)
+    gen1 = entry.subentries["gen1"]
+    hass.config_entries.async_update_subentry(entry, gen1, data={**gen1.data, "evidence": [status]})
+
+    result = await _shared_generator(hass, entry, [POSITION], shared_with="gen1")
+
+    assert result["step_id"] == "position_map"
+    options = result["data_schema"].schema[_field(result, "grid")].config["options"]
+    assert [option["label"] for option in options] == ["Grid", "Generator 1", "Generator"]
+    new_id = options[2]["value"]
+    result = await _next(hass, result, {"grid": "grid1", "generator": new_id})
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    group = entry.subentries["grp1"].data
+    assert group["position"]["entity_id"] == POSITION
+    assert group["position"]["state_map"] == {"grid": "grid1", "generator": new_id}
+    assert not any(item["role"] == "status" for item in entry.subentries["gen1"].data.get("evidence", ()))
+    assert parse_entry(entry).groups["grp1"].position is not None
+
+
+async def test_join_group_with_position_leaves_status_on_sources(hass: HomeAssistant) -> None:
+    """When the group already has a position sensor, a shared status stays on the sources unchanged."""
+    _voltage(hass, AC_V)
+    hass.states.async_set(POSITION, "grid", {"options": ["grid", "generator"]})
+    hass.states.async_set("sensor.other_pos", "grid", {"options": ["grid", "generator"]})
+    entry = _grouped_entry(position={"entity_id": "sensor.other_pos", "role": "position", "max_age_s": 120})
+    status = {"entity_id": POSITION, "role": "status", "max_age_s": 120}
+    entry.add_to_hass(hass)
+    gen1 = entry.subentries["gen1"]
+    hass.config_entries.async_update_subentry(entry, gen1, data={**gen1.data, "evidence": [status]})
+
+    result = await _shared_generator(hass, entry, [POSITION], shared_with="gen1")
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    assert entry.subentries["grp1"].data["position"]["entity_id"] == "sensor.other_pos"
+    assert any(item["role"] == "status" for item in entry.subentries["gen1"].data["evidence"])
+    new = next(s for s in entry.get_subentries_of_type(SUBENTRY_SOURCE) if s.data["name"] == "Generator")
+    assert any(item["role"] == "status" for item in new.data["evidence"])
+
+
+async def test_join_group_checks_the_group(hass: HomeAssistant) -> None:
+    """Joining runs the group validation; a failure shows the form again instead of writing."""
+    _voltage(hass, AC_V)
+    _power(hass, "sensor.gen2_power", "300")
+    entry = _grouped_entry()
+    entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.load_shedder.config_flow_handler.source_flow.validate_group",
+        side_effect=__import__(
+            "custom_components.load_shedder.config_flow_handler.validators.source", fromlist=["SourceInvalid"]
+        ).SourceInvalid("member_in_other_group", "members"),
+    ) as check:
+        result = await _shared_generator(hass, entry, [AC_V, "sensor.gen2_power"], shared_with="gen1")
+
+    assert check.called
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "member_in_other_group"}
+    assert len(entry.get_subentries_of_type(SUBENTRY_SOURCE)) == 2
+
+
+async def test_position_map_states_may_be_left_empty(hass: HomeAssistant) -> None:
+    """A position state that means neither source can be left empty and is then absent from the map."""
+    _voltage(hass, AC_V)
+    hass.states.async_set(POSITION, "grid", {"options": ["grid", "generator", "off"]})
+    status = {"entity_id": POSITION, "role": "status", "max_age_s": 120}
+    entry = _grid_entry(
+        data={"evidence": [{"entity_id": AC_V, "role": "line_live", "threshold": 115, "max_age_s": 120}, status]}
+    )
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, POSITION])
+    assert result["step_id"] == "position_map"
+    assert all(not isinstance(key, __import__("probatio").Required) for key in result["data_schema"].schema)
+    result = await _next(hass, result, {"grid": "grid1"})
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.data["position"]["state_map"] == {"grid": "grid1"}

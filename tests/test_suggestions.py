@@ -241,3 +241,101 @@ async def test_own_entities_never_suggested(hass: HomeAssistant) -> None:
 
         assert suggestion.entity_ids == ("sensor.generator_power",)
         assert not suggestion.shared_with
+
+
+def _voltage(hass: HomeAssistant, entity_id: str) -> None:
+    hass.states.async_set(entity_id, "230", {"unit_of_measurement": "V", "device_class": "voltage"})
+
+
+def _grouped_site(*, entry_id: str = "site1") -> MockConfigEntry:
+    """Grid and Generator 1 in a group; the input and position sensors are on the group only."""
+    return _site(
+        _sub("grid1", SUBENTRY_SOURCE, "Grid", {"kind": "grid", "flow": {"entity_id": "sensor.grid_w"}}),
+        _sub("gen1", SUBENTRY_SOURCE, "Generator 1", {"kind": "generator", "flow": {"entity_id": "sensor.gen1_w"}}),
+        _sub(
+            "grp1",
+            "input_group",
+            "Input",
+            {
+                "members": ["grid1", "gen1"],
+                "mode": "manual",
+                "input_present": {"entity_id": "sensor.ac_in_v", "role": "line_live"},
+                "position": {"entity_id": "sensor.ac_pos", "role": "position"},
+            },
+        ),
+        entry_id=entry_id,
+    )
+
+
+async def test_group_sensors_are_left_out_for_a_member_of_that_group(hass: HomeAssistant) -> None:
+    """A member being edited is never offered its own group's input or position sensor."""
+    _voltage(hass, "sensor.generator_voltage")
+    hass.states.async_set("sensor.generator_position", "grid", {"options": ["grid", "generator"]})
+    entry = _grouped_site()
+    entry.add_to_hass(hass)
+    group = entry.subentries["grp1"]
+    hass.config_entries.async_update_subentry(
+        entry,
+        group,
+        data={
+            **group.data,
+            "input_present": {"entity_id": "sensor.generator_voltage", "role": "line_live"},
+            "position": {"entity_id": "sensor.generator_position", "role": "position"},
+        },
+    )
+
+    member = await async_suggest_sensors(hass, entry, "generator", exclude_source="gen1")
+    other = await async_suggest_sensors(hass, entry, "generator")
+
+    assert member.entity_ids == ()
+    assert set(other.entity_ids) == {"sensor.generator_voltage", "sensor.generator_position"}
+    assert set(other.shared_with.values()) <= {"grid1", "gen1"}
+    assert set(other.shared_with) == set(other.entity_ids)
+
+
+async def test_group_input_named_after_generator_is_shared(hass: HomeAssistant) -> None:
+    """A voltage sensor named after the generator that a group holds is reported as shared with a member."""
+    _voltage(hass, "sensor.generator_voltage")
+    entry = _site(
+        _sub("grid1", SUBENTRY_SOURCE, "Grid", {"kind": "grid", "flow": {"entity_id": "sensor.grid_w"}}),
+        _sub("gen1", SUBENTRY_SOURCE, "Generator 1", {"kind": "generator", "flow": {"entity_id": "sensor.gen1_w"}}),
+        _sub(
+            "grp1",
+            "input_group",
+            "Input",
+            {
+                "members": ["grid1", "gen1"],
+                "mode": "manual",
+                "input_present": {"entity_id": "sensor.generator_voltage", "role": "line_live"},
+            },
+        ),
+    )
+    entry.add_to_hass(hass)
+
+    suggestion = await async_suggest_sensors(hass, entry, "generator")
+
+    assert suggestion.entity_ids == ("sensor.generator_voltage",)
+    assert suggestion.shared_with == {"sensor.generator_voltage": "grid1"}
+
+
+async def test_name_hints_skip_selects(hass: HomeAssistant) -> None:
+    """A select or input_select is never suggested from its name."""
+    hass.states.async_set("select.generator_mode", "auto", {"options": ["auto", "manual"]})
+    hass.states.async_set("input_select.generator_mode", "auto", {"options": ["auto", "manual"]})
+
+    assert (await async_suggest_sensors(hass, None, "generator")).entity_ids == ()
+
+
+async def test_name_hints_skip_unrelated_binary_sensor_classes(hass: HomeAssistant) -> None:
+    """A fault or safety binary sensor is not a presence sensor, whatever its name says."""
+    hass.states.async_set("binary_sensor.generator_fault", "off", {"device_class": "problem"})
+
+    assert (await async_suggest_sensors(hass, None, "generator")).entity_ids == ()
+
+
+async def test_name_hints_prefer_presence_device_classes(hass: HomeAssistant) -> None:
+    """A connectivity binary sensor beats one without a device class, even when its id sorts later."""
+    hass.states.async_set("binary_sensor.grid_charge_enabled", "on")
+    hass.states.async_set("binary_sensor.grid_connected", "on", {"device_class": "connectivity"})
+
+    assert (await async_suggest_sensors(hass, None, "grid")).entity_ids == ("binary_sensor.grid_connected",)

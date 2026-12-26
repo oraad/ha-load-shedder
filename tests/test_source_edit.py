@@ -1210,3 +1210,62 @@ def test_one_evidence_predicate_ignores_a_hint() -> None:
     assert has_evidence({"evidence": [{"entity_id": MAINS, "role": "status"}]})
     assert has_evidence({"flow": {"entity_id": GRID_POWER, "threshold": 5}})
     assert not has_evidence({"flow": {"entity_id": GRID_POWER}})
+
+
+async def test_edit_sensors_of_a_member_never_take_the_groups_input_as_own_evidence(hass: HomeAssistant) -> None:
+    """A group member's Name and sensors page strips the group's input sensor from the evidence it infers."""
+    entry = _members_site(hass, own_evidence=True)
+
+    form = await _form(hass, entry, "edit_sensors", "gen1")
+    menu = await _next(hass, form, {CONF_NAME: "Generator", "sensors": [GEN_POWER, AC_V]})
+    await _save(hass, menu)
+
+    stored = _stored(entry, "gen1")
+    assert not any(item["role"] == "line_live" for item in stored.get("evidence", ()))
+    assert stored["voltage"]["voltage_entity"] == AC_V
+    assert stored["group_id"] == "group9"
+
+
+def _shared_pair(hass: HomeAssistant, states: list[str]) -> MockConfigEntry:
+    hass.states.async_set(STATUS, states[0], {"options": states})
+    shared: dict[str, Any] = {
+        "flow": {"entity_id": GEN_POWER, "role": "flow", "threshold": 60, "sign": 1, "max_age_s": 120},
+        "evidence": [dict(PRESENT), {"entity_id": STATUS, "role": "status", "max_age_s": 120}],
+    }
+    return _site(hass, _sub("grid1", "grid", "Grid", **shared), _sub("gen1", "generator", "Generator", **shared))
+
+
+async def test_edit_form_group_moves_every_shared_sensor_out_of_the_members(hass: HomeAssistant) -> None:
+    """Forming a group makes a shared flow threshold-less on both and a mappable shared status the position."""
+    entry = _shared_pair(hass, ["grid", "generator"])
+
+    form = await _form(hass, entry, "edit_shared_input", "gen1")
+    menu = await _next(hass, form, {"group": "grid1", "input_entity": AC_V})
+    await _save(hass, menu)
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.data["input_present"] == PRESENT
+    assert group.data["position"]["entity_id"] == STATUS
+    assert group.data["position"]["state_map"] == {"grid": "grid1", "generator": "gen1"}
+    for sid in ("grid1", "gen1"):
+        stored = _stored(entry, sid)
+        assert "threshold" not in stored["flow"]
+        assert stored["flow"]["entity_id"] == GEN_POWER
+        assert "evidence" not in stored
+    assert parse_entry(entry).groups[group.subentry_id].position is not None
+
+
+async def test_edit_form_group_leaves_an_unmappable_status_on_the_members(hass: HomeAssistant) -> None:
+    """A shared status whose states cannot all be mapped by name stays on both sources; no position is stored."""
+    entry = _shared_pair(hass, ["a", "b"])
+
+    form = await _form(hass, entry, "edit_shared_input", "gen1")
+    menu = await _next(hass, form, {"group": "grid1", "input_entity": AC_V})
+    await _save(hass, menu)
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert "position" not in group.data
+    for sid in ("grid1", "gen1"):
+        stored = _stored(entry, sid)
+        assert [item["role"] for item in stored["evidence"]] == ["status"]
+        assert "threshold" not in stored["flow"]
