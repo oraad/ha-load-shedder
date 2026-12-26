@@ -55,7 +55,11 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             name = str(user_input[CONF_NAME]).strip()
-            user_input = {**user_input, "members": self._existing_members(entry, user_input.get("members", ()))}
+            user_input = {
+                **user_input,
+                "members": self._existing_members(entry, user_input.get("members", ())),
+                "position": self._kept_position(user_input.get("position") or {}, stored.get("position") or {}),
+            }
             if not name:
                 errors[CONF_NAME] = "name_required"
             else:
@@ -78,6 +82,19 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             data_schema=input_group_schema(current, external_options(entry)),
             errors=errors,
         )
+
+    @staticmethod
+    def _kept_position(position: Mapping[str, Any], stored: Mapping[str, Any]) -> dict[str, Any]:
+        """
+        Carry the stored position age over when the position sensor stays the same.
+
+        Returns:
+            The submitted position, with the stored ``max_age_s`` when there is one for the same sensor.
+
+        """
+        if "max_age_s" in stored and position.get("entity_id") == stored.get("entity_id"):
+            return {**position, "max_age_s": stored["max_age_s"]}
+        return dict(position)
 
     @staticmethod
     def _existing_members(entry: ConfigEntry, member_ids: Any) -> list[str]:

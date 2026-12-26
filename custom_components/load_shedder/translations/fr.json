@@ -830,7 +830,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             },
             "position": {
@@ -838,13 +838,11 @@
               "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
               "data": {
                 "entity_id": "Capteur de position",
-                "state_map": "Table des états",
-                "max_age_s": "Âge maximal"
+                "state_map": "Table des états"
               },
               "data_description": {
                 "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
               }
             }
           }
@@ -878,7 +876,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             },
             "position": {
@@ -886,13 +884,11 @@
               "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
               "data": {
                 "entity_id": "Capteur de position",
-                "state_map": "Table des états",
-                "max_age_s": "Âge maximal"
+                "state_map": "Table des états"
               },
               "data_description": {
                 "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
               }
             }
           }

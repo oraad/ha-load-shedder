@@ -63,9 +63,6 @@ def input_group_schema(current: Mapping[str, Any], options: list[selector.Select
                             ["sensor", "select", "binary_sensor"]
                         ),
                         suggested("state_map", position.get("state_map")): state_map(),
-                        defaulted("max_age_s", position.get("max_age_s"), DEFAULT_EVIDENCE_MAX_AGE_S): number(
-                            1, 86400, "s"
-                        ),
                     }
                 ),
                 {"collapsed": True},

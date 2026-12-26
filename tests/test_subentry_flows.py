@@ -137,7 +137,6 @@ async def test_input_group_created_links_members(hass: HomeAssistant) -> None:
         "entity_id": "sensor.ats_pos",
         "role": "position",
         "state_map": {"Utility": "grid1", "Generator": "gen1"},
-        "max_age_s": 120,
     }
     assert entry.subentries["grid1"].data["group_id"] == group.subentry_id
     assert entry.subentries["gen1"].data["group_id"] == group.subentry_id
@@ -320,6 +319,65 @@ async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> N
     assert entry.subentries["grid1"].data["group_id"] == "grp"
     assert entry.subentries["gen2"].data["group_id"] == "grp"
     assert "group_id" not in entry.subentries["gen1"].data
+
+
+def _position_fields(result: dict[str, Any]) -> set[str]:
+    position = next(key for key in result["data_schema"].schema if key == "position")
+    return {str(key) for key in result["data_schema"].schema[position].schema.schema}
+
+
+async def test_input_group_position_offers_no_maximum_age(hass: HomeAssistant) -> None:
+    """The position section asks for the sensor and its state map only."""
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry.add_to_hass(hass)
+
+    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+
+    assert _position_fields(result) == {"entity_id", "state_map"}
+
+
+async def test_input_group_reconfigure_keeps_a_stored_position_age(hass: HomeAssistant) -> None:
+    """A group with a stored position age reconfigures without the field and keeps the stored value."""
+    position = {"entity_id": "sensor.ats_pos", "role": "position", "state_map": {"U": "grid1"}, "max_age_s": 30}
+    present = {"entity_id": "binary_sensor.input_live", "role": "line_live", "on_states": ["on"], "max_age_s": 120}
+    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), extra={"group_id": "grp"})
+    entry.add_to_hass(hass)
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {
+                    "name": "Input",
+                    "members": ["grid1", "gen1"],
+                    "mode": "manual",
+                    "input_present": present,
+                    "position": position,
+                }
+            ),
+            subentry_id="grp",
+            subentry_type=SUBENTRY_INPUT_GROUP,
+            title="Input",
+            unique_id=None,
+        ),
+    )
+    assert parse_entry(entry).groups["grp"].position is not None
+
+    result = await _reconfigure(hass, entry, "grp")
+    assert _position_fields(result) == {"entity_id", "state_map"}
+    result = await _next(
+        hass,
+        result,
+        {
+            CONF_NAME: "Input",
+            "members": ["grid1", "gen1"],
+            "input_present": GROUP_PRESENT,
+            "mode": "manual",
+            "position": {"entity_id": "sensor.ats_pos", "state_map": {"U": "grid1"}},
+        },
+    )
+
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["grp"].data["position"] == position
 
 
 async def test_input_group_name_required(hass: HomeAssistant) -> None:
