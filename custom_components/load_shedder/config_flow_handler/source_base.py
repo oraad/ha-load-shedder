@@ -227,5 +227,7 @@ class SourceFlowBase(ConfigSubentryFlow):
 
 
 def has_evidence(data: Mapping[str, Any]) -> bool:
-    """Tell whether a source has evidence of its own: a status or presence sensor, or a flow with a threshold."""
-    return bool(data.get("evidence")) or (data.get("flow") or {}).get("threshold") is not None
+    """Tell whether a source can tell by itself that it is connected: a flow with a threshold, a line or a status."""
+    return (data.get("flow") or {}).get("threshold") is not None or any(
+        item["role"] in ("line_live", "status") for item in data.get("evidence", ())
+    )

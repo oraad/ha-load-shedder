@@ -26,7 +26,7 @@ from .schemas.source import (
     generator_schema,
 )
 from .site import EXTERNAL_KINDS, external_options
-from .source_base import SourceFlowBase
+from .source_base import SourceFlowBase, has_evidence
 from .validators.roles import infer_battery, infer_external, infer_solar
 from .validators.source import (
     SourceInvalid,
@@ -42,13 +42,6 @@ from .validators.source import (
 _NONE = "none"
 _UNREADABLE = ("unknown", "unavailable", "")
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
-
-
-def _has_own_evidence(data: dict[str, Any]) -> bool:
-    """Tell whether a source can tell by itself that it is connected: a flow with a threshold, a line or a status."""
-    return (data.get("flow") or {}).get("threshold") is not None or any(
-        item["role"] in ("line_live", "status") for item in data.get("evidence", ())
-    )
 
 
 class SourceEditMixin(SourceFlowBase):
@@ -265,11 +258,56 @@ class SourceEditMixin(SourceFlowBase):
                 if any(item["role"] in ("status", "hint") for item in new.get("evidence", ())):
                     return await self.async_step_edit_states()
                 return await self.async_step_reconfigure()
-        draft = self._draft
+        draft = self._overlay(user_input) if user_input is not None else self._draft
         line = next((item for item in draft.get("evidence", ()) if item["role"] == "line_live"), None)
         numeric = line is not None and is_numeric_entity(self.hass, line["entity_id"])
         schema = advanced_schema(self._kind, draft, line_numeric=numeric, nominal_v=self._site_nominal_v())
         return await self._show("edit_advanced", schema, errors)
+
+    def _overlay(self, user_input: dict[str, Any]) -> dict[str, Any]:
+        """
+        Lay the submitted advanced page over a copy of the draft, so a form with an error shows what was typed.
+
+        Returns:
+            The draft as the page would pre-fill it.
+
+        """
+        new = copy.deepcopy(self._draft)
+
+        def merge(stored: dict[str, Any], section: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+            merged = {key: value for key, value in stored.items() if key not in keys}
+            merged |= {key: value for key, value in section.items() if value is not None}
+            if "sign" in section:
+                merged["sign"] = -1 if section["sign"] == "inverted" else 1
+            return merged
+
+        if self._kind == "battery":
+            keys = ("power_sign", "capacity_kwh", "inverter_limit_w", "inverter_output_entity")
+            battery = {key: value for key, value in (new.get("battery") or {}).items() if key not in keys}
+            battery |= {key: value for key, value in user_input.items() if key != "power_sign" and value is not None}
+            battery["power_sign"] = -1 if user_input.get("power_sign") == "inverted" else 1
+            new["battery"] = battery
+            return new
+        if "flow" in new:
+            new["flow"] = merge(new["flow"], user_input.get("flow") or {}, ("threshold", "sign", "max_age_s"))
+        seen: set[str] = set()
+        for item in new.get("evidence", ()):
+            role = item["role"]
+            if role in seen or role not in ("line_live", "status", "hint"):
+                continue
+            seen.add(role)
+            keys = {
+                "line_live": ("threshold", "on_states", "max_age_s"),
+                "status": ("max_age_s",),
+                "hint": ("entity_id",),
+            }
+            merged = merge(item, user_input.get(role) or {}, keys[role])
+            item.clear()
+            item.update(merged)
+        new["voltage"] = merge(
+            new.get("voltage") or {}, user_input.get("voltage") or {}, ("nominal_v", "min_v", "pf_estimate")
+        )
+        return new
 
     def _advanced(self, user_input: dict[str, Any]) -> dict[str, Any]:
         """
@@ -292,8 +330,10 @@ class SourceEditMixin(SourceFlowBase):
             )
         items: list[dict[str, Any]] = []
         stored_hint = None
+        line_done = False
         for item in draft.get("evidence", ()):
-            if item["role"] == "line_live":
+            if item["role"] == "line_live" and not line_done:
+                line_done = True
                 section = {**(user_input.get("line_live") or {}), "entity_id": item["entity_id"]}
                 built = build_line_live(section, lambda entity_id: is_numeric_entity(self.hass, entity_id))
                 items.append(built or item)
@@ -489,7 +529,7 @@ class SourceEditMixin(SourceFlowBase):
             return await self._show(
                 "edit_shared_input", self._shared_schema(), {_FIELD_OF.get(err.field, err.field): err.key}
             )
-        if change.leave and not (change.join or change.form_with) and not _has_own_evidence(plan.source):
+        if change.leave and not (change.join or change.form_with) and not has_evidence(plan.source):
             return await self._show_sensors({SENSORS: "evidence_required"})
         return await self.async_step_confirm_reconfigure()
 

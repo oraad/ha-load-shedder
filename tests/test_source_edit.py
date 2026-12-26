@@ -1121,3 +1121,92 @@ async def test_edit_group_write_rolls_back_a_new_group(hass: HomeAssistant) -> N
         await _next(hass, check, {})
 
     assert _snapshot(entry) == before
+
+
+# --- fix round 1 -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("own", "group_input", "section"),
+    [
+        (
+            {"entity_id": LINE_V, "role": "line_live", "threshold": 100.0, "max_age_s": 60},
+            {"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120},
+            {"threshold": 100.0, "max_age_s": 60},
+        ),
+        (
+            {"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 60},
+            {"entity_id": LINE_V, "role": "line_live", "threshold": 115.0, "max_age_s": 120},
+            {"max_age_s": 60},
+        ),
+    ],
+    ids=["own-numeric-group-binary", "own-binary-group-numeric"],
+)
+async def test_edit_advanced_after_leaving_a_group_keeps_the_members_own_line_live(
+    hass: HomeAssistant, own: dict[str, Any], group_input: dict[str, Any], section: dict[str, Any]
+) -> None:
+    """A member that already has a line sensor keeps it when its group ends; Advanced then saves unchanged."""
+    entry = _site(
+        hass,
+        _sub("grid1", "grid", "Grid", group_id="group9", evidence=[dict(own)]),
+        _sub("gen1", "generator", "Generator", group_id="group9"),
+        _group(input_present=group_input),
+    )
+    form = await _form(hass, entry, "edit_shared_input", "grid1")
+    await _save(hass, await _next(hass, form, {"group": "none"}))
+    assert _stored(entry)["evidence"] == [own]
+    assert _stored(entry, "gen1")["evidence"] == [group_input]
+
+    advanced = await _form(hass, entry, "edit_advanced")
+    menu = await _next(hass, advanced, {"line_live": section, "hint": {}, "voltage": {}})
+    await _save(hass, menu)
+
+    assert _stored(entry)["evidence"] == [own]
+
+
+async def test_edit_advanced_with_two_legacy_line_live_items_changes_only_the_first(hass: HomeAssistant) -> None:
+    """Old data with two line-live items: the page applies to the first one and keeps the other as stored."""
+    first = {"entity_id": LINE_V, "role": "line_live", "threshold": 100.0, "max_age_s": 60}
+    second = {"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}
+    entry = _site(hass, _sub("grid1", "grid", "Grid", evidence=[first, second]))
+    form = await _form(hass, entry, "edit_advanced")
+
+    menu = await _next(hass, form, {"line_live": {"threshold": 90, "max_age_s": 30}, "hint": {}, "voltage": {}})
+    await _save(hass, menu)
+
+    assert _stored(entry)["evidence"] == [{**first, "threshold": 90, "max_age_s": 30}, second]
+
+
+async def test_edit_advanced_error_keeps_what_was_typed(hass: HomeAssistant) -> None:
+    """After an error on the advanced page the form shows the submitted values, not the stored ones."""
+    evidence = [{"entity_id": LINE_V, "role": "line_live", "threshold": 115.0, "max_age_s": 120}]
+    entry = _site(hass, _grid(evidence=evidence))
+    form = await _form(hass, entry, "edit_advanced")
+
+    bad = await _next(
+        hass,
+        form,
+        {
+            "flow": {"threshold": 20},
+            "line_live": {"threshold": 110},
+            "hint": {},
+            "voltage": {"nominal_v": 230, "min_v": 240},
+        },
+    )
+    cleared = await _next(hass, form, {"flow": {}, "line_live": {}, "hint": {}, "voltage": {}})
+
+    assert bad["errors"] == {"voltage": "min_v_above_nominal"}
+    assert _section_fields(bad, "voltage")["min_v"].default() == 240
+    assert _section_fields(bad, "flow")["threshold"].description == {"suggested_value": 20}
+    assert cleared["errors"] == {"line_live": "threshold_required"}
+    assert _section_fields(cleared, "line_live")["threshold"].description is None
+
+
+def test_one_evidence_predicate_ignores_a_hint() -> None:
+    """A source with only a hint has no evidence of its own, for the add note and the save check alike."""
+    from custom_components.load_shedder.config_flow_handler.source_base import has_evidence  # noqa: PLC0415
+
+    assert not has_evidence({"evidence": [{"entity_id": HINT, "role": "hint"}]})
+    assert has_evidence({"evidence": [{"entity_id": MAINS, "role": "status"}]})
+    assert has_evidence({"flow": {"entity_id": GRID_POWER, "threshold": 5}})
+    assert not has_evidence({"flow": {"entity_id": GRID_POWER}})

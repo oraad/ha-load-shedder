@@ -240,7 +240,9 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
                 suggested("inverter_output_entity", battery.get("inverter_output_entity")): entity("sensor", "power"),
             }
         )
-    evidence = {item["role"]: item for item in current.get("evidence", ())}
+    evidence: dict[str, Any] = {}
+    for item in current.get("evidence", ()):
+        evidence.setdefault(item["role"], item)
     voltage = current.get("voltage") or {}
     nominal = voltage.get("nominal_v", nominal_v)
     sections: dict[Any, Any] = {}

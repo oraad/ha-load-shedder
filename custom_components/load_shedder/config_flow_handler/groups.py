@@ -159,11 +159,15 @@ def _with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict
     """
     Give a source the input sensor of a group that ends back as its own line-live evidence.
 
+    A source that already has a line-live sensor keeps it: its own sensor is the more specific one.
+
     Returns:
         A copy of the data without its group link, with the evidence first.
 
     """
-    rest = drop_line_live({key: value for key, value in data.items() if key != "group_id"}, present["entity_id"])
+    rest = {key: value for key, value in data.items() if key != "group_id"}
+    if any(item["role"] == "line_live" for item in rest.get("evidence", ())):
+        return rest
     rest["evidence"] = [dict(present), *rest.get("evidence", ())]
     return rest
 
