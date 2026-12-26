@@ -4,29 +4,38 @@ from typing import Any, Literal
 
 import probatio
 
+from homeassistant import data_entry_flow
 from homeassistant.helpers import selector
 
 
-def suggested(key: str, current: Any) -> probatio.Optional:
+def suggested(key: str, current: Any, *, visible: Any = None) -> probatio.Optional:
     """
     Build an optional field that suggests the current value, so the user can still clear it.
 
     Returns:
-        The marker; without a suggestion when ``current`` is None.
+        The marker; without a suggestion when ``current`` is None. With ``visible`` the field is shown only while the
+        other field's value matches.
 
     """
-    return probatio.Optional(key, description={"suggested_value": current} if current is not None else None)
+    description = {"suggested_value": current} if current is not None else None
+    if visible is None:
+        return probatio.Optional(key, description=description)
+    return data_entry_flow.Optional(key, description=description, visible=visible)
 
 
-def defaulted(key: str, current: Any, fallback: Any) -> probatio.Optional:
+def defaulted(key: str, current: Any, fallback: Any, *, visible: Any = None) -> probatio.Optional:
     """
     Build an optional field that falls back to a default when left empty.
 
     Returns:
-        The marker with ``current`` as its default, or ``fallback`` when there is none.
+        The marker with ``current`` as its default, or ``fallback`` when there is none; shown only while ``visible``
+        matches, when given.
 
     """
-    return probatio.Optional(key, default=fallback if current is None else current)
+    default = fallback if current is None else current
+    if visible is None:
+        return probatio.Optional(key, default=default)
+    return data_entry_flow.Optional(key, default=default, visible=visible)
 
 
 def number(

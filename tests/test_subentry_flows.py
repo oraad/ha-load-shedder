@@ -9,13 +9,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.load_shedder.config_flow_handler import live
-from custom_components.load_shedder.const import (
-    DOMAIN,
-    SUBENTRY_INPUT_GROUP,
-    SUBENTRY_LOAD,
-    SUBENTRY_SOURCE,
-    SUBENTRY_TIER,
-)
+from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE, SUBENTRY_TIER
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
 from homeassistant.const import CONF_NAME
@@ -24,61 +18,41 @@ from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-GRID_POWER = "sensor.grid_power"
-MAINS = "binary_sensor.mains"
-
-
-def _power_state(hass: HomeAssistant, entity_id: str, value: str, unit: str = "W", device_class: str = "power") -> None:
-    hass.states.async_set(entity_id, value, {"unit_of_measurement": unit, "device_class": device_class})
-
-
-async def _begin(hass: HomeAssistant, entry: MockConfigEntry, subentry_type: str = SUBENTRY_SOURCE) -> dict[str, Any]:
-    return await hass.config_entries.subentries.async_init((entry.entry_id, subentry_type), context={"source": "user"})
-
-
-async def _reconfigure(hass: HomeAssistant, entry: MockConfigEntry, subentry_id: str) -> dict[str, Any]:
-    return await hass.config_entries.subentries.async_init(
-        (entry.entry_id, entry.subentries[subentry_id].subentry_type),
-        context={"source": "reconfigure", "subentry_id": subentry_id},
-    )
-
-
-async def _next(hass: HomeAssistant, result: dict[str, Any], user_input: dict[str, Any]) -> dict[str, Any]:
-    return await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
-
+from .flow_helpers import (  # noqa: TID251 - shared test builders
+    AC,
+    GRID_POWER,
+    GROUP_PRESENT,
+    HEATER,
+    begin,
+    fields_of,
+    flow_site,
+    load_site,
+    load_sub,
+    make_subentry,
+    options_of,
+    position_fields,
+    power_state,
+    reconfigure,
+    section_fields,
+    source_entry,
+    subentry_data,
+    submit,
+    submit_tier,
+    tier_input,
+    tier_sub,
+)
 
 # --- input groups ---------------------------------------------------------------------------------------------------
 
 
-def _source_entry(*sources: tuple[str, str, str], extra: dict[str, Any] | None = None) -> MockConfigEntry:
-    return MockConfigEntry(
-        domain=DOMAIN,
-        title="Home",
-        data={CONF_NAME: "Home"},
-        subentries_data=[
-            ConfigSubentryData(
-                subentry_id=sid,
-                subentry_type=SUBENTRY_SOURCE,
-                title=name,
-                unique_id=None,
-                data={"kind": kind, "name": name, **(extra or {})},
-            )
-            for sid, kind, name in sources
-        ],
-    )
-
-
-GROUP_PRESENT = {"entity_id": "binary_sensor.input_live"}
-
-
 async def test_input_group_requires_two_members(hass: HomeAssistant) -> None:
     """A group needs at least two member sources."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
     assert result["step_id"] == "user"
 
-    bad = await _next(
+    bad = await submit(
         hass, result, {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"}
     )
 
@@ -88,12 +62,12 @@ async def test_input_group_requires_two_members(hass: HomeAssistant) -> None:
 
 async def test_input_group_members_list_only_external_sources(hass: HomeAssistant) -> None:
     """The member choice offers grid and generator sources, not batteries or solar."""
-    entry = _source_entry(
+    entry = source_entry(
         ("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("bat1", "battery", "Bat"), ("pv", "solar", "PV")
     )
     entry.add_to_hass(hass)
 
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
 
     members = next(key for key in result["data_schema"].schema if key == "members")
     options = result["data_schema"].schema[members].config["options"]
@@ -102,12 +76,12 @@ async def test_input_group_members_list_only_external_sources(hass: HomeAssistan
 
 async def test_input_group_created_links_members(hass: HomeAssistant) -> None:
     """Saving a group stores it, sets group_id on both members, and the entry reloads once and parses."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
     hass.states.async_set("binary_sensor.input_live", "on")
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
 
-    result = await _next(
+    result = await submit(
         hass,
         result,
         {
@@ -151,10 +125,10 @@ async def test_input_group_reload_loaded(hass: HomeAssistant, init_integration: 
     for sid, kind in (("grid1", "grid"), ("gen1", "generator")):
         hass.config_entries.async_add_subentry(
             init_integration,
-            _make_subentry(sid, kind),
+            make_subentry(sid, kind),
         )
-    result = await _begin(hass, init_integration, SUBENTRY_INPUT_GROUP)
-    await _next(
+    result = await begin(hass, init_integration, SUBENTRY_INPUT_GROUP)
+    await submit(
         hass,
         result,
         {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
@@ -168,39 +142,19 @@ async def test_input_group_reload_loaded(hass: HomeAssistant, init_integration: 
     assert group.mode == "manual"
 
 
-def _make_subentry(subentry_id: str, kind: str) -> Any:
-    from homeassistant.config_entries import ConfigSubentry  # noqa: PLC0415
-
-    return ConfigSubentry(
-        subentry_id=subentry_id,
-        subentry_type=SUBENTRY_SOURCE,
-        title=kind,
-        unique_id=None,
-        data=MappingProxyType(
-            {
-                "kind": kind,
-                "name": kind,
-                "evidence": [{"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
-            }
-        ),
-    )
-
-
 async def test_input_group_member_in_other_group(hass: HomeAssistant) -> None:
     """A source may be in only one group."""
-    entry = _source_entry(
-        ("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Genset 2")
-    )
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Genset 2"))
     entry.add_to_hass(hass)
-    first = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    await _next(
+    first = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    await submit(
         hass,
         first,
         {CONF_NAME: "A", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
     )
 
-    second = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    bad = await _next(
+    second = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    bad = await submit(
         hass,
         second,
         {CONF_NAME: "B", "members": ["gen1", "gen2"], "input_present": GROUP_PRESENT, "mode": "manual"},
@@ -211,13 +165,13 @@ async def test_input_group_member_in_other_group(hass: HomeAssistant) -> None:
 
 async def test_input_group_preferred_required_for_ats(hass: HomeAssistant) -> None:
     """ATS mode needs a preferred member that is one of the members."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Spare"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Spare"))
     entry.add_to_hass(hass)
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
     base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "ats"}
 
-    missing = await _next(hass, result, base)
-    stranger = await _next(hass, result, {**base, "preferred": "gen2"})
+    missing = await submit(hass, result, base)
+    stranger = await submit(hass, result, {**base, "preferred": "gen2"})
 
     assert missing["errors"] == {"preferred": "preferred_required"}
     assert stranger["errors"] == {"preferred": "preferred_required"}
@@ -225,13 +179,13 @@ async def test_input_group_preferred_required_for_ats(hass: HomeAssistant) -> No
 
 async def test_input_group_position_map_must_name_members(hass: HomeAssistant) -> None:
     """A position state must map to a member of the group."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
     base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"}
 
-    bad = await _next(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": {"a": "nobody"}}})
-    bad_type = await _next(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": "text"}})
+    bad = await submit(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": {"a": "nobody"}}})
+    bad_type = await submit(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": "text"}})
 
     assert bad["errors"] == {"position": "invalid_position_map"}
     assert bad_type["errors"] == {"position": "invalid_position_map"}
@@ -239,15 +193,15 @@ async def test_input_group_position_map_must_name_members(hass: HomeAssistant) -
 
 async def test_input_group_numeric_presence_needs_threshold(hass: HomeAssistant) -> None:
     """A voltage sensor as the group's input evidence needs a threshold; with one it is stored."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
-    _power_state(hass, "sensor.input_v", "230", "V", "voltage")
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    power_state(hass, "sensor.input_v", "230", "V", "voltage")
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
     base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "mode": "manual"}
 
-    bad = await _next(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v"}})
+    bad = await submit(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v"}})
     assert bad["errors"] == {"input_present": "threshold_required"}
-    await _next(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v", "threshold": 150}})
+    await submit(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v", "threshold": 150}})
 
     (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
     assert group.data["input_present"]["threshold"] == 150
@@ -303,11 +257,11 @@ async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> N
     )
     entry.add_to_hass(hass)
 
-    result = await _reconfigure(hass, entry, "grp")
+    result = await reconfigure(hass, entry, "grp")
     assert result["step_id"] == "reconfigure"
     members = next(key for key in result["data_schema"].schema if key == "members")
     assert members.description == {"suggested_value": ["grid1", "gen1"]}
-    result = await _next(
+    result = await submit(
         hass,
         result,
         {CONF_NAME: "Input", "members": ["grid1", "gen2"], "input_present": GROUP_PRESENT, "mode": "manual"},
@@ -321,26 +275,21 @@ async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> N
     assert "group_id" not in entry.subentries["gen1"].data
 
 
-def _position_fields(result: dict[str, Any]) -> set[str]:
-    position = next(key for key in result["data_schema"].schema if key == "position")
-    return {str(key) for key in result["data_schema"].schema[position].schema.schema}
-
-
 async def test_input_group_position_offers_no_maximum_age(hass: HomeAssistant) -> None:
     """The position section asks for the sensor and its state map only."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
 
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
 
-    assert _position_fields(result) == {"entity_id", "state_map"}
+    assert position_fields(result) == {"entity_id", "state_map"}
 
 
 async def test_input_group_reconfigure_keeps_a_stored_position_age(hass: HomeAssistant) -> None:
     """A group with a stored position age reconfigures without the field and keeps the stored value."""
     position = {"entity_id": "sensor.ats_pos", "role": "position", "state_map": {"U": "grid1"}, "max_age_s": 30}
     present = {"entity_id": "binary_sensor.input_live", "role": "line_live", "on_states": ["on"], "max_age_s": 120}
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), extra={"group_id": "grp"})
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), extra={"group_id": "grp"})
     entry.add_to_hass(hass)
     hass.config_entries.async_add_subentry(
         entry,
@@ -362,9 +311,9 @@ async def test_input_group_reconfigure_keeps_a_stored_position_age(hass: HomeAss
     )
     assert parse_entry(entry).groups["grp"].position is not None
 
-    result = await _reconfigure(hass, entry, "grp")
-    assert _position_fields(result) == {"entity_id", "state_map"}
-    result = await _next(
+    result = await reconfigure(hass, entry, "grp")
+    assert position_fields(result) == {"entity_id", "state_map"}
+    result = await submit(
         hass,
         result,
         {
@@ -382,11 +331,11 @@ async def test_input_group_reconfigure_keeps_a_stored_position_age(hass: HomeAss
 
 async def test_input_group_name_required(hass: HomeAssistant) -> None:
     """A blank group name is refused."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
 
-    bad = await _next(
+    bad = await submit(
         hass,
         result,
         {CONF_NAME: " ", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
@@ -496,23 +445,23 @@ async def test_input_group_without_input_entity_is_refused() -> None:
 
 async def test_input_group_ignores_deleted_sources(hass: HomeAssistant) -> None:
     """A member id that is no longer a source is not offered and does not count toward the two-member rule."""
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
-    result = await _begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
     members = next(key for key in result["data_schema"].schema if key == "members")
     assert [option["value"] for option in result["data_schema"].schema[members].config["options"]] == ["grid1", "gen1"]
 
-    ok = await _next(
+    ok = await submit(
         hass,
         result,
         {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
     )
     assert ok["reason"] == "group_created"
     hass.config_entries.async_remove_subentry(entry, "gen1")
-    again = await _reconfigure(hass, entry, entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)[0].subentry_id)
+    again = await reconfigure(hass, entry, entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)[0].subentry_id)
     defaults = next(key for key in again["data_schema"].schema if key == "members")
     assert defaults.description == {"suggested_value": ["grid1"]}
-    bad = await _next(
+    bad = await submit(
         hass,
         again,
         {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"},
@@ -524,7 +473,7 @@ async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> No
     """Validation drops member ids that are not grid or generator sources of the site."""
     from custom_components.load_shedder.config_flow_handler.subentry_flow import InputGroupSubentryFlow  # noqa: PLC0415
 
-    entry = _source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
     entry.add_to_hass(hass)
 
     assert InputGroupSubentryFlow._existing_members(entry, ["grid1", "gone", "gen1"]) == ["grid1", "gen1"]  # noqa: SLF001
@@ -533,71 +482,12 @@ async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> No
 # --- tiers ----------------------------------------------------------------------------------------------------------
 
 
-def _sub(subentry_id: str, subentry_type: str, title: str, data: dict[str, Any]) -> ConfigSubentryData:
-    return ConfigSubentryData(
-        subentry_id=subentry_id, subentry_type=subentry_type, title=title, unique_id=None, data={"name": title, **data}
-    )
-
-
-def _site(
-    *extra: ConfigSubentryData, battery: bool = True, solar: bool = True, soc: bool = True, entry_id: str = "site1"
-) -> MockConfigEntry:
-    """Build a site with a grid and a generator, optionally a battery and solar, plus ``extra`` subentries."""
-    subentries = [
-        _sub("grid1", SUBENTRY_SOURCE, "Mains", {"kind": "grid"}),
-        _sub("gen1", SUBENTRY_SOURCE, "Genset", {"kind": "generator"}),
-    ]
-    if battery:
-        data = {"soc_entity": "sensor.soc"} if soc else {"voltage_entity": "sensor.bat_v"}
-        subentries.append(_sub("bat1", SUBENTRY_SOURCE, "Pack", {"kind": "battery", "battery": data}))
-    if solar:
-        subentries.append(_sub("sol1", SUBENTRY_SOURCE, "Roof", {"kind": "solar", "solar_entities": ["sensor.pv"]}))
-    return MockConfigEntry(
-        domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=[*subentries, *extra], entry_id=entry_id
-    )
-
-
-def _fields(schema: Any) -> dict[str, Any]:
-    return {str(key): key for key in schema.schema}
-
-
-def _section_fields(result: dict[str, Any], name: str) -> dict[str, Any]:
-    schema = result["data_schema"].schema
-    return _fields(schema[next(key for key in schema if key == name)].schema)
-
-
-def _tier(subentry_id: str = "tier1", level: int = 1, name: str = "Comfort") -> ConfigSubentryData:
-    return _sub(
-        subentry_id,
-        SUBENTRY_TIER,
-        name,
-        {"level": level, "allowed_sources": ["grid1", "gen1"], "stale_policy": "hold"},
-    )
-
-
-def _tier_input(**changes: Any) -> dict[str, Any]:
-    return {
-        "name": "Essentials",
-        "level": 2,
-        "allowed_sources": ["grid1"],
-        "battery_band": {},
-        "stale_policy": "hold",
-        **changes,
-    }
-
-
-async def _submit_tier(hass: HomeAssistant, entry: MockConfigEntry, **changes: Any) -> dict[str, Any]:
-    result = await _begin(hass, entry, SUBENTRY_TIER)
-    assert result["step_id"] == "user"
-    return await _next(hass, result, _tier_input(**changes))
-
-
 async def test_tier_created_and_parsed(hass: HomeAssistant) -> None:
     """A tier with a band, permission and surplus gate is stored under the TierSpec field names and parses."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    result = await _submit_tier(
+    result = await submit_tier(
         hass,
         entry,
         name="Comfort",
@@ -633,10 +523,10 @@ async def test_tier_created_and_parsed(hass: HomeAssistant) -> None:
 
 async def test_tier_without_band_defaults(hass: HomeAssistant) -> None:
     """A tier without a band stores no thresholds and applies the band on the battery."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    await _submit_tier(hass, entry)
+    await submit_tier(hass, entry)
 
     (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
     assert "shed_below" not in subentry.data
@@ -656,10 +546,10 @@ async def test_tier_without_band_defaults(hass: HomeAssistant) -> None:
 )
 async def test_tier_hysteresis_validation(hass: HomeAssistant, band: dict[str, float], error: str) -> None:
     """Both thresholds or neither; restore must lie above shed."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    result = await _submit_tier(hass, entry, battery_band=band)
+    result = await submit_tier(hass, entry, battery_band=band)
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"battery_band": error}
@@ -672,10 +562,10 @@ async def test_tier_hysteresis_validation(hass: HomeAssistant, band: dict[str, f
 )
 async def test_tier_preset_fills_thresholds(hass: HomeAssistant, preset: str, expected: tuple[int, int]) -> None:
     """A preset fills both thresholds when they are left empty."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    await _submit_tier(hass, entry, battery_band={"preset": preset})
+    await submit_tier(hass, entry, battery_band={"preset": preset})
 
     (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
     assert (subentry.data["shed_below"], subentry.data["restore_above"]) == expected
@@ -683,11 +573,11 @@ async def test_tier_preset_fills_thresholds(hass: HomeAssistant, preset: str, ex
 
 async def test_tier_preset_none_and_explicit_values_win(hass: HomeAssistant) -> None:
     """``none`` fills nothing, and typed thresholds beat a preset."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    await _submit_tier(hass, entry, level=2, battery_band={"preset": "none"})
-    await _submit_tier(
+    await submit_tier(hass, entry, level=2, battery_band={"preset": "none"})
+    await submit_tier(
         hass,
         entry,
         name="Other",
@@ -702,16 +592,16 @@ async def test_tier_preset_none_and_explicit_values_win(hass: HomeAssistant) -> 
 
 async def test_tier_band_hidden_without_battery(hass: HomeAssistant) -> None:
     """Without a battery source the band section is not offered and battery is not an allowed source."""
-    entry = _site(battery=False)
+    entry = flow_site(battery=False)
     entry.add_to_hass(hass)
 
-    result = await _begin(hass, entry, SUBENTRY_TIER)
+    result = await begin(hass, entry, SUBENTRY_TIER)
 
-    fields = _fields(result["data_schema"])
+    fields = fields_of(result["data_schema"])
     assert "battery_band" not in fields
-    options = [option["value"] for option in _options(result, "allowed_sources")]
+    options = [option["value"] for option in options_of(result, "allowed_sources")]
     assert options == ["grid1", "gen1"]
-    done = await _next(
+    done = await submit(
         hass, result, {"name": "Essentials", "level": 1, "allowed_sources": ["grid1"], "stale_policy": "hold"}
     )
     assert done["type"] is FlowResultType.CREATE_ENTRY
@@ -719,80 +609,75 @@ async def test_tier_band_hidden_without_battery(hass: HomeAssistant) -> None:
     assert "band_applies_on" not in subentry.data
 
 
-def _options(result: dict[str, Any], name: str) -> list[Any]:
-    schema = result["data_schema"].schema
-    return list(schema[next(key for key in schema if key == name)].config["options"])
-
-
 async def test_tier_battery_is_an_allowed_source_and_band_option(hass: HomeAssistant) -> None:
     """With a battery, ``battery`` joins the allowed sources and the band's applies-on choices."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    result = await _begin(hass, entry, SUBENTRY_TIER)
+    result = await begin(hass, entry, SUBENTRY_TIER)
 
-    assert [option["value"] for option in _options(result, "allowed_sources")] == ["grid1", "gen1", "battery"]
-    band = _section_fields(result, "battery_band")
+    assert [option["value"] for option in options_of(result, "allowed_sources")] == ["grid1", "gen1", "battery"]
+    band = section_fields(result, "battery_band")
     assert band["band_applies_on"].default() == ["battery"]
     assert set(band) == {"preset", "shed_below", "restore_above", "band_applies_on"}
 
 
 async def test_tier_surplus_gate_needs_solar(hass: HomeAssistant) -> None:
     """The surplus gate is offered only when the site has a solar source."""
-    with_solar = _site()
+    with_solar = flow_site()
     with_solar.add_to_hass(hass)
-    without = _site(solar=False, entry_id="site2")
+    without = flow_site(solar=False, entry_id="site2")
     without.add_to_hass(hass)
 
-    shown = await _begin(hass, with_solar, SUBENTRY_TIER)
-    hidden = await _begin(hass, without, SUBENTRY_TIER)
+    shown = await begin(hass, with_solar, SUBENTRY_TIER)
+    hidden = await begin(hass, without, SUBENTRY_TIER)
 
-    assert "surplus_min_w" in _fields(shown["data_schema"])
-    assert "surplus_min_w" not in _fields(hidden["data_schema"])
+    assert "surplus_min_w" in fields_of(shown["data_schema"])
+    assert "surplus_min_w" not in fields_of(hidden["data_schema"])
 
 
 async def test_tier_level_unique(hass: HomeAssistant) -> None:
     """A level may be used by one tier only."""
-    entry = _site(_tier("tier1", level=2))
+    entry = flow_site(tier_sub("tier1", level=2))
     entry.add_to_hass(hass)
 
-    result = await _submit_tier(hass, entry, level=2)
+    result = await submit_tier(hass, entry, level=2)
 
     assert result["errors"] == {"level": "level_in_use"}
-    ok = await _submit_tier(hass, entry, level=3)
+    ok = await submit_tier(hass, entry, level=3)
     assert ok["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_tier_level_defaults_to_next_free(hass: HomeAssistant) -> None:
     """The level defaults to one above the highest existing level (1 for the first tier)."""
-    empty = _site()
+    empty = flow_site()
     empty.add_to_hass(hass)
-    used = _site(_tier("tier1", level=1), _tier("tier3", level=4, name="Late"), entry_id="site2")
+    used = flow_site(tier_sub("tier1", level=1), tier_sub("tier3", level=4, name="Late"), entry_id="site2")
     used.add_to_hass(hass)
 
-    first = await _begin(hass, empty, SUBENTRY_TIER)
-    later = await _begin(hass, used, SUBENTRY_TIER)
+    first = await begin(hass, empty, SUBENTRY_TIER)
+    later = await begin(hass, used, SUBENTRY_TIER)
 
-    assert _fields(first["data_schema"])["level"].default() == 1
-    assert _fields(later["data_schema"])["level"].default() == 5
+    assert fields_of(first["data_schema"])["level"].default() == 1
+    assert fields_of(later["data_schema"])["level"].default() == 5
 
 
 async def test_tier_allowed_sources_required(hass: HomeAssistant) -> None:
     """At least one allowed source is needed."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    result = await _submit_tier(hass, entry, allowed_sources=[])
+    result = await submit_tier(hass, entry, allowed_sources=[])
 
     assert result["errors"] == {"allowed_sources": "allowed_sources_required"}
 
 
 async def test_tier_name_required(hass: HomeAssistant) -> None:
     """A blank name is refused."""
-    entry = _site()
+    entry = flow_site()
     entry.add_to_hass(hass)
 
-    result = await _submit_tier(hass, entry, name="  ")
+    result = await submit_tier(hass, entry, name="  ")
 
     assert result["errors"] == {"name": "name_required"}
 
@@ -800,17 +685,17 @@ async def test_tier_name_required(hass: HomeAssistant) -> None:
 @pytest.mark.parametrize(("soc", "unit"), [(True, "%"), (False, "V")])
 async def test_tier_band_unit_follows_battery(hass: HomeAssistant, soc: bool, unit: str) -> None:
     """The band is labelled in % for a SoC battery and in V for a voltage-only battery."""
-    entry = _site(soc=soc)
+    entry = flow_site(soc=soc)
     entry.add_to_hass(hass)
 
-    result = await _begin(hass, entry, SUBENTRY_TIER)
+    result = await begin(hass, entry, SUBENTRY_TIER)
 
     assert result["description_placeholders"]["band_unit"] == unit
 
 
 async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     """Reconfigure pre-fills a tier, keeps its own level and saves in place."""
-    stored = _sub(
+    stored = subentry_data(
         "tier1",
         SUBENTRY_TIER,
         "Comfort",
@@ -824,26 +709,26 @@ async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
             "stale_policy": "hold",
         },
     )
-    entry = _site(stored, _tier("tier2", level=2, name="Essentials"))
+    entry = flow_site(stored, tier_sub("tier2", level=2, name="Essentials"))
     entry.add_to_hass(hass)
 
-    result = await _reconfigure(hass, entry, "tier1")
+    result = await reconfigure(hass, entry, "tier1")
 
     assert result["step_id"] == "reconfigure"
-    fields = _fields(result["data_schema"])
+    fields = fields_of(result["data_schema"])
     assert fields["name"].description == {"suggested_value": "Comfort"}
     assert fields["level"].default() == 1
     assert fields["allowed_sources"].description == {"suggested_value": ["grid1", "battery"]}
     assert fields["permission_entity"].description == {"suggested_value": "input_boolean.allow"}
-    band = _section_fields(result, "battery_band")
+    band = section_fields(result, "battery_band")
     assert band["shed_below"].description == {"suggested_value": 25}
-    bad = await _next(hass, result, _tier_input(name="Comfort", level=2))
+    bad = await submit(hass, result, tier_input(name="Comfort", level=2))
     assert bad["errors"] == {"level": "level_in_use"}
 
-    done = await _next(
+    done = await submit(
         hass,
         bad,
-        _tier_input(
+        tier_input(
             name="Core",
             level=1,
             allowed_sources=["grid1"],
@@ -865,398 +750,54 @@ async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
 
 # --- loads ----------------------------------------------------------------------------------------------------------
 
-HEATER = "switch.heater"
-AC = "climate.ac"
-
-
-def _load(subentry_id: str = "load1", entity_id: str = HEATER, **data: Any) -> ConfigSubentryData:
-    return _sub(
-        subentry_id,
-        SUBENTRY_LOAD,
-        "Heater",
-        {
-            "entity_id": entity_id,
-            "tier_id": "tier1",
-            "order": 1,
-            "action": {"kind": "turn_off"},
-            "rated_w": 1500,
-            "surge_factor": 1.0,
-            "min_on_s": 0,
-            "min_off_s": 0,
-            **data,
-        },
-    )
-
-
-def _load_site(*extra: ConfigSubentryData) -> MockConfigEntry:
-    return _site(_tier(), *extra)
-
-
-async def _load_to_action(
-    hass: HomeAssistant, entry: MockConfigEntry, entity_id: str = HEATER, **changes: Any
-) -> dict[str, Any]:
-    result = await _begin(hass, entry, SUBENTRY_LOAD)
-    assert result["step_id"] == "user"
-    result = await _next(hass, result, {"name": "Heater", "entity_id": entity_id, "tier_id": "tier1", **changes})
-    assert result["step_id"] == "action", result
-    return result
-
-
-async def _create_load(hass: HomeAssistant, entry: MockConfigEntry, power: dict[str, Any] | None = None) -> Any:
-    result = await _load_to_action(hass, entry)
-    result = await _next(hass, result, {"kind": "turn_off"})
-    assert result["step_id"] == "power", result
-    return await _next(hass, result, {"rated_w": 1500, **(power or {})})
-
-
-async def test_load_no_tiers_aborts(hass: HomeAssistant) -> None:
-    """A load needs a tier, so the flow aborts when the site has none."""
-    entry = _site()
-    entry.add_to_hass(hass)
-
-    result = await _begin(hass, entry, SUBENTRY_LOAD)
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "no_tiers"
-
-
-async def test_load_created_and_parsed(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """A switch load is stored under the LoadSpec field names, parses, and the entry reloads LOADED."""
-    hass.config_entries.async_add_subentry(
-        init_integration, ConfigSubentry(**{**_tier(), "data": MappingProxyType(_tier()["data"])})
-    )
-    hass.states.async_set(HEATER, "on")
-
-    result = await _create_load(hass, init_integration, {"min_on_s": 60, "override_allowed": False})
-
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    (subentry,) = init_integration.get_subentries_of_type(SUBENTRY_LOAD)
-    assert subentry.title == "Heater"
-    assert dict(subentry.data) == {
-        "name": "Heater",
-        "entity_id": HEATER,
-        "tier_id": "tier1",
-        "order": 1,
-        "action": {"kind": "turn_off"},
-        "rated_w": 1500,
-        "surge_factor": 1.0,
-        "min_on_s": 60,
-        "min_off_s": 0,
-        "related_entities": [],
-        "override_allowed": False,
-    }
-    spec = parse_entry(init_integration).loads[subentry.subentry_id]
-    assert spec.action.kind == "turn_off"
-    assert spec.override_allowed is False
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
-    await hass.async_block_till_done()
-    assert init_integration.state is ConfigEntryState.LOADED
-
-
-@pytest.mark.parametrize(
-    ("entity_id", "kinds"),
-    [
-        ("switch.a", ["turn_off"]),
-        ("input_boolean.a", ["turn_off"]),
-        ("light.a", ["turn_off"]),
-        ("fan.a", ["turn_off"]),
-        ("humidifier.a", ["turn_off"]),
-        ("climate.a", ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]),
-        ("water_heater.a", ["turn_off", "set_operation_mode", "set_water_temperature"]),
-        ("number.a", ["set_number"]),
-        ("input_number.a", ["set_number"]),
-        ("select.a", ["set_option"]),
-        ("input_select.a", ["set_option"]),
-    ],
-)
-async def test_load_action_filtered_by_domain(hass: HomeAssistant, entity_id: str, kinds: list[str]) -> None:
-    """The shed actions offered depend on the target entity's domain."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-
-    result = await _load_to_action(hass, entry, entity_id)
-
-    assert _options(result, "kind") == kinds
-
-
-async def test_load_entity_domains_and_tier_choices(hass: HomeAssistant) -> None:
-    """The first form offers the supported domains and the tiers as "level · name"."""
-    entry = _load_site(_tier("tier2", level=2, name="Essentials"))
-    entry.add_to_hass(hass)
-
-    result = await _begin(hass, entry, SUBENTRY_LOAD)
-
-    schema = result["data_schema"].schema
-    entity_key = next(key for key in schema if key == "entity_id")
-    assert set(schema[entity_key].config["domain"]) == {
-        "switch",
-        "input_boolean",
-        "light",
-        "fan",
-        "climate",
-        "water_heater",
-        "humidifier",
-        "number",
-        "input_number",
-        "select",
-        "input_select",
-    }
-    assert _options(result, "tier_id") == [
-        {"value": "tier1", "label": "1 · Comfort"},
-        {"value": "tier2", "label": "2 · Essentials"},
-    ]
-
-
-async def test_load_order_defaults_to_next_in_tier(hass: HomeAssistant) -> None:
-    """An empty order becomes the next one in the chosen tier; a given one is kept."""
-    entry = _load_site(_load("load1", "switch.a", order=3), _load("load2", "switch.b", order=1, tier_id="tier2"))
-    entry.add_to_hass(hass)
-
-    result = await _load_to_action(hass, entry, "switch.c")
-    result = await _next(hass, result, {"kind": "turn_off"})
-    await _next(hass, result, {"rated_w": 100})
-    result = await _load_to_action(hass, entry, "switch.d", order=9)
-    result = await _next(hass, result, {"kind": "turn_off"})
-    await _next(hass, result, {"rated_w": 100})
-
-    orders = {sub.data["entity_id"]: sub.data["order"] for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)}
-    assert orders["switch.c"] == 4
-    assert orders["switch.d"] == 9
-
-
-async def test_load_entity_used_twice_refused(hass: HomeAssistant) -> None:
-    """An entity may be managed by one load only, in this site or in any other load_shedder entry."""
-    entry = _load_site(_load("load1", HEATER))
-    entry.add_to_hass(hass)
-    other = MockConfigEntry(
-        domain=DOMAIN,
-        title="Cabin",
-        data={CONF_NAME: "Cabin"},
-        entry_id="site2",
-        subentries_data=[_tier("tierx"), _load("loadx", "switch.cabin")],
-    )
-    other.add_to_hass(hass)
-
-    result = await _begin(hass, entry, SUBENTRY_LOAD)
-    same = await _next(hass, result, {"name": "Again", "entity_id": HEATER, "tier_id": "tier1"})
-    elsewhere = await _next(hass, result, {"name": "Cabin", "entity_id": "switch.cabin", "tier_id": "tier1"})
-    free = await _next(hass, result, {"name": "Free", "entity_id": "switch.free", "tier_id": "tier1"})
-
-    assert same["errors"] == {"entity_id": "entity_in_use"}
-    assert elsewhere["errors"] == {"entity_id": "entity_in_use"}
-    assert free["step_id"] == "action"
-
-
-async def test_load_value_required_for_option_kinds(hass: HomeAssistant) -> None:
-    """Every action but turn_off needs a value; turn_off asks for none."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool", "heat"]})
-
-    result = await _load_to_action(hass, entry, AC)
-    result = await _next(hass, result, {"kind": "set_hvac_mode"})
-    assert result["step_id"] == "value"
-    bad = await _next(hass, result, {})
-    assert bad["errors"] == {"set_hvac_mode": "value_required"}
-    good = await _next(hass, result, {"value": "off"})
-    assert good["step_id"] == "power"
-
-
-async def test_load_value_options_come_from_entity_attributes(hass: HomeAssistant) -> None:
-    """Option kinds offer the entity's own modes, presets, operations and options."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"], "preset_modes": ["eco", "away"]})
-    hass.states.async_set("water_heater.tank", "eco", {"operation_list": ["off", "eco", "performance"]})
-    hass.states.async_set("select.mode", "a", {"options": ["a", "b"]})
-    hass.states.async_set("input_select.mode", "x", {"options": ["x", "y"]})
-
-    expected = [
-        (AC, "set_hvac_mode", ["off", "cool"]),
-        (AC, "set_preset", ["eco", "away"]),
-        ("water_heater.tank", "set_operation_mode", ["off", "eco", "performance"]),
-        ("select.mode", "set_option", ["a", "b"]),
-        ("input_select.mode", "set_option", ["x", "y"]),
-    ]
-    for entity_id, kind, options in expected:
-        result = await _load_to_action(hass, entry, entity_id)
-        result = await _next(hass, result, {"kind": kind})
-        assert result["step_id"] == "value"
-        assert _options(result, "value") == options, (entity_id, kind)
-        result = await _next(hass, result, {"value": options[-1]})
-        assert result["step_id"] == "power"
-
-
-async def test_load_value_number_bounds_from_entity(hass: HomeAssistant) -> None:
-    """Numeric kinds are bounded by the entity's min/max or min_temp/max_temp."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hass.states.async_set("input_number.limit", "10", {"min": 5, "max": 50, "step": 5})
-    hass.states.async_set(AC, "cool", {"min_temp": 16, "max_temp": 30})
-    hass.states.async_set("water_heater.tank", "eco", {"min_temp": 30, "max_temp": 65})
-
-    for entity_id, kind, low, high in (
-        ("input_number.limit", "set_number", 5, 50),
-        (AC, "set_temperature", 16, 30),
-        ("water_heater.tank", "set_water_temperature", 30, 65),
-    ):
-        result = await _load_to_action(hass, entry, entity_id)
-        result = await _next(hass, result, {"kind": kind})
-        schema = result["data_schema"].schema
-        config = schema[next(key for key in schema if key == "value")].config
-        assert (config["min"], config["max"]) == (low, high), entity_id
-        done = await _next(hass, result, {"value": high})
-        assert done["step_id"] == "power"
-
-
-async def test_load_numeric_value_stored(hass: HomeAssistant) -> None:
-    """A numeric action value is stored as a number and option values as text."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hass.states.async_set(AC, "cool", {"hvac_modes": ["off"], "min_temp": 16, "max_temp": 30})
-
-    result = await _load_to_action(hass, entry, AC)
-    result = await _next(hass, result, {"kind": "set_temperature"})
-    result = await _next(hass, result, {"value": 26})
-    await _next(hass, result, {"rated_w": 1200})
-
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_LOAD)
-    assert subentry.data["action"] == {"kind": "set_temperature", "value": 26}
-    assert parse_entry(entry).loads[subentry.subentry_id].action.value == 26
-
-
-async def test_load_rated_required(hass: HomeAssistant) -> None:
-    """The rated power is mandatory and must be above zero."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    result = await _load_to_action(hass, entry)
-    result = await _next(hass, result, {"kind": "turn_off"})
-
-    missing = await _next(hass, result, {})
-    zero = await _next(hass, result, {"rated_w": 0})
-
-    assert missing["errors"] == {"rated_w": "rated_required"}
-    assert zero["errors"] == {"rated_w": "rated_required"}
-
-
-@pytest.mark.parametrize(
-    ("entity_id", "surge", "min_off"),
-    [
-        (AC, 3.0, 300),
-        ("humidifier.a", 3.0, 0),
-        ("water_heater.a", 1.0, 300),
-        ("switch.a", 1.0, 0),
-    ],
-)
-async def test_load_power_defaults_by_domain(hass: HomeAssistant, entity_id: str, surge: float, min_off: int) -> None:
-    """Surge factor and minimum off time default by the kind of load."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    result = await _load_to_action(hass, entry, entity_id)
-    result = await _next(hass, result, {"kind": "turn_off"})
-
-    fields = _fields(result["data_schema"])
-
-    assert fields["surge_factor"].default() == surge
-    assert fields["min_on_s"].default() == 0
-    assert fields["min_off_s"].default() == min_off
-    assert fields["override_allowed"].default() is True
-
 
 async def test_load_surge_below_one_refused(hass: HomeAssistant) -> None:
-    """A surge factor under 1 is refused by the form's own bound."""
-    entry = _load_site()
+    """A surge factor under 1 is refused by the reconfigure power form's own bound."""
+    entry = load_site(load_sub("load1", HEATER))
     entry.add_to_hass(hass)
-    result = await _load_to_action(hass, entry)
-    result = await _next(hass, result, {"kind": "turn_off"})
+    result = await reconfigure(hass, entry, "load1")
+    result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+    result = await submit(hass, result, {"kind": "turn_off"})
+    assert result["step_id"] == "power"
 
     with pytest.raises(InvalidData):
-        await _next(hass, result, {"rated_w": 100, "surge_factor": 0.5})
-
-
-async def test_load_related_entities_suggested_from_device(hass: HomeAssistant) -> None:
-    """Entities on the target's device are suggested as related entities, without the target itself."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hardware = MockConfigEntry(domain="test", entry_id="hw")
-    hardware.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "heater")})
-    registry = er.async_get(hass)
-    registry.async_get_or_create(
-        "switch", "test", "heater", suggested_object_id="heater", device_id=device.id, config_entry=hardware
-    )
-    registry.async_get_or_create(
-        "sensor",
-        "test",
-        "heater_power",
-        suggested_object_id="heater_power",
-        device_id=device.id,
-        config_entry=hardware,
-        original_device_class="power",
-    )
-    registry.async_get_or_create(
-        "sensor", "test", "heater_temp", suggested_object_id="heater_temp", device_id=device.id, config_entry=hardware
-    )
-    result = await _load_to_action(hass, entry)
-    result = await _next(hass, result, {"kind": "turn_off"})
-
-    fields = _fields(result["data_schema"])
-
-    assert sorted(fields["related_entities"].description["suggested_value"]) == [
-        "sensor.heater_power",
-        "sensor.heater_temp",
-    ]
-    assert fields["power_entity"].description == {"suggested_value": "sensor.heater_power"}
-
-
-async def test_load_power_placeholders_show_live_state(hass: HomeAssistant) -> None:
-    """The power step describes the target's state and its power reading."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-    hass.states.async_set(HEATER, "on")
-    _power_state(hass, "sensor.heater_w", "950")
-    result = await _load_to_action(hass, entry)
-    result = await _next(hass, result, {"kind": "turn_off"})
-
-    again = await _next(hass, result, {"power_entity": "sensor.heater_w"})
-
-    assert again["errors"] == {"rated_w": "rated_required"}
-    assert again["description_placeholders"]["entity_now"] == "on"
-    assert again["description_placeholders"]["power_now"] == "950 W"
+        await submit(hass, result, {"rated_w": 100, "surge_factor": 0.5})
 
 
 async def test_load_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     """Reconfigure pre-fills every step, lets the entity change, and keeps its own entity valid."""
-    entry = _load_site(
-        _load("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"], override_allowed=False),
-        _load("load2", "switch.other", order=2),
+    entry = load_site(
+        load_sub(
+            "load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"], override_allowed=False
+        ),
+        load_sub("load2", "switch.other", order=2),
     )
     entry.add_to_hass(hass)
     hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"]})
 
-    result = await _reconfigure(hass, entry, "load1")
+    result = await reconfigure(hass, entry, "load1")
     assert result["step_id"] == "reconfigure"
-    fields = _fields(result["data_schema"])
+    fields = fields_of(result["data_schema"])
     assert fields["name"].description == {"suggested_value": "Heater"}
     assert fields["entity_id"].description == {"suggested_value": HEATER}
     assert fields["tier_id"].description == {"suggested_value": "tier1"}
     assert fields["order"].description == {"suggested_value": 1}
 
-    taken = await _next(hass, result, {"name": "Heater", "entity_id": "switch.other", "tier_id": "tier1"})
+    taken = await submit(hass, result, {"name": "Heater", "entity_id": "switch.other", "tier_id": "tier1"})
     assert taken["errors"] == {"entity_id": "entity_in_use"}
-    result = await _next(hass, taken, {"name": "AC", "entity_id": AC, "tier_id": "tier1", "order": 1})
+    result = await submit(hass, taken, {"name": "AC", "entity_id": AC, "tier_id": "tier1", "order": 1})
     assert result["step_id"] == "action"
-    assert _options(result, "kind") == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
-    result = await _next(hass, result, {"kind": "set_hvac_mode"})
+    assert options_of(result, "kind") == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
+    result = await submit(hass, result, {"kind": "set_hvac_mode"})
     assert result["step_id"] == "value"
-    result = await _next(hass, result, {"value": "off"})
+    result = await submit(hass, result, {"value": "off"})
     assert result["step_id"] == "power"
-    fields = _fields(result["data_schema"])
+    fields = fields_of(result["data_schema"])
     assert fields["power_entity"].description is None  # the old device's sensors are not carried over
     assert fields["related_entities"].description is None
     assert fields["rated_w"].description == {"suggested_value": 1500}
     assert fields["override_allowed"].default() is False
-    done = await _next(hass, result, {"rated_w": 1100, "power_entity": "sensor.heater_w", "override_allowed": True})
+    done = await submit(hass, result, {"rated_w": 1100, "power_entity": "sensor.heater_w", "override_allowed": True})
 
     assert done["type"] is FlowResultType.ABORT
     assert done["reason"] == "reconfigure_successful"
@@ -1270,11 +811,11 @@ async def test_load_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
 
 async def test_load_reconfigure_keeps_own_entity(hass: HomeAssistant) -> None:
     """A load may be saved again with the entity it already manages."""
-    entry = _load_site(_load("load1", HEATER))
+    entry = load_site(load_sub("load1", HEATER))
     entry.add_to_hass(hass)
 
-    result = await _reconfigure(hass, entry, "load1")
-    result = await _next(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+    result = await reconfigure(hass, entry, "load1")
+    result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
 
     assert result["step_id"] == "action"
 
@@ -1324,16 +865,16 @@ def test_level_help_says_one_is_shed_first() -> None:
 
 async def test_tier_preset_hidden_for_voltage_battery(hass: HomeAssistant) -> None:
     """A voltage-only battery gets no % preset field."""
-    entry = _site(soc=False)
+    entry = flow_site(soc=False)
     entry.add_to_hass(hass)
-    entry2 = _site(entry_id="site2")
+    entry2 = flow_site(entry_id="site2")
     entry2.add_to_hass(hass)
 
-    volts = await _begin(hass, entry, SUBENTRY_TIER)
-    percent = await _begin(hass, entry2, SUBENTRY_TIER)
+    volts = await begin(hass, entry, SUBENTRY_TIER)
+    percent = await begin(hass, entry2, SUBENTRY_TIER)
 
-    assert "preset" not in _section_fields(volts, "battery_band")
-    assert "preset" in _section_fields(percent, "battery_band")
+    assert "preset" not in section_fields(volts, "battery_band")
+    assert "preset" in section_fields(percent, "battery_band")
 
 
 async def test_tier_preset_refused_for_voltage_band() -> None:
@@ -1359,28 +900,30 @@ async def test_tier_preset_refused_for_voltage_band() -> None:
 
 async def test_tier_aborts_without_any_source(hass: HomeAssistant) -> None:
     """A site with no grid, generator or battery cannot have a tier."""
-    entry = _site(battery=False, solar=True)
+    entry = flow_site(battery=False, solar=True)
     entry.add_to_hass(hass)
     bare = MockConfigEntry(
         domain=DOMAIN,
         title="Bare",
         data={CONF_NAME: "Bare"},
         entry_id="bare",
-        subentries_data=[_sub("sol1", SUBENTRY_SOURCE, "Roof", {"kind": "solar", "solar_entities": ["sensor.pv"]})],
+        subentries_data=[
+            subentry_data("sol1", SUBENTRY_SOURCE, "Roof", {"kind": "solar", "solar_entities": ["sensor.pv"]})
+        ],
     )
     bare.add_to_hass(hass)
 
-    result = await _begin(hass, bare, SUBENTRY_TIER)
+    result = await begin(hass, bare, SUBENTRY_TIER)
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_sources"
-    assert (await _begin(hass, entry, SUBENTRY_TIER))["type"] is FlowResultType.FORM
+    assert (await begin(hass, entry, SUBENTRY_TIER))["type"] is FlowResultType.FORM
 
 
 async def test_load_reconfigure_resuggests_from_new_entity_device(hass: HomeAssistant) -> None:
     """Changing the target re-suggests power and related entities from the new device; the same target keeps its own."""
-    entry = _load_site(
-        _load("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]),
+    entry = load_site(
+        load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]),
     )
     entry.add_to_hass(hass)
     hardware = MockConfigEntry(domain="test", entry_id="hw")
@@ -1398,35 +941,35 @@ async def test_load_reconfigure_resuggests_from_new_entity_device(hass: HomeAssi
             original_device_class=device_class,
         )
 
-    result = await _reconfigure(hass, entry, "load1")
-    result = await _next(hass, result, {"name": "Pump", "entity_id": "switch.pump", "tier_id": "tier1"})
-    result = await _next(hass, result, {"kind": "turn_off"})
-    fields = _fields(result["data_schema"])
+    result = await reconfigure(hass, entry, "load1")
+    result = await submit(hass, result, {"name": "Pump", "entity_id": "switch.pump", "tier_id": "tier1"})
+    result = await submit(hass, result, {"kind": "turn_off"})
+    fields = fields_of(result["data_schema"])
     assert fields["power_entity"].description == {"suggested_value": "sensor.pump_power"}
     assert fields["related_entities"].description == {"suggested_value": ["sensor.pump_power"]}
 
-    again = await _reconfigure(hass, entry, "load1")
-    again = await _next(hass, again, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
-    again = await _next(hass, again, {"kind": "turn_off"})
-    kept = _fields(again["data_schema"])
+    again = await reconfigure(hass, entry, "load1")
+    again = await submit(hass, again, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+    again = await submit(hass, again, {"kind": "turn_off"})
+    kept = fields_of(again["data_schema"])
     assert kept["power_entity"].description == {"suggested_value": "sensor.heater_w"}
     assert kept["related_entities"].description == {"suggested_value": ["sensor.t"]}
 
 
 async def test_load_reconfigure_new_tier_gets_next_order(hass: HomeAssistant) -> None:
     """Moving a load to another tier without changing its order puts it last there; an edited order is kept."""
-    entry = _load_site(
-        _tier("tier2", level=2, name="Essentials"),
-        _load("load1", HEATER, order=3),
-        _load("load2", "switch.b", order=5, tier_id="tier2"),
+    entry = load_site(
+        tier_sub("tier2", level=2, name="Essentials"),
+        load_sub("load1", HEATER, order=3),
+        load_sub("load2", "switch.b", order=5, tier_id="tier2"),
     )
     entry.add_to_hass(hass)
 
     async def move(order: int) -> None:
-        result = await _reconfigure(hass, entry, "load1")
-        result = await _next(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier2", "order": order})
-        result = await _next(hass, result, {"kind": "turn_off"})
-        await _next(hass, result, {"rated_w": 100})
+        result = await reconfigure(hass, entry, "load1")
+        result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier2", "order": order})
+        result = await submit(hass, result, {"kind": "turn_off"})
+        await submit(hass, result, {"rated_w": 100})
 
     await move(3)
     assert entry.subentries["load1"].data["order"] == 6

@@ -1020,7 +1020,7 @@
             "order": "Ordre"
           },
           "data_description": {
-            "name": "Par exemple « Chauffe-eau ».",
+            "name": "Laissez vide pour reprendre le nom de la cible.",
             "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
             "tier_id": "Affiché sous la forme niveau · nom.",
             "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
@@ -1044,12 +1044,26 @@
         },
         "action": {
           "title": "Que faire lors du délestage",
-          "description": "Les choix dépendent du type de l'entité cible.",
+          "description": "Cible actuelle : {entity_now}. Les choix dépendent du type de l'entité cible.",
           "data": {
-            "kind": "Action"
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Préréglage",
+            "set_temperature": "Température",
+            "set_operation_mode": "Mode de fonctionnement",
+            "set_water_temperature": "Température de l'eau",
+            "set_number": "Valeur",
+            "set_option": "Option"
           },
           "data_description": {
-            "kind": "Éteindre, ou passer l'entité à un réglage plus bas."
+            "kind": "Éteindre, ou passer l'entité à un réglage plus bas.",
+            "set_hvac_mode": "Le mode appliqué à l'appareil tant que la charge est délestée.",
+            "set_preset": "Le préréglage appliqué à l'appareil tant que la charge est délestée.",
+            "set_temperature": "La température appliquée à l'appareil tant que la charge est délestée.",
+            "set_operation_mode": "Le mode de fonctionnement appliqué à l'appareil tant que la charge est délestée.",
+            "set_water_temperature": "La température de l'eau appliquée à l'appareil tant que la charge est délestée.",
+            "set_number": "La valeur appliquée à l'entité tant que la charge est délestée.",
+            "set_option": "L'option appliquée à l'entité tant que la charge est délestée."
           }
         },
         "value": {
@@ -1064,7 +1078,7 @@
         },
         "power": {
           "title": "Puissance et durées",
-          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible.",
+          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible. Également rétablies après le délestage : {related}. Modifiez cette liste plus tard sous Modifier → Avancé.",
           "data": {
             "power_entity": "Capteur de puissance",
             "current_entity": "Capteur de courant",
@@ -1088,7 +1102,6 @@
         }
       },
       "error": {
-        "name_required": "Saisissez un nom.",
         "entity_in_use": "Une autre charge gère déjà cette entité.",
         "tier_missing": "Ce palier n'existe plus.",
         "value_required": "Choisissez une valeur.",
