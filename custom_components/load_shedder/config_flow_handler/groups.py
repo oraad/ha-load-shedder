@@ -223,6 +223,20 @@ def joined_member(data: Mapping[str, Any], group: Mapping[str, Any], group_id: s
     return {**strip_group_sensors(data, group), "group_id": group_id}
 
 
+def left_member(data: Mapping[str, Any], group: Mapping[str, Any], *, group_dissolves: bool) -> dict[str, Any]:
+    """
+    Work out a source that is no longer in a group: the one leave rule, for stored and draft data alike.
+
+    Returns:
+        A copy of the data without its group link; when the group dissolves, with the group's input sensor given back
+        as its own line-live evidence.
+
+    """
+    if group_dissolves:
+        return with_line_live(data, group["input_present"])
+    return {key: value for key, value in data.items() if key != "group_id"}
+
+
 def plan_leaving(
     entry: ConfigEntry, *, group_id: str, group: Mapping[str, Any], leaving: Collection[str]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
@@ -237,16 +251,13 @@ def plan_leaving(
 
     """
     members = [member for member in group["members"] if member not in leaving]
+    dissolves = len(members) < 2
     sources: dict[str, dict[str, Any]] = {}
-    for source_id in leaving:
+    for source_id in (*leaving, *(members if dissolves else ())):
         source = entry.subentries.get(source_id)
         if source is not None and source.subentry_type == SUBENTRY_SOURCE:
-            sources[source_id] = {key: value for key, value in source.data.items() if key != "group_id"}
-    if len(members) < 2:
-        for source_id in (*leaving, *members):
-            source = entry.subentries.get(source_id)
-            if source is not None and source.subentry_type == SUBENTRY_SOURCE:
-                sources[source_id] = with_line_live(source.data, group["input_present"])
+            sources[source_id] = left_member(source.data, group, group_dissolves=dissolves)
+    if dissolves:
         return sources, None
     raw = {**group, "members": members}
     if raw.get("preferred") in leaving:
@@ -295,10 +306,9 @@ def plan_group_change(
         # The edited source's own data is the draft, not what is stored: it takes the same steps below.
         others, raw = plan_leaving(entry, group_id=gid, group=group, leaving=[source_id])
         others.pop(source_id, None)
-        plan.source.pop("group_id", None)
+        plan.source = left_member(plan.source, group, group_dissolves=raw is None)
         plan.sources.update(others)
         if raw is None:
-            plan.source = with_line_live(plan.source, group["input_present"])
             del groups[gid]
             plan.removed.append(gid)
         else:

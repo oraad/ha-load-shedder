@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.load_shedder.config_flow_handler.groups import joined_member, plan_leaving
+from custom_components.load_shedder.config_flow_handler.groups import joined_member, left_member, plan_leaving
 from custom_components.load_shedder.config_flow_handler.input_group_flow import InputGroupSubentryFlow
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, validate_group
 from custom_components.load_shedder.const import SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
@@ -353,3 +353,46 @@ def test_plan_leaving_preferred_falls_back_to_manual() -> None:
     assert after is not None
     assert after["mode"] == "manual"
     assert "preferred" not in after
+
+
+@pytest.mark.parametrize(
+    ("dissolves", "own", "expected_evidence"),
+    [
+        (False, [], []),
+        (
+            False,
+            [{"entity_id": "binary_sensor.own", "role": "line_live"}],
+            [{"entity_id": "binary_sensor.own", "role": "line_live"}],
+        ),
+        (True, [], [_PRESENT]),
+        (
+            True,
+            [{"entity_id": "binary_sensor.own", "role": "line_live"}],
+            [{"entity_id": "binary_sensor.own", "role": "line_live"}],
+        ),
+    ],
+)
+def test_left_member(dissolves: bool, own: list[dict[str, Any]], expected_evidence: list[dict[str, Any]]) -> None:
+    """A leaving source loses group_id; when the group dissolves it gets the input sensor unless it has its own."""
+    data = {"kind": "grid", "group_id": "grp", **({"evidence": own} if own else {})}
+
+    result = left_member(data, _GROUP, group_dissolves=dissolves)
+
+    assert "group_id" not in result
+    assert result.get("evidence", []) == expected_evidence
+    assert data["group_id"] == "grp"
+
+
+async def test_group_add_input_error_shows_on_input_entity(hass: HomeAssistant) -> None:
+    """The validator's evidence error is keyed to the field the add form shows."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
+
+    with patch(
+        "custom_components.load_shedder.config_flow_handler.input_group_flow.validate_group",
+        side_effect=SourceInvalid("evidence_required", "input_present"),
+    ):
+        bad = await submit(hass, result, _add())
+
+    assert bad["errors"] == {"input_entity": "evidence_required"}
