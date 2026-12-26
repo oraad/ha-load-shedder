@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
 from custom_components.load_shedder.utils.interval import UpdateIntervalTracker
@@ -194,3 +195,8 @@ async def async_update_interval_s(hass: HomeAssistant, entity_id: str) -> float 
     for timestamp in await async_recent_update_times(hass, entity_id):
         tracker.record(timestamp)
     return tracker.median_s
+
+
+def is_blank(value: Any) -> bool:
+    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
+    return value is None or value in ("", [])

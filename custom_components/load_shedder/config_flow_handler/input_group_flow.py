@@ -13,7 +13,7 @@ from homeassistant.util.ulid import ulid_now
 
 from .groups import apply_writes, joined_member, plan_leaving
 from .handler import async_selector_label
-from .live import NO_VALUE, is_numeric_entity, live_text, states_of
+from .live import NO_VALUE, is_blank, is_numeric_entity, live_text, states_of
 from .schemas.input_group import (
     group_add_schema,
     group_input_schema,
@@ -36,11 +36,6 @@ _PAGE_OF = {
     "input_present": "edit_input",
     "position": "edit_position_map",
 }
-
-
-def _blank(value: Any) -> bool:
-    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
-    return value is None or value in ("", [])
 
 
 class InputGroupSubentryFlow(ConfigSubentryFlow):
@@ -288,7 +283,9 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             return self._input_form()
         stored = self._draft.get("input_present") or {}
         shown = self._shown_present()
-        submitted = {key: value for key, value in (user_input.get("input_present") or {}).items() if not _blank(value)}
+        submitted = {
+            key: value for key, value in (user_input.get("input_present") or {}).items() if not is_blank(value)
+        }
         merged = dict(stored)
         for key in _PRESENT_KEYS:
             if submitted.get(key) == shown.get(key):
@@ -361,7 +358,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             new["mode"] = mode
         if mode == "ats":
             preferred = user_input.get("preferred")
-            if _blank(preferred):
+            if is_blank(preferred):
                 new.pop("preferred", None)
             elif preferred != draft.get("preferred"):
                 new["preferred"] = preferred
@@ -389,7 +386,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             current = {"entity_id": (self._draft.get("position") or {}).get("entity_id")}
             return self.async_show_form(step_id="edit_position", data_schema=group_position_schema(current))
         entity_id = user_input.get("entity_id")
-        if _blank(entity_id):
+        if is_blank(entity_id):
             self._draft = {key: value for key, value in self._draft.items() if key != "position"}
             return await self.async_step_reconfigure()
         self._position_entity = str(entity_id)

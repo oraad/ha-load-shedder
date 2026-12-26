@@ -10,7 +10,7 @@ from custom_components.load_shedder.utils.texts import async_load_texts, common_
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.helpers.selector import SelectOptionDict
 
-from .live import NO_VALUE, format_number
+from .live import NO_VALUE, format_number, is_blank
 from .schemas.tier import tier_advanced_schema, tier_schema
 from .site import BATTERY, external_options, source_of_kind
 from .validators.source import SourceInvalid
@@ -33,11 +33,6 @@ _BAND_KEYS = ("shed_below", "restore_above", "band_applies_on")
 _SHOWN_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
 # Stands in for the name and allowed sources while the Advanced page checks only its own fields.
 _PLACEHOLDER = "-"
-
-
-def _blank(value: Any) -> bool:
-    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
-    return value is None or value in ("", [])
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +354,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
         site = self._site()
         fields = self._advanced_fields(site)
         shown = self._advanced_shown(site)
-        submitted = {key: user_input[key] for key in fields if not _blank(user_input.get(key))}
+        submitted = {key: user_input[key] for key in fields if not is_blank(user_input.get(key))}
         overlay = {key: value for key, value in self._draft.items() if key not in fields}
         try:
             build_tier(
@@ -373,7 +368,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
         except SourceInvalid as err:
             return self._advanced_form(user_input, {err.field: err.key})
         for key in fields:
-            if submitted.get(key) == shown.get(key) or (key not in submitted and _blank(shown.get(key))):
+            if submitted.get(key) == shown.get(key) or (key not in submitted and is_blank(shown.get(key))):
                 continue
             if key in submitted:
                 self._draft[key] = submitted[key]

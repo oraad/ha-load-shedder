@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from custom_components.load_shedder.config_flow_handler.validators.load import (
+    KINDS_BY_DOMAIN,
     build_action,
     build_basics,
     build_power,
@@ -21,6 +22,7 @@ from custom_components.load_shedder.config_flow_handler.validators.tier import (
     preset_band,
     preset_of,
 )
+from custom_components.load_shedder.const import RESTORABLE_DOMAINS
 
 TIERS = {"tier1"}
 
@@ -215,3 +217,8 @@ def test_tier_preset_refused_for_voltage_band() -> None:
         build({"preset": "balanced"})
     assert (err.value.key, err.value.field) == ("preset_needs_percent", "preset")
     assert build({"preset": "none", "shed_below": 48, "restore_above": 51})["shed_below"] == 48
+
+
+def test_restorable_domains_are_the_loadable_domains() -> None:
+    """The domains the actuator restores and the domains a load can target are one set, kept in two places."""
+    assert set(KINDS_BY_DOMAIN) == RESTORABLE_DOMAINS
