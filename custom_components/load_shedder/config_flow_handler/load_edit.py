@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 import copy
 from typing import Any
 
-from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD, SUBENTRY_TIER
+from custom_components.load_shedder.const import DOMAIN, RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.helpers import entity_registry as er
@@ -100,9 +100,11 @@ class LoadEditMixin(ConfigSubentryFlow):
         """
         Propose a power sensor and related entities from the target's device.
 
+        Related entities are only those the actuator can restore, minus every target another load manages.
+
         Returns:
-            The device's first power sensor and every other entity of the device in registry order; ``(None, [])``
-            when the target has no device.
+            The device's first power sensor and its restorable siblings in registry order; ``(None, [])`` when the
+            target has no device.
 
         """
         registry = er.async_get(self.hass)
@@ -122,7 +124,12 @@ class LoadEditMixin(ConfigSubentryFlow):
             ),
             None,
         )
-        return power, [sibling.entity_id for sibling in siblings]
+        used = self._used_entities()
+        return power, [
+            sibling.entity_id
+            for sibling in siblings
+            if sibling.domain in RESTORABLE_DOMAINS and sibling.entity_id not in used
+        ]
 
     def _names_text(self, entity_ids: Sequence[str]) -> str:
         """

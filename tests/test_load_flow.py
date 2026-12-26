@@ -123,40 +123,58 @@ async def test_two_tiers_not_preselected(hass: HomeAssistant) -> None:
     assert fields_of(result["data_schema"])["tier_id"].description is None
 
 
-async def test_related_entities_named_and_saved(hass: HomeAssistant) -> None:
-    """The target's device siblings are named on the power form, suggested as power sensor, and saved as related."""
-    entry = load_site()
-    entry.add_to_hass(hass)
+def _heater_device(hass: HomeAssistant) -> None:
+    """Register a heater device: its switch, a power sensor, a plain sensor, a select and a second switch."""
     hardware = MockConfigEntry(domain="test", entry_id="hw")
     hardware.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "heater")})
     registry = er.async_get(hass)
-    registry.async_get_or_create(
-        "switch", "test", "heater", suggested_object_id="heater", device_id=device.id, config_entry=hardware
-    )
-    registry.async_get_or_create(
-        "sensor",
-        "test",
-        "heater_power",
-        suggested_object_id="heater_power",
-        device_id=device.id,
-        config_entry=hardware,
-        original_device_class="power",
-    )
-    registry.async_get_or_create(
-        "sensor", "test", "heater_temp", suggested_object_id="heater_temp", device_id=device.id, config_entry=hardware
-    )
+    for domain, uid, device_class in (
+        ("switch", "heater", None),
+        ("sensor", "heater_power", "power"),
+        ("sensor", "heater_temp", None),
+        ("select", "heater_mode", None),
+        ("switch", "heater_outlet", None),
+    ):
+        registry.async_get_or_create(
+            domain,
+            "test",
+            uid,
+            suggested_object_id=uid,
+            device_id=device.id,
+            config_entry=hardware,
+            original_device_class=device_class,
+        )
     hass.states.async_set("sensor.heater_power", "5", {"friendly_name": "Heater power"})
     hass.states.async_set("sensor.heater_temp", "5", {"friendly_name": "Heater temperature"})
+    hass.states.async_set("select.heater_mode", "eco", {"friendly_name": "Heater mode"})
+
+
+async def test_related_entities_only_restorable_and_never_another_loads_target(hass: HomeAssistant) -> None:
+    """Only entities the actuator can restore are suggested and saved, and never another load's target."""
+    entry = load_site(load_sub("other", "switch.heater_outlet"))
+    entry.add_to_hass(hass)
+    _heater_device(hass)
 
     result = await load_to_action(hass, entry)
 
     assert result["step_id"] == "power"
-    assert result["description_placeholders"]["related"] == "Heater power, Heater temperature"
+    assert result["description_placeholders"]["related"] == "Heater mode"
     assert fields_of(result["data_schema"])["power_entity"].description == {"suggested_value": "sensor.heater_power"}
     await submit(hass, result, {"rated_w": 100, "power_entity": "sensor.heater_power"})
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_LOAD)
-    assert sorted(subentry.data["related_entities"]) == ["sensor.heater_power", "sensor.heater_temp"]
+    (subentry,) = (sub for sub in entry.get_subentries_of_type(SUBENTRY_LOAD) if sub.subentry_id != "other")
+    assert subentry.data["related_entities"] == ["select.heater_mode"]
+
+
+async def test_related_entities_include_unused_sibling_switch(hass: HomeAssistant) -> None:
+    """A sibling switch that no load manages is restorable, so it is still suggested."""
+    entry = load_site()
+    entry.add_to_hass(hass)
+    _heater_device(hass)
+
+    result = await load_to_action(hass, entry)
+
+    assert result["description_placeholders"]["related"] == "Heater mode, switch.heater_outlet"
 
 
 async def test_climate_action_and_value_on_one_page(hass: HomeAssistant) -> None:
@@ -221,7 +239,7 @@ async def test_load_add_target_without_state(hass: HomeAssistant) -> None:
         "climate", "test", "new", suggested_object_id="new", device_id=device.id, config_entry=hardware
     )
     registry.async_get_or_create(
-        "sensor", "test", "new_temp", suggested_object_id="new_temp", device_id=device.id, config_entry=hardware
+        "number", "test", "new_temp", suggested_object_id="new_temp", device_id=device.id, config_entry=hardware
     )
 
     result = await load_to_action(hass, entry, "climate.new")
@@ -235,7 +253,7 @@ async def test_load_add_target_without_state(hass: HomeAssistant) -> None:
     assert (config["min"], config["max"]) == (-1000000, 1000000)
     result = await submit(hass, result, {"kind": "set_hvac_mode", "set_hvac_mode": "off"})
     assert result["step_id"] == "power"
-    assert result["description_placeholders"]["related"] == "sensor.new_temp"
+    assert result["description_placeholders"]["related"] == "number.new_temp"
     done = await submit(hass, result, {"rated_w": 900})
     assert done["title"] == "climate.new"
 
@@ -460,7 +478,12 @@ def _pump_device(hass: HomeAssistant) -> None:
     hardware.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "pump")})
     registry = er.async_get(hass)
-    for domain, uid, device_class in (("switch", "pump", None), ("sensor", "pump_power", "power")):
+    for domain, uid, device_class in (
+        ("switch", "pump", None),
+        ("sensor", "pump_power", "power"),
+        ("select", "pump_mode", None),
+        ("switch", "pump_outlet", None),
+    ):
         registry.async_get_or_create(
             domain,
             "test",
@@ -746,14 +769,17 @@ async def test_load_edit_keeps_own_entity(hass: HomeAssistant) -> None:
 
 async def test_load_edit_target_change_resuggests_from_device(hass: HomeAssistant) -> None:
     """Changing the target takes power and related entities from the new device; the same target keeps its own."""
-    entry = load_site(load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]))
+    entry = load_site(
+        load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]),
+        load_sub("load2", "switch.pump_outlet"),
+    )
     entry.add_to_hass(hass)
     _pump_device(hass)
 
     result = await _edit(hass, entry, "edit_target")
     menu = await submit(hass, result, {"name": "Pump", "entity_id": "switch.pump", "tier_id": "tier1"})
     assert menu["type"] is FlowResultType.MENU
-    assert menu["description_placeholders"]["related"] == "sensor.pump_power"
+    assert menu["description_placeholders"]["related"] == "select.pump_mode"
     page = await _page(hass, menu, "edit_power")
     assert fields_of(page["data_schema"])["power_entity"].description == {"suggested_value": "sensor.pump_power"}
     menu = await submit(hass, page, {"power_entity": "sensor.pump_power", "rated_w": 700})
@@ -761,7 +787,7 @@ async def test_load_edit_target_change_resuggests_from_device(hass: HomeAssistan
     data = entry.subentries["load1"].data
     assert data["entity_id"] == "switch.pump"
     assert data["power_entity"] == "sensor.pump_power"
-    assert data["related_entities"] == ["sensor.pump_power"]
+    assert data["related_entities"] == ["select.pump_mode"]
 
     again = flow_site(
         tier_sub(),

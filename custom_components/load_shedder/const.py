@@ -14,6 +14,12 @@ SUBENTRY_INPUT_GROUP = "input_group"
 SUBENTRY_TIER = "tier"
 SUBENTRY_LOAD = "load"
 
+# The domains the actuator can put back; the config flow suggests only these as a load's related entities.
+ON_OFF_DOMAINS = frozenset({"switch", "input_boolean", "light", "fan", "humidifier"})
+VALUE_DOMAINS = frozenset({"number", "input_number", "select", "input_select"})
+MODE_DOMAINS = frozenset({"climate", "water_heater"})
+RESTORABLE_DOMAINS = ON_OFF_DOMAINS | VALUE_DOMAINS | MODE_DOMAINS
+
 # Evidence and presence
 DEFAULT_FLOW_THRESHOLD_W = 50
 DEFAULT_FLOW_THRESHOLD_A = 0.2
