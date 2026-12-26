@@ -458,7 +458,12 @@ def apply_writes(
             else:
                 manager.async_update_subentry(entry, entry.subentries[source_id], data=data)
         for group_id, data in (groups or {}).items():
-            manager.async_update_subentry(entry, entry.subentries[group_id], title=data[CONF_NAME], data=data)
+            manager.async_update_subentry(
+                entry,
+                entry.subentries[group_id],
+                title=data.get(CONF_NAME, entry.subentries[group_id].title),
+                data=data,
+            )
         for group_id in removed:
             manager.async_remove_subentry(entry, group_id)
     except Exception:

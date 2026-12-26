@@ -763,3 +763,175 @@ async def test_group_edit_input_numeric_needs_threshold(hass: HomeAssistant) -> 
         "max_age_s": 120,
         "threshold": 150,
     }
+
+
+# --- Save writes only what changed ------------------------------------------------------------------------------------
+
+_ODD_POSITION = {"entity_id": _POS, "role": "position", "state_map": {"U": "grid1", "V": "gone"}}
+_ODD_PRESENT = {"entity_id": INPUT, "role": "line_live", "on_states": ["on"]}
+_VALID_POSITION = {**_ODD_POSITION, "state_map": {"U": "grid1", "V": "gen1"}}
+_ODD_A = {"preferred": "gen1", "legacy": 1, "input_present": _ODD_PRESENT, "position": _ODD_POSITION}
+_ODD_B = {"mode": "ats", "preferred": "gone", "legacy": 1, "input_present": _ODD_PRESENT, "position": _ODD_POSITION}
+
+
+def _odd_group(**data: Any) -> Any:
+    """A group no add flow produces: no mode or a ghost preferred, an unknown key, a map naming a deleted source."""
+    group = {"members": ["grid1", "gen1"], **data}
+    return subentry_data("grp", SUBENTRY_INPUT_GROUP, "Input", group)
+
+
+async def _unchanged_pages(
+    hass: HomeAssistant, entry: MockConfigEntry, *, skip: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """Submit every page of the group's Edit menu with what it shows; return the menu."""
+    stored = entry.subentries["grp"].data
+    menu = await reconfigure(hass, entry, "grp")
+    if "edit_members" not in skip:
+        page = await _menu_page(hass, menu, "edit_members")
+        menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1"]})
+    if "edit_input" not in skip:
+        page = await _menu_page(hass, menu, "edit_input")
+        menu = await submit(hass, page, {"input_present": {"entity_id": INPUT, "on_states": ["on"], "max_age_s": 120}})
+    if "edit_mode" not in skip:
+        page = await _menu_page(hass, menu, "edit_mode")
+        shown = {"mode": stored.get("mode", "manual")}
+        if shown["mode"] == "ats":
+            shown["preferred"] = stored["preferred"]
+        menu = await submit(hass, page, shown)
+    if "edit_position" not in skip:
+        page = await _menu_page(hass, menu, "edit_position")
+        page = await submit(hass, page, {"entity_id": _POS})
+        menu = await submit(hass, page, dict(stored["position"]["state_map"]))
+    return menu
+
+
+@pytest.mark.parametrize("odd", [_ODD_A, _ODD_B])
+async def test_group_edit_odd_shape_unchanged_identical(hass: HomeAssistant, odd: dict[str, Any]) -> None:
+    """A group saved by no add flow saves back unchanged, with no error, after every page is submitted unchanged."""
+    entry = _group_site(group=_odd_group(**odd))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "U", {"options": ["U", "V"]})
+    before = await _data_of(entry)
+
+    menu = await _unchanged_pages(hass, entry)
+    done = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert done["type"] is FlowResultType.ABORT
+    assert done["reason"] == "reconfigure_successful"
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_nothing_changed_is_not_validated(hass: HomeAssistant) -> None:
+    """Saving without a change ends the flow even when the stored group would not pass validation."""
+    entry = _group_site(group=_odd_group(mode="ats", preferred="gone", input_present={}))
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    menu = await reconfigure(hass, entry, "grp")
+    done = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert done["reason"] == "reconfigure_successful"
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_one_change_writes_only_that_key(hass: HomeAssistant) -> None:
+    """Changing the mode on an odd group writes the mode and leaves the other odd keys as they were."""
+    entry = _group_site(group=_odd_group(**{**_ODD_A, "position": _VALID_POSITION}))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "U", {"options": ["U", "V"]})
+    before = await _data_of(entry)
+
+    menu = await _unchanged_pages(hass, entry, skip=("edit_mode",))
+    page = await _menu_page(hass, menu, "edit_mode")
+    menu = await submit(hass, page, {"mode": "ats", "preferred": "gen1"})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert dict(entry.subentries["grp"].data) == {**before["grp"], "mode": "ats"}
+
+
+async def test_group_edit_rename_writes_only_the_name(hass: HomeAssistant) -> None:
+    """Renaming an odd group adds the name and nothing else."""
+    entry = _group_site(group=_odd_group(**{**_ODD_A, "position": _VALID_POSITION}))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "U", {"options": ["U", "V"]})
+    before = await _data_of(entry)
+
+    menu = await reconfigure(hass, entry, "grp")
+    page = await _menu_page(hass, menu, "edit_members")
+    menu = await submit(hass, page, {"name": "Renamed", "members": ["grid1", "gen1"]})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert dict(entry.subentries["grp"].data) == {**before["grp"], "name": "Renamed"}
+    assert entry.subentries["grp"].title == "Renamed"
+
+
+async def _rename(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
+    """Change the name, then Save."""
+    menu = await reconfigure(hass, entry, "grp")
+    page = await _menu_page(hass, menu, "edit_members")
+    menu = await submit(hass, page, {"name": "Renamed", "members": ["grid1", "gen1"]})
+    return await submit(hass, menu, {"next_step_id": "save"})
+
+
+async def test_group_edit_save_preferred_error_goes_to_mode_page(hass: HomeAssistant) -> None:
+    """A stored preferred source that is not a member is refused on the mode page when something else changed."""
+    entry = _group_site(group=_odd_group(mode="ats", preferred="gone", input_present=dict(_STORED_PRESENT)))
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    bad = await _rename(hass, entry)
+
+    assert bad["step_id"] == "edit_mode"
+    assert bad["errors"] == {"preferred": "preferred_required"}
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_save_evidence_error_goes_to_input_page(hass: HomeAssistant) -> None:
+    """A stored group without an input sensor is refused on the input page when something else changed."""
+    entry = _group_site(group=_odd_group(mode="manual", input_present={}))
+    entry.add_to_hass(hass)
+
+    bad = await _rename(hass, entry)
+
+    assert bad["step_id"] == "edit_input"
+    assert bad["errors"] == {"input_present": "evidence_required"}
+
+
+async def test_group_edit_save_position_map_error_goes_to_map_page(hass: HomeAssistant) -> None:
+    """A stored position map that names a deleted source is refused on the map page, as a base error."""
+    entry = _group_site(group=_odd_group(mode="manual", input_present=dict(_STORED_PRESENT), position=_ODD_POSITION))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "U", {"options": ["U", "V"]})
+
+    bad = await _rename(hass, entry)
+
+    assert bad["step_id"] == "edit_position_map"
+    assert bad["errors"] == {"base": "invalid_position_map"}
+
+
+async def test_group_edit_mode_page_needs_preferred_for_ats(hass: HomeAssistant) -> None:
+    """Choosing the automatic transfer switch without a preferred source is refused on the mode page itself."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_mode")
+    bad = await submit(hass, page, {"mode": "ats"})
+    assert bad["step_id"] == "edit_mode"
+    assert bad["errors"] == {"preferred": "preferred_required"}
+    menu = await submit(hass, bad, {"mode": "ats", "preferred": "grid1"})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert entry.subentries["grp"].data["mode"] == "ats"
+    assert entry.subentries["grp"].data["preferred"] == "grid1"
+
+
+async def test_group_edit_clearing_the_position_sensor_removes_it(hass: HomeAssistant) -> None:
+    """Submitting the position page without a sensor removes the position."""
+    entry = _group_site(group=_grp(position={"entity_id": _POS, "role": "position", "state_map": {"U": "grid1"}}))
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    menu = await submit(hass, page, {})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert "position" not in entry.subentries["grp"].data

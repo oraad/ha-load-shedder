@@ -1,12 +1,13 @@
 """The input group subentry flow: a short add form, and an Edit menu of topic pages that only Save writes."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import copy
 from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
+from homeassistant.helpers.selector import SelectOptionDict
 from homeassistant.util.ulid import ulid_now
 
 from .groups import apply_writes, joined_member, plan_leaving
@@ -43,6 +44,12 @@ def _blank(value: Any) -> bool:
 
 class InputGroupSubentryFlow(ConfigSubentryFlow):
     """Add a group of sources that share one physical input, or reconfigure one."""
+
+    def __init__(self) -> None:
+        """Start with no draft."""
+        super().__init__()
+        self._draft: dict[str, Any] = {}
+        self._position_entity: str | None = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
@@ -117,12 +124,6 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             },
         )
         return self.async_abort(reason="group_created")
-
-    def __init__(self) -> None:
-        """Start with no draft."""
-        super().__init__()
-        self._draft: dict[str, Any] = {}
-        self._position_entity: str | None = None
 
     # --- Edit menu ---------------------------------------------------------------------------------------------------
 
@@ -308,6 +309,23 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
 
     # --- mode and preferred source -----------------------------------------------------------------------------------
 
+    @staticmethod
+    def _with_shown(options: list[SelectOptionDict], shown: Iterable[Any]) -> list[SelectOptionDict]:
+        """
+        Add the values a page shows that are no longer offered, so submitting the page unchanged stays valid.
+
+        Returns:
+            The options, then one option per such value, labelled with the value.
+
+        """
+        offered = {option["value"] for option in options}
+        extra = [
+            SelectOptionDict(value=value, label=value)
+            for value in dict.fromkeys(shown)
+            if value and value not in offered
+        ]
+        return [*options, *extra]
+
     def _mode_form(
         self, user_input: Mapping[str, Any] | None = None, errors: dict[str, str] | None = None
     ) -> SubentryFlowResult:
@@ -315,6 +333,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         draft = self._draft
         current = user_input or {"mode": draft.get("mode"), "preferred": draft.get("preferred")}
         options = [option for option in external_options(entry) if option["value"] in draft.get("members", ())]
+        options = self._with_shown(options, [current.get("preferred")])
         return self.async_show_form(
             step_id="edit_mode", data_schema=group_mode_schema(current, options), errors=errors or {}
         )
@@ -340,12 +359,13 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                 new.pop("preferred", None)
             elif preferred != draft.get("preferred"):
                 new["preferred"] = preferred
-        else:
+        elif mode != draft.get("mode", "manual"):
             new.pop("preferred", None)
-        try:
-            self._check_page(new, "preferred")
-        except SourceInvalid as err:
-            return self._mode_form(user_input, {err.field: err.key})
+        if new != draft:
+            try:
+                self._check_page(new, "preferred")
+            except SourceInvalid as err:
+                return self._mode_form(user_input, {err.field: err.key})
         self._draft = new
         return await self.async_step_reconfigure()
 
@@ -399,9 +419,10 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             for option in external_options(entry)
             if option["value"] in self._existing_members(entry, self._draft.get("members", ()))
         ]
+        chosen = current if current is not None else shown
         return self.async_show_form(
             step_id="edit_position_map",
-            data_schema=position_map_schema(states, options, current if current is not None else shown),
+            data_schema=position_map_schema(states, self._with_shown(options, chosen.values()), chosen),
             errors=errors or {},
         )
 
@@ -443,17 +464,19 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         group_id, stored, draft = subentry.subentry_id, subentry.data, self._draft
+        if dict(draft) == dict(stored):
+            return self.async_abort(reason="reconfigure_successful")
         try:
             validated = self._validate(draft)
         except SourceInvalid as err:
             return self._show_error(err.field, err.key)
-        for key in ("input_present", "position"):
-            if key in stored and draft.get(key) == stored[key]:
-                validated[key] = copy.deepcopy(stored[key])
-        data = {CONF_NAME: str(draft.get(CONF_NAME) or subentry.title), **validated}
+        # The stored group with the keys the pages changed; validation only checks, it does not rewrite what was not edited.
+        data = copy.deepcopy(dict(draft))
+        if "position" in draft and draft["position"] != stored.get("position"):
+            data["position"] = validated["position"]
         stored_members = list(stored.get("members", ()))
-        removed = [member for member in stored_members if member not in validated["members"]]
-        added = [member for member in validated["members"] if member not in stored_members]
+        removed = [member for member in stored_members if member not in data["members"]]
+        added = [member for member in data["members"] if member not in stored_members]
         sources: dict[str, dict[str, Any]] = {}
         if removed:
             sources, _ = plan_leaving(
