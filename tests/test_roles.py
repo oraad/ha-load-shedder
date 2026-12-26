@@ -11,6 +11,8 @@ from custom_components.load_shedder.config_flow_handler.validators.roles import 
     infer_battery,
     infer_external,
     infer_solar,
+    match_states,
+    source_words,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
 
@@ -128,6 +130,54 @@ def test_status_unmatched_states_reported() -> None:
     """States that cannot be matched are reported for the user to map."""
     result = infer_external([status("Gen", "Util", "Off")], nominal_v=230, signs={})
     assert result.unmatched_states == ("Gen", "Util")
+
+
+def test_status_case_variant_gets_a_map() -> None:
+    """The engine compares raw states, so "Off" needs a map entry."""
+    result = infer_external([status("Gen", "Util", "Off")], nominal_v=230, signs={})
+    assert result.data["evidence"][0]["state_map"] == {"Off": "off"}
+
+
+def test_match_states_identity_left_out() -> None:
+    """A state that is exactly a status value needs no map entry."""
+    assert match_states(["connected", "running", "starting", "off"]) == ({}, ())
+
+
+def test_match_states_case_variant_of_identity_is_mapped() -> None:
+    """A state equal to a status only after normalising must be mapped."""
+    assert match_states(["Off", "Running"]) == ({"Off": "off", "Running": "running"}, ())
+
+
+def test_match_states_words() -> None:
+    """Common words map to statuses, with spaces and underscores read as dashes."""
+    mapping, unmatched = match_states(["On Grid", "on_grid", "ON", "Stopped", "Warm-up"])
+    assert mapping == {
+        "On Grid": "connected",
+        "on_grid": "connected",
+        "ON": "running",
+        "Stopped": "off",
+        "Warm-up": "starting",
+    }
+    assert unmatched == ()
+
+
+def test_match_states_arabic_french() -> None:
+    """Arabic and French words are recognised."""
+    assert match_states(["متصل", "Arrêt"]) == ({"متصل": "connected", "Arrêt": "off"}, ())
+
+
+def test_match_states_unmatched_in_order() -> None:
+    """States nothing matches are returned in input order."""
+    mapping, unmatched = match_states(["Zed", "off", "Abc", "idle"])
+    assert mapping == {"idle": "off"}
+    assert unmatched == ("Zed", "Abc")
+
+
+def test_source_words_per_kind() -> None:
+    """Each kind names its words, lower-cased."""
+    assert {"grid", "mains", "شبكة", "edl"} <= source_words("grid")
+    assert {"generator", "gen", "genset", "مولد"} <= source_words("generator")
+    assert source_words("battery") == frozenset()
 
 
 def test_two_power_sensors_role_taken() -> None:

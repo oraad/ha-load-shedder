@@ -26,12 +26,47 @@ __all__ = [
     "infer_external",
     "infer_solar",
     "match_states",
+    "source_words",
 ]
 
 type SensorClass = Literal["power", "current", "voltage", "binary", "enum", "percent", "energy"]
 
 SENSORS = "sensors"
-STATUS_WORDS: Mapping[str, str] = {}
+_STATUS_WORD_LISTS: Mapping[str, tuple[str, ...]] = {
+    "running": ("on", "true", "running", "run", "تعمل", "يعمل", "en marche", "marche"),
+    "off": ("off", "false", "stopped", "idle", "stop", "متوقف", "arrêt", "arrêté"),
+    "starting": ("starting", "cranking", "warmup", "warm-up", "يبدأ", "démarrage"),
+    "connected": (
+        "connected",
+        "grid",
+        "utility",
+        "mains",
+        "on_grid",
+        "on-grid",
+        "متصل",
+        "connecté",
+        "réseau",
+        "secteur",
+    ),
+}
+
+
+def _normal(word: str) -> str:
+    """
+    Put a word in the form the word table uses.
+
+    Returns:
+        The word lower-cased and stripped, with spaces and underscores turned into dashes.
+
+    """
+    return word.casefold().strip().replace(" ", "-").replace("_", "-")
+
+
+STATUS_WORDS: Mapping[str, str] = {
+    _normal(word): status for status, words in _STATUS_WORD_LISTS.items() for word in words
+}
+_GRID_WORDS = frozenset({"grid", "utility", "mains", "on-grid", "réseau", "secteur", "شبكة", "الدولة", "دولة", "edl"})
+_GENERATOR_WORDS = frozenset({"generator", "gen", "genset", "مولد", "مولّد", "générateur", "groupe-électrogène"})
 _LINE_LIVE_PCT = 50
 _UNITS: tuple[tuple[SensorClass, frozenset[str]], ...] = (
     ("power", frozenset(UnitOfPower)),
@@ -90,12 +125,33 @@ def match_states(
     """
     Match the states of a status sensor to the statuses the integration knows.
 
+    The engine compares raw states, so only a state that is exactly a status value stays out of the map.
+
     Returns:
-        The state map, and the states that stay unmatched.
+        The state map, and the states that stay unmatched, in input order.
 
     """
-    del words
-    return {}, tuple(state for state in states if state.casefold() not in STATUS_VALUES)
+    mapping: dict[str, str] = {}
+    unmatched: list[str] = []
+    for state in states:
+        if state in STATUS_VALUES:
+            continue
+        if (status := words.get(_normal(state))) is None:
+            unmatched.append(state)
+        else:
+            mapping[state] = status
+    return mapping, tuple(unmatched)
+
+
+def source_words(kind: str) -> frozenset[str]:
+    """
+    List the lower-cased words that name a source of this kind.
+
+    Returns:
+        The words for ``grid`` or ``generator``; empty for any other kind.
+
+    """
+    return {"grid": _GRID_WORDS, "generator": _GENERATOR_WORDS}.get(kind, frozenset())
 
 
 def _classified(infos: Iterable[SensorInfo]) -> dict[str, SensorClass]:
