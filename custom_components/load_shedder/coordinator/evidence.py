@@ -7,6 +7,7 @@ import math
 
 from custom_components.load_shedder.const import DEFAULT_LOSS_REACT_S, DEFAULT_PRESENCE_SETTLE_S
 from custom_components.load_shedder.data import EvidenceSpec
+from custom_components.load_shedder.utils.status_words import status_word
 from custom_components.load_shedder.utils.units import read_current_a, read_power_w, read_voltage_v
 from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfPower
 from homeassistant.core import State
@@ -44,17 +45,21 @@ def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) ->
     Evaluate one evidence entity; missing, unreadable or (for numeric readings) stale input is None.
 
     Binary and state-mapped evidence is pushed on change, so it never ages out: only ``unavailable`` or
-    ``unknown`` makes it unreadable. The maximum age applies to numeric readings.
+    ``unknown`` makes it unreadable. The maximum age applies to numeric readings. A status state its map does not
+    list is read as a common status word ("Running", "on grid").
     """
     if state is None:
         return None
     if spec.role in ("position", "status"):
         if state.state in ("unknown", "unavailable", ""):
             return None
-        mapped = state.state if spec.state_map is None else spec.state_map.get(state.state)
-        if spec.role == "status" and mapped not in _STATUS_VALUES:
-            return None
-        return mapped
+        state_map = spec.state_map
+        if spec.role == "position":
+            return state.state if state_map is None else state_map.get(state.state)
+        if state_map is not None and state.state in state_map:
+            mapped = state_map[state.state]
+            return mapped if mapped in _STATUS_VALUES else None
+        return state.state if state.state in _STATUS_VALUES else status_word(state.state)
     if spec.role in ("flow", "line_live") and spec.threshold is not None:
         if (now - state.last_reported).total_seconds() > spec.max_age_s:
             return None

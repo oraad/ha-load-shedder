@@ -13,6 +13,7 @@ from custom_components.load_shedder.const import (
     DEFAULT_MIN_VOLTAGE_PCT,
     DEFAULT_PF_AMPS_FROM_WATTS,
 )
+from custom_components.load_shedder.utils.status_words import STATUS_WORDS, normal_word
 from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower
 
 __all__ = [
@@ -41,39 +42,6 @@ __all__ = [
 type SensorClass = Literal["power", "current", "voltage", "binary", "enum", "percent", "energy"]
 
 SENSORS = "sensors"
-_STATUS_WORD_LISTS: Mapping[str, tuple[str, ...]] = {
-    "running": ("on", "true", "running", "run", "تعمل", "يعمل", "en marche", "marche"),
-    "off": ("off", "false", "stopped", "idle", "stop", "متوقف", "arrêt", "arrêté"),
-    "starting": ("starting", "cranking", "warmup", "warm-up", "يبدأ", "démarrage"),
-    "connected": (
-        "connected",
-        "grid",
-        "utility",
-        "mains",
-        "on_grid",
-        "on-grid",
-        "متصل",
-        "connecté",
-        "réseau",
-        "secteur",
-    ),
-}
-
-
-def _normal(word: str) -> str:
-    """
-    Put a word in the form the word table uses.
-
-    Returns:
-        The word lower-cased and stripped, with spaces and underscores turned into dashes.
-
-    """
-    return word.casefold().strip().replace(" ", "-").replace("_", "-")
-
-
-STATUS_WORDS: Mapping[str, str] = {
-    _normal(word): status for status, words in _STATUS_WORD_LISTS.items() for word in words
-}
 _GRID_WORDS = frozenset({"grid", "utility", "mains", "on-grid", "réseau", "secteur", "شبكة", "الدولة", "دولة", "edl"})
 _GENERATOR_WORDS = frozenset({"generator", "gen", "genset", "مولد", "مولّد", "générateur", "groupe-électrogène"})
 _LINE_LIVE_PCT = 50
@@ -178,7 +146,7 @@ def match_states(
     for state in states:
         if state in STATUS_VALUES:
             continue
-        if (status := words.get(_normal(state))) is None:
+        if (status := words.get(normal_word(state))) is None:
             unmatched.append(state)
         else:
             mapping[state] = status

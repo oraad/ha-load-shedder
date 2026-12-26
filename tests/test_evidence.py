@@ -71,6 +71,25 @@ def test_position_and_status_maps() -> None:
     assert evaluate_evidence(status, _state("run"), NOW) == "running"
 
 
+def test_status_reads_common_words_its_map_does_not_list() -> None:
+    """A state missing from the map is read as a common status word, whatever its case; the map wins."""
+    seen_off = EvidenceSpec("sensor.x", "status", state_map={"Off": "off"})
+    assert evaluate_evidence(seen_off, _state("Off"), NOW) == "off"
+    assert evaluate_evidence(seen_off, _state("Running"), NOW) == "running"
+    assert evaluate_evidence(seen_off, _state("RUNNING"), NOW) == "running"
+    assert evaluate_evidence(seen_off, _state("on grid"), NOW) == "connected"
+    assert evaluate_evidence(seen_off, _state("Fault 42"), NOW) is None
+    assert evaluate_evidence(EvidenceSpec("sensor.x", "status"), _state("Running"), NOW) == "running"
+    overridden = EvidenceSpec("sensor.x", "status", state_map={"Running": "off"})
+    assert evaluate_evidence(overridden, _state("Running"), NOW) == "off"
+
+
+def test_position_does_not_read_status_words() -> None:
+    """Only a status sensor falls back to the word table; a position state names a member."""
+    pos = EvidenceSpec("sensor.x", "position", state_map={"1": "grid"})
+    assert evaluate_evidence(pos, _state("Running"), NOW) is None
+
+
 def test_stale_is_none() -> None:
     """A reading older than max age is None; missing state too."""
     spec = EvidenceSpec("sensor.x", "line_live", threshold=150, max_age_s=120)

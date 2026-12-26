@@ -46,7 +46,7 @@ Kinds: **grid**, **generator** (both external, protected by a limit), **battery*
 
 ### How to tell the source works (grid, generator)
 
-When you add a source, Load Shedder picks the role of each sensor from its type, so you only choose sensors. A power sensor becomes the flow, a voltage sensor or a binary sensor shows the line is live, a status sensor gets a state map (you only choose the meaning of states it does not recognise). A hint is never inferred; add one under **Advanced**. At least one is needed (except in a shared input, below):
+When you add a source, Load Shedder picks the role of each sensor from its type, so you only choose sensors. A power sensor becomes the flow, a voltage sensor or a binary sensor shows the line is live, a status sensor gets a state map (you only choose the meaning of states it does not recognise). A status state the map does not list is still read when it is a common word such as "Running", "Off" or "On grid", in any letter case. A hint is never inferred; add one under **Advanced**. At least one is needed (except in a shared input, below):
 
 | Evidence                     | Use                                                                                                                                           |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |

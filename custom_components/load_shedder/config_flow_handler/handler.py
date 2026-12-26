@@ -9,7 +9,6 @@ from custom_components.load_shedder.config_flow_handler.groups import group_sens
 from custom_components.load_shedder.config_flow_handler.live import SensorInfo, describe_entity, live_text
 from custom_components.load_shedder.config_flow_handler.validators.roles import (
     SensorClass,
-    _normal,
     classify,
     entities_of,
     infer_battery,
@@ -20,6 +19,7 @@ from custom_components.load_shedder.config_flow_handler.validators.roles import 
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD, SUBENTRY_SOURCE
 from custom_components.load_shedder.data import nominal_voltage_for_country
+from custom_components.load_shedder.utils.status_words import normal_word
 from homeassistant.components.energy.data import async_get_manager
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryData
 from homeassistant.const import STATE_UNAVAILABLE
@@ -234,10 +234,10 @@ def _tokens(text: str) -> list[str]:
         if char.isalnum() or unicodedata.category(char).startswith("M"):
             current.append(char)
         elif current:
-            words.append(_normal("".join(current)))
+            words.append(normal_word("".join(current)))
             current = []
     if current:
-        words.append(_normal("".join(current)))
+        words.append(normal_word("".join(current)))
     return words
 
 
