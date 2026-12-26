@@ -1,12 +1,12 @@
 """Shed and restore loads through service calls, with snapshots, and recognise other actors."""
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from custom_components.load_shedder.const import FIGHT_REVERTS, FIGHT_WINDOW_S, MODE_DOMAINS, VALUE_DOMAINS
+from custom_components.load_shedder.const import FIGHT_REVERTS, FIGHT_WINDOW_S, LOGGER, MODE_DOMAINS, VALUE_DOMAINS
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore, Snapshot
 from custom_components.load_shedder.data import LoadSpec
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -133,8 +133,16 @@ def _shed_call(load: LoadSpec) -> tuple[str, str, dict[str, Any]]:
 class Actuator:
     """Apply shed and restore to loads; remember every context it creates."""
 
-    def __init__(self, hass: HomeAssistant, store: RuntimeStore, monitor_only: bool, data: RuntimeData) -> None:
-        """Bind to Home Assistant, the store and the monitor-only switch."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        store: RuntimeStore,
+        monitor_only: bool,
+        data: RuntimeData,
+        load_targets: Collection[str] = (),
+    ) -> None:
+        """Bind to Home Assistant, the store, the monitor-only switch and every load's target entity."""
+        self._load_targets = frozenset(load_targets)
         self._hass = hass
         self._store = store
         self.monitor_only = monitor_only
@@ -188,7 +196,7 @@ class Actuator:
     def _snapshot(self, load: LoadSpec, state: State, *, was_on: bool | None) -> Snapshot:
         domain = _domain(load.entity_id)
         related: dict[str, tuple[str, dict[str, Any]]] = {}
-        for entity_id in load.related_entities:
+        for entity_id in self._related_of(load):
             rel = _readable(self._hass.states.get(entity_id))
             if rel is not None:
                 related[entity_id] = (rel.state, _kept_attributes(_domain(entity_id), rel))
@@ -199,6 +207,18 @@ class Actuator:
             related=related,
             taken=dt_util.utcnow(),
         )
+
+    def _related_of(self, load: LoadSpec) -> list[str]:
+        """
+        Return the related entities this load may snapshot and restore.
+
+        Another load's target is that load's to restore, so it is always left out here.
+        """
+        mine = [e for e in load.related_entities if e not in self._load_targets or e == load.entity_id]
+        if len(mine) != len(load.related_entities):
+            skipped = sorted(set(load.related_entities) - set(mine))
+            LOGGER.debug("Load %s lists other loads' targets as related entities, ignored: %s", load.id, skipped)
+        return mine
 
     async def restore(self, load: LoadSpec) -> ActionResult:
         """Put a load back exactly as the snapshot says, then its related entities."""
@@ -219,7 +239,11 @@ class Actuator:
             except HomeAssistantError as err:
                 return ActionResult(load.id, "restore", "error", f"{load.entity_id}: {err}")
             snapshot.main_restored = True
+        allowed = set(self._related_of(load))
         for entity_id, (state, attributes) in list(snapshot.related.items()):
+            if entity_id not in allowed:
+                del snapshot.related[entity_id]
+                continue
             try:
                 await self._apply(entity_id, state, attributes)
             except HomeAssistantError as err:
