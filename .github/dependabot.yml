@@ -3,6 +3,9 @@ version: 2
 updates:
   - package-ecosystem: "devcontainers"
     directory: "/"
+    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
+    # target main, the default branch.
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -21,6 +24,9 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
+    # target main, the default branch.
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -47,6 +53,9 @@ updates:
     # Renovate (.github/renovate.json) raises both files together; without it they are bumped by hand.
     exclude-paths:
       - "requirements.txt"
+    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
+    # target main, the default branch.
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -76,6 +85,9 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/"
+    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
+    # target main, the default branch.
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -97,6 +109,9 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/docs/*"
+    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
+    # target main, the default branch.
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
