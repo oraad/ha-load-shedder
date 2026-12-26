@@ -1,0 +1,66 @@
+name: Release override
+
+# A pull request from dev into main lands as one squashed commit (main takes no merge commits, and dev holds some), so
+# release-please would see one change. This writes a BEGIN_COMMIT_OVERRIDE section listing each change on dev, with its
+# breaking-change footer, into the pull request's body; release-please reads that section after the merge.
+# This file is the project's own; the blueprint has no such workflow, so template sync never touches it.
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  override:
+    name: Write the release override
+    if: >-
+      github.event.pull_request.head.ref == 'dev'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # read the commits on dev
+      pull-requests: write # rewrite the pull request's body
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The override reads every commit on dev since main and every commit message on main.
+          fetch-depth: 0
+
+      - name: Write the override into the pull request body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          section="$(python3 tools/release_override.py --base "origin/${BASE_REF}" --head "${HEAD_SHA}")"
+          body="$(gh pr view "${PR}" --json body --jq .body --repo "${GITHUB_REPOSITORY}")"
+          body="${body//$'\r'/}"
+          start='<!-- release-override:start -->'
+          end='<!-- release-override:end -->'
+          # Drop the previous section, then add the current one at the end.
+          if [[ "${body}" == *"${start}"*"${end}"* ]]; then
+            body="${body%%"${start}"*}${body#*"${end}"}"
+          fi
+          body="$(printf '%s' "${body}" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+          if [[ -n "${section}" ]]; then
+            body+=$'\n\n'"${start}"$'\n'"${section}"$'\n'"${end}"
+          fi
+          printf '%s\n' "${body}" > "${RUNNER_TEMP}/body.md"
+          gh pr edit "${PR}" --body-file "${RUNNER_TEMP}/body.md" --repo "${GITHUB_REPOSITORY}"
+          {
+            echo "### Release override"
+            echo
+            echo '```text'
+            printf '%s\n' "${section:-(no changes)}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
