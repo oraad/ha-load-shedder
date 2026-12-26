@@ -66,6 +66,7 @@ def _plan(repo: Path, *args: str) -> tuple[dict[str, str], str]:
         ("fix(config): x", "", True),
         ("perf!: x", "", True),
         ("refactor: x", "BREAKING CHANGE: y", True),
+        ("refactor: x", "BREAKING-CHANGE: y", True),
         ("docs: x", "", False),
         ("ci: x", "", False),
         ("chore(main): release 0.1.0", "", False),

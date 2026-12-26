@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 _RELEASABLE = re.compile(r"^(feat|fix|perf)(\([^)]*\))?!?: ")
-_BREAKING = re.compile(r"^BREAKING CHANGE:", re.MULTILINE)
+_BREAKING = re.compile(r"^BREAKING[ -]CHANGE:", re.MULTILINE)
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$")
 # A final or a pre-release other than -dev, such as a beta cut on main with Release-As.
 _RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?!-dev\.)(?:-[0-9A-Za-z.-]+)?$")
