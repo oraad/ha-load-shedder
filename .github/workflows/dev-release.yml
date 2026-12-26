@@ -17,13 +17,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Publish a -dev pre-release
+  plan:
+    name: Plan the pre-release
     if: github.repository == 'oraad/ha-load-shedder'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write # create the tag and the pre-release, upload the asset
+      contents: write # list draft releases, which a read-only token cannot see
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - name: Refuse a manual run outside dev
         if: github.ref != 'refs/heads/dev'
@@ -47,6 +51,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
+          # A queued or re-run older push would publish an older commit under a newer number; the run of the newest
+          # push covers its commits too, because the plan starts at the last pre-release.
+          if [[ "$(git rev-parse origin/dev)" != "${GITHUB_SHA}" ]]; then
+            echo "release=false" | tee -a "${GITHUB_OUTPUT}"
+            echo "dev has moved past ${GITHUB_SHA} — the newest push publishes instead" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
           # A draft left by a failed run has no git tag yet, but its number is taken. A failed listing stops the run.
           releases="$(gh release list --limit 200 --json tagName --jq '.[].tagName' --repo "${GITHUB_REPOSITORY}")"
           unset GH_TOKEN
@@ -57,14 +68,39 @@ jobs:
           [[ "${FORCE}" == "true" ]] && args+=(--force)
           python3 tools/dev_release.py plan --manifest custom_components/load_shedder/manifest.json \
             --notes-file "${RUNNER_TEMP}/notes.md" "${args[@]}" | tee -a "${GITHUB_OUTPUT}"
+          if grep -q '^release=true$' "${GITHUB_OUTPUT}"; then
+            cp "${RUNNER_TEMP}/notes.md" notes.md
+          else
+            echo "No feat, fix or perf commit since the last dev pre-release — nothing published" >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
-      - name: Nothing to publish
-        if: steps.plan.outputs.release != 'true'
-        run: echo "No feat, fix or perf commit since the last dev pre-release — nothing published" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Keep the notes for the publish job
+        if: steps.plan.outputs.release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          retention-days: 1
+
+  # Build hooks may run third-party code (npm install scripts): this job holds no token that can write.
+  build:
+    name: Build the ZIP asset
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    outputs:
+      filename: ${{ steps.asset.outputs.filename }}
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Detect build hooks
         id: hooks
-        if: steps.plan.outputs.release == 'true'
         run: |
           if compgen -G "script/hooks/build.*.sh" >/dev/null; then
             echo "present=true" >> "${GITHUB_OUTPUT}"
@@ -78,12 +114,10 @@ jobs:
           # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
           version: "2026.12.3"
 
-      # Build hooks may run third-party code (npm install scripts): they get no token.
       - name: Build the ZIP asset
         id: asset
-        if: steps.plan.outputs.release == 'true'
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           manifest=custom_components/load_shedder/manifest.json
           jq --arg v "${VERSION}" '.version = $v' "${manifest}" > "${RUNNER_TEMP}/manifest.json"
@@ -93,16 +127,40 @@ jobs:
           script/build --zip "${filename}" --version "${VERSION}"
           echo "filename=${filename}" >> "${GITHUB_OUTPUT}"
 
+      - name: Hand the ZIP to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset
+          path: ${{ steps.asset.outputs.filename }}
+          retention-days: 1
+
+  publish:
+    name: Publish the pre-release
+    needs: [plan, build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the pre-release, upload the asset, delete older pre-releases
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the ZIP and the notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/artifacts
+
       # The pre-release stays a draft until its asset is attached, so no install ever finds it missing.
       - name: Publish the pre-release
-        if: steps.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          FILENAME: ${{ steps.asset.outputs.filename }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          FILENAME: ${{ needs.build.outputs.filename }}
           SHA: ${{ github.sha }}
         run: |
-          notes="$(<"${RUNNER_TEMP}/notes.md")"
+          notes="$(<"${RUNNER_TEMP}/artifacts/notes/notes.md")"
           own=".github/release-notes"
           if [[ -s "${own}/header.md" ]]; then
             notes="$(<"${own}/header.md")"$'\n\n'"${notes}"
@@ -113,14 +171,25 @@ jobs:
           printf '%s\n' "${notes}" > "${RUNNER_TEMP}/body.md"
           gh release create "${TAG}" --draft --prerelease --target "${SHA}" --title "${TAG}" \
             --notes-file "${RUNNER_TEMP}/body.md" --repo "${GITHUB_REPOSITORY}"
-          gh release upload "${TAG}" "${FILENAME}" --clobber --repo "${GITHUB_REPOSITORY}"
+          gh release upload "${TAG}" "${RUNNER_TEMP}/artifacts/asset/${FILENAME}" --clobber --repo "${GITHUB_REPOSITORY}"
           gh release edit "${TAG}" --draft=false --prerelease=true --repo "${GITHUB_REPOSITORY}"
           echo "Published [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "${GITHUB_STEP_SUMMARY}"
+
+      # A failure before publishing leaves a draft that would take the next number; a published release stays.
+      - name: Remove the draft of a failed run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          if [[ "$(gh release view "${TAG}" --json isDraft --jq .isDraft --repo "${GITHUB_REPOSITORY}" 2>/dev/null)" == "true" ]]; then
+            gh release delete "${TAG}" --yes --repo "${GITHUB_REPOSITORY}"
+            echo "Removed the draft ${TAG}" >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
       # The Marketplace reads only the newest page of releases: piled-up -dev builds would hide the stable release
       # from users without pre-releases. Finals and betas are never deleted.
       - name: Delete older -dev pre-releases
-        if: steps.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
