@@ -1351,7 +1351,8 @@
     "role_solar": "puissance solaire",
     "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse.",
     "tier_preset_hint": "Choisir un préréglage permet aussi à ce palier de fonctionner sur la batterie, sauf si vous modifiez vous-même les sources.",
-    "tier_orphan_band_note": "Ce palier a encore une plage de batterie, mais aucune batterie ne rapporte de pourcentage. Enregistrer cette page la supprime."
+    "tier_orphan_band_note": "Ce palier a encore une plage de batterie, mais aucune batterie ne rapporte de pourcentage. Enregistrer cette page la supprime.",
+    "removed_source": "Source supprimée"
   },
   "services": {
     "override": {

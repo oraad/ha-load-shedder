@@ -935,3 +935,35 @@ async def test_group_edit_clearing_the_position_sensor_removes_it(hass: HomeAssi
     await submit(hass, menu, {"next_step_id": "save"})
 
     assert "position" not in entry.subentries["grp"].data
+
+
+async def test_group_edit_ghost_option_is_named(hass: HomeAssistant) -> None:
+    """A deleted source that a page still shows is offered as "Removed source", under its own value."""
+    entry = _group_site(group=_odd_group(mode="ats", preferred="gone", input_present=dict(_STORED_PRESENT)))
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_mode")
+
+    options = page["data_schema"].schema[fields_of(page["data_schema"])["preferred"]].config["options"]
+    assert {option["value"]: option["label"] for option in options} == {
+        "grid1": "Mains",
+        "gen1": "Genset",
+        "gone": "Removed source",
+    }
+    menu = await submit(hass, page, {"mode": "ats", "preferred": "gone"})
+    assert menu["type"] is FlowResultType.MENU
+
+
+async def test_group_edit_ghost_map_option_is_named(hass: HomeAssistant) -> None:
+    """The position map offers a deleted member as "Removed source" too, and an unchanged submit passes."""
+    entry = _group_site(group=_odd_group(mode="manual", input_present=dict(_STORED_PRESENT), position=_ODD_POSITION))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "U", {"options": ["U", "V"]})
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    page = await submit(hass, page, {"entity_id": _POS})
+
+    options = page["data_schema"].schema[fields_of(page["data_schema"])["V"]].config["options"]
+    assert {option["value"]: option["label"] for option in options}["gone"] == "Removed source"
+    menu = await submit(hass, page, {"U": "grid1", "V": "gone"})
+    assert menu["type"] is FlowResultType.MENU

@@ -5,6 +5,7 @@ import copy
 from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP
+from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers.selector import SelectOptionDict
@@ -136,6 +137,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
 
         """
         if not self._draft:
+            await async_load_texts(self.hass)
             self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
         draft = self._draft
         entry = self._get_entry()
@@ -309,18 +311,22 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
 
     # --- mode and preferred source -----------------------------------------------------------------------------------
 
-    @staticmethod
-    def _with_shown(options: list[SelectOptionDict], shown: Iterable[Any]) -> list[SelectOptionDict]:
+    def _with_shown(self, options: list[SelectOptionDict], shown: Iterable[Any]) -> list[SelectOptionDict]:
         """
         Add the values a page shows that are no longer offered, so submitting the page unchanged stays valid.
 
         Returns:
-            The options, then one option per such value, labelled with the value.
+            The options, then one option per such value: named after its source when it still exists, else "Removed
+            source".
 
         """
+        entry = self._get_entry()
+        removed = common_texts(self.hass).get("removed_source", "")
         offered = {option["value"] for option in options}
         extra = [
-            SelectOptionDict(value=value, label=value)
+            SelectOptionDict(
+                value=value, label=entry.subentries[value].title if value in entry.subentries else removed or value
+            )
             for value in dict.fromkeys(shown)
             if value and value not in offered
         ]
