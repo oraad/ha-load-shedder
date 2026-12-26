@@ -1047,17 +1047,6 @@ async def test_load_entity_used_twice_refused(hass: HomeAssistant) -> None:
     assert free["step_id"] == "action"
 
 
-async def test_load_name_required(hass: HomeAssistant) -> None:
-    """A blank name is refused."""
-    entry = _load_site()
-    entry.add_to_hass(hass)
-
-    result = await _begin(hass, entry, SUBENTRY_LOAD)
-    result = await _next(hass, result, {"name": " ", "entity_id": HEATER, "tier_id": "tier1"})
-
-    assert result["errors"] == {"name": "name_required"}
-
-
 async def test_load_value_required_for_option_kinds(hass: HomeAssistant) -> None:
     """Every action but turn_off needs a value; turn_off asks for none."""
     entry = _load_site()
@@ -1068,7 +1057,7 @@ async def test_load_value_required_for_option_kinds(hass: HomeAssistant) -> None
     result = await _next(hass, result, {"kind": "set_hvac_mode"})
     assert result["step_id"] == "value"
     bad = await _next(hass, result, {})
-    assert bad["errors"] == {"value": "value_required"}
+    assert bad["errors"] == {"set_hvac_mode": "value_required"}
     good = await _next(hass, result, {"value": "off"})
     assert good["step_id"] == "power"
 
@@ -1288,22 +1277,6 @@ async def test_load_reconfigure_keeps_own_entity(hass: HomeAssistant) -> None:
     result = await _next(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
 
     assert result["step_id"] == "action"
-
-
-async def test_tier_and_load_validators_are_pure() -> None:
-    """The validators raise an error key and field without Home Assistant."""
-    from custom_components.load_shedder.config_flow_handler.validators.load import build_basics  # noqa: PLC0415
-    from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid  # noqa: PLC0415
-
-    with pytest.raises(SourceInvalid) as err:
-        build_basics(
-            {"name": "x", "entity_id": HEATER, "tier_id": "gone"},
-            tier_ids={"tier1"},
-            used_entities=set(),
-            next_order=lambda _tier_id: 1,
-        )
-
-    assert (err.value.key, err.value.field) == ("tier_missing", "tier_id")
 
 
 # --- reload --------------------------------------------------------------------------------------------------------

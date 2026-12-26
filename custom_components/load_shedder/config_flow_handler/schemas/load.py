@@ -5,20 +5,18 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS, NUMERIC_KINDS
-from custom_components.load_shedder.const import (
-    DEFAULT_MIN_OFF_CLIMATE_S,
-    DEFAULT_MIN_OFF_WATER_HEATER_S,
-    DEFAULT_SURGE_FACTOR_COMPRESSOR,
-    DEFAULT_SURGE_FACTOR_RESISTIVE,
+from custom_components.load_shedder.config_flow_handler.validators.load import (
+    LOAD_DOMAINS,
+    MIN_OFF_S_BY_DOMAIN,
+    NUMERIC_KINDS,
+    SURGE_DOMAINS,
 )
+from custom_components.load_shedder.const import DEFAULT_SURGE_FACTOR_COMPRESSOR, DEFAULT_SURGE_FACTOR_RESISTIVE
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
 from .fields import choice, defaulted, entity, members, number, suggested
 
-SURGE_DOMAINS = ("climate", "humidifier")
-MIN_OFF_S_BY_DOMAIN = {"climate": DEFAULT_MIN_OFF_CLIMATE_S, "water_heater": DEFAULT_MIN_OFF_WATER_HEATER_S}
 OPTION_ATTRIBUTES = {
     "set_hvac_mode": "hvac_modes",
     "set_preset": "preset_modes",

@@ -1,10 +1,22 @@
 """Pure validation of the load forms: form input in, stored data out, or ``SourceInvalid``."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
+
+from custom_components.load_shedder.const import (
+    DEFAULT_MIN_OFF_CLIMATE_S,
+    DEFAULT_MIN_OFF_WATER_HEATER_S,
+    DEFAULT_SURGE_FACTOR_COMPRESSOR,
+    DEFAULT_SURGE_FACTOR_RESISTIVE,
+)
 
 from .source import SourceInvalid
 
+SURGE_DOMAINS = ("climate", "humidifier")
+MIN_OFF_S_BY_DOMAIN: dict[str, int] = {
+    "climate": DEFAULT_MIN_OFF_CLIMATE_S,
+    "water_heater": DEFAULT_MIN_OFF_WATER_HEATER_S,
+}
 ON_OFF_KINDS = ("turn_off",)
 KINDS_BY_DOMAIN: dict[str, tuple[str, ...]] = {
     "switch": ON_OFF_KINDS,
@@ -21,6 +33,42 @@ KINDS_BY_DOMAIN: dict[str, tuple[str, ...]] = {
 }
 LOAD_DOMAINS = list(KINDS_BY_DOMAIN)
 NUMERIC_KINDS = ("set_number", "set_temperature", "set_water_temperature")
+LOAD_PAGE_OF: Mapping[str, str] = {
+    "name": "edit_target",
+    "entity_id": "edit_target",
+    "tier_id": "edit_target",
+    "order": "edit_target",
+    "base": "edit_action",
+    **{kind: "edit_action" for kinds in KINDS_BY_DOMAIN.values() for kind in kinds},
+    "rated_w": "edit_power",
+}
+
+
+def load_defaults(domain: str) -> dict[str, Any]:
+    """
+    Give the tuning defaults of a kind of load.
+
+    Returns:
+        Surge factor, minimum on and off time and the override flag; the flow fills the related entities.
+
+    """
+    return {
+        "surge_factor": DEFAULT_SURGE_FACTOR_COMPRESSOR if domain in SURGE_DOMAINS else DEFAULT_SURGE_FACTOR_RESISTIVE,
+        "min_on_s": 0,
+        "min_off_s": MIN_OFF_S_BY_DOMAIN.get(domain, 0),
+        "override_allowed": True,
+    }
+
+
+def value_kinds(kinds: Sequence[str]) -> list[str]:
+    """
+    Pick the shed action kinds that need a value.
+
+    Returns:
+        Every kind but ``turn_off``, in order.
+
+    """
+    return [kind for kind in kinds if kind != "turn_off"]
 
 
 def action_kinds(entity_id: str) -> list[str]:
@@ -40,20 +88,19 @@ def build_basics(
     tier_ids: Collection[str],
     used_entities: Collection[str],
     next_order: Callable[[str], int],
+    default_name: str,
 ) -> dict[str, Any]:
     """
     Check the first load form and build the stored name, target, tier and order.
 
     Returns:
-        The stored fields. An empty order becomes the next one in the tier.
+        The stored fields. A blank name becomes ``default_name``; an empty order becomes the next one in the tier.
 
     Raises:
-        SourceInvalid: The name is empty, the entity is managed by another load, or the tier is gone.
+        SourceInvalid: The entity is managed by another load, or the tier is gone.
 
     """
-    name = str(user_input["name"]).strip()
-    if not name:
-        raise SourceInvalid("name_required", "name")
+    name = str(user_input.get("name") or "").strip() or default_name
     entity_id = user_input["entity_id"]
     if entity_id in used_entities:
         raise SourceInvalid("entity_in_use", "entity_id")
@@ -83,16 +130,16 @@ def build_action(kind: str, value: Any) -> dict[str, Any]:
     if kind == "turn_off":
         return {"kind": kind}
     if value is None or value == "":
-        raise SourceInvalid("value_required", "value")
+        raise SourceInvalid("value_required", kind)
     return {"kind": kind, "value": value if kind in NUMERIC_KINDS else str(value)}
 
 
 def build_power(user_input: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Check the power form and build the stored power data and timings.
+    Check the power form and build the stored rated power and power sensors.
 
     Returns:
-        The stored fields.
+        ``rated_w`` and, when given, ``power_entity`` and ``current_entity``.
 
     Raises:
         SourceInvalid: The rated power is missing or not above zero.
@@ -101,15 +148,47 @@ def build_power(user_input: Mapping[str, Any]) -> dict[str, Any]:
     rated = user_input.get("rated_w")
     if rated is None or rated <= 0:
         raise SourceInvalid("rated_required", "rated_w")
-    data: dict[str, Any] = {
-        "rated_w": rated,
+    data: dict[str, Any] = {"rated_w": rated}
+    for key in ("power_entity", "current_entity"):
+        if user_input.get(key):
+            data[key] = user_input[key]
+    return data
+
+
+def build_tuning(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Build the stored timings, related entities and override flag.
+
+    Returns:
+        The stored fields; related entities as a list.
+
+    """
+    return {
         "surge_factor": user_input["surge_factor"],
         "min_on_s": user_input["min_on_s"],
         "min_off_s": user_input["min_off_s"],
         "related_entities": list(user_input.get("related_entities", ())),
         "override_allowed": user_input["override_allowed"],
     }
-    for key in ("power_entity", "current_entity"):
-        if user_input.get(key):
-            data[key] = user_input[key]
-    return data
+
+
+def check_load(data: Mapping[str, Any], *, tier_ids: Collection[str], used_entities: Collection[str]) -> None:
+    """
+    Check a whole load before it is saved.
+
+    Raises:
+        SourceInvalid: The entity is managed by another load, the tier is gone, the action is missing or does not
+            suit the entity's domain, or the rated power is missing.
+
+    """
+    entity_id = data["entity_id"]
+    if entity_id in used_entities:
+        raise SourceInvalid("entity_in_use", "entity_id")
+    if data["tier_id"] not in tier_ids:
+        raise SourceInvalid("tier_missing", "tier_id")
+    action = data.get("action")
+    if not action or action.get("kind") not in action_kinds(entity_id):
+        raise SourceInvalid("action_required", "base")
+    rated = data.get("rated_w")
+    if rated is None or rated <= 0:
+        raise SourceInvalid("rated_required", "rated_w")

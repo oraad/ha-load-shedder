@@ -10,7 +10,7 @@ from homeassistant.helpers.selector import SelectOptionDict
 
 from .live import NO_VALUE, live_text
 from .schemas.load import action_schema, power_schema, user_schema, value_schema
-from .validators.load import action_kinds, build_action, build_basics, build_power
+from .validators.load import action_kinds, build_action, build_basics, build_power, build_tuning
 from .validators.source import SourceInvalid
 
 
@@ -50,6 +50,17 @@ class LoadSubentryFlow(ConfigSubentryFlow):
         """
         self._stored = dict(self._get_reconfigure_subentry().data)
         return await self._basics("reconfigure", user_input)
+
+    def _default_name(self, entity_id: str) -> str:
+        """
+        Name a load after its target.
+
+        Returns:
+            The target's friendly name, or its entity id while it has no state.
+
+        """
+        state = self.hass.states.get(entity_id)
+        return entity_id if state is None else state.name
 
     def _own_id(self) -> str | None:
         return self._get_reconfigure_subentry().subentry_id if self._reconfiguring else None
@@ -112,6 +123,7 @@ class LoadSubentryFlow(ConfigSubentryFlow):
                     tier_ids={option["value"] for option in tier_options},
                     used_entities=self._used_entities(),
                     next_order=self._next_order,
+                    default_name=self._default_name(user_input["entity_id"]),
                 )
             except SourceInvalid as err:
                 errors[err.field] = err.key
@@ -180,7 +192,7 @@ class LoadSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                power = build_power(user_input)
+                power = build_power(user_input) | build_tuning(user_input)
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
