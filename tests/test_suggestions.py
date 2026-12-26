@@ -10,6 +10,7 @@ from homeassistant.components.energy.data import async_get_manager
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 
 def _sub(subentry_id: str, subentry_type: str, title: str, data: dict[str, Any]) -> ConfigSubentryData:
@@ -222,3 +223,21 @@ async def test_nothing_found_is_empty(hass: HomeAssistant) -> None:
     assert suggestion.entity_ids == ()
     assert not suggestion.signs
     assert suggestion.capacity_kwh is None
+
+
+async def test_own_entities_never_suggested(hass: HomeAssistant) -> None:
+    """Entities of this integration (any site) are never suggested, so they cannot pre-answer a shared input."""
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", DOMAIN, "site_gen_flow", suggested_object_id="generator_flow")
+    _power(hass, "sensor.generator_flow", "Generator flow")
+    _power(hass, "sensor.generator_power")
+    existing = _site(
+        _sub("g1", SUBENTRY_SOURCE, "Generator", {"kind": "generator", "flow": {"entity_id": "sensor.generator_flow"}}),
+    )
+    existing.add_to_hass(hass)
+
+    for entry in (None, existing):
+        suggestion = await async_suggest_sensors(hass, entry, "generator")
+
+        assert suggestion.entity_ids == ("sensor.generator_power",)
+        assert not suggestion.shared_with

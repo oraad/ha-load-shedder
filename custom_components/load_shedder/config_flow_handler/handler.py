@@ -308,7 +308,7 @@ async def async_suggest_sensors(
 
     ``entry`` is the site the source is added to, or None at first setup. Sensors a load uses, sensors of another
     site's sources, and the entities of this site's battery and solar sources (of any source but the grid and
-    generator ones, for a grid or generator) are left out; sensors of this site's other grid or generator sources stay
+    generator ones, for a grid or generator) are left out, and so are the entities of this integration itself (any site); sensors of this site's other grid or generator sources stay
     in and are reported in ``shared_with``.
 
     Returns:
@@ -331,9 +331,14 @@ async def async_suggest_sensors(
             else:
                 excluded.update(entities)
 
+    registry = er.async_get(hass)
+
     def usable(entity_id: str) -> bool:
         state = hass.states.get(entity_id)
-        return state is not None and state.state != STATE_UNAVAILABLE and entity_id not in excluded
+        if state is None or state.state == STATE_UNAVAILABLE or entity_id in excluded:
+            return False
+        entity = registry.async_get(entity_id)
+        return entity is None or entity.platform != DOMAIN
 
     proposal = await async_propose_energy_sources(hass)
     energy_ids, energy_signs, capacity = _energy_picks(proposal, kind)
