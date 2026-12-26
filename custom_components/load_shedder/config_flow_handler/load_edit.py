@@ -268,8 +268,12 @@ class LoadEditMixin(ConfigSubentryFlow):
         if power_entity is not None:
             draft["power_entity"] = power_entity
         kinds = action_kinds(basics["entity_id"])
-        if (draft.get("action") or {}).get("kind") in kinds:
-            return await self.async_step_reconfigure()
+        kept_kind = (draft.get("action") or {}).get("kind")
+        if kept_kind in kinds:
+            if kept_kind == "turn_off":
+                return await self.async_step_reconfigure()
+            # The value was chosen for the old entity; the new one may not have it, so ask again, pre-filled.
+            return await self.async_step_edit_action()
         if kinds == list(ON_OFF_KINDS):
             draft["action"] = build_action("turn_off", None)
             return await self.async_step_reconfigure()

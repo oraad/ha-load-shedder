@@ -803,6 +803,34 @@ async def test_load_edit_target_change_resuggests_from_device(hass: HomeAssistan
     assert kept["related_entities"] == ["sensor.t"]
 
 
+async def test_load_edit_retarget_with_valued_action_asks_again(hass: HomeAssistant) -> None:
+    """A kept action that carries a value is asked again, pre-filled, for the new entity; turn_off is not."""
+    entry = load_site(load_sub("load1", AC, action={"kind": "set_preset", "value": "eco"}))
+    entry.add_to_hass(hass)
+    hass.states.async_set("climate.other", "cool", {"hvac_modes": ["off", "cool"], "preset_modes": ["eco", "boost"]})
+
+    result = await _edit(hass, entry, "edit_target")
+    page = await submit(hass, result, {"name": "Other", "entity_id": "climate.other", "tier_id": "tier1", "order": 1})
+
+    assert page["step_id"] == "edit_action"
+    fields = fields_of(page["data_schema"])
+    assert fields["kind"].description == {"suggested_value": "set_preset"}
+    assert fields["set_preset"].description == {"suggested_value": "eco"}
+
+
+async def test_load_edit_retarget_with_turn_off_returns_to_menu(hass: HomeAssistant) -> None:
+    """A kept turn_off has no value to confirm, so the flow goes straight back to the menu."""
+    entry = load_site(
+        load_sub("load1", HEATER, action={"kind": "turn_off"}), load_sub("load2", "switch.other", order=2)
+    )
+    entry.add_to_hass(hass)
+
+    result = await _edit(hass, entry, "edit_target")
+    menu = await submit(hass, result, {"name": "Heater", "entity_id": "switch.third", "tier_id": "tier1", "order": 1})
+
+    assert menu["type"] is FlowResultType.MENU
+
+
 async def test_load_edit_target_change_to_switch_sets_turn_off(hass: HomeAssistant) -> None:
     """A target that can only be turned off gets that action without asking; a climate preset is not kept."""
     entry = load_site(load_sub("load1", AC, action={"kind": "set_preset", "value": "eco"}))
