@@ -67,6 +67,11 @@ users who switched on pre-releases for the repository are offered these builds.
   release from users without pre-releases. Finals and betas are never deleted.
 - **A manual build**: **Actions** → **Dev pre-release** → **Run workflow** on `dev` publishes even without a
   releasable commit.
+- **Only the newest push publishes.** A queued or re-run run whose commit is no longer the tip of `dev` publishes
+  nothing; the newest push's run covers its commits too. A run that fails before publishing removes its draft, so the
+  number is not lost.
+- **Build hooks hold no write token.** The ZIP is built in a job that can only read the repository; a separate job
+  publishes it.
 
 A final release then goes:
 
