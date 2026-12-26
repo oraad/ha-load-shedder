@@ -830,7 +830,7 @@
                 "entity_id": "A voltage sensor or a binary sensor.",
                 "threshold": "Required for a voltage sensor.",
                 "on_states": "For a binary or text sensor: the states that mean power is present.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
             },
             "position": {
@@ -876,7 +876,7 @@
                 "entity_id": "A voltage sensor or a binary sensor.",
                 "threshold": "Required for a voltage sensor.",
                 "on_states": "For a binary or text sensor: the states that mean power is present.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
             },
             "position": {
