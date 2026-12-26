@@ -420,7 +420,7 @@
             "name": "Affiché dans le tableau de bord et dans les messages.",
             "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
             "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite.",
-            "shared_with": "À choisir lorsque le réseau et le groupe électrogène alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celui qui est connecté. Laissez vide sinon."
+            "shared_with": "Choisissez une autre source réseau ou groupe électrogène seulement si les deux alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celle qui est connectée. Laissez vide si cette source a sa propre entrée."
           }
         },
         "add_generator": {
@@ -438,7 +438,7 @@
             "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
             "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite.",
             "can_start": "Activez seulement si Load Shedder doit démarrer et arrêter le groupe électrogène lui-même. Laissez désactivé si vous le démarrez à la main ou s'il démarre seul.",
-            "shared_with": "À choisir lorsque le réseau et le groupe électrogène alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celui qui est connecté. Laissez vide sinon."
+            "shared_with": "Choisissez une autre source réseau ou groupe électrogène seulement si les deux alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celle qui est connectée. Laissez vide si cette source a sa propre entrée."
           }
         },
         "add_battery": {
@@ -713,8 +713,8 @@
               },
               "data_description": {
                 "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
-                "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant que cette source alimente l'installation.",
+                "max_age_s": "Secondes sans nouvelle mesure après lesquelles la valeur de puissance ou de courant est considérée comme périmée et n'est plus prise en compte."
               }
             },
             "line_live": {
@@ -728,7 +728,7 @@
               "data_description": {
                 "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             },
             "status": {
@@ -738,7 +738,7 @@
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+                "max_age_s": "Non utilisé pour un capteur de statut : il signale chaque changement, son état n'est donc jamais périmé."
               }
             },
             "hint": {
@@ -782,7 +782,7 @@
       },
       "error": {
         "name_required": "Saisissez un nom.",
-        "evidence_required": "Choisissez un capteur de flux, de tension de ligne ou de statut.",
+        "evidence_required": "Choisissez au moins un capteur qui indique si l'alimentation est présente : capteur de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut.",
         "threshold_required": "Un capteur de tension nécessite un seuil.",
         "invalid_state_map": "Utilisez uniquement connected, running, starting ou off comme valeurs, dans une liste de paires état : valeur.",
         "cap_required": "Saisissez un courant maximal ou une puissance maximale.",
@@ -1287,13 +1287,14 @@
     "supply_ambiguous": "Ambiguë",
     "found_nothing": "Rien trouvé — choisissez vous-même les capteurs.",
     "found_shared": "aussi utilisé par {other}",
-    "found_shared_note": "Un capteur marqué « aussi utilisé par » appartient déjà à une autre source ; cette source est donc présélectionnée dans « Partage une entrée de l'onduleur avec ». Gardez-la seulement si les deux sources alimentent la même entrée de l'onduleur ; sinon, effacez-la.",
+    "found_shared_note": "Un capteur marqué « aussi utilisé par » appartient déjà à une autre source ; cette source est donc présélectionnée dans « Partage une entrée de l'onduleur avec ». Gardez-la seulement si les deux sources alimentent la même entrée de l'onduleur ; sinon, effacez-la.",
     "note_battery_voltage_dropped": "Le capteur de tension de la batterie est ignoré car un capteur d'état de charge a été choisi.",
     "role_flow": "flux de puissance",
-    "role_line_live": "tension ou présence de la ligne",
+    "role_line_live": "présence de tension sur la ligne (marche/arrêt)",
     "role_status": "statut",
     "role_hint": "indice",
-    "role_voltage": "tension de ligne",
+    "role_line_voltage": "tension de ligne (indique que la ligne est sous tension)",
+    "role_voltage": "tension (conversion entre watts et ampères)",
     "role_current": "courant",
     "role_soc": "état de charge",
     "role_battery_voltage": "tension de la batterie",

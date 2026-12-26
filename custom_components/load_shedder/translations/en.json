@@ -420,7 +420,7 @@
             "name": "Shown in the dashboard and in messages.",
             "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
             "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit.",
-            "shared_with": "Choose it when the grid and the generator feed the same inverter input, so the same sensors show whichever one is connected. Leave empty otherwise."
+            "shared_with": "Choose another grid or generator source only if both feed the same inverter input, so the same sensors show whichever one is connected. Leave empty if this source has an input of its own."
           }
         },
         "add_generator": {
@@ -438,7 +438,7 @@
             "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
             "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit.",
             "can_start": "Turn on only if Load Shedder should start and stop the generator itself. Leave off if you start it by hand or it starts on its own.",
-            "shared_with": "Choose it when the grid and the generator feed the same inverter input, so the same sensors show whichever one is connected. Leave empty otherwise."
+            "shared_with": "Choose another grid or generator source only if both feed the same inverter input, so the same sensors show whichever one is connected. Leave empty if this source has an input of its own."
           }
         },
         "add_battery": {
@@ -713,8 +713,8 @@
               },
               "data_description": {
                 "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
-                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while importing.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while this source supplies power.",
+                "max_age_s": "Seconds without a new reading after which the power or current value counts as stale and is no longer trusted."
               }
             },
             "line_live": {
@@ -728,7 +728,7 @@
               "data_description": {
                 "threshold": "Required for a voltage sensor: the line counts as live above this value.",
                 "on_states": "For a binary or text sensor: the states that mean the line is live.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
             },
             "status": {
@@ -738,7 +738,7 @@
                 "max_age_s": "Maximum age"
               },
               "data_description": {
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "max_age_s": "Not used for a status sensor: it reports each change, so its state never goes stale."
               }
             },
             "hint": {
@@ -782,7 +782,7 @@
       },
       "error": {
         "name_required": "Enter a name.",
-        "evidence_required": "Choose a flow, line voltage or status sensor.",
+        "evidence_required": "Choose at least one sensor that shows whether power is there: a power, current or voltage sensor, an on/off sensor or a status sensor.",
         "threshold_required": "A voltage sensor needs a threshold.",
         "invalid_state_map": "Use only connected, running, starting or off as values, in a list of state: value pairs.",
         "cap_required": "Enter a maximum current or a maximum power.",
@@ -1290,10 +1290,11 @@
     "found_shared_note": "A sensor marked \"also used by\" already belongs to another source, so that source is pre-selected under \"Shares an inverter input with\". Keep it only if both sources feed the same inverter input; clear it otherwise.",
     "note_battery_voltage_dropped": "The battery voltage sensor is ignored because a state-of-charge sensor was chosen.",
     "role_flow": "power flow",
-    "role_line_live": "line voltage or presence",
+    "role_line_live": "line presence (on/off)",
     "role_status": "status",
     "role_hint": "hint",
-    "role_voltage": "line voltage",
+    "role_line_voltage": "line voltage (shows the line is live)",
+    "role_voltage": "voltage (converts between watts and amps)",
     "role_current": "current",
     "role_soc": "state of charge",
     "role_battery_voltage": "battery voltage",

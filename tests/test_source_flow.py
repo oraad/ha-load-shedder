@@ -195,6 +195,32 @@ async def test_text_status_sensor_is_taken_as_status(hass: HomeAssistant, init_i
     ]
 
 
+@pytest.mark.parametrize(
+    ("sensors", "expected"),
+    [
+        (["sensor.grid_v"], {"Grid V": "line voltage (shows the line is live)"}),
+        (
+            ["sensor.grid_v", "binary_sensor.grid_on"],
+            {"Grid on": "line presence (on/off)", "Grid V": "voltage (converts between watts and amps)"},
+        ),
+    ],
+)
+async def test_check_screen_names_each_line_role(
+    hass: HomeAssistant, init_integration: MockConfigEntry, sensors: list[str], expected: dict[str, str]
+) -> None:
+    """A voltage sensor that shows the line is live, an on/off sensor and a voltage used for amps read differently."""
+    hass.states.async_set(
+        "sensor.grid_v", "230", {"unit_of_measurement": "V", "device_class": "voltage", "friendly_name": "Grid V"}
+    )
+    hass.states.async_set("binary_sensor.grid_on", "on", {"friendly_name": "Grid on"})
+    result = await _pick(hass, init_integration, "grid")
+
+    result = await _next(hass, result, {CONF_NAME: "Mains", "sensors": sensors})
+
+    lines = result["description_placeholders"]["sensors"].splitlines()
+    assert {line.split(" — ")[0].removeprefix("- "): line.split(" — ")[1] for line in lines} == expected
+
+
 async def test_confirm_reverse_flow_flips_sign(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
     """The check screen offers a reverse toggle for the flow sensor; saving takes it."""
     _power(hass, GRID_POWER, "-820")

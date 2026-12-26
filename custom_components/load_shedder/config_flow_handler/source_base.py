@@ -100,7 +100,14 @@ class SourceFlowBase(ConfigSubentryFlow):
         voltage = data.get("voltage") or {}
         flow = data.get("flow") or {}
         rows: list[tuple[str | None, str, int]] = [(flow.get("entity_id"), "flow", flow.get("sign", 1))]
-        rows += [(item["entity_id"], item["role"], 1) for item in data.get("evidence", ())]
+        rows += [
+            (
+                item["entity_id"],
+                "line_voltage" if item["role"] == "line_live" and "threshold" in item else item["role"],
+                1,
+            )
+            for item in data.get("evidence", ())
+        ]
         rows += [(voltage.get("voltage_entity"), "voltage", 1), (voltage.get("current_entity"), "current", 1)]
         rows += [
             (battery.get("soc_entity"), "soc", 1),
