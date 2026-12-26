@@ -5,17 +5,14 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.validators.source import STATUS_VALUES
+from custom_components.load_shedder.config_flow_handler.validators.source import (
+    GENERATOR_TIMING_DEFAULTS_S,
+    STATUS_VALUES,
+)
 from custom_components.load_shedder.const import (
     DEFAULT_CAP_PROFILE,
     DEFAULT_CAP_TARGET_PCT,
     DEFAULT_EVIDENCE_MAX_AGE_S,
-    DEFAULT_GENERATOR_COOLDOWN_S,
-    DEFAULT_GENERATOR_FAIL_START_S,
-    DEFAULT_GENERATOR_FAIL_STOP_S,
-    DEFAULT_GENERATOR_MIN_RUN_S,
-    DEFAULT_GENERATOR_REST_S,
-    DEFAULT_GENERATOR_WARMUP_S,
     DEFAULT_MIN_VOLTAGE_PCT,
     DEFAULT_PF_AMPS_FROM_WATTS,
 )
@@ -77,16 +74,8 @@ def generator_schema(
                 selector.SelectSelectorConfig(options=other_sources, mode=selector.SelectSelectorMode.DROPDOWN)
             )
         )
-    timing_defaults = {
-        "min_run_s": DEFAULT_GENERATOR_MIN_RUN_S,
-        "max_run_s": None,
-        "cooldown_s": DEFAULT_GENERATOR_COOLDOWN_S,
-        "rest_s": DEFAULT_GENERATOR_REST_S,
-        "fail_start_s": DEFAULT_GENERATOR_FAIL_START_S,
-        "fail_stop_s": DEFAULT_GENERATOR_FAIL_STOP_S,
-    }
-    timing_fields = dict(_timing(key, timings, default) for key, default in timing_defaults.items())
-    warmup_marker, warmup_selector = _timing("warmup_s", starting, DEFAULT_GENERATOR_WARMUP_S)
+    timing_fields = dict(_timing(key, timings, GENERATOR_TIMING_DEFAULTS_S.get(key)) for key in TIMING_KEYS)
+    warmup_marker, warmup_selector = _timing("warmup_s", starting, GENERATOR_TIMING_DEFAULTS_S["warmup_s"])
     return probatio.Schema(
         {
             probatio.Required("output"): _section(

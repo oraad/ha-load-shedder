@@ -486,6 +486,30 @@ async def test_edit_generator_conditions_round_trip(hass: HomeAssistant) -> None
     assert stored["household_may_start"] is True
 
 
+async def test_edit_generator_unchanged_keeps_stored_data(hass: HomeAssistant) -> None:
+    """Submitting the generator page as shown adds none of the default timings the form pre-fills."""
+    entry = _site(hass, _generator(generator={"household_may_start": False, "min_run_s": 600}))
+    before = _snapshot(entry)
+    form = await _form(hass, entry, "edit_generator", "gen1")
+
+    menu = await _next(hass, form, {**_GEN_EMPTY, "household_may_start": False})
+    await _save(hass, menu)
+
+    assert _snapshot(entry) == before
+
+
+async def test_edit_generator_default_value_typed_on_a_stored_timing_is_kept(hass: HomeAssistant) -> None:
+    """A stored timing set to the default value is a choice and stays stored."""
+    entry = _site(hass, _generator(generator={"household_may_start": False, "min_run_s": 600}))
+    form = await _form(hass, entry, "edit_generator", "gen1")
+
+    timings = {"min_run_s": {"hours": 0, "minutes": 30, "seconds": 0}}
+    menu = await _next(hass, form, {**_GEN_EMPTY, "timings": timings, "household_may_start": False})
+    await _save(hass, menu)
+
+    assert _stored(entry, "gen1")["generator"] == {"household_may_start": False, "min_run_s": 1800}
+
+
 async def test_edit_generator_hold_needs_switch(hass: HomeAssistant) -> None:
     """Hold mode needs a switch or input boolean output; a script or button must pulse."""
     entry = _site(hass, _generator())

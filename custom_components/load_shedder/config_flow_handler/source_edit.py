@@ -229,7 +229,7 @@ class SourceEditMixin(SourceFlowBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                self._draft["generator"] = build_generator(user_input)
+                self._draft["generator"] = build_generator(user_input, self._draft.get("generator") or {})
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:

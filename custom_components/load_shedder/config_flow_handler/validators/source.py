@@ -7,6 +7,12 @@ from custom_components.load_shedder.const import (
     DEFAULT_CAP_PROFILE,
     DEFAULT_CAP_TARGET_PCT,
     DEFAULT_EVIDENCE_MAX_AGE_S,
+    DEFAULT_GENERATOR_COOLDOWN_S,
+    DEFAULT_GENERATOR_FAIL_START_S,
+    DEFAULT_GENERATOR_FAIL_STOP_S,
+    DEFAULT_GENERATOR_MIN_RUN_S,
+    DEFAULT_GENERATOR_REST_S,
+    DEFAULT_GENERATOR_WARMUP_S,
     DEFAULT_MIN_VOLTAGE_PCT,
 )
 from custom_components.load_shedder.utils.duration import duration_to_s
@@ -15,6 +21,14 @@ STATUS_VALUES = ("connected", "running", "starting", "off")
 HOLD_DOMAINS = ("switch", "input_boolean")
 BASE = "base"
 SIGN_VALUES = {"normal": 1, "inverted": -1}
+GENERATOR_TIMING_DEFAULTS_S: Mapping[str, float] = {
+    "warmup_s": DEFAULT_GENERATOR_WARMUP_S,
+    "min_run_s": DEFAULT_GENERATOR_MIN_RUN_S,
+    "cooldown_s": DEFAULT_GENERATOR_COOLDOWN_S,
+    "rest_s": DEFAULT_GENERATOR_REST_S,
+    "fail_start_s": DEFAULT_GENERATOR_FAIL_START_S,
+    "fail_stop_s": DEFAULT_GENERATOR_FAIL_STOP_S,
+}
 
 
 class SourceInvalid(Exception):
@@ -223,9 +237,12 @@ def build_voltage(
     return None
 
 
-def build_generator(user_input: Mapping[str, Any]) -> dict[str, Any]:
+def build_generator(user_input: Mapping[str, Any], stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """
     Build the generator settings.
+
+    ``stored`` is the generator as stored before an edit: a timing it lacks that comes back at its default value is
+    the form's pre-filled default, so it stays unstored.
 
     Returns:
         The ``generator`` entry of the stored data.
@@ -255,6 +272,10 @@ def build_generator(user_input: Mapping[str, Any]) -> dict[str, Any]:
         if value is not None:
             generator[key] = duration_to_s(value)
     generator["household_may_start"] = bool(user_input.get("household_may_start", False))
+    if stored is not None:
+        for key, default in GENERATOR_TIMING_DEFAULTS_S.items():
+            if key not in stored and generator.get(key) == default:
+                del generator[key]
     return generator
 
 
