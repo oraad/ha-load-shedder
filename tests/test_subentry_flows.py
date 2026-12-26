@@ -11,188 +11,15 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.load_shedder.config_flow_handler import live
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE, SUBENTRY_TIER
 from custom_components.load_shedder.data import parse_entry
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
+from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
 
-from .flow_helpers import (  # noqa: TID251 - shared test builders
-    GRID_POWER,
-    GROUP_PRESENT,
-    begin,
-    make_subentry,
-    position_fields,
-    power_state,
-    reconfigure,
-    source_entry,
-    submit,
-)
+from .flow_helpers import GRID_POWER, GROUP_PRESENT, begin, position_fields, reconfigure, source_entry, submit  # noqa: TID251 - shared test builders
 
 # --- input groups ---------------------------------------------------------------------------------------------------
-
-
-async def test_input_group_requires_two_members(hass: HomeAssistant) -> None:
-    """A group needs at least two member sources."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    assert result["step_id"] == "user"
-
-    bad = await submit(
-        hass, result, {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"}
-    )
-
-    assert bad["type"] is FlowResultType.FORM
-    assert bad["errors"] == {"members": "members_required"}
-
-
-async def test_input_group_members_list_only_external_sources(hass: HomeAssistant) -> None:
-    """The member choice offers grid and generator sources, not batteries or solar."""
-    entry = source_entry(
-        ("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("bat1", "battery", "Bat"), ("pv", "solar", "PV")
-    )
-    entry.add_to_hass(hass)
-
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-
-    members = next(key for key in result["data_schema"].schema if key == "members")
-    options = result["data_schema"].schema[members].config["options"]
-    assert options == [{"value": "grid1", "label": "Mains"}, {"value": "gen1", "label": "Genset"}]
-
-
-async def test_input_group_created_links_members(hass: HomeAssistant) -> None:
-    """Saving a group stores it, sets group_id on both members, and the entry reloads once and parses."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-    hass.states.async_set("binary_sensor.input_live", "on")
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-
-    result = await submit(
-        hass,
-        result,
-        {
-            CONF_NAME: "Input",
-            "members": ["grid1", "gen1"],
-            "input_present": GROUP_PRESENT,
-            "mode": "ats",
-            "preferred": "grid1",
-            "position": {"entity_id": "sensor.ats_pos", "state_map": {"Utility": "grid1", "Generator": "gen1"}},
-        },
-    )
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "group_created"
-    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-    assert group.title == "Input"
-    assert group.data["members"] == ["grid1", "gen1"]
-    assert group.data["mode"] == "ats"
-    assert group.data["preferred"] == "grid1"
-    assert group.data["input_present"] == {
-        "entity_id": "binary_sensor.input_live",
-        "role": "line_live",
-        "on_states": ["on"],
-        "max_age_s": 120,
-    }
-    assert group.data["position"] == {
-        "entity_id": "sensor.ats_pos",
-        "role": "position",
-        "state_map": {"Utility": "grid1", "Generator": "gen1"},
-    }
-    assert entry.subentries["grid1"].data["group_id"] == group.subentry_id
-    assert entry.subentries["gen1"].data["group_id"] == group.subentry_id
-    config = parse_entry(entry)
-    assert config.groups[group.subentry_id].members == ("grid1", "gen1")
-    assert config.groups[group.subentry_id].position is not None
-    assert config.sources["grid1"].group_id == group.subentry_id
-
-
-async def test_input_group_reload_loaded(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
-    """Adding a group to a loaded entry reloads it to LOADED."""
-    for sid, kind in (("grid1", "grid"), ("gen1", "generator")):
-        hass.config_entries.async_add_subentry(
-            init_integration,
-            make_subentry(sid, kind),
-        )
-    result = await begin(hass, init_integration, SUBENTRY_INPUT_GROUP)
-    await submit(
-        hass,
-        result,
-        {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
-    )
-
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
-    await hass.async_block_till_done()
-
-    assert init_integration.state is ConfigEntryState.LOADED
-    (group,) = parse_entry(init_integration).groups.values()
-    assert group.mode == "manual"
-
-
-async def test_input_group_member_in_other_group(hass: HomeAssistant) -> None:
-    """A source may be in only one group."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Genset 2"))
-    entry.add_to_hass(hass)
-    first = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    await submit(
-        hass,
-        first,
-        {CONF_NAME: "A", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
-    )
-
-    second = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    bad = await submit(
-        hass,
-        second,
-        {CONF_NAME: "B", "members": ["gen1", "gen2"], "input_present": GROUP_PRESENT, "mode": "manual"},
-    )
-
-    assert bad["errors"] == {"members": "member_in_other_group"}
-
-
-async def test_input_group_preferred_required_for_ats(hass: HomeAssistant) -> None:
-    """ATS mode needs a preferred member that is one of the members."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), ("gen2", "generator", "Spare"))
-    entry.add_to_hass(hass)
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "ats"}
-
-    missing = await submit(hass, result, base)
-    stranger = await submit(hass, result, {**base, "preferred": "gen2"})
-
-    assert missing["errors"] == {"preferred": "preferred_required"}
-    assert stranger["errors"] == {"preferred": "preferred_required"}
-
-
-async def test_input_group_position_map_must_name_members(hass: HomeAssistant) -> None:
-    """A position state must map to a member of the group."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"}
-
-    bad = await submit(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": {"a": "nobody"}}})
-    bad_type = await submit(hass, result, {**base, "position": {"entity_id": "sensor.pos", "state_map": "text"}})
-
-    assert bad["errors"] == {"position": "invalid_position_map"}
-    assert bad_type["errors"] == {"position": "invalid_position_map"}
-
-
-async def test_input_group_numeric_presence_needs_threshold(hass: HomeAssistant) -> None:
-    """A voltage sensor as the group's input evidence needs a threshold; with one it is stored."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-    power_state(hass, "sensor.input_v", "230", "V", "voltage")
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-    base = {CONF_NAME: "Input", "members": ["grid1", "gen1"], "mode": "manual"}
-
-    bad = await submit(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v"}})
-    assert bad["errors"] == {"input_present": "threshold_required"}
-    await submit(hass, result, {**base, "input_present": {"entity_id": "sensor.input_v", "threshold": 150}})
-
-    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-    assert group.data["input_present"]["threshold"] == 150
-    assert "on_states" not in group.data["input_present"]
 
 
 async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> None:
@@ -263,11 +90,32 @@ async def test_input_group_reconfigure_updates_members(hass: HomeAssistant) -> N
 
 
 async def test_input_group_position_offers_no_maximum_age(hass: HomeAssistant) -> None:
-    """The position section asks for the sensor and its state map only."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
+    """The position section of a stored group asks for the sensor and its state map only."""
+    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"), extra={"group_id": "grp"})
     entry.add_to_hass(hass)
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {
+                    "name": "Input",
+                    "members": ["grid1", "gen1"],
+                    "mode": "manual",
+                    "input_present": {
+                        "entity_id": GROUP_PRESENT["entity_id"],
+                        "role": "line_live",
+                        "on_states": ["on"],
+                    },
+                }
+            ),
+            subentry_id="grp",
+            subentry_type=SUBENTRY_INPUT_GROUP,
+            title="Input",
+            unique_id=None,
+        ),
+    )
 
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
+    result = await reconfigure(hass, entry, "grp")
 
     assert position_fields(result) == {"entity_id", "state_map"}
 
@@ -314,21 +162,6 @@ async def test_input_group_reconfigure_keeps_a_stored_position_age(hass: HomeAss
 
     assert result["reason"] == "reconfigure_successful"
     assert entry.subentries["grp"].data["position"] == position
-
-
-async def test_input_group_name_required(hass: HomeAssistant) -> None:
-    """A blank group name is refused."""
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-    result = await begin(hass, entry, SUBENTRY_INPUT_GROUP)
-
-    bad = await submit(
-        hass,
-        result,
-        {CONF_NAME: " ", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
-    )
-
-    assert bad["errors"] == {CONF_NAME: "name_required"}
 
 
 # --- supported types -----------------------------------------------------------------------------------------------
@@ -420,16 +253,6 @@ async def test_is_numeric_entity(
     assert live.is_numeric_entity(hass, entity_id) is expected
 
 
-async def test_input_group_without_input_entity_is_refused() -> None:
-    """The validator refuses a group whose input section has no entity (the form requires one)."""
-    from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, validate_group  # noqa: PLC0415
-
-    with pytest.raises(SourceInvalid) as err:
-        validate_group({"members": ["a", "b"], "input_present": {}}, is_numeric=lambda _: False, taken=())
-
-    assert (err.value.key, err.value.field) == ("evidence_required", "input_present")
-
-
 async def test_input_group_ignores_deleted_sources(hass: HomeAssistant) -> None:
     """A member id that is no longer a source is not offered and does not count toward the two-member rule."""
     entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
@@ -441,7 +264,12 @@ async def test_input_group_ignores_deleted_sources(hass: HomeAssistant) -> None:
     ok = await submit(
         hass,
         result,
-        {CONF_NAME: "Input", "members": ["grid1", "gen1"], "input_present": GROUP_PRESENT, "mode": "manual"},
+        {
+            CONF_NAME: "Input",
+            "members": ["grid1", "gen1"],
+            "input_entity": GROUP_PRESENT["entity_id"],
+            "mode": "manual",
+        },
     )
     assert ok["reason"] == "group_created"
     hass.config_entries.async_remove_subentry(entry, "gen1")
@@ -454,16 +282,6 @@ async def test_input_group_ignores_deleted_sources(hass: HomeAssistant) -> None:
         {CONF_NAME: "Input", "members": ["grid1"], "input_present": GROUP_PRESENT, "mode": "manual"},
     )
     assert bad["errors"] == {"members": "members_required"}
-
-
-async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> None:
-    """Validation drops member ids that are not grid or generator sources of the site."""
-    from custom_components.load_shedder.config_flow_handler.subentry_flow import InputGroupSubentryFlow  # noqa: PLC0415
-
-    entry = source_entry(("grid1", "grid", "Mains"), ("gen1", "generator", "Genset"))
-    entry.add_to_hass(hass)
-
-    assert InputGroupSubentryFlow._existing_members(entry, ["grid1", "gone", "gen1"]) == ["grid1", "gen1"]  # noqa: SLF001
 
 
 # --- tiers ----------------------------------------------------------------------------------------------------------

@@ -808,44 +808,16 @@
           "data": {
             "name": "Nom",
             "members": "Sources",
+            "input_entity": "Capteur d'entrée",
             "mode": "Mode",
             "preferred": "Source préférée"
           },
           "data_description": {
-            "name": "Par exemple « Arrivée de la maison ».",
+            "name": "Laissez vide pour le nommer d'après ses sources.",
             "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
+            "input_entity": "Un capteur de tension ou un capteur binaire qui indique que la tension arrive à l'entrée partagée.",
             "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
             "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
-          },
-          "sections": {
-            "input_present": {
-              "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
-              "data": {
-                "entity_id": "Capteur",
-                "threshold": "Seuil",
-                "on_states": "États « actif »",
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "entity_id": "Un capteur de tension ou un capteur binaire.",
-                "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
-              }
-            },
-            "position": {
-              "name": "Position de l'inverseur",
-              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
-              "data": {
-                "entity_id": "Capteur de position",
-                "state_map": "Table des états"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
-              }
-            }
           }
         },
         "reconfigure": {

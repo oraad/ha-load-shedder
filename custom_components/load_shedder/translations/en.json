@@ -808,44 +808,16 @@
           "data": {
             "name": "Name",
             "members": "Sources",
+            "input_entity": "Input sensor",
             "mode": "Mode",
             "preferred": "Preferred source"
           },
           "data_description": {
-            "name": "For example \"House input\".",
+            "name": "Leave empty to name it after its sources.",
             "members": "At least two grid or generator sources. A source can be in one group only.",
+            "input_entity": "A voltage sensor or a binary sensor that shows power reaches the shared input.",
             "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
             "preferred": "ATS only: the source the switch returns to."
-          },
-          "sections": {
-            "input_present": {
-              "name": "Input present",
-              "description": "A sensor that shows power reaches the shared input.",
-              "data": {
-                "entity_id": "Sensor",
-                "threshold": "Threshold",
-                "on_states": "On states",
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "entity_id": "A voltage sensor or a binary sensor.",
-                "threshold": "Required for a voltage sensor.",
-                "on_states": "For a binary or text sensor: the states that mean power is present.",
-                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
-              }
-            },
-            "position": {
-              "name": "Switch position",
-              "description": "An optional sensor that shows which source the switch is on.",
-              "data": {
-                "entity_id": "Position sensor",
-                "state_map": "State map"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means."
-              }
-            }
           }
         },
         "reconfigure": {

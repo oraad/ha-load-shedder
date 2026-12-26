@@ -10,9 +10,35 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .fields import choice, defaulted, entity, members, number, state_map, suggested
+from .fields import choice, defaulted, entity, input_sensor, members, number, state_map, suggested
 
 GROUP_MODES = ("manual", "ats")
+
+
+def group_add_schema(current: Mapping[str, Any], options: list[selector.SelectOptionDict]) -> probatio.Schema:
+    """
+    Build the short add form of an input group: a name, the sources, the input sensor and the mode.
+
+    Returns:
+        The schema. The preferred source shows only for an automatic transfer switch.
+
+    """
+    return probatio.Schema(
+        {
+            suggested(CONF_NAME, current.get(CONF_NAME)): selector.TextSelector(),
+            probatio.Required(
+                "members", description={"suggested_value": current["members"]} if current.get("members") else None
+            ): members(options, multiple=True),
+            probatio.Required(
+                "input_entity",
+                description={"suggested_value": current["input_entity"]} if current.get("input_entity") else None,
+            ): input_sensor(),
+            defaulted("mode", current.get("mode"), "manual"): choice(list(GROUP_MODES), "group_mode"),
+            suggested("preferred", current.get("preferred"), visible={"field": "mode", "value": "ats"}): members(
+                options
+            ),
+        }
+    )
 
 
 def input_group_schema(current: Mapping[str, Any], options: list[selector.SelectOptionDict]) -> probatio.Schema:

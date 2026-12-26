@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
-from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -12,7 +11,7 @@ from homeassistant.const import CONF_NAME
 from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
-from .site import BATTERY, source_of_kind
+from .site import BATTERY, site_nominal_v, source_of_kind
 from .validators.roles import SharedSplit
 
 
@@ -53,7 +52,7 @@ class SourceFlowBase(ConfigSubentryFlow):
         return float(self._get_entry().options.get(key, default))
 
     def _site_nominal_v(self) -> float:
-        return self._site_option("nominal_v", nominal_voltage_for_country(self.hass.config.country))
+        return site_nominal_v(self.hass, self._get_entry())
 
     def _name_of(self, entity_id: str) -> str:
         state = self.hass.states.get(entity_id)
