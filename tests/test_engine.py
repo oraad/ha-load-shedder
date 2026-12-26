@@ -1062,6 +1062,19 @@ def test_derived_house_load_feeds_surplus() -> None:
     assert snapshot.surplus_w == pytest.approx(400)
 
 
+def test_derived_house_load_counts_a_shared_flow_sensor_once() -> None:
+    shared = EvidenceSpec("sensor.ac_in_w", "flow", max_age_s=FOREVER)
+    gen = replace(generator(), flow=shared)
+    engine, world, _ = make(
+        sources=(replace(grid(flow=False), flow=shared), gen, battery(power_entity="sensor.bat_w")),
+        house=HouseLoadSpec("derived"),
+    )
+    world.put("sensor.bat_w", 0, "W")
+    world.put("sensor.ac_in_w", 1200, "W")
+    snapshot, _ = run(engine, world)
+    assert snapshot.house_w == pytest.approx(1200)
+
+
 def test_sum_of_loads_house_load() -> None:
     loads = (load("l1", power_entity="sensor.l1_w"), load("l2", power_entity="sensor.l2_w", order=1))
     engine, world, _ = make(sources=(grid(flow=False),), loads=loads, house=HouseLoadSpec("sum_of_loads"))

@@ -618,8 +618,12 @@ class Engine:
                 if battery is not None and battery.power_entity is not None:
                     used.append(states(battery.power_entity))
                 discharge = battery_discharge_w(battery, states)
+            seen: set[str] = set()
             for source in config.sources.values():
                 if source.kind in ("grid", "generator") and source.flow is not None:
+                    if source.flow.entity_id in seen:
+                        continue  # one sensor shared by two sources is one flow
+                    seen.add(source.flow.entity_id)
                     used.append(states(source.flow.entity_id))
                     reading = read_flow(source.flow, used[-1])
                     flows.append(None if reading is None else reading.watts)
