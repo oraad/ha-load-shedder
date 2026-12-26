@@ -147,7 +147,8 @@
         "none": "No preset",
         "conservative": "Conservative (25 / 40)",
         "balanced": "Balanced (35 / 50)",
-        "aggressive": "Aggressive (45 / 60)"
+        "aggressive": "Aggressive (45 / 60)",
+        "custom": "Custom"
       }
     },
     "stale_policy": {
@@ -916,40 +917,18 @@
       "step": {
         "user": {
           "title": "Add a priority tier",
-          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.\n\n{preset_hint}",
           "data": {
             "name": "Name",
             "level": "Level",
             "allowed_sources": "Allowed sources",
-            "permission_entity": "Permission",
-            "surplus_min_w": "Minimum surplus",
-            "stale_policy": "When readings go stale"
+            "preset": "Preset"
           },
           "data_description": {
             "name": "For example \"Comfort\".",
             "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
-            "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
-            "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
-            "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Battery band",
-              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
-              "data": {
-                "preset": "Preset",
-                "shed_below": "Shed below",
-                "restore_above": "Restore above",
-                "band_applies_on": "Apply the band on"
-              },
-              "data_description": {
-                "preset": "Fills the two values when you leave them empty.",
-                "shed_below": "The tier is shed when the battery is below this.",
-                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
-                "band_applies_on": "The band counts only while one of these sources supplies the house."
-              }
-            }
+            "preset": "Optional. Fills the battery band with ready-made values; you can fine-tune it later under Edit."
           }
         },
         "reconfigure": {
@@ -997,7 +976,8 @@
         "allowed_sources_required": "Choose at least one source.",
         "band_incomplete": "Enter both values or neither.",
         "band_hysteresis": "Restore above must be higher than shed below.",
-        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts."
+        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts.",
+        "band_needs_battery": "The battery band only counts while this tier may run on the battery. Tick the battery, or submit again to keep your choice."
       },
       "abort": {
         "no_sources": "Add a grid, generator or battery source first, then add tiers."
@@ -1353,7 +1333,8 @@
     "role_battery_power": "battery power",
     "role_capacity": "capacity",
     "role_solar": "solar power",
-    "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit."
+    "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit.",
+    "tier_preset_hint": "Picking a preset also lets this tier run on the battery, unless you change the sources yourself."
   },
   "services": {
     "override": {

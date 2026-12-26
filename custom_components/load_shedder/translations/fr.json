@@ -147,7 +147,8 @@
         "none": "Aucun préréglage",
         "conservative": "Prudent (25 / 40)",
         "balanced": "Équilibré (35 / 50)",
-        "aggressive": "Agressif (45 / 60)"
+        "aggressive": "Agressif (45 / 60)",
+        "custom": "Personnalisé"
       }
     },
     "stale_policy": {
@@ -916,40 +917,18 @@
       "step": {
         "user": {
           "title": "Ajouter un palier de priorité",
-          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.\n\n{preset_hint}",
           "data": {
             "name": "Nom",
             "level": "Niveau",
             "allowed_sources": "Sources autorisées",
-            "permission_entity": "Autorisation",
-            "surplus_min_w": "Surplus minimal",
-            "stale_policy": "Quand les mesures sont périmées"
+            "preset": "Préréglage"
           },
           "data_description": {
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
-            "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
-            "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Plage de batterie",
-              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
-              "data": {
-                "preset": "Préréglage",
-                "shed_below": "Délester sous",
-                "restore_above": "Rétablir au-dessus de",
-                "band_applies_on": "Appliquer la plage sur"
-              },
-              "data_description": {
-                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
-                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
-                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
-                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
-              }
-            }
+            "preset": "Facultatif. Remplit la plage de batterie avec des valeurs prêtes à l'emploi ; vous pourrez l'affiner plus tard dans Modifier."
           }
         },
         "reconfigure": {
@@ -997,7 +976,8 @@
         "allowed_sources_required": "Choisissez au moins une source.",
         "band_incomplete": "Saisissez les deux valeurs ou aucune.",
         "band_hysteresis": "« Rétablir au-dessus de » doit être supérieur à « Délester sous ».",
-        "preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts."
+        "preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts.",
+        "band_needs_battery": "La plage de batterie ne compte que lorsque ce palier peut fonctionner sur la batterie. Cochez la batterie, ou validez à nouveau pour conserver votre choix."
       },
       "abort": {
         "no_sources": "Ajoutez d'abord une source réseau, groupe électrogène ou batterie, puis des paliers."
@@ -1353,7 +1333,8 @@
     "role_battery_power": "puissance de la batterie",
     "role_capacity": "capacité",
     "role_solar": "puissance solaire",
-    "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse."
+    "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse.",
+    "tier_preset_hint": "Choisir un préréglage permet aussi à ce palier de fonctionner sur la batterie, sauf si vous modifiez vous-même les sources."
   },
   "services": {
     "override": {

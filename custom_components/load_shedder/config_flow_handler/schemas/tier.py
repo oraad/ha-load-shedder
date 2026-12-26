@@ -1,4 +1,4 @@
-"""Schema of the tier subentry flow. ``current`` is form-shaped: the band is a nested dict."""
+"""Schemas of the tier subentry flow. ``legacy_tier_schema``'s ``current`` is form-shaped: the band is a nested dict."""
 
 from collections.abc import Mapping
 from typing import Any
@@ -17,6 +17,37 @@ BAND_MAX = {"%": 100, "V": 1000}
 
 
 def tier_schema(
+    current: Mapping[str, Any],
+    *,
+    source_options: list[selector.SelectOptionDict],
+    level_default: int,
+    presets: list[str] | None,
+) -> probatio.Schema:
+    """
+    Build the add form of a tier: name, level, allowed sources and, when the battery reports a percentage, a preset.
+
+    ``current`` holds the submitted values when the form is shown again, or the pre-filled ones.
+
+    Returns:
+        The schema.
+
+    """
+    fields: dict[Any, Any] = {
+        probatio.Required(
+            CONF_NAME, description={"suggested_value": current[CONF_NAME]} if current.get(CONF_NAME) else None
+        ): selector.TextSelector(),
+        defaulted("level", current.get("level"), level_default): number(1, 999),
+        probatio.Required(
+            "allowed_sources",
+            description={"suggested_value": current["allowed_sources"]} if current.get("allowed_sources") else None,
+        ): members(source_options, multiple=True),
+    }
+    if presets is not None:
+        fields[defaulted("preset", current.get("preset"), "none")] = choice(presets, "tier_preset")
+    return probatio.Schema(fields)
+
+
+def legacy_tier_schema(
     current: Mapping[str, Any],
     *,
     source_options: list[selector.SelectOptionDict],

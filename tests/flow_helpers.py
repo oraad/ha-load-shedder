@@ -119,7 +119,7 @@ def tier_sub(subentry_id: str = "tier1", level: int = 1, name: str = "Comfort") 
     )
 
 
-def tier_input(**changes: Any) -> dict[str, Any]:
+def legacy_tier_input(**changes: Any) -> dict[str, Any]:
     return {
         "name": "Essentials",
         "level": 2,
@@ -130,10 +130,14 @@ def tier_input(**changes: Any) -> dict[str, Any]:
     }
 
 
-async def submit_tier(hass: HomeAssistant, entry: MockConfigEntry, **changes: Any) -> dict[str, Any]:
+def tier_add_input(**changes: Any) -> dict[str, Any]:
+    return {"name": "Essentials", "level": 2, "allowed_sources": ["grid1"], **changes}
+
+
+async def submit_tier_add(hass: HomeAssistant, entry: MockConfigEntry, **changes: Any) -> dict[str, Any]:
     result = await begin(hass, entry, SUBENTRY_TIER)
     assert result["step_id"] == "user"
-    return await submit(hass, result, tier_input(**changes))
+    return await submit(hass, result, tier_add_input(**changes))
 
 
 def options_of(result: dict[str, Any], name: str) -> list[Any]:

@@ -1,8 +1,9 @@
 """Pure validation of the tier form: form input in, stored data out, or ``SourceInvalid``."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from custom_components.load_shedder.config_flow_handler.site import BATTERY
 from custom_components.load_shedder.const import TIER_PRESET_BANDS_PCT
 
 from .source import SourceInvalid
@@ -10,7 +11,82 @@ from .source import SourceInvalid
 BAND = "battery_band"
 TIER_PRESETS = ("none", "conservative", "balanced", "aggressive")
 STALE_POLICIES = ("hold", "shed")
-_PRESET_BANDS = dict(zip(TIER_PRESETS[1:], TIER_PRESET_BANDS_PCT, strict=True))
+PRESET_CUSTOM = "custom"
+_PRESET_BANDS: dict[str, tuple[float, float]] = dict(zip(TIER_PRESETS[1:], TIER_PRESET_BANDS_PCT, strict=True))
+
+
+def preset_of(data: Mapping[str, Any]) -> str:
+    """
+    Name the preset a stored tier's thresholds match.
+
+    Returns:
+        ``none`` without thresholds, the preset whose pair equals them, otherwise ``custom``.
+
+    """
+    shed = data.get("shed_below")
+    restore = data.get("restore_above")
+    if shed is None and restore is None:
+        return "none"
+    for name, band in _PRESET_BANDS.items():
+        if (shed, restore) == band:
+            return name
+    return PRESET_CUSTOM
+
+
+def preset_band(preset: str) -> tuple[float, float] | None:
+    """
+    Look up the thresholds of a band preset.
+
+    Returns:
+        The (shed below, restore above) pair, or None for ``none``, ``custom`` and unknown names.
+
+    """
+    return _PRESET_BANDS.get(preset)
+
+
+def tier_form(data: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Turn stored tier data into the shape of the reconfigure form (the band as a section).
+
+    Returns:
+        The form values.
+
+    """
+    band = {key: data[key] for key in ("shed_below", "restore_above", "band_applies_on") if key in data}
+    return {**data, BAND: band}
+
+
+def allowed_with_preset(
+    submitted: Sequence[str], *, default: Sequence[str], preset: str, battery_offered: bool
+) -> list[str]:
+    """
+    Add the battery to the allowed sources when a band preset is picked and the list was left as pre-filled.
+
+    A hand-picked list keeps the choice; the caller warns about it instead.
+
+    Returns:
+        The allowed sources to store.
+
+    """
+    if (
+        battery_offered
+        and preset_band(preset) is not None
+        and BATTERY not in submitted
+        and set(submitted) == set(default)
+    ):
+        return [*submitted, BATTERY]
+    return list(submitted)
+
+
+def band_without_battery(allowed: Collection[str], preset: str) -> bool:
+    """
+    Tell whether a band preset sits on a tier that may not run on the battery, so the band would never count.
+
+    Returns:
+        True for a band preset and a list without the battery.
+
+    """
+    return preset_band(preset) is not None and BATTERY not in allowed
 
 
 def _band(band: Mapping[str, Any], applies_choices: Collection[str], band_unit: str) -> dict[str, Any]:

@@ -23,8 +23,8 @@ from .flow_helpers import (  # noqa: TID251 - shared test builders
     begin,
     fields_of,
     flow_site,
+    legacy_tier_input,
     make_subentry,
-    options_of,
     position_fields,
     power_state,
     reconfigure,
@@ -32,8 +32,6 @@ from .flow_helpers import (  # noqa: TID251 - shared test builders
     source_entry,
     subentry_data,
     submit,
-    submit_tier,
-    tier_input,
     tier_sub,
 )
 
@@ -477,217 +475,6 @@ async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> No
 # --- tiers ----------------------------------------------------------------------------------------------------------
 
 
-async def test_tier_created_and_parsed(hass: HomeAssistant) -> None:
-    """A tier with a band, permission and surplus gate is stored under the TierSpec field names and parses."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    result = await submit_tier(
-        hass,
-        entry,
-        name="Comfort",
-        level=1,
-        allowed_sources=["grid1", "battery"],
-        battery_band={"shed_below": 25, "restore_above": 40, "band_applies_on": ["battery", "grid1"]},
-        permission_entity="input_boolean.allow",
-        surplus_min_w=300,
-        stale_policy="shed",
-    )
-
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
-    assert subentry.title == "Comfort"
-    assert dict(subentry.data) == {
-        "name": "Comfort",
-        "level": 1,
-        "allowed_sources": ["grid1", "battery"],
-        "shed_below": 25,
-        "restore_above": 40,
-        "band_applies_on": ["battery", "grid1"],
-        "permission_entity": "input_boolean.allow",
-        "surplus_min_w": 300,
-        "stale_policy": "shed",
-    }
-    tier = parse_entry(entry).tiers[0]
-    assert tier.level == 1
-    assert tier.allowed_sources == frozenset({"grid1", "battery"})
-    assert (tier.shed_below, tier.restore_above) == (25, 40)
-    assert tier.band_applies_on == frozenset({"battery", "grid1"})
-    assert tier.stale_policy == "shed"
-
-
-async def test_tier_without_band_defaults(hass: HomeAssistant) -> None:
-    """A tier without a band stores no thresholds and applies the band on the battery."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    await submit_tier(hass, entry)
-
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
-    assert "shed_below" not in subentry.data
-    assert "restore_above" not in subentry.data
-    assert subentry.data["band_applies_on"] == ["battery"]
-    assert parse_entry(entry).tiers[0].shed_below is None
-
-
-@pytest.mark.parametrize(
-    ("band", "error"),
-    [
-        ({"shed_below": 40, "restore_above": 25}, "band_hysteresis"),
-        ({"shed_below": 40, "restore_above": 40}, "band_hysteresis"),
-        ({"shed_below": 40}, "band_incomplete"),
-        ({"restore_above": 40}, "band_incomplete"),
-    ],
-)
-async def test_tier_hysteresis_validation(hass: HomeAssistant, band: dict[str, float], error: str) -> None:
-    """Both thresholds or neither; restore must lie above shed."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    result = await submit_tier(hass, entry, battery_band=band)
-
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"battery_band": error}
-    assert not entry.get_subentries_of_type(SUBENTRY_TIER)
-
-
-@pytest.mark.parametrize(
-    ("preset", "expected"),
-    [("conservative", (25, 40)), ("balanced", (35, 50)), ("aggressive", (45, 60))],
-)
-async def test_tier_preset_fills_thresholds(hass: HomeAssistant, preset: str, expected: tuple[int, int]) -> None:
-    """A preset fills both thresholds when they are left empty."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    await submit_tier(hass, entry, battery_band={"preset": preset})
-
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
-    assert (subentry.data["shed_below"], subentry.data["restore_above"]) == expected
-
-
-async def test_tier_preset_none_and_explicit_values_win(hass: HomeAssistant) -> None:
-    """``none`` fills nothing, and typed thresholds beat a preset."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    await submit_tier(hass, entry, level=2, battery_band={"preset": "none"})
-    await submit_tier(
-        hass,
-        entry,
-        name="Other",
-        level=3,
-        battery_band={"preset": "aggressive", "shed_below": 10, "restore_above": 20},
-    )
-
-    first, second = sorted(entry.get_subentries_of_type(SUBENTRY_TIER), key=lambda sub: sub.data["level"])
-    assert "shed_below" not in first.data
-    assert (second.data["shed_below"], second.data["restore_above"]) == (10, 20)
-
-
-async def test_tier_band_hidden_without_battery(hass: HomeAssistant) -> None:
-    """Without a battery source the band section is not offered and battery is not an allowed source."""
-    entry = flow_site(battery=False)
-    entry.add_to_hass(hass)
-
-    result = await begin(hass, entry, SUBENTRY_TIER)
-
-    fields = fields_of(result["data_schema"])
-    assert "battery_band" not in fields
-    options = [option["value"] for option in options_of(result, "allowed_sources")]
-    assert options == ["grid1", "gen1"]
-    done = await submit(
-        hass, result, {"name": "Essentials", "level": 1, "allowed_sources": ["grid1"], "stale_policy": "hold"}
-    )
-    assert done["type"] is FlowResultType.CREATE_ENTRY
-    (subentry,) = entry.get_subentries_of_type(SUBENTRY_TIER)
-    assert "band_applies_on" not in subentry.data
-
-
-async def test_tier_battery_is_an_allowed_source_and_band_option(hass: HomeAssistant) -> None:
-    """With a battery, ``battery`` joins the allowed sources and the band's applies-on choices."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    result = await begin(hass, entry, SUBENTRY_TIER)
-
-    assert [option["value"] for option in options_of(result, "allowed_sources")] == ["grid1", "gen1", "battery"]
-    band = section_fields(result, "battery_band")
-    assert band["band_applies_on"].default() == ["battery"]
-    assert set(band) == {"preset", "shed_below", "restore_above", "band_applies_on"}
-
-
-async def test_tier_surplus_gate_needs_solar(hass: HomeAssistant) -> None:
-    """The surplus gate is offered only when the site has a solar source."""
-    with_solar = flow_site()
-    with_solar.add_to_hass(hass)
-    without = flow_site(solar=False, entry_id="site2")
-    without.add_to_hass(hass)
-
-    shown = await begin(hass, with_solar, SUBENTRY_TIER)
-    hidden = await begin(hass, without, SUBENTRY_TIER)
-
-    assert "surplus_min_w" in fields_of(shown["data_schema"])
-    assert "surplus_min_w" not in fields_of(hidden["data_schema"])
-
-
-async def test_tier_level_unique(hass: HomeAssistant) -> None:
-    """A level may be used by one tier only."""
-    entry = flow_site(tier_sub("tier1", level=2))
-    entry.add_to_hass(hass)
-
-    result = await submit_tier(hass, entry, level=2)
-
-    assert result["errors"] == {"level": "level_in_use"}
-    ok = await submit_tier(hass, entry, level=3)
-    assert ok["type"] is FlowResultType.CREATE_ENTRY
-
-
-async def test_tier_level_defaults_to_next_free(hass: HomeAssistant) -> None:
-    """The level defaults to one above the highest existing level (1 for the first tier)."""
-    empty = flow_site()
-    empty.add_to_hass(hass)
-    used = flow_site(tier_sub("tier1", level=1), tier_sub("tier3", level=4, name="Late"), entry_id="site2")
-    used.add_to_hass(hass)
-
-    first = await begin(hass, empty, SUBENTRY_TIER)
-    later = await begin(hass, used, SUBENTRY_TIER)
-
-    assert fields_of(first["data_schema"])["level"].default() == 1
-    assert fields_of(later["data_schema"])["level"].default() == 5
-
-
-async def test_tier_allowed_sources_required(hass: HomeAssistant) -> None:
-    """At least one allowed source is needed."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    result = await submit_tier(hass, entry, allowed_sources=[])
-
-    assert result["errors"] == {"allowed_sources": "allowed_sources_required"}
-
-
-async def test_tier_name_required(hass: HomeAssistant) -> None:
-    """A blank name is refused."""
-    entry = flow_site()
-    entry.add_to_hass(hass)
-
-    result = await submit_tier(hass, entry, name="  ")
-
-    assert result["errors"] == {"name": "name_required"}
-
-
-@pytest.mark.parametrize(("soc", "unit"), [(True, "%"), (False, "V")])
-async def test_tier_band_unit_follows_battery(hass: HomeAssistant, soc: bool, unit: str) -> None:
-    """The band is labelled in % for a SoC battery and in V for a voltage-only battery."""
-    entry = flow_site(soc=soc)
-    entry.add_to_hass(hass)
-
-    result = await begin(hass, entry, SUBENTRY_TIER)
-
-    assert result["description_placeholders"]["band_unit"] == unit
-
-
 async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     """Reconfigure pre-fills a tier, keeps its own level and saves in place."""
     stored = subentry_data(
@@ -717,13 +504,13 @@ async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     assert fields["permission_entity"].description == {"suggested_value": "input_boolean.allow"}
     band = section_fields(result, "battery_band")
     assert band["shed_below"].description == {"suggested_value": 25}
-    bad = await submit(hass, result, tier_input(name="Comfort", level=2))
+    bad = await submit(hass, result, legacy_tier_input(name="Comfort", level=2))
     assert bad["errors"] == {"level": "level_in_use"}
 
     done = await submit(
         hass,
         bad,
-        tier_input(
+        legacy_tier_input(
             name="Core",
             level=1,
             allowed_sources=["grid1"],
@@ -786,20 +573,6 @@ def test_level_help_says_one_is_shed_first() -> None:
         assert "shed last" not in step["data_description"]["level"]
 
 
-async def test_tier_preset_hidden_for_voltage_battery(hass: HomeAssistant) -> None:
-    """A voltage-only battery gets no % preset field."""
-    entry = flow_site(soc=False)
-    entry.add_to_hass(hass)
-    entry2 = flow_site(entry_id="site2")
-    entry2.add_to_hass(hass)
-
-    volts = await begin(hass, entry, SUBENTRY_TIER)
-    percent = await begin(hass, entry2, SUBENTRY_TIER)
-
-    assert "preset" not in section_fields(volts, "battery_band")
-    assert "preset" in section_fields(percent, "battery_band")
-
-
 async def test_tier_preset_refused_for_voltage_band() -> None:
     """The validator refuses a % preset when the band is in volts, and still takes typed volts."""
     from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid  # noqa: PLC0415
@@ -819,25 +592,3 @@ async def test_tier_preset_refused_for_voltage_band() -> None:
         build({"preset": "balanced"})
     assert (err.value.key, err.value.field) == ("preset_needs_percent", "battery_band")
     assert build({"preset": "none", "shed_below": 48, "restore_above": 51})["shed_below"] == 48
-
-
-async def test_tier_aborts_without_any_source(hass: HomeAssistant) -> None:
-    """A site with no grid, generator or battery cannot have a tier."""
-    entry = flow_site(battery=False, solar=True)
-    entry.add_to_hass(hass)
-    bare = MockConfigEntry(
-        domain=DOMAIN,
-        title="Bare",
-        data={CONF_NAME: "Bare"},
-        entry_id="bare",
-        subentries_data=[
-            subentry_data("sol1", SUBENTRY_SOURCE, "Roof", {"kind": "solar", "solar_entities": ["sensor.pv"]})
-        ],
-    )
-    bare.add_to_hass(hass)
-
-    result = await begin(hass, bare, SUBENTRY_TIER)
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "no_sources"
-    assert (await begin(hass, entry, SUBENTRY_TIER))["type"] is FlowResultType.FORM

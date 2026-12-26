@@ -14,6 +14,12 @@ from custom_components.load_shedder.config_flow_handler.validators.load import (
     value_kinds,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
+from custom_components.load_shedder.config_flow_handler.validators.tier import (
+    allowed_with_preset,
+    band_without_battery,
+    preset_band,
+    preset_of,
+)
 
 TIERS = {"tier1"}
 
@@ -137,3 +143,55 @@ def test_tier_and_load_validators_are_pure() -> None:
         )
 
     assert (err.value.key, err.value.field) == ("tier_missing", "tier_id")
+
+
+# --- tiers ----------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({}, "none"),
+        ({"shed_below": 25, "restore_above": 40}, "conservative"),
+        ({"shed_below": 35, "restore_above": 50}, "balanced"),
+        ({"shed_below": 45, "restore_above": 60}, "aggressive"),
+        ({"shed_below": 30, "restore_above": 45}, "custom"),
+    ],
+)
+def test_preset_of(data: dict[str, Any], expected: str) -> None:
+    """The preset is read back from the stored thresholds; unmatched thresholds are custom."""
+    assert preset_of(data) == expected
+
+
+def test_preset_band() -> None:
+    """A band preset has a threshold pair; none, custom and unknown names have none."""
+    assert preset_band("balanced") == (35, 50)
+    assert preset_band("none") is None
+    assert preset_band("custom") is None
+
+
+@pytest.mark.parametrize(
+    ("submitted", "preset", "offered", "expected"),
+    [
+        (["grid1", "gen1"], "balanced", True, ["grid1", "gen1", "battery"]),
+        (["gen1", "grid1"], "balanced", True, ["gen1", "grid1", "battery"]),
+        (["grid1", "gen1"], "none", True, ["grid1", "gen1"]),
+        (["grid1", "gen1"], "custom", True, ["grid1", "gen1"]),
+        (["grid1"], "balanced", True, ["grid1"]),
+        (["grid1", "gen1"], "balanced", False, ["grid1", "gen1"]),
+        (["grid1", "battery"], "balanced", True, ["grid1", "battery"]),
+    ],
+)
+def test_allowed_with_preset(submitted: list[str], preset: str, offered: bool, expected: list[str]) -> None:
+    """A band preset adds the battery only to the list that was left as pre-filled."""
+    result = allowed_with_preset(submitted, default=["grid1", "gen1"], preset=preset, battery_offered=offered)
+
+    assert result == expected
+
+
+def test_band_without_battery() -> None:
+    """A band preset on a list without the battery is the case that warns."""
+    assert band_without_battery(["grid1"], "balanced")
+    assert not band_without_battery(["grid1", "battery"], "balanced")
+    assert not band_without_battery(["grid1"], "none")
+    assert not band_without_battery(["grid1"], "custom")
