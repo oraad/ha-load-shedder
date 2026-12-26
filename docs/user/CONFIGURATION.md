@@ -6,7 +6,7 @@ Order: sources → (input groups) → tiers → loads.
 
 ## Site setup and options
 
-Setup asks for a **site name** and offers to import sources from the Energy dashboard.
+Setup asks for a **site name**, then lists the sources it found (from the Energy dashboard and from sensor names, including a generator) for you to tick.
 
 **Configure** options:
 
@@ -30,9 +30,23 @@ Setup asks for a **site name** and offers to import sources from the Energy dash
 
 Kinds: **grid**, **generator** (both external, protected by a limit), **battery** (at most one per site) and **solar**. Every source is optional.
 
+### Adding and editing a source
+
+**Add power source** shows a menu of the kinds, then one form with the name, the sensors (pre-filled with suggestions from the Energy dashboard and from sensor names), and for grid and generator the breaker size in amps and a "Shares an inverter input with" choice. A generator also asks "Can Load Shedder start it?" (default off). A check screen shows what each sensor was taken as, with its live reading, and lets you reverse a power sensor's direction.
+
+**Edit** (pencil icon) opens a menu; each topic is its own page and nothing is saved until you choose **Save**. Closing the dialog saves nothing.
+
+| Topic              | Contents                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name and sensors   | The add form again. A sensor that was already there keeps its role and settings.                                                                             |
+| Shared input       | Which input group the source belongs to, or none. Leaving a group of two deletes it; its input sensor goes back to each source.                              |
+| Breaker limit      | The full [breaker cap](#breaker-cap) settings.                                                                                                               |
+| Generator control  | Start output and mode, starting state, start and stop conditions, quiet hours, timings, household access (generator only).                                   |
+| Advanced           | Thresholds, maximum ages, direction, status state map, hint sensor, nominal and minimum voltage, power factor (battery: direction, capacity, inverter data). |
+
 ### How to tell the source works (grid, generator)
 
-Choose at least one:
+When you add a source, Load Shedder picks the role of each sensor from its type, so you only choose sensors. A power sensor becomes the flow, a voltage sensor or a binary sensor shows the line is live, a status sensor gets a state map (you only choose the meaning of states it does not recognise). A hint is never inferred; add one under **Advanced**. At least one is needed (except in a shared input, below):
 
 | Evidence                     | Use                                                                                                                                           |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,6 +63,7 @@ Each evidence has a **maximum age** (default 120 s); it applies to numeric readi
 
 | Option                         | Default | Description                                                                             |
 | ------------------------------ | ------- | --------------------------------------------------------------------------------------- |
+| Breaker size (A)               | empty   | On the add form: the only cap field. Empty means no cap; a value turns the cap on.      |
 | Has a cap                      | off     | Turn it on to keep the load under the source's limit. Needs a current or a power limit. |
 | Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently.                            |
 | Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                              |
@@ -85,7 +100,7 @@ One or more power sensors; their readings are added up. Used for the solar surpl
 
 ### Generator control
 
-Available on a generator with a start output. The household cannot start a generator unless you allow it.
+Available on a generator with a start output. A generator started by hand or by its own controller needs none of these settings: leave "Can Load Shedder start it?" off when adding, and Load Shedder only watches it. To add control later, use Edit → Generator control. The household cannot start a generator unless you allow it.
 
 | Section                | Options                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,6 +117,8 @@ Failures (failed start, run, or stop) raise a notification and a repair issue. T
 ## Input groups
 
 Use when two or more grid or generator sources sit behind one physical input. A source can be in one group only.
+
+Usually you do not add a group yourself. When you add a grid or generator source, the form asks whether it shares an inverter input with another source (pre-answered when their sensors overlap). The group is then created for you, in **Manual** mode (change it under the source's Edit → Shared input). An overlapping voltage or on/off sensor becomes the group's "input present" sensor; an overlapping power or current sensor stays on both sources for measuring only. A source in a group may have no sensors of its own: while the input is live, Load Shedder then assumes the tighter limit. **Add input group** remains for editing groups and for groups of three or more.
 
 | Option          | Description                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------ |
