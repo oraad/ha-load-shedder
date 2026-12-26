@@ -536,6 +536,21 @@ class SourceEditMixin(SourceFlowBase):
             return await self._show_sensors({SENSORS: "evidence_required"})
         return await self.async_step_confirm_reconfigure()
 
+    def _check_data(self) -> dict[str, Any]:
+        """
+        Pick what Save writes: the answers, or the source as the group change leaves it.
+
+        Returns:
+            The data; the answers when the group change cannot be planned (Save then shows that error).
+
+        """
+        if not self._reconfiguring or not self._group_change.active:
+            return self._data
+        try:
+            return self._plan(self._group_change).source
+        except SourceInvalid:
+            return self._data
+
     def _shared_schema(self) -> Any:
         options, _, _ = self._group_options()
         current = {"group": self._group_choice, "input_entity": self._group_change.input_entity}

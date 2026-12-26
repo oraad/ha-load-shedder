@@ -801,6 +801,22 @@ async def test_edit_shared_leave_two_member_group_deletes_and_restores_line_live
     assert parse_entry(entry).groups == {}
 
 
+async def test_edit_shared_leave_shows_the_restored_line_sensor_before_save(hass: HomeAssistant) -> None:
+    """The check screen lists the input sensor the source gets back, because Save writes it."""
+    entry = _members_site(hass)
+    hass.states.async_set(
+        AC_V, "231", {"unit_of_measurement": "V", "device_class": "voltage", "friendly_name": "AC in"}
+    )
+    form = await _form(hass, entry, "edit_shared_input", "gen1")
+    menu = await _next(hass, form, {"group": "none"})
+
+    check = await _page(hass, menu, "save")
+
+    assert check["step_id"] == "confirm_reconfigure"
+    assert "AC in" in check["description_placeholders"]["sensors"]
+    assert "231 V" in check["description_placeholders"]["sensors"]
+
+
 async def test_edit_shared_leave_three_member_group_without_evidence_is_refused(hass: HomeAssistant) -> None:
     """A source that leaves a bigger group with no evidence of its own is sent to the sensors page on Save."""
     entry = _members_site(hass, members=("grid1", "gen1", "gen2"))

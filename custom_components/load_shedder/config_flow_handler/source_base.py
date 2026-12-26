@@ -77,15 +77,25 @@ class SourceFlowBase(ConfigSubentryFlow):
         data = {} if battery is None else battery.data.get("battery") or {}
         return "V" if data.get("voltage_entity") and not data.get("soc_entity") else "%"
 
-    def _sensor_rows(self) -> list[tuple[str, str, int]]:
+    def _check_data(self) -> Mapping[str, Any]:
         """
-        List the sensors chosen so far, each with the role it was taken as and its direction.
+        Pick the source data the check screen lists.
+
+        Returns:
+            The answers so far; the edit flow returns what Save would write.
+
+        """
+        return self._data
+
+    def _sensor_rows(self, data: Mapping[str, Any] | None = None) -> list[tuple[str, str, int]]:
+        """
+        List the sensors of ``data`` (the answers so far by default), each with its role and direction.
 
         Returns:
             Tuples of entity id, role slug and sign; a sensor appears once, under its first role.
 
         """
-        data = self._data
+        data = self._data if data is None else data
         battery = data.get("battery") or {}
         voltage = data.get("voltage") or {}
         flow = data.get("flow") or {}
@@ -131,11 +141,11 @@ class SourceFlowBase(ConfigSubentryFlow):
             lines += ["", texts.get("found_shared_note", "")]
         return "\n".join(lines)
 
-    def _sensors_text(self, texts: Mapping[str, str]) -> str:
+    def _sensors_text(self, texts: Mapping[str, str], data: Mapping[str, Any] | None = None) -> str:
         return "\n".join(
             f"- {self._name_of(entity_id)} — {texts.get(f'role_{role}', role)} — "
             f"{live_text(self.hass, entity_id, sign)}"
-            for entity_id, role, sign in self._sensor_rows()
+            for entity_id, role, sign in self._sensor_rows(data)
         )
 
     def _shared_notes(self, texts: Mapping[str, str]) -> list[str]:
@@ -151,9 +161,9 @@ class SourceFlowBase(ConfigSubentryFlow):
         text = texts.get("note_cannot_tell_apart", "")
         return [text.replace("{first}", self._other_title).replace("{second}", str(self._data.get(CONF_NAME, "")))]
 
-    async def _placeholders(self) -> dict[str, str]:
+    async def _placeholders(self, *, check: bool = False) -> dict[str, str]:
         """
-        Describe the readings of everything chosen so far.
+        Describe the readings of everything chosen so far; on the check screen, the sensors as they will be saved.
 
         Returns:
             Texts for the form description, by name; a dash where nothing was chosen or readable.
@@ -171,7 +181,7 @@ class SourceFlowBase(ConfigSubentryFlow):
         return {
             "sensor": NO_VALUE if self._sensor is None else self._name_of(self._sensor),
             "found": self._found_text(texts),
-            "sensors": self._sensors_text(texts) or NO_VALUE,
+            "sensors": self._sensors_text(texts, self._check_data() if check else None) or NO_VALUE,
             "notes": " ".join([*(texts.get(f"note_{note}", note) for note in self._notes), *self._shared_notes(texts)]),
             "other": self._other_title or NO_VALUE,
             "flow_now": live_text(self.hass, flow.get("entity_id"), flow.get("sign", 1)),
@@ -189,12 +199,14 @@ class SourceFlowBase(ConfigSubentryFlow):
             "battery_unit": self._battery_unit(),
         }
 
-    async def _show(self, step_id: str, schema: Any, errors: dict[str, str] | None = None) -> SubentryFlowResult:
+    async def _show(
+        self, step_id: str, schema: Any, errors: dict[str, str] | None = None, *, check: bool = False
+    ) -> SubentryFlowResult:
         return self.async_show_form(
             step_id=step_id,
             data_schema=schema,
             errors=errors or {},
-            description_placeholders=await self._placeholders(),
+            description_placeholders=await self._placeholders(check=check),
         )
 
     async def _is_slow_sensor(self, cap: Mapping[str, Any] | None) -> bool:
@@ -221,7 +233,7 @@ class SourceFlowBase(ConfigSubentryFlow):
             reverse_flow=None if flow is None else flow.get("sign", 1) == -1,
             reverse_battery_power=battery.get("power_sign", 1) == -1 if battery.get("power_entity") else None,
         )
-        return await self._show(step_id, schema, errors)
+        return await self._show(step_id, schema, errors, check=True)
 
     def _apply_signs(self, user_input: Mapping[str, Any]) -> None:
         """Take the direction the user chose on the check screen."""
