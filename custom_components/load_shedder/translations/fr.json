@@ -407,12 +407,14 @@
           "data": {
             "name": "Nom",
             "sensors": "Capteurs",
-            "breaker_a": "Calibre du disjoncteur"
+            "breaker_a": "Calibre du disjoncteur",
+            "shared_with": "Partage une entrée de l'onduleur avec"
           },
           "data_description": {
             "name": "Affiché dans le tableau de bord et dans les messages.",
             "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
-            "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite."
+            "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite.",
+            "shared_with": "À choisir lorsque le réseau et le groupe électrogène alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celui qui est connecté. Laissez vide sinon."
           }
         },
         "add_generator": {
@@ -422,13 +424,15 @@
             "name": "Nom",
             "sensors": "Capteurs",
             "breaker_a": "Calibre du disjoncteur",
-            "can_start": "Load Shedder peut-il le démarrer ?"
+            "can_start": "Load Shedder peut-il le démarrer ?",
+            "shared_with": "Partage une entrée de l'onduleur avec"
           },
           "data_description": {
             "name": "Affiché dans le tableau de bord et dans les messages.",
             "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
             "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite.",
-            "can_start": "Activez seulement si Load Shedder doit démarrer et arrêter le groupe électrogène lui-même. Laissez désactivé si vous le démarrez à la main ou s'il démarre seul."
+            "can_start": "Activez seulement si Load Shedder doit démarrer et arrêter le groupe électrogène lui-même. Laissez désactivé si vous le démarrez à la main ou s'il démarre seul.",
+            "shared_with": "À choisir lorsque le réseau et le groupe électrogène alimentent la même entrée de l'onduleur : les mêmes capteurs montrent alors celui qui est connecté. Laissez vide sinon."
           }
         },
         "add_battery": {
@@ -748,6 +752,20 @@
             "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
             "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
           }
+        },
+        "shared_input": {
+          "title": "L'entrée partagée de l'onduleur",
+          "description": "Le réseau et le groupe électrogène alimentent la même entrée ; un seul capteur doit donc indiquer quand cette entrée est sous tension. Choisissez un capteur de tension ou un capteur marche/arrêt de l'entrée.",
+          "data": {
+            "entity_id": "Capteur d'entrée"
+          },
+          "data_description": {
+            "entity_id": "Un capteur de tension (sous tension au-dessus de la moitié de la tension nominale) ou un capteur marche/arrêt actif tant que l'entrée est sous tension."
+          }
+        },
+        "position_map": {
+          "title": "Quelle source est connectée ?",
+          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position."
         }
       },
       "error": {
@@ -762,10 +780,12 @@
         "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
         "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale.",
         "sensor_unusable": "{sensor} ne peut pas être utilisé ici. Choisissez un capteur de puissance, de courant ou de tension, un capteur marche/arrêt ou un capteur de statut.",
-        "role_taken": "{sensor} a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle."
+        "role_taken": "{sensor} a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle.",
+        "shared_detected": "Certains de ces capteurs appartiennent déjà à {other}. Si les deux alimentent la même entrée de l'onduleur, laissez-le choisi sous « Partage une entrée de l'onduleur avec » et validez à nouveau. Validez en le laissant vide pour garder les sources séparées."
       },
       "abort": {
-        "battery_exists": "Ce site a déjà une source batterie. Modifiez-la plutôt."
+        "battery_exists": "Ce site a déjà une source batterie. Modifiez-la plutôt.",
+        "source_created": "La source a été ajoutée."
       }
     },
     "input_group": {
@@ -1261,7 +1281,8 @@
     "role_battery_voltage": "tension de la batterie",
     "role_battery_power": "puissance de la batterie",
     "role_capacity": "capacité",
-    "role_solar": "puissance solaire"
+    "role_solar": "puissance solaire",
+    "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse."
   },
   "services": {
     "override": {

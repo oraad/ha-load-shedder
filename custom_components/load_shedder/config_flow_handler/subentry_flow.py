@@ -10,6 +10,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.util.ulid import ulid_now
 
+from .groups import link_members
 from .live import is_numeric_entity
 from .load_flow import LoadSubentryFlow
 from .schemas.input_group import input_group_schema
@@ -131,24 +132,10 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                     subentry_id=group_id,
                 ),
             )
-            self._link(entry, group_id, data["members"], previous)
+            link_members(self.hass, entry, group_id, data["members"], previous)
             return self.async_abort(reason="group_created")
-        self._link(entry, subentry.subentry_id, data["members"], previous)
+        link_members(self.hass, entry, subentry.subentry_id, data["members"], previous)
         return self.async_update_and_abort(entry, subentry, title=data[CONF_NAME], data=data)
-
-    def _link(self, entry: ConfigEntry, group_id: str, members: list[str], previous: tuple[str, ...]) -> None:
-        """Set ``group_id`` on the members and clear it on the sources that left the group."""
-        for source_id in previous:
-            source = entry.subentries.get(source_id)
-            if source_id not in members and source is not None and source.data.get("group_id") == group_id:
-                rest = {key: value for key, value in source.data.items() if key != "group_id"}
-                self.hass.config_entries.async_update_subentry(entry, source, data=rest)
-        for source_id in members:
-            source = entry.subentries.get(source_id)
-            if source is not None and source.data.get("group_id") != group_id:
-                self.hass.config_entries.async_update_subentry(
-                    entry, source, data={**source.data, "group_id": group_id}
-                )
 
 
 @callback

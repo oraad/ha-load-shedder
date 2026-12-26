@@ -9,12 +9,13 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler import live
-from custom_components.load_shedder.const import DOMAIN, SUBENTRY_SOURCE
+from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 GEN_POWER = "sensor.generator_power"
@@ -333,3 +334,206 @@ async def test_name_gets_number_when_taken(hass: HomeAssistant, init_integration
     result = await _pick(hass, init_integration, "generator")
 
     assert _field(result, "name").description == {"suggested_value": "Generator 2"}
+
+
+# --- shared inverter input ------------------------------------------------------------------------------------------
+
+AC_V = "sensor.ac_in_v"
+AC_W = "sensor.ac_in_w"
+POSITION = "sensor.ac_input_source"
+
+
+def _voltage(hass: HomeAssistant, entity_id: str, value: str = "230") -> None:
+    hass.states.async_set(entity_id, value, {"unit_of_measurement": "V", "device_class": "voltage"})
+
+
+def _grid_entry(*, data: dict[str, Any] | None = None, group: dict[str, Any] | None = None) -> MockConfigEntry:
+    grid: dict[str, Any] = {
+        "kind": "grid",
+        "name": "Grid",
+        "flow": {"entity_id": AC_W, "role": "flow", "threshold": 50, "sign": 1, "max_age_s": 120},
+        "evidence": [{"entity_id": AC_V, "role": "line_live", "threshold": 115, "max_age_s": 120}],
+        "voltage": {"voltage_entity": AC_V, "nominal_v": 230, "min_v": 195.5, "pf_estimate": 0.9},
+        **(data or {}),
+    }
+    subentries = [
+        ConfigSubentryData(subentry_id="grid1", subentry_type=SUBENTRY_SOURCE, title="Grid", unique_id=None, data=grid)
+    ]
+    if group is not None:
+        subentries.append(
+            ConfigSubentryData(
+                subentry_id="grp1", subentry_type=SUBENTRY_INPUT_GROUP, title=group["name"], unique_id=None, data=group
+            )
+        )
+    return MockConfigEntry(domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=subentries)
+
+
+async def _shared_generator(
+    hass: HomeAssistant, entry: MockConfigEntry, sensors: list[str], shared_with: str | None = "grid1"
+) -> dict[str, Any]:
+    result = await _pick(hass, entry, "generator")
+    user_input: dict[str, Any] = {CONF_NAME: "Generator", "sensors": sensors}
+    if shared_with:
+        user_input["shared_with"] = shared_with
+    return await _next(hass, result, user_input)
+
+
+async def test_generator_sharing_grid_input_creates_group(hass: HomeAssistant) -> None:
+    """Both sources read the same two sensors: one group owns the voltage, both keep a threshold-less flow."""
+    _voltage(hass, AC_V)
+    _power(hass, AC_W, "800")
+    entry = _grid_entry()
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, AC_W])
+    assert result["step_id"] == "confirm"
+    assert "cannot tell Grid and Generator apart" in result["description_placeholders"]["notes"]
+    result = await _next(hass, result, {})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "source_created"
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    generator = _only(entry, "generator")
+    assert group.title == "Grid / Generator"
+    assert group.data["members"] == ["grid1", generator.subentry_id]
+    assert group.data["mode"] == "manual"
+    assert group.data["input_present"] == {"entity_id": AC_V, "role": "line_live", "max_age_s": 120, "threshold": 115}
+    assert "threshold" not in generator.data["flow"]
+    assert "threshold" not in entry.subentries["grid1"].data["flow"]
+    assert "evidence" not in entry.subentries["grid1"].data
+    assert "evidence" not in generator.data
+    assert generator.data["group_id"] == group.subentry_id
+    assert entry.subentries["grid1"].data["group_id"] == group.subentry_id
+    config = parse_entry(entry)
+    assert config.groups[group.subentry_id].members == ("grid1", generator.subentry_id)
+
+
+async def test_shared_detected_reprompts_once(hass: HomeAssistant) -> None:
+    """Overlapping sensors without the choice re-show the form once; a second submit keeps the sources apart."""
+    _voltage(hass, AC_V)
+    _power(hass, AC_W, "800")
+    entry = _grid_entry()
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, AC_W], shared_with=None)
+
+    assert result["step_id"] == "add_generator"
+    assert result["errors"] == {"base": "shared_detected"}
+    assert result["description_placeholders"]["other"] == "Grid"
+    assert _field(result, "shared_with").description == {"suggested_value": "grid1"}
+    result = await _next(hass, result, {CONF_NAME: "Generator", "sensors": [AC_V, AC_W]})
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    assert not entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert "group_id" not in entry.subentries["grid1"].data
+    assert "evidence" in _only(entry, "generator").data
+
+
+async def test_shared_input_step_when_no_overlap(hass: HomeAssistant) -> None:
+    """Choosing the grid without a common sensor asks for the input sensor, pre-filled from the grid."""
+    _voltage(hass, AC_V)
+    _power(hass, GEN_POWER, "500")
+    entry = _grid_entry()
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [GEN_POWER])
+
+    assert result["step_id"] == "shared_input"
+    assert _field(result, "entity_id").description == {"suggested_value": AC_V}
+    empty = await _next(hass, result, {})
+    assert empty["step_id"] == "shared_input"
+    assert empty["errors"] == {"entity_id": "evidence_required"}
+    result = await _next(hass, result, {"entity_id": AC_V})
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.data["input_present"]["entity_id"] == AC_V
+    assert group.data["input_present"]["threshold"] == 115.0
+    assert "evidence" not in entry.subentries["grid1"].data
+    assert _only(entry, "generator").data["flow"]["threshold"] == 50
+
+
+async def test_joins_existing_group(hass: HomeAssistant) -> None:
+    """A source that shares with a grouped source joins its group without a second group."""
+    _voltage(hass, AC_V)
+    _power(hass, AC_W, "800")
+    present = {"entity_id": AC_V, "role": "line_live", "threshold": 100, "max_age_s": 120}
+    group = {"name": "Input", "members": ["grid1", "gen0"], "mode": "manual", "input_present": present}
+    entry = _grid_entry(data={"group_id": "grp1"}, group=group)
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, AC_W])
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    (stored,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    new = _only(entry, "generator")
+    assert stored.subentry_id == "grp1"
+    assert stored.data["members"] == ["grid1", "gen0", new.subentry_id]
+    assert stored.data["input_present"] == present
+    assert new.data["group_id"] == "grp1"
+    assert "evidence" not in new.data
+
+
+async def test_position_map_step(hass: HomeAssistant) -> None:
+    """A shared status sensor becomes the group's position, its states mapped to the members."""
+    _voltage(hass, AC_V)
+    hass.states.async_set(POSITION, "grid", {"options": ["grid", "generator", "other"]})
+    status = {"entity_id": POSITION, "role": "status", "max_age_s": 120}
+    entry = _grid_entry(
+        data={"evidence": [{"entity_id": AC_V, "role": "line_live", "threshold": 115, "max_age_s": 120}, status]}
+    )
+    entry.add_to_hass(hass)
+
+    result = await _shared_generator(hass, entry, [AC_V, POSITION])
+
+    assert result["step_id"] == "position_map"
+    assert _field(result, "grid").description == {"suggested_value": "grid1"}
+    assert _field(result, "generator").description is not None
+    options = result["data_schema"].schema[_field(result, "grid")].config["options"]
+    assert [option["label"] for option in options] == ["Grid", "Generator"]
+    generator_id = options[1]["value"]
+    result = await _next(hass, result, {"grid": "grid1", "generator": generator_id, "other": "grid1"})
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+
+    (group,) = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+    assert group.data["position"]["entity_id"] == POSITION
+    assert group.data["position"]["state_map"] == {"grid": "grid1", "generator": generator_id, "other": "grid1"}
+    assert parse_entry(entry).groups[group.subentry_id].position is not None
+
+
+@pytest.mark.parametrize("joining", [False, True])
+async def test_write_rolls_back_on_failure(hass: HomeAssistant, joining: bool) -> None:
+    """A failed group write leaves no new source and the other source and group as they were."""
+    _voltage(hass, AC_V)
+    _power(hass, AC_W, "800")
+    present = {"entity_id": AC_V, "role": "line_live", "threshold": 100, "max_age_s": 120}
+    group = {"name": "Input", "members": ["grid1", "gen0"], "mode": "manual", "input_present": present}
+    entry = _grid_entry(data={"group_id": "grp1"}, group=group) if joining else _grid_entry()
+    entry.add_to_hass(hass)
+    before = {sid: (sub.title, dict(sub.data)) for sid, sub in entry.subentries.items()}
+    manager = hass.config_entries
+    real_update, real_add = manager.async_update_subentry, manager.async_add_subentry
+
+    def update(target: Any, subentry: Any, **kwargs: Any) -> bool:
+        if subentry.subentry_type == SUBENTRY_INPUT_GROUP and "data" in kwargs and len(kwargs["data"]["members"]) > 2:
+            raise HomeAssistantError("boom")
+        return real_update(target, subentry, **kwargs)
+
+    def add(target: Any, subentry: Any) -> None:
+        if subentry.subentry_type == SUBENTRY_INPUT_GROUP:
+            raise HomeAssistantError("boom")
+        real_add(target, subentry)
+
+    result = await _shared_generator(hass, entry, [AC_V, AC_W])
+    with (
+        patch.object(manager, "async_update_subentry", side_effect=update),
+        patch.object(manager, "async_add_subentry", side_effect=add),
+        pytest.raises(HomeAssistantError),
+    ):
+        await _next(hass, result, {})
+
+    assert {sid: (sub.title, dict(sub.data)) for sid, sub in entry.subentries.items()} == before

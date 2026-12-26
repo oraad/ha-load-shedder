@@ -13,10 +13,13 @@ from custom_components.load_shedder.const import (
 )
 from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
-from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
+from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import translation
+from homeassistant.helpers.selector import SelectOptionDict
+from homeassistant.util.ulid import ulid_now
 
+from .groups import write_new_shared_source
 from .handler import Suggestion, async_suggest_sensors
 from .live import (
     NO_VALUE,
@@ -42,13 +45,33 @@ from .schemas.source import (
     generator_schema,
     limits_current,
     limits_schema,
+    position_map_schema,
+    shared_input_schema,
     solar_schema,
     states_schema,
     user_schema,
 )
 from .site import BATTERY, EXTERNAL_KINDS, external_options, source_of_kind
-from .validators.roles import infer_battery, infer_external, infer_solar
-from .validators.source import HOLD_DOMAINS, SourceInvalid, build_battery, build_external, build_generator, build_limits
+from .validators.roles import (
+    SharedSplit,
+    drop_line_live,
+    entities_of,
+    infer_battery,
+    infer_external,
+    infer_solar,
+    line_live_threshold,
+    source_words,
+    split_shared,
+)
+from .validators.source import (
+    HOLD_DOMAINS,
+    SourceInvalid,
+    build_battery,
+    build_external,
+    build_generator,
+    build_limits,
+    validate_group,
+)
 
 _KIND_LABEL = f"component.{DOMAIN}.selector.source_kind.options."
 _BREAKER_TARGET = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": "strict", "inverter_enforced": False}
@@ -68,6 +91,17 @@ class SourceSubentryFlow(ConfigSubentryFlow):
         self._notes: tuple[str, ...] = ()
         self._can_start = False
         self._sensor: str | None = None
+        self._shared_id: str | None = None
+        self._shared_prompted = False
+        self._shared_prefill: str | None = None
+        self._source_id = ""
+        self._split: SharedSplit | None = None
+        self._other_data: dict[str, Any] = {}
+        self._other_title = ""
+        self._input_present: dict[str, Any] | None = None
+        self._position: dict[str, Any] | None = None
+        self._group_data: dict[str, Any] | None = None
+        self._joined_group: str | None = None
 
     @property
     def _reconfiguring(self) -> bool:
@@ -142,6 +176,19 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             for entity_id, role, sign in self._sensor_rows()
         )
 
+    def _shared_notes(self, texts: Mapping[str, str]) -> list[str]:
+        """
+        Say so when the two sources that share an input are left without a sensor of their own.
+
+        Returns:
+            The sentence, or nothing.
+
+        """
+        if self._split is None or (_has_evidence(self._data) and _has_evidence(self._other_data)):
+            return []
+        text = texts.get("note_cannot_tell_apart", "")
+        return [text.replace("{first}", self._other_title).replace("{second}", str(self._data.get(CONF_NAME, "")))]
+
     async def _placeholders(self) -> dict[str, str]:
         """
         Describe the readings of everything chosen so far.
@@ -163,7 +210,8 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             "sensor": NO_VALUE if self._sensor is None else self._name_of(self._sensor),
             "found": self._found_text(texts),
             "sensors": self._sensors_text(texts) or NO_VALUE,
-            "notes": " ".join(texts.get(f"note_{note}", note) for note in self._notes),
+            "notes": " ".join([*(texts.get(f"note_{note}", note) for note in self._notes), *self._shared_notes(texts)]),
+            "other": self._other_title or NO_VALUE,
             "flow_now": live_text(self.hass, flow.get("entity_id"), flow.get("sign", 1)),
             "flow_interval": interval_text,
             "interval_s": interval_text,
@@ -273,8 +321,22 @@ class SourceSubentryFlow(ConfigSubentryFlow):
             except SourceInvalid as err:
                 errors[err.field] = err.key
                 self._sensor = err.sensor
-        current = user_input or {CONF_NAME: self._default_name, SENSORS: list(self._suggestion.entity_ids)}
-        return await self._show(f"add_{kind}", add_schema(kind, current), errors)
+        current = user_input
+        if current is None:
+            current = {CONF_NAME: self._default_name, SENSORS: list(self._suggestion.entity_ids)}
+            if prefill := next(
+                (
+                    self._suggestion.shared_with[e]
+                    for e in self._suggestion.entity_ids
+                    if e in self._suggestion.shared_with
+                ),
+                None,
+            ):
+                current["shared_with"] = prefill
+        elif errors.get("base") == "shared_detected":
+            current = {**current, "shared_with": self._shared_prefill}
+        options = external_options(self._get_entry()) if kind in EXTERNAL_KINDS else []
+        return await self._show(f"add_{kind}", add_schema(kind, current, shared_options=options), errors)
 
     async def _submit_main(self, kind: str, user_input: dict[str, Any]) -> SubentryFlowResult:
         """
@@ -294,7 +356,11 @@ class SourceSubentryFlow(ConfigSubentryFlow):
         assert suggestion is not None
         infos = [describe_entity(self.hass, entity_id) for entity_id in user_input.get(SENSORS, ())]
         if kind in EXTERNAL_KINDS:
-            inferred = infer_external(infos, nominal_v=self._site_nominal_v(), signs=suggestion.signs)
+            shared = user_input.get("shared_with")
+            shared = shared if shared in {option["value"] for option in external_options(self._get_entry())} else None
+            inferred = infer_external(
+                infos, nominal_v=self._site_nominal_v(), signs=suggestion.signs, allow_empty=shared is not None
+            )
         elif kind == "battery":
             inferred = infer_battery(infos, signs=suggestion.signs, capacity_kwh=suggestion.capacity_kwh)
         else:
@@ -306,11 +372,188 @@ class SourceSubentryFlow(ConfigSubentryFlow):
         self._unmatched = inferred.unmatched_states
         self._notes = inferred.notes
         self._sensor = None
+        self._shared_id = shared if kind in EXTERNAL_KINDS else None
+        if kind in EXTERNAL_KINDS and shared is None and not self._shared_prompted:
+            self._offer_sharing()
         return await self._after_main()
+
+    def _offer_sharing(self) -> None:
+        """
+        Ask once whether the new source shares an input with the first other source that reads the same sensors.
+
+        Raises:
+            SourceInvalid: A sensor is read by another grid or generator source; the form is shown again with it chosen.
+
+        """
+        mine = entities_of(self._data)
+        for subentry in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE):
+            if subentry.data.get("kind") in EXTERNAL_KINDS and mine & entities_of(subentry.data):
+                self._shared_prompted = True
+                self._shared_prefill = subentry.subentry_id
+                self._other_title = subentry.title
+                raise SourceInvalid("shared_detected")
 
     async def _after_main(self) -> SubentryFlowResult:
         """
-        Continue after the sensors are inferred: ask for unknown status states first.
+        Continue after the sensors are inferred: set up a shared input, then ask for unknown status states.
+
+        Returns:
+            The next step.
+
+        """
+        if self._shared_id is None:
+            return await self._after_shared()
+        entry = self._get_entry()
+        other = entry.subentries[self._shared_id]
+        self._other_title = other.title
+        self._source_id = ulid_now()
+        split = split_shared(self._data, other.data)
+        self._split = split
+        self._data = split.new_data
+        self._other_data = split.other_data
+        if not any(item["role"] == "status" for item in self._data.get("evidence", ())):
+            self._unmatched = ()
+        group_id = other.data.get("group_id")
+        group = None if group_id is None else entry.subentries.get(group_id)
+        if (
+            group is not None
+            and group.subentry_type == SUBENTRY_INPUT_GROUP
+            and other.subentry_id in group.data.get("members", ())
+        ):
+            self._joined_group = group.subentry_id
+            self._group_data = {**group.data, "members": [*group.data["members"], self._source_id]}
+            return await self._after_shared()
+        self._input_present = split.input_present
+        if split.input_present is None:
+            return await self._show("shared_input", shared_input_schema(self._shared_current(other)))
+        return await self._after_input()
+
+    @staticmethod
+    def _shared_current(other: ConfigSubentry) -> dict[str, Any]:
+        """
+        Pre-fill the shared input sensor from the other source's line-live evidence.
+
+        Returns:
+            The form values.
+
+        """
+        live = next((item for item in other.data.get("evidence", ()) if item["role"] == "line_live"), None)
+        return {} if live is None else {"entity_id": live["entity_id"]}
+
+    async def async_step_shared_input(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Ask which sensor tells whether the shared inverter input is live.
+
+        Returns:
+            The form, or the next step.
+
+        """
+        other = self._get_entry().subentries[str(self._shared_id)]
+        if user_input is None:
+            return await self._show("shared_input", shared_input_schema(self._shared_current(other)))
+        if not (entity_id := user_input.get("entity_id")):
+            return await self._show("shared_input", shared_input_schema(user_input), {"entity_id": "evidence_required"})
+        section: dict[str, Any] = {"entity_id": entity_id}
+        if is_numeric_entity(self.hass, entity_id):
+            section["threshold"] = line_live_threshold(self._site_nominal_v())
+        self._input_present = section
+        self._data = drop_line_live(self._data, entity_id)
+        self._other_data = drop_line_live(self._other_data, entity_id)
+        return await self._after_input()
+
+    async def _after_input(self) -> SubentryFlowResult:
+        """
+        Continue once the group's input evidence is known: map the position sensor's states, or build the group.
+
+        Returns:
+            The next step.
+
+        """
+        split = self._split
+        assert split is not None
+        if split.position_entity is not None:
+            states = describe_entity(self.hass, split.position_entity).options
+            if states:
+                return await self._show("position_map", self._position_schema(states))
+            self._position = {"entity_id": split.position_entity}
+        return await self._finish_group()
+
+    def _member_options(self) -> list[SelectOptionDict]:
+        return [
+            SelectOptionDict(value=str(self._shared_id), label=self._other_title),
+            SelectOptionDict(value=self._source_id, label=str(self._data[CONF_NAME])),
+        ]
+
+    def _position_schema(self, states: tuple[str, ...]) -> Any:
+        """
+        Build the position form, choosing for each state the member whose kind the state names.
+
+        Returns:
+            The schema.
+
+        """
+        other = self._get_entry().subentries[str(self._shared_id)]
+        kinds = {str(self._shared_id): other.data["kind"], self._source_id: self._kind}
+        chosen: dict[str, str] = {}
+        for state in states:
+            words = set(state.casefold().replace("_", " ").replace("-", " ").split())
+            hits = [member for member, kind in kinds.items() if words & source_words(kind)]
+            if len(hits) == 1:
+                chosen[state] = hits[0]
+        return position_map_schema(states, self._member_options(), chosen)
+
+    async def async_step_position_map(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Ask which source is connected in each state of the shared position sensor.
+
+        Returns:
+            The form, or the next step.
+
+        """
+        split = self._split
+        assert split is not None
+        entity_id = str(split.position_entity)
+        if user_input is None:
+            states = describe_entity(self.hass, entity_id).options
+            return await self._show("position_map", self._position_schema(states))
+        self._position = {"entity_id": entity_id, "state_map": dict(user_input)}
+        return await self._finish_group()
+
+    async def _finish_group(self) -> SubentryFlowResult:
+        """
+        Build the new group from the shared input evidence.
+
+        Returns:
+            The next step.
+
+        """
+        other_id = str(self._shared_id)
+        raw: dict[str, Any] = {
+            "members": [other_id, self._source_id],
+            "mode": "manual",
+            "input_present": self._input_present,
+        }
+        if self._position is not None:
+            raw["position"] = self._position
+        entry = self._get_entry()
+        taken = {
+            member
+            for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+            for member in group.data.get("members", ())
+        }
+        try:
+            data = validate_group(
+                raw, is_numeric=lambda entity_id: is_numeric_entity(self.hass, entity_id), taken=taken
+            )
+        except SourceInvalid as err:
+            other = entry.subentries[other_id]
+            return await self._show("shared_input", shared_input_schema(self._shared_current(other)), {"base": err.key})
+        self._group_data = {CONF_NAME: f"{self._other_title} / {self._data[CONF_NAME]}", **data}
+        return await self._after_shared()
+
+    async def _after_shared(self) -> SubentryFlowResult:
+        """
+        Continue once any shared input is settled: ask for unknown status states first.
 
         Returns:
             The next step.
@@ -435,6 +678,7 @@ class SourceSubentryFlow(ConfigSubentryFlow):
                     user_input,
                     default_threshold=lambda entity_id: default_flow_threshold(self.hass, entity_id),
                     is_numeric=lambda entity_id: is_numeric_entity(self.hass, entity_id),
+                    allow_empty=self._live_group_id() is not None,
                 )
             except SourceInvalid as err:
                 errors[err.field] = err.key
@@ -606,8 +850,37 @@ class SourceSubentryFlow(ConfigSubentryFlow):
         if await self._is_slow_sensor(self._data.get("cap")):
             return await self._show_check({"base": "slow_sensor"})
         name = self._data[CONF_NAME]
+        if self._shared_id is not None:
+            return self._save_shared()
         if self._reconfiguring:
             return self.async_update_and_abort(
                 self._get_entry(), self._get_reconfigure_subentry(), title=name, data=self._data
             )
         return self.async_create_entry(title=name, data=self._data)
+
+    def _save_shared(self) -> SubentryFlowResult:
+        """
+        Write the new source, the other source and the group together, then tell the user.
+
+        Returns:
+            An abort that says the source was created.
+
+        """
+        assert self._group_data is not None
+        write_new_shared_source(
+            self.hass,
+            self._get_entry(),
+            source_id=self._source_id,
+            source_title=self._data[CONF_NAME],
+            source_data=self._data,
+            other_id=str(self._shared_id),
+            other_data=self._other_data,
+            group_id=self._joined_group,
+            group_data=self._group_data,
+        )
+        return self.async_abort(reason="source_created")
+
+
+def _has_evidence(data: Mapping[str, Any]) -> bool:
+    """Tell whether a source has evidence of its own: a status or presence sensor, or a flow with a threshold."""
+    return bool(data.get("evidence")) or (data.get("flow") or {}).get("threshold") is not None

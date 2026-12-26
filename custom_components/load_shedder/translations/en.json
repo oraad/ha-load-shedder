@@ -407,12 +407,14 @@
           "data": {
             "name": "Name",
             "sensors": "Sensors",
-            "breaker_a": "Breaker size"
+            "breaker_a": "Breaker size",
+            "shared_with": "Shares an inverter input with"
           },
           "data_description": {
             "name": "Shown in the dashboard and in messages.",
             "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
-            "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit."
+            "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit.",
+            "shared_with": "Choose it when the grid and the generator feed the same inverter input, so the same sensors show whichever one is connected. Leave empty otherwise."
           }
         },
         "add_generator": {
@@ -422,13 +424,15 @@
             "name": "Name",
             "sensors": "Sensors",
             "breaker_a": "Breaker size",
-            "can_start": "Can Load Shedder start it?"
+            "can_start": "Can Load Shedder start it?",
+            "shared_with": "Shares an inverter input with"
           },
           "data_description": {
             "name": "Shown in the dashboard and in messages.",
             "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
             "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit.",
-            "can_start": "Turn on only if Load Shedder should start and stop the generator itself. Leave off if you start it by hand or it starts on its own."
+            "can_start": "Turn on only if Load Shedder should start and stop the generator itself. Leave off if you start it by hand or it starts on its own.",
+            "shared_with": "Choose it when the grid and the generator feed the same inverter input, so the same sensors show whichever one is connected. Leave empty otherwise."
           }
         },
         "add_battery": {
@@ -748,6 +752,20 @@
             "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
             "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
           }
+        },
+        "shared_input": {
+          "title": "The shared inverter input",
+          "description": "The grid and the generator feed the same input, so one sensor must tell when that input is live. Choose a voltage sensor or an on/off sensor of the input.",
+          "data": {
+            "entity_id": "Input sensor"
+          },
+          "data_description": {
+            "entity_id": "A voltage sensor (live above half the nominal voltage) or an on/off sensor that is on while the input is live."
+          }
+        },
+        "position_map": {
+          "title": "Which source is connected?",
+          "description": "Choose which source feeds the input in each state of the position sensor."
         }
       },
       "error": {
@@ -762,10 +780,12 @@
         "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
         "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage.",
         "sensor_unusable": "{sensor} cannot be used here. Choose a power, current or voltage sensor, an on/off sensor or a status sensor.",
-        "role_taken": "{sensor} does the same job as another chosen sensor. Choose one sensor for each job."
+        "role_taken": "{sensor} does the same job as another chosen sensor. Choose one sensor for each job.",
+        "shared_detected": "Some of these sensors already belong to {other}. If both feed the same inverter input, keep it chosen under \"Shares an inverter input with\" and submit again. Submit with it empty to keep the sources separate."
       },
       "abort": {
-        "battery_exists": "This site already has a battery source. Edit it instead."
+        "battery_exists": "This site already has a battery source. Edit it instead.",
+        "source_created": "The source was added."
       }
     },
     "input_group": {
@@ -1261,7 +1281,8 @@
     "role_battery_voltage": "battery voltage",
     "role_battery_power": "battery power",
     "role_capacity": "capacity",
-    "role_solar": "solar power"
+    "role_solar": "solar power",
+    "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit."
   },
   "services": {
     "override": {

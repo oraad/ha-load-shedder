@@ -133,9 +133,12 @@ def build_external(
     *,
     default_threshold: Callable[[str], float],
     is_numeric: Callable[[str], bool],
+    allow_empty: bool = False,
 ) -> dict[str, Any]:
     """
     Build the evidence of a grid or generator.
+
+    ``allow_empty`` lets a member of an input group have no evidence of its own.
 
     Returns:
         ``flow`` and ``evidence`` entries of the stored data.
@@ -148,7 +151,7 @@ def build_external(
     line_live = build_line_live(user_input.get("line_live") or {}, is_numeric)
     status = build_mapped(user_input.get("status") or {}, "status", "status", max_age=True)
     hint = build_mapped(user_input.get("hint") or {}, "hint", "hint", max_age=False)
-    if flow is None and line_live is None and status is None:
+    if not allow_empty and flow is None and line_live is None and status is None:
         raise SourceInvalid("evidence_required")
     data: dict[str, Any] = {}
     if flow is not None:

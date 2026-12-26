@@ -20,13 +20,17 @@ __all__ = [
     "Inferred",
     "SensorClass",
     "SensorInfo",
+    "SharedSplit",
     "classify",
+    "drop_line_live",
     "entities_of",
     "infer_battery",
     "infer_external",
     "infer_solar",
+    "line_live_threshold",
     "match_states",
     "source_words",
+    "split_shared",
 ]
 
 type SensorClass = Literal["power", "current", "voltage", "binary", "enum", "percent", "energy"]
@@ -186,7 +190,14 @@ def _take(slots: dict[str, Any], slot: str, value: Any, entity_id: str) -> None:
     slots[slot] = value
 
 
-def _line_live_threshold(nominal_v: float) -> float:
+def line_live_threshold(nominal_v: float) -> float:
+    """
+    Pick the voltage above which a line counts as live.
+
+    Returns:
+        Half the nominal voltage, rounded to 0.1 V.
+
+    """
     return round(nominal_v * _LINE_LIVE_PCT / 100, 1)
 
 
@@ -286,7 +297,7 @@ def infer_external(
                     slots["line_live"] = {
                         "entity_id": entity_id,
                         "role": "line_live",
-                        "threshold": _line_live_threshold(nominal_v),
+                        "threshold": line_live_threshold(nominal_v),
                         "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S,
                     }
             case "binary":
@@ -404,6 +415,88 @@ def infer_solar(infos: Sequence[SensorInfo]) -> Inferred:
     if not infos:
         raise SourceInvalid("evidence_required", SENSORS)
     return Inferred({"solar_entities": [info.entity_id for info in infos]})
+
+
+@dataclass(frozen=True, slots=True)
+class SharedSplit:
+    """
+    Two sources that share an inverter input, with what the input itself owns moved out of them.
+
+    ``input_present`` is the evidence the group needs (a ``line_live`` dict) and ``position_entity`` the sensor that
+    says which source is connected; either is None when no overlapping sensor gave one.
+    """
+
+    new_data: dict[str, Any]
+    other_data: dict[str, Any]
+    input_present: dict[str, Any] | None
+    position_entity: str | None
+    overlap: frozenset[str]
+
+
+def drop_line_live(data: Mapping[str, Any], entity_id: str) -> dict[str, Any]:
+    """
+    Remove the line-live evidence on one sensor from a stored source.
+
+    Returns:
+        A copy of the data; its ``evidence`` entry is gone when nothing is left in it.
+
+    """
+    result = dict(data)
+    kept = [
+        item
+        for item in data.get("evidence") or ()
+        if not (item["role"] == "line_live" and item["entity_id"] == entity_id)
+    ]
+    if kept:
+        result["evidence"] = kept
+    else:
+        result.pop("evidence", None)
+    return result
+
+
+def _strip_shared(data: Mapping[str, Any], overlap: frozenset[str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """
+    Take the evidence that sits on shared sensors out of a stored source.
+
+    Returns:
+        The data without it (a shared flow keeps its sensor but loses its threshold), and the removed evidence.
+
+    """
+    result = dict(data)
+    removed: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
+    for item in data.get("evidence") or ():
+        if item["entity_id"] in overlap and item["role"] in ("line_live", "status"):
+            removed.append(item)
+        else:
+            kept.append(item)
+    if kept:
+        result["evidence"] = kept
+    else:
+        result.pop("evidence", None)
+    if (flow := data.get("flow")) and flow.get("entity_id") in overlap:
+        result["flow"] = {key: value for key, value in flow.items() if key != "threshold"}
+    return result, removed
+
+
+def split_shared(new_data: Mapping[str, Any], other_data: Mapping[str, Any]) -> SharedSplit:
+    """
+    Move what two sources read in common out of their own evidence.
+
+    A shared voltage or presence sensor becomes the group's input evidence, a shared status sensor its position
+    sensor, and a shared power or current sensor stays on both sources as a measurement without a threshold.
+
+    Returns:
+        The two sources without the shared evidence, and what moves to the group.
+
+    """
+    overlap = entities_of(new_data) & entities_of(other_data)
+    new_rest, new_removed = _strip_shared(new_data, overlap)
+    other_rest, other_removed = _strip_shared(other_data, overlap)
+    removed = [*new_removed, *other_removed]
+    present = next((item for item in removed if item["role"] == "line_live"), None)
+    position = next((item["entity_id"] for item in removed if item["role"] == "status"), None)
+    return SharedSplit(new_rest, other_rest, present, position, overlap)
 
 
 def entities_of(data: Mapping[str, Any]) -> frozenset[str]:

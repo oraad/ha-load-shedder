@@ -296,9 +296,14 @@ def solar_schema(current: Mapping[str, Any]) -> probatio.Schema:
     return probatio.Schema({marker: entity("sensor", "power", multiple=True)})
 
 
-def add_schema(kind: str, current: Mapping[str, Any]) -> probatio.Schema:
+def add_schema(
+    kind: str, current: Mapping[str, Any], *, shared_options: Sequence[selector.SelectOptionDict] = ()
+) -> probatio.Schema:
     """
     Build the one form that adds a source: name, sensors and, for grid and generator, the breaker size.
+
+    ``shared_options`` are the site's other grid and generator sources; with any, the form asks whether the new source
+    shares an inverter input with one of them.
 
     Returns:
         The schema; a generator also asks whether Load Shedder may start it.
@@ -311,11 +316,48 @@ def add_schema(kind: str, current: Mapping[str, Any]) -> probatio.Schema:
     }
     if kind in ("grid", "generator"):
         fields[suggested("breaker_a", current.get("breaker_a"))] = number(0.1, 10000, "A", step="any")
+    if kind in ("grid", "generator") and shared_options:
+        fields[suggested("shared_with", current.get("shared_with"))] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=list(shared_options), mode=selector.SelectSelectorMode.DROPDOWN)
+        )
     if kind == "generator":
         fields[probatio.Optional("can_start", default=bool(current.get("can_start", False)))] = (
             selector.BooleanSelector()
         )
     return probatio.Schema(fields)
+
+
+def shared_input_schema(current: Mapping[str, Any]) -> probatio.Schema:
+    """
+    Build the form that asks which sensor tells whether the shared inverter input is live.
+
+    Returns:
+        The schema: one voltage or presence sensor, which may be left empty so an error can say it is needed.
+
+    """
+    return probatio.Schema({suggested("entity_id", current.get("entity_id")): entity(["sensor", "binary_sensor"])})
+
+
+def position_map_schema(
+    states: Sequence[str], members: Sequence[selector.SelectOptionDict], chosen: Mapping[str, str]
+) -> probatio.Schema:
+    """
+    Build the form that says which source is connected in each state of the position sensor.
+
+    Returns:
+        The schema; one dropdown of the two members per state, pre-selected from ``chosen``.
+
+    """
+    return probatio.Schema(
+        {
+            probatio.Required(state, description={"suggested_value": chosen.get(state)} if state in chosen else None): (
+                selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=list(members), mode=selector.SelectSelectorMode.DROPDOWN)
+                )
+            )
+            for state in states
+        }
+    )
 
 
 def generator_control_schema(current: Mapping[str, Any]) -> probatio.Schema:

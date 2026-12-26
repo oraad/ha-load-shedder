@@ -13,6 +13,7 @@ from custom_components.load_shedder.config_flow_handler.validators.roles import 
     infer_solar,
     match_states,
     source_words,
+    split_shared,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
 
@@ -297,3 +298,74 @@ def test_entities_of() -> None:
     }
     assert entities_of(data) == {P, B, E, C, V, "sensor.start", SOC, P2}
     assert entities_of({}) == frozenset()
+
+
+# --- shared inverter input ------------------------------------------------------------------------------------------
+
+
+def _line(entity_id: str, **extra: Any) -> dict[str, Any]:
+    return {"entity_id": entity_id, "role": "line_live", "max_age_s": 120, **extra}
+
+
+def _flow(entity_id: str, threshold: float | None = 50) -> dict[str, Any]:
+    flow: dict[str, Any] = {"entity_id": entity_id, "role": "flow", "sign": 1, "max_age_s": 120}
+    if threshold is not None:
+        flow["threshold"] = threshold
+    return flow
+
+
+def test_split_shared_voltage_moves_to_group() -> None:
+    """A shared voltage sensor is the group's input evidence, gone from both sources; the voltage entry stays."""
+    live = _line(V, threshold=115)
+    new = {"kind": "generator", "evidence": [live], "voltage": {"voltage_entity": V}}
+    other = {"kind": "grid", "evidence": [dict(live)], "voltage": {"voltage_entity": V}}
+
+    split = split_shared(new, other)
+
+    assert split.input_present == live
+    assert "evidence" not in split.new_data
+    assert "evidence" not in split.other_data
+    assert split.new_data["voltage"] == {"voltage_entity": V}
+    assert split.overlap == {V}
+
+
+def test_split_shared_binary_on_states() -> None:
+    """A shared binary sensor keeps its on-states when it becomes the input evidence."""
+    live = _line(B, on_states=["on"])
+    split = split_shared({"evidence": [live]}, {"evidence": [dict(live)]})
+
+    assert split.input_present == live
+
+
+def test_split_shared_power_is_measure_only_on_both() -> None:
+    """A shared power sensor stays on both sources without a threshold, so it is never evidence."""
+    split = split_shared({"flow": _flow(P)}, {"flow": _flow(P)})
+
+    assert split.new_data["flow"] == _flow(P, None)
+    assert split.other_data["flow"] == _flow(P, None)
+    assert split.input_present is None
+
+
+def test_split_shared_status_becomes_position() -> None:
+    """A shared status sensor becomes the group's position sensor and leaves both sources' evidence."""
+    status_evidence = {"entity_id": E, "role": "status", "max_age_s": 120}
+    other_line = _line(B, on_states=["on"])
+    split = split_shared({"evidence": [status_evidence]}, {"evidence": [dict(status_evidence), other_line]})
+
+    assert split.position_entity == E
+    assert "evidence" not in split.new_data
+    assert split.other_data["evidence"] == [other_line]
+
+
+def test_split_shared_no_overlap() -> None:
+    """Sources that share nothing come back unchanged."""
+    new = {"flow": _flow(P)}
+    other = {"flow": _flow(P2), "evidence": [_line(B, on_states=["on"])]}
+
+    split = split_shared(new, other)
+
+    assert split.new_data == new
+    assert split.other_data == other
+    assert split.input_present is None
+    assert split.position_entity is None
+    assert split.overlap == frozenset()
