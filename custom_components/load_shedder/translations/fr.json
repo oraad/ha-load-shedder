@@ -186,12 +186,20 @@
       "supply_state": {
         "name": "Alimentation",
         "state": {
+          "grid": "Réseau",
+          "generator": "Groupe électrogène",
           "battery": "Batterie",
           "off": "Coupée",
           "undetermined": "Indéterminée",
           "ambiguous": "Ambiguë"
         },
         "state_attributes": {
+          "source": {
+            "name": "Source"
+          },
+          "source_id": {
+            "name": "ID de la source"
+          },
           "evidence": {
             "name": "Indices"
           },

@@ -5,12 +5,19 @@ import math
 from custom_components.load_shedder.data import SiteConfig
 
 SUPPLY_FIXED_OPTIONS = ("battery", "off", "undetermined", "ambiguous")
+SUPPLY_SOURCE_TYPES = ("grid", "generator")
 
 
 def supply_options(config: SiteConfig) -> list[str]:
-    """Return every supply state the site can report: its grid and generator ids and the fixed ones."""
-    external = [sid for sid, source in config.sources.items() if source.kind in ("grid", "generator")]
-    return [*external, *SUPPLY_FIXED_OPTIONS]
+    """Return every supply state the site can report: the source types it has and the fixed ones."""
+    kinds = {source.kind for source in config.sources.values()}
+    return [*(kind for kind in SUPPLY_SOURCE_TYPES if kind in kinds), *SUPPLY_FIXED_OPTIONS]
+
+
+def supply_state_type(config: SiteConfig, state: str) -> str:
+    """Return the source type for a supply state that is a source id, else the state itself."""
+    source = config.sources.get(state)
+    return source.kind if source is not None and source.kind in SUPPLY_SOURCE_TYPES else state
 
 
 def has_cap(config: SiteConfig) -> bool:

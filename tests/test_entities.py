@@ -185,16 +185,56 @@ async def test_battery_without_load_measurement_has_no_runtime(hass: HomeAssista
     assert "battery_runtime" not in _site_keys(hass)
 
 
-async def test_supply_state_options_dynamic(hass: HomeAssistant) -> None:
-    """The supply options are the configured grid and generator ids plus the fixed ones; names ride along."""
+async def test_supply_state_options_are_the_source_types(hass: HomeAssistant) -> None:
+    """The supply options are the source types the site has plus the fixed ones; names ride along."""
     await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
 
     state = hass.states.get(_entity(hass, "sensor", None, "supply_state"))
     assert state is not None
-    assert state.attributes["options"] == ["grid", "gen", "battery", "off", "undetermined", "ambiguous"]
+    assert state.attributes["options"] == ["grid", "generator", "battery", "off", "undetermined", "ambiguous"]
     assert state.attributes["source_names"] == {"grid": "Mains", "gen": "Generator"}
     assert "evidence" in state.attributes
     assert "candidates" in state.attributes
+
+
+async def test_supply_state_options_skip_types_the_site_lacks(hass: HomeAssistant) -> None:
+    """A site without a generator offers no generator option."""
+    await _setup(hass, _entry([_grid(), _tier(), _load()]))
+
+    state = hass.states.get(_entity(hass, "sensor", None, "supply_state"))
+    assert state is not None
+    assert state.attributes["options"] == ["grid", "battery", "off", "undetermined", "ambiguous"]
+
+
+@pytest.mark.parametrize(
+    ("engine_state", "state", "source_id", "source"),
+    [
+        ("grid", "grid", "grid", "Mains"),
+        ("gen", "generator", "gen", "Generator"),
+        ("gen2", "generator", "gen2", "Backup"),
+        ("battery", "battery", None, None),
+        ("off", "off", None, None),
+        ("undetermined", "undetermined", None, None),
+        ("ambiguous", "ambiguous", None, None),
+    ],
+)
+async def test_supply_state_is_the_source_type(
+    hass: HomeAssistant, engine_state: str, state: str, source_id: str | None, source: str | None
+) -> None:
+    """The state is the source's type, never its id; the attributes name the active source."""
+    gen2 = _sub("source", "gen2", {"kind": "generator", "name": "Gen2", "evidence": []}, "Backup")
+    coordinator = await _setup(hass, _entry([_grid(), _gen(), gen2, _tier(), _load()]))
+    entity_id = _entity(hass, "sensor", None, "supply_state")
+
+    coordinator.data.supply = SupplyState(engine_state, frozenset(), "")
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+
+    current = hass.states.get(entity_id)
+    assert current is not None
+    assert current.state == state
+    assert current.attributes["source_id"] == source_id
+    assert current.attributes["source"] == source
 
 
 async def test_entity_states_follow_the_evaluation(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

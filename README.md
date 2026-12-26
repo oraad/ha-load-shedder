@@ -138,7 +138,7 @@ Entities belong to the site device, to one device per grid or generator source, 
 ### Site
 
 - **Supply source** (sensor, text): the supplying source in words (its name, or Battery, Off, Unknown, Ambiguous; for an ambiguous supply the candidate names joined with " / "). **Use this one on dashboards.**
-- **Supply** (sensor, enum): the sub-entry id of the supplying source, or `battery`, `off`, `undetermined`, `ambiguous`; attributes `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
+- **Supply** (sensor, enum): the supplying source's type (`grid`, `generator`), or `battery`, `off`, `undetermined`, `ambiguous`; attributes `source` (name of the supplying grid or generator, so two generators can be told apart), `source_id`, `evidence`, `candidates`, `source_names` (id to name). Use it in automations.
 - **Headroom power**, **Headroom current**, **Active cap** (only when a cap exists)
 - **Battery runtime** (only when a battery is set up), **Solar surplus** (only with solar), **Shed level**
 - **Overload** (binary sensor, problem)

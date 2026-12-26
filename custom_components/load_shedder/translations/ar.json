@@ -186,12 +186,20 @@
       "supply_state": {
         "name": "التغذية",
         "state": {
+          "grid": "الشبكة",
+          "generator": "المولّد",
           "battery": "البطارية",
           "off": "مقطوعة",
           "undetermined": "غير محددة",
           "ambiguous": "غير واضحة"
         },
         "state_attributes": {
+          "source": {
+            "name": "المصدر"
+          },
+          "source_id": {
+            "name": "معرّف المصدر"
+          },
           "evidence": {
             "name": "الدلائل"
           },

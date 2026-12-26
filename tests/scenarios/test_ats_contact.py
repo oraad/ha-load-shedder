@@ -70,7 +70,7 @@ async def test_exercise_with_load_transfer_is_seen_as_generator(hass: HomeAssist
     await home.elapse(15)
     data = home.coordinator.data
     assert data.supply.state == "gen"
-    assert home.entity("sensor", None, "supply_state") == "gen"
+    assert home.entity("sensor", None, "supply_state") == "generator"
     assert home.commands("turn_off") == ["switch.heater"]
     assert home.status("heater").reason.key == "source_not_allowed"
     assert home.status("pump").state == "on"

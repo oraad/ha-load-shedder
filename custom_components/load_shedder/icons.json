@@ -4,6 +4,8 @@
       "supply_state": {
         "default": "mdi:transmission-tower",
         "state": {
+          "grid": "mdi:transmission-tower",
+          "generator": "mdi:engine",
           "battery": "mdi:battery",
           "off": "mdi:power-plug-off",
           "undetermined": "mdi:help-circle-outline",
