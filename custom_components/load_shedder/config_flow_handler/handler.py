@@ -437,8 +437,19 @@ async def async_suggest_sensors(
     return Suggestion(tuple(chosen), signs, shared, capacity)
 
 
-_KIND_LABEL = f"component.{DOMAIN}.selector.source_kind.options."
 PROPOSED_KINDS = ("grid", "generator", "battery", "solar")
+
+
+async def async_selector_label(hass: HomeAssistant, selector: str, option: str, fallback: str | None = None) -> str:
+    """
+    Name an option of one of this integration's selectors in the user's language.
+
+    Returns:
+        For example "Turn off"; ``fallback`` when the option has no translation, else the option itself.
+
+    """
+    labels = await translation.async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
+    return labels.get(f"component.{DOMAIN}.selector.{selector}.options.{option}") or fallback or option
 
 
 async def async_kind_label(hass: HomeAssistant, kind: str) -> str:
@@ -449,8 +460,7 @@ async def async_kind_label(hass: HomeAssistant, kind: str) -> str:
         For example "Generator"; the title-cased kind when it has no translation.
 
     """
-    labels = await translation.async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
-    return labels.get(f"{_KIND_LABEL}{kind}") or kind.title()
+    return await async_selector_label(hass, "source_kind", kind, kind.title())
 
 
 def _infer_proposal(

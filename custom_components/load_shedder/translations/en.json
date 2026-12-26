@@ -147,7 +147,8 @@
         "none": "No preset",
         "conservative": "Conservative (25 / 40)",
         "balanced": "Balanced (35 / 50)",
-        "aggressive": "Aggressive (45 / 60)"
+        "aggressive": "Aggressive (45 / 60)",
+        "custom": "Custom"
       }
     },
     "stale_policy": {
@@ -807,65 +808,55 @@
           "data": {
             "name": "Name",
             "members": "Sources",
+            "input_entity": "Input sensor",
             "mode": "Mode",
             "preferred": "Preferred source"
           },
           "data_description": {
-            "name": "For example \"House input\".",
+            "name": "Leave empty to name it after its sources.",
             "members": "At least two grid or generator sources. A source can be in one group only.",
+            "input_entity": "A voltage sensor or a binary sensor that shows power reaches the shared input.",
             "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
             "preferred": "ATS only: the source the switch returns to."
-          },
-          "sections": {
-            "input_present": {
-              "name": "Input present",
-              "description": "A sensor that shows power reaches the shared input.",
-              "data": {
-                "entity_id": "Sensor",
-                "threshold": "Threshold",
-                "on_states": "On states",
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "entity_id": "A voltage sensor or a binary sensor.",
-                "threshold": "Required for a voltage sensor.",
-                "on_states": "For a binary or text sensor: the states that mean power is present.",
-                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
-              }
-            },
-            "position": {
-              "name": "Switch position",
-              "description": "An optional sensor that shows which source the switch is on.",
-              "data": {
-                "entity_id": "Position sensor",
-                "state_map": "State map"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means."
-              }
-            }
           }
         },
         "reconfigure": {
           "title": "Edit an input group",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nSources: {members}\nInput sensor now: {input_now}\nMode: {mode}\nPosition sensor: {position}",
+          "menu_options": {
+            "edit_members": "Name and sources",
+            "edit_input": "Input sensor",
+            "edit_mode": "Mode",
+            "edit_position": "Switch position",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_members": "Rename the group, or add and remove its sources.",
+            "edit_input": "The sensor that shows power reaches the shared input.",
+            "edit_mode": "Manual or automatic transfer switch, and the preferred source.",
+            "edit_position": "An optional sensor that shows which source the switch is on.",
+            "save": "Check the group, then write every change."
+          }
+        },
+        "edit_members": {
+          "title": "Name and sources",
           "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
           "data": {
             "name": "Name",
-            "members": "Sources",
-            "mode": "Mode",
-            "preferred": "Preferred source"
+            "members": "Sources"
           },
           "data_description": {
-            "name": "For example \"House input\".",
-            "members": "At least two grid or generator sources. A source can be in one group only.",
-            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
-            "preferred": "ATS only: the source the switch returns to."
-          },
+            "name": "Leave empty to name it after its sources.",
+            "members": "At least two grid or generator sources. A source can be in one group only."
+          }
+        },
+        "edit_input": {
+          "title": "Input sensor",
+          "description": "The sensor that shows power reaches the shared input.",
           "sections": {
             "input_present": {
               "name": "Input present",
-              "description": "A sensor that shows power reaches the shared input.",
+              "description": "A voltage sensor or a binary sensor.",
               "data": {
                 "entity_id": "Sensor",
                 "threshold": "Threshold",
@@ -878,30 +869,44 @@
                 "on_states": "For a binary or text sensor: the states that mean power is present.",
                 "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
-            },
-            "position": {
-              "name": "Switch position",
-              "description": "An optional sensor that shows which source the switch is on.",
-              "data": {
-                "entity_id": "Position sensor",
-                "state_map": "State map"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means."
-              }
             }
           }
+        },
+        "edit_mode": {
+          "title": "Mode",
+          "description": "Manual: you move the switch. Automatic transfer switch: it moves by itself and returns to the preferred source.",
+          "data": {
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          }
+        },
+        "edit_position": {
+          "title": "Switch position",
+          "description": "An optional sensor that shows which source the switch is on. Leave it empty to remove it.",
+          "data": {
+            "entity_id": "Position sensor"
+          },
+          "data_description": {
+            "entity_id": "A sensor, select or binary sensor."
+          }
+        },
+        "edit_position_map": {
+          "title": "Which source is connected?",
+          "description": "Choose which source feeds the input in each state of the position sensor. Leave a state empty when it means that no source is connected."
         }
       },
       "error": {
-        "name_required": "Enter a name.",
         "members_required": "Choose at least two sources.",
         "member_in_other_group": "A source can be in only one group.",
         "preferred_required": "Choose the preferred source from the members.",
         "threshold_required": "A voltage sensor needs a threshold.",
         "evidence_required": "Choose the sensor that shows the input is present.",
-        "invalid_position_map": "Map each state to one of the members."
+        "invalid_position_map": "Map each state to one of the members.",
+        "member_without_sensor": "{source} has no sensor of its own, so it cannot leave the group. Give it a sensor on its Edit page first."
       },
       "abort": {
         "group_created": "The input group was saved."
@@ -916,78 +921,68 @@
       "step": {
         "user": {
           "title": "Add a priority tier",
-          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
+          "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.\n\n{preset_hint}",
           "data": {
             "name": "Name",
             "level": "Level",
             "allowed_sources": "Allowed sources",
-            "permission_entity": "Permission",
-            "surplus_min_w": "Minimum surplus",
-            "stale_policy": "When readings go stale"
+            "preset": "Preset"
           },
           "data_description": {
             "name": "For example \"Comfort\".",
             "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
-            "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
-            "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
-            "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Battery band",
-              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
-              "data": {
-                "preset": "Preset",
-                "shed_below": "Shed below",
-                "restore_above": "Restore above",
-                "band_applies_on": "Apply the band on"
-              },
-              "data_description": {
-                "preset": "Fills the two values when you leave them empty.",
-                "shed_below": "The tier is shed when the battery is below this.",
-                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
-                "band_applies_on": "The band counts only while one of these sources supplies the house."
-              }
-            }
+            "preset": "Optional. Fills the battery band with ready-made values; you can fine-tune it later under Edit."
           }
         },
         "reconfigure": {
           "title": "Edit a priority tier",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nLevel: {level}\nAllowed sources: {allowed}\nBattery band: {band}",
+          "menu_options": {
+            "edit_tier": "Name, level and sources",
+            "edit_advanced": "Advanced",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_tier": "Rename the tier, change its level or allowed sources, or pick a battery band preset.",
+            "edit_advanced": "The battery band thresholds, permission, solar surplus and what to do when readings go stale.",
+            "save": "Check the tier, then write every change."
+          }
+        },
+        "edit_tier": {
+          "title": "Name, level and sources",
           "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
           "data": {
             "name": "Name",
             "level": "Level",
             "allowed_sources": "Allowed sources",
-            "permission_entity": "Permission",
-            "surplus_min_w": "Minimum surplus",
-            "stale_policy": "When readings go stale"
+            "preset": "Preset"
           },
           "data_description": {
             "name": "For example \"Comfort\".",
             "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
+            "preset": "Fills the battery band with ready-made values. No preset removes the band; Custom keeps your own values. Fine-tune them under Advanced."
+          }
+        },
+        "edit_advanced": {
+          "title": "Advanced",
+          "description": "Fine settings of the tier. The battery band is in {band_unit}: the tier is shed when the battery falls below the first value and restored above the second. Leave both empty for no band.\n\n{band_note}",
+          "data": {
+            "shed_below": "Shed below",
+            "restore_above": "Restore above",
+            "band_applies_on": "Apply the band on",
+            "permission_entity": "Permission",
+            "surplus_min_w": "Minimum surplus",
+            "stale_policy": "When readings go stale"
+          },
+          "data_description": {
+            "shed_below": "The tier is shed when the battery is below this.",
+            "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
+            "band_applies_on": "The band counts only while one of these sources supplies the house.",
             "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
             "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
             "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Battery band",
-              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
-              "data": {
-                "preset": "Preset",
-                "shed_below": "Shed below",
-                "restore_above": "Restore above",
-                "band_applies_on": "Apply the band on"
-              },
-              "data_description": {
-                "preset": "Fills the two values when you leave them empty.",
-                "shed_below": "The tier is shed when the battery is below this.",
-                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
-                "band_applies_on": "The band counts only while one of these sources supplies the house."
-              }
-            }
           }
         }
       },
@@ -997,7 +992,8 @@
         "allowed_sources_required": "Choose at least one source.",
         "band_incomplete": "Enter both values or neither.",
         "band_hysteresis": "Restore above must be higher than shed below.",
-        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts."
+        "preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts.",
+        "band_needs_battery": "The battery band only counts while this tier may run on the battery. Tick the battery, or submit again to keep your choice."
       },
       "abort": {
         "no_sources": "Add a grid, generator or battery source first, then add tiers."
@@ -1020,7 +1016,7 @@
             "order": "Order"
           },
           "data_description": {
-            "name": "For example \"Water heater\".",
+            "name": "Leave empty to use the target's name.",
             "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
             "tier_id": "Shown as level · name.",
             "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
@@ -1028,7 +1024,25 @@
         },
         "reconfigure": {
           "title": "Edit a load",
-          "description": "Choose what to manage and in which tier.",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nTarget: {target}\nTier: {tier}\nWhen shedding: {action}\nPower now: {power_now}, rated {rated_w}\nAlso restored after shedding: {related}",
+          "menu_options": {
+            "edit_target": "Name, target and tier",
+            "edit_action": "Action when shedding",
+            "edit_power": "Power sensors",
+            "edit_advanced": "Advanced",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_target": "Rename the load, or change its target entity, tier and order.",
+            "edit_action": "What happens to the target while the load is shed.",
+            "edit_power": "The power and current sensors, and the rated power.",
+            "edit_advanced": "Surge factor, minimum on and off times, related entities and manual override.",
+            "save": "Check the load, then write every change."
+          }
+        },
+        "edit_target": {
+          "title": "Name, target and tier",
+          "description": "Choose what to manage and in which tier. Changing the target brings in the sensors and related entities of its device.",
           "data": {
             "name": "Name",
             "entity_id": "Target entity",
@@ -1036,39 +1050,54 @@
             "order": "Order"
           },
           "data_description": {
-            "name": "For example \"Water heater\".",
+            "name": "For example \"Water heater\". Leave empty to use the target's name.",
             "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
             "tier_id": "Shown as level · name.",
-            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to put the load last in its tier."
           }
         },
-        "action": {
-          "title": "What to do when shedding",
-          "description": "The choices depend on the type of the target entity.",
+        "edit_action": {
+          "title": "Action when shedding",
+          "description": "Target now: {entity_now}. The choices depend on the type of the target entity.",
           "data": {
-            "kind": "Action"
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Preset",
+            "set_temperature": "Temperature",
+            "set_operation_mode": "Operation mode",
+            "set_water_temperature": "Water temperature",
+            "set_number": "Value",
+            "set_option": "Option"
           },
           "data_description": {
-            "kind": "Turn off, or move the entity to a lower setting."
+            "kind": "Turn off, or move the entity to a lower setting.",
+            "set_hvac_mode": "The mode the device is set to while the load is shed.",
+            "set_preset": "The preset the device is set to while the load is shed.",
+            "set_temperature": "The temperature the device is set to while the load is shed.",
+            "set_operation_mode": "The operation mode the device is set to while the load is shed.",
+            "set_water_temperature": "The water temperature the device is set to while the load is shed.",
+            "set_number": "The value the entity is set to while the load is shed.",
+            "set_option": "The option the entity is set to while the load is shed."
           }
         },
-        "value": {
-          "title": "Value for the action",
-          "description": "The choices come from the target entity itself.",
-          "data": {
-            "value": "Value"
-          },
-          "data_description": {
-            "value": "What the entity is set to while the load is shed."
-          }
-        },
-        "power": {
-          "title": "Power and timing",
+        "edit_power": {
+          "title": "Power sensors",
           "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available.",
           "data": {
             "power_entity": "Power sensor",
             "current_entity": "Current sensor",
-            "rated_w": "Rated power",
+            "rated_w": "Rated power"
+          },
+          "data_description": {
+            "power_entity": "A power sensor for this load.",
+            "current_entity": "A current sensor, used when there is no power sensor.",
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading."
+          }
+        },
+        "edit_advanced": {
+          "title": "Advanced",
+          "description": "Fine settings of the load. Related entities are restored together with the target after shedding.",
+          "data": {
             "surge_factor": "Surge factor",
             "min_on_s": "Minimum on time",
             "min_off_s": "Minimum off time",
@@ -1076,23 +1105,56 @@
             "override_allowed": "Allow manual override"
           },
           "data_description": {
-            "power_entity": "A power sensor for this load.",
-            "current_entity": "A current sensor, used when there is no power sensor.",
-            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading.",
             "surge_factor": "How many times the rated power the load draws when it starts. 3 for a compressor, 1 for a heating element.",
             "min_on_s": "Seconds the load stays on before it may be shed again.",
             "min_off_s": "Seconds the load stays off before it may be restored. Protects compressors.",
             "related_entities": "Entities that belong to this load, such as the device's other sensors.",
             "override_allowed": "Let people keep this load on or off by hand."
           }
+        },
+        "action": {
+          "title": "What to do when shedding",
+          "description": "Target now: {entity_now}. The choices depend on the type of the target entity.",
+          "data": {
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Preset",
+            "set_temperature": "Temperature",
+            "set_operation_mode": "Operation mode",
+            "set_water_temperature": "Water temperature",
+            "set_number": "Value",
+            "set_option": "Option"
+          },
+          "data_description": {
+            "kind": "Turn off, or move the entity to a lower setting.",
+            "set_hvac_mode": "The mode the device is set to while the load is shed.",
+            "set_preset": "The preset the device is set to while the load is shed.",
+            "set_temperature": "The temperature the device is set to while the load is shed.",
+            "set_operation_mode": "The operation mode the device is set to while the load is shed.",
+            "set_water_temperature": "The water temperature the device is set to while the load is shed.",
+            "set_number": "The value the entity is set to while the load is shed.",
+            "set_option": "The option the entity is set to while the load is shed."
+          }
+        },
+        "power": {
+          "title": "Power and timing",
+          "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available. Also restored after shedding: {related}. Change this list later under Edit → Advanced.",
+          "data": {
+            "power_entity": "Power sensor",
+            "rated_w": "Rated power"
+          },
+          "data_description": {
+            "power_entity": "A power sensor for this load.",
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading."
+          }
         }
       },
       "error": {
-        "name_required": "Enter a name.",
         "entity_in_use": "Another load already manages this entity.",
         "tier_missing": "This tier no longer exists.",
         "value_required": "Choose a value.",
-        "rated_required": "Enter the rated power, above 0 W."
+        "rated_required": "Enter the rated power, above 0 W.",
+        "action_required": "Choose what to do when this load is shed."
       },
       "abort": {
         "no_tiers": "Add a priority tier first, then add loads to it."
@@ -1287,7 +1349,10 @@
     "role_battery_power": "battery power",
     "role_capacity": "capacity",
     "role_solar": "solar power",
-    "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit."
+    "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit.",
+    "tier_preset_hint": "Picking a preset also lets this tier run on the battery, unless you change the sources yourself.",
+    "tier_orphan_band_note": "This tier still has a battery band, but no battery reports a percentage. Saving this page removes it.",
+    "removed_source": "Removed source"
   },
   "services": {
     "override": {

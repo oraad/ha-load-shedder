@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
 from custom_components.load_shedder.utils.interval import UpdateIntervalTracker
@@ -98,6 +99,20 @@ def default_flow_threshold(hass: HomeAssistant, entity_id: str) -> float:
     return DEFAULT_FLOW_THRESHOLD_A if unit in frozenset(UnitOfElectricCurrent) else DEFAULT_FLOW_THRESHOLD_W
 
 
+def states_of(hass: HomeAssistant, entity_id: str, mapped: Iterable[str] = ()) -> list[str]:
+    """
+    List the states of a sensor: its options, else its readable state, then the mapped states it no longer reports.
+
+    Returns:
+        The state names, without repeats.
+
+    """
+    names = list(describe_entity(hass, entity_id).options)
+    if not names and (state := hass.states.get(entity_id)) is not None and state.state not in _UNREADABLE:
+        names = [state.state]
+    return list(dict.fromkeys([*names, *mapped]))
+
+
 def format_number(value: float) -> str:
     """
     Format a number with at most one decimal and no trailing zeros.
@@ -180,3 +195,8 @@ async def async_update_interval_s(hass: HomeAssistant, entity_id: str) -> float 
     for timestamp in await async_recent_update_times(hass, entity_id):
         tracker.record(timestamp)
     return tracker.median_s
+
+
+def is_blank(value: Any) -> bool:
+    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
+    return value is None or value in ("", [])

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from custom_components.load_shedder.const import FIGHT_REVERTS, FIGHT_WINDOW_S
+from custom_components.load_shedder.const import FIGHT_REVERTS, FIGHT_WINDOW_S, MODE_DOMAINS, VALUE_DOMAINS
 from custom_components.load_shedder.coordinator.store import RuntimeData, RuntimeStore, Snapshot
 from custom_components.load_shedder.data import LoadSpec
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -26,10 +26,6 @@ type Outcome = Literal[
     "was_off",
     "error",
 ]
-
-_ON_OFF_DOMAINS = frozenset({"switch", "input_boolean", "light", "fan", "humidifier"})
-_VALUE_DOMAINS = frozenset({"number", "input_number", "select", "input_select"})
-_MODE_DOMAINS = frozenset({"climate", "water_heater"})
 
 _SNAPSHOT_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     "climate": ("temperature", "target_temp_high", "target_temp_low", "preset_mode", "fan_mode"),
@@ -78,9 +74,9 @@ def _readable(state: State | None) -> State | None:
 
 
 def _was_on(domain: str, state: str) -> bool:
-    if domain in _VALUE_DOMAINS:
+    if domain in VALUE_DOMAINS:
         return True
-    if domain in _MODE_DOMAINS:
+    if domain in MODE_DOMAINS:
         return state != STATE_OFF
     return state == STATE_ON
 

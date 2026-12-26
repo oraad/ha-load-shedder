@@ -54,21 +54,6 @@ def strip_group_sensors(data: Mapping[str, Any], group: Mapping[str, Any]) -> di
     return result
 
 
-def link_members(
-    hass: HomeAssistant, entry: ConfigEntry, group_id: str, members: list[str], previous: tuple[str, ...]
-) -> None:
-    """Set ``group_id`` on the members and clear it on the sources that left the group."""
-    for source_id in previous:
-        source = entry.subentries.get(source_id)
-        if source_id not in members and source is not None and source.data.get("group_id") == group_id:
-            rest = {key: value for key, value in source.data.items() if key != "group_id"}
-            hass.config_entries.async_update_subentry(entry, source, data=rest)
-    for source_id in members:
-        source = entry.subentries.get(source_id)
-        if source is not None and source.data.get("group_id") != group_id:
-            hass.config_entries.async_update_subentry(entry, source, data={**source.data, "group_id": group_id})
-
-
 def write_new_shared_source(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -127,7 +112,10 @@ def write_new_shared_source(
                 ),
             )
             added.append(target_id)
-        link_members(hass, entry, target_id, list(group_data["members"]), ())
+        for member_id in group_data["members"]:
+            member = entry.subentries.get(member_id)
+            if member is not None and member.data.get("group_id") != target_id:
+                manager.async_update_subentry(entry, member, data=joined_member(member.data, group_data, target_id))
     except Exception:
         _roll_back(hass, entry, added, other_id, other_before, target_id if joining else None, group_before)
         raise
@@ -194,7 +182,7 @@ class GroupPlan:
     added: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
 
 
-def _with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict[str, Any]:
+def with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict[str, Any]:
     """
     Give a source the input sensor of a group that ends back as its own line-live evidence.
 
@@ -209,6 +197,61 @@ def _with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict
         return rest
     rest["evidence"] = [dict(present), *rest.get("evidence", ())]
     return rest
+
+
+def joined_member(data: Mapping[str, Any], group: Mapping[str, Any], group_id: str) -> dict[str, Any]:
+    """
+    Work out a source that joins a group: its evidence on the group's sensors moves to the group.
+
+    Returns:
+        A copy of the data without line-live evidence on the input sensor and status evidence on the position sensor,
+        with ``group_id`` set.
+
+    """
+    return {**strip_group_sensors(data, group), "group_id": group_id}
+
+
+def left_member(data: Mapping[str, Any], group: Mapping[str, Any], *, group_dissolves: bool) -> dict[str, Any]:
+    """
+    Work out a source that is no longer in a group: the one leave rule, for stored and draft data alike.
+
+    Returns:
+        A copy of the data without its group link; when the group dissolves, with the group's input sensor given back
+        as its own line-live evidence.
+
+    """
+    if group_dissolves:
+        return with_line_live(data, group["input_present"])
+    return {key: value for key, value in data.items() if key != "group_id"}
+
+
+def plan_leaving(
+    entry: ConfigEntry, *, group_id: str, group: Mapping[str, Any], leaving: Collection[str]
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+    """
+    Work out members leaving a group, without writing anything.
+
+    A leaving ``preferred`` source is removed and the mode becomes manual. A group left with fewer than two members is
+    deleted and every former member, leaving or staying, gets the input sensor back as its own line-live evidence.
+
+    Returns:
+        The new data of the sources by id, and the raw data of the group after, or None when the group is deleted.
+
+    """
+    members = [member for member in group["members"] if member not in leaving]
+    dissolves = len(members) < 2
+    sources: dict[str, dict[str, Any]] = {}
+    for source_id in (*leaving, *(members if dissolves else ())):
+        source = entry.subentries.get(source_id)
+        if source is not None and source.subentry_type == SUBENTRY_SOURCE:
+            sources[source_id] = left_member(source.data, group, group_dissolves=dissolves)
+    if dissolves:
+        return sources, None
+    raw = {**group, "members": members}
+    if raw.get("preferred") in leaving:
+        raw.pop("preferred")
+        raw["mode"] = "manual"
+    return sources, raw
 
 
 def plan_group_change(
@@ -248,21 +291,15 @@ def plan_group_change(
 
     if change.leave and (gid := plan.source.get("group_id")) in groups:
         group = groups[gid]
-        members = [member for member in group["members"] if member != source_id]
-        plan.source.pop("group_id", None)
-        if len(members) < 2:
-            plan.source = _with_line_live(plan.source, group["input_present"])
-            for member in members:
-                other = entry.subentries.get(member)
-                if other is not None and other.subentry_type == SUBENTRY_SOURCE:
-                    plan.sources[member] = _with_line_live(other.data, group["input_present"])
+        # The edited source's own data is the draft, not what is stored: it takes the same steps below.
+        others, raw = plan_leaving(entry, group_id=gid, group=group, leaving=[source_id])
+        others.pop(source_id, None)
+        plan.source = left_member(plan.source, group, group_dissolves=raw is None)
+        plan.sources.update(others)
+        if raw is None:
             del groups[gid]
             plan.removed.append(gid)
         else:
-            raw = {**group, "members": members}
-            if raw.get("preferred") == source_id:
-                raw.pop("preferred")
-                raw["mode"] = "manual"
             rebuild(gid, raw)
 
     target = change.join or (
@@ -273,8 +310,7 @@ def plan_group_change(
         raw = {**group, "members": list(group["members"])}
         if target == change.join:
             raw["members"] = [*raw["members"], source_id]
-            plan.source = strip_group_sensors(plan.source, group)
-            plan.source["group_id"] = target
+            plan.source = joined_member(plan.source, group, target)
         if change.mode is not None:
             raw["mode"] = change.mode
         if change.preferred is not None:
@@ -360,12 +396,40 @@ def apply_group_change(
 
     When a write fails, every subentry of the entry is put back as it was and the error is raised again.
     """
+    apply_writes(
+        hass,
+        entry,
+        sources={**plan.sources, source_id: plan.source},
+        groups=plan.groups,
+        added=plan.added,
+        titles={source_id: source_title},
+        removed=plan.removed,
+    )
+
+
+def apply_writes(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    *,
+    sources: Mapping[str, dict[str, Any]],
+    groups: Mapping[str, dict[str, Any]] | None = None,
+    added: Mapping[str, tuple[str, dict[str, Any]]] | None = None,
+    titles: Mapping[str, str] | None = None,
+    removed: Sequence[str] = (),
+) -> None:
+    """
+    Write new groups, changed sources and groups, and removals, all or nothing.
+
+    ``added`` maps the id of a new group to its title and data; ``titles`` gives a source a new title; a changed group
+    is titled by its ``name``. When a write fails, every subentry of the entry is put back as it was and the error is
+    raised again.
+    """
     manager = hass.config_entries
     before = {
         sid: (sub.subentry_type, sub.title, dict(sub.data), sub.unique_id) for sid, sub in entry.subentries.items()
     }
     try:
-        for group_id, (title, data) in plan.added.items():
+        for group_id, (title, data) in (added or {}).items():
             manager.async_add_subentry(
                 entry,
                 ConfigSubentry(
@@ -376,13 +440,20 @@ def apply_group_change(
                     subentry_id=group_id,
                 ),
             )
-        for other_id, data in plan.sources.items():
-            manager.async_update_subentry(entry, entry.subentries[other_id], data=data)
-        for group_id, data in plan.groups.items():
-            manager.async_update_subentry(entry, entry.subentries[group_id], title=data[CONF_NAME], data=data)
-        for group_id in plan.removed:
+        for source_id, data in sources.items():
+            if titles is not None and source_id in titles:
+                manager.async_update_subentry(entry, entry.subentries[source_id], title=titles[source_id], data=data)
+            else:
+                manager.async_update_subentry(entry, entry.subentries[source_id], data=data)
+        for group_id, data in (groups or {}).items():
+            manager.async_update_subentry(
+                entry,
+                entry.subentries[group_id],
+                title=data.get(CONF_NAME, entry.subentries[group_id].title),
+                data=data,
+            )
+        for group_id in removed:
             manager.async_remove_subentry(entry, group_id)
-        manager.async_update_subentry(entry, entry.subentries[source_id], title=source_title, data=plan.source)
     except Exception:
         _restore(hass, entry, before)
         raise

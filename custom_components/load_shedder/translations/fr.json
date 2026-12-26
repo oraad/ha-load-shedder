@@ -147,7 +147,8 @@
         "none": "Aucun préréglage",
         "conservative": "Prudent (25 / 40)",
         "balanced": "Équilibré (35 / 50)",
-        "aggressive": "Agressif (45 / 60)"
+        "aggressive": "Agressif (45 / 60)",
+        "custom": "Personnalisé"
       }
     },
     "stale_policy": {
@@ -807,101 +808,105 @@
           "data": {
             "name": "Nom",
             "members": "Sources",
+            "input_entity": "Capteur d'entrée",
             "mode": "Mode",
             "preferred": "Source préférée"
           },
           "data_description": {
-            "name": "Par exemple « Arrivée de la maison ».",
+            "name": "Laissez vide pour le nommer d'après ses sources.",
             "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
+            "input_entity": "Un capteur de tension ou un capteur binaire qui indique que la tension arrive à l'entrée partagée.",
             "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
             "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
-          },
-          "sections": {
-            "input_present": {
-              "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
-              "data": {
-                "entity_id": "Capteur",
-                "threshold": "Seuil",
-                "on_states": "États « actif »",
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "entity_id": "Un capteur de tension ou un capteur binaire.",
-                "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
-              }
-            },
-            "position": {
-              "name": "Position de l'inverseur",
-              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
-              "data": {
-                "entity_id": "Capteur de position",
-                "state_map": "Table des états"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
-              }
-            }
           }
         },
         "reconfigure": {
           "title": "Modifier un groupe d'entrée",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nSources : {members}\nCapteur d'entrée actuel : {input_now}\nMode : {mode}\nCapteur de position : {position}",
+          "menu_options": {
+            "edit_members": "Nom et sources",
+            "edit_input": "Capteur d'entrée",
+            "edit_mode": "Mode",
+            "edit_position": "Position de l'inverseur",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_members": "Renommer le groupe, ou ajouter et retirer des sources.",
+            "edit_input": "Le capteur qui indique que la tension arrive à l'entrée partagée.",
+            "edit_mode": "Manuel ou inverseur de source automatique, et la source préférée.",
+            "edit_position": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
+            "save": "Vérifier le groupe, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_members": {
+          "title": "Nom et sources",
           "description": "Sources qui partagent une même entrée physique, comme le réseau et un groupe électrogène derrière un même inverseur de source.",
           "data": {
             "name": "Nom",
-            "members": "Sources",
-            "mode": "Mode",
-            "preferred": "Source préférée"
+            "members": "Sources"
           },
           "data_description": {
-            "name": "Par exemple « Arrivée de la maison ».",
-            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
-            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
-            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
-          },
+            "name": "Laissez vide pour le nommer d'après ses sources.",
+            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe."
+          }
+        },
+        "edit_input": {
+          "title": "Capteur d'entrée",
+          "description": "Le capteur qui indique que la tension arrive à l'entrée partagée.",
           "sections": {
             "input_present": {
               "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
+              "description": "Un capteur de tension ou un capteur binaire.",
               "data": {
                 "entity_id": "Capteur",
                 "threshold": "Seuil",
-                "on_states": "États « actif »",
+                "on_states": "États « actif »",
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
-              }
-            },
-            "position": {
-              "name": "Position de l'inverseur",
-              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
-              "data": {
-                "entity_id": "Capteur de position",
-                "state_map": "Table des états"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
+                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             }
           }
+        },
+        "edit_mode": {
+          "title": "Mode",
+          "description": "Manuel : vous manœuvrez l'inverseur. Inverseur de source automatique : il se manœuvre seul et revient sur la source préférée.",
+          "data": {
+            "mode": "Mode",
+            "preferred": "Source préférée"
+          },
+          "data_description": {
+            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
+            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
+          }
+        },
+        "edit_position": {
+          "title": "Position de l'inverseur",
+          "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur. Laissez vide pour le retirer.",
+          "data": {
+            "entity_id": "Capteur de position"
+          },
+          "data_description": {
+            "entity_id": "Un capteur, un sélecteur ou un capteur binaire."
+          }
+        },
+        "edit_position_map": {
+          "title": "Quelle source est connectée ?",
+          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position. Laissez un état vide s'il signifie qu'aucune source n'est connectée."
         }
       },
       "error": {
-        "name_required": "Saisissez un nom.",
         "members_required": "Choisissez au moins deux sources.",
         "member_in_other_group": "Une source ne peut être que dans un seul groupe.",
         "preferred_required": "Choisissez la source préférée parmi les membres.",
         "threshold_required": "Un capteur de tension nécessite un seuil.",
         "evidence_required": "Choisissez le capteur qui indique la présence de tension à l'entrée.",
-        "invalid_position_map": "Associez chaque état à l'un des membres."
+        "invalid_position_map": "Associez chaque état à l'un des membres.",
+        "member_without_sensor": "{source} n'a pas de capteur propre : il ne peut pas quitter le groupe. Donnez-lui d'abord un capteur sur sa page de modification."
       },
       "abort": {
         "group_created": "Le groupe d'entrée a été enregistré."
@@ -916,78 +921,68 @@
       "step": {
         "user": {
           "title": "Ajouter un palier de priorité",
-          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.\n\n{preset_hint}",
           "data": {
             "name": "Nom",
             "level": "Niveau",
             "allowed_sources": "Sources autorisées",
-            "permission_entity": "Autorisation",
-            "surplus_min_w": "Surplus minimal",
-            "stale_policy": "Quand les mesures sont périmées"
+            "preset": "Préréglage"
           },
           "data_description": {
             "name": "Par exemple « Confort ».",
             "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
             "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
-            "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
-            "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
-            "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Plage de batterie",
-              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
-              "data": {
-                "preset": "Préréglage",
-                "shed_below": "Délester sous",
-                "restore_above": "Rétablir au-dessus de",
-                "band_applies_on": "Appliquer la plage sur"
-              },
-              "data_description": {
-                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
-                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
-                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
-                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
-              }
-            }
+            "preset": "Facultatif. Remplit la plage de batterie avec des valeurs prêtes à l'emploi ; vous pourrez l'affiner plus tard dans Modifier."
           }
         },
         "reconfigure": {
           "title": "Modifier un palier de priorité",
-          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nNiveau : {level}\nSources autorisées : {allowed}\nPlage de batterie : {band}",
+          "menu_options": {
+            "edit_tier": "Nom, niveau et sources",
+            "edit_advanced": "Avancé",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_tier": "Renommer le palier, changer son niveau ou ses sources autorisées, ou choisir un préréglage de plage de batterie.",
+            "edit_advanced": "Les seuils de la plage de batterie, l'autorisation, le surplus solaire et la conduite à tenir lorsque les mesures sont périmées.",
+            "save": "Vérifier le palier, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_tier": {
+          "title": "Nom, niveau et sources",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
           "data": {
             "name": "Nom",
             "level": "Niveau",
             "allowed_sources": "Sources autorisées",
+            "preset": "Préréglage"
+          },
+          "data_description": {
+            "name": "Par exemple « Confort ».",
+            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
+            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "preset": "Remplit la plage de batterie avec des valeurs prêtes à l'emploi. Aucun préréglage supprime la plage ; Personnalisé conserve vos valeurs. Affinez-les dans Avancé."
+          }
+        },
+        "edit_advanced": {
+          "title": "Avancé",
+          "description": "Réglages fins du palier. La plage de batterie est en {band_unit} : le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Laissez les deux vides pour n'avoir aucune plage.\n\n{band_note}",
+          "data": {
+            "shed_below": "Délester sous",
+            "restore_above": "Rétablir au-dessus de",
+            "band_applies_on": "Appliquer la plage sur",
             "permission_entity": "Autorisation",
             "surplus_min_w": "Surplus minimal",
             "stale_policy": "Quand les mesures sont périmées"
           },
           "data_description": {
-            "name": "Par exemple « Confort ».",
-            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
-            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
+            "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
+            "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison.",
             "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Plage de batterie",
-              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
-              "data": {
-                "preset": "Préréglage",
-                "shed_below": "Délester sous",
-                "restore_above": "Rétablir au-dessus de",
-                "band_applies_on": "Appliquer la plage sur"
-              },
-              "data_description": {
-                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
-                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
-                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
-                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
-              }
-            }
           }
         }
       },
@@ -997,7 +992,8 @@
         "allowed_sources_required": "Choisissez au moins une source.",
         "band_incomplete": "Saisissez les deux valeurs ou aucune.",
         "band_hysteresis": "« Rétablir au-dessus de » doit être supérieur à « Délester sous ».",
-        "preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts."
+        "preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts.",
+        "band_needs_battery": "La plage de batterie ne compte que lorsque ce palier peut fonctionner sur la batterie. Cochez la batterie, ou validez à nouveau pour conserver votre choix."
       },
       "abort": {
         "no_sources": "Ajoutez d'abord une source réseau, groupe électrogène ou batterie, puis des paliers."
@@ -1020,7 +1016,7 @@
             "order": "Ordre"
           },
           "data_description": {
-            "name": "Par exemple « Chauffe-eau ».",
+            "name": "Laissez vide pour reprendre le nom de la cible.",
             "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
             "tier_id": "Affiché sous la forme niveau · nom.",
             "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
@@ -1028,7 +1024,25 @@
         },
         "reconfigure": {
           "title": "Modifier une charge",
-          "description": "Choisissez ce qu'il faut gérer et dans quel palier.",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nCible : {target}\nPalier : {tier}\nLors du délestage : {action}\nPuissance actuelle : {power_now}, nominale {rated_w}\nÉgalement rétablies après le délestage : {related}",
+          "menu_options": {
+            "edit_target": "Nom, cible et palier",
+            "edit_action": "Action lors du délestage",
+            "edit_power": "Capteurs de puissance",
+            "edit_advanced": "Avancé",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_target": "Renommer la charge, ou changer son entité cible, son palier et son ordre.",
+            "edit_action": "Ce qui arrive à la cible tant que la charge est délestée.",
+            "edit_power": "Les capteurs de puissance et de courant, et la puissance nominale.",
+            "edit_advanced": "Facteur d'appel, durées minimales d'allumage et d'arrêt, entités associées et forçage manuel.",
+            "save": "Vérifier la charge, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_target": {
+          "title": "Nom, cible et palier",
+          "description": "Choisissez ce qu'il faut gérer et dans quel palier. Changer la cible reprend les capteurs et les entités associées de son appareil.",
           "data": {
             "name": "Nom",
             "entity_id": "Entité cible",
@@ -1036,39 +1050,54 @@
             "order": "Ordre"
           },
           "data_description": {
-            "name": "Par exemple « Chauffe-eau ».",
+            "name": "Par exemple « Chauffe-eau ». Laissez vide pour reprendre le nom de la cible.",
             "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
             "tier_id": "Affiché sous la forme niveau · nom.",
-            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
+            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour placer la charge en dernier dans son palier."
           }
         },
-        "action": {
-          "title": "Que faire lors du délestage",
-          "description": "Les choix dépendent du type de l'entité cible.",
+        "edit_action": {
+          "title": "Action lors du délestage",
+          "description": "Cible actuelle : {entity_now}. Les choix dépendent du type de l'entité cible.",
           "data": {
-            "kind": "Action"
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Préréglage",
+            "set_temperature": "Température",
+            "set_operation_mode": "Mode de fonctionnement",
+            "set_water_temperature": "Température de l'eau",
+            "set_number": "Valeur",
+            "set_option": "Option"
           },
           "data_description": {
-            "kind": "Éteindre, ou passer l'entité à un réglage plus bas."
+            "kind": "Éteindre, ou passer l'entité à un réglage plus bas.",
+            "set_hvac_mode": "Le mode appliqué à l'appareil tant que la charge est délestée.",
+            "set_preset": "Le préréglage appliqué à l'appareil tant que la charge est délestée.",
+            "set_temperature": "La température appliquée à l'appareil tant que la charge est délestée.",
+            "set_operation_mode": "Le mode de fonctionnement appliqué à l'appareil tant que la charge est délestée.",
+            "set_water_temperature": "La température de l'eau appliquée à l'appareil tant que la charge est délestée.",
+            "set_number": "La valeur appliquée à l'entité tant que la charge est délestée.",
+            "set_option": "L'option appliquée à l'entité tant que la charge est délestée."
           }
         },
-        "value": {
-          "title": "Valeur pour l'action",
-          "description": "Les choix viennent de l'entité cible elle-même.",
-          "data": {
-            "value": "Valeur"
-          },
-          "data_description": {
-            "value": "Le réglage de l'entité tant que la charge est délestée."
-          }
-        },
-        "power": {
-          "title": "Puissance et durées",
-          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible.",
+        "edit_power": {
+          "title": "Capteurs de puissance",
+          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible.",
           "data": {
             "power_entity": "Capteur de puissance",
             "current_entity": "Capteur de courant",
-            "rated_w": "Puissance nominale",
+            "rated_w": "Puissance nominale"
+          },
+          "data_description": {
+            "power_entity": "Un capteur de puissance pour cette charge.",
+            "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure."
+          }
+        },
+        "edit_advanced": {
+          "title": "Avancé",
+          "description": "Réglages fins de la charge. Les entités associées sont rétablies avec la cible après le délestage.",
+          "data": {
             "surge_factor": "Facteur d'appel",
             "min_on_s": "Durée minimale d'allumage",
             "min_off_s": "Durée minimale d'arrêt",
@@ -1076,23 +1105,56 @@
             "override_allowed": "Autoriser le forçage manuel"
           },
           "data_description": {
-            "power_entity": "Un capteur de puissance pour cette charge.",
-            "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
-            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure.",
             "surge_factor": "Multiple de la puissance nominale appelé par la charge au démarrage : 3 pour un compresseur, 1 pour une résistance chauffante.",
             "min_on_s": "Secondes pendant lesquelles la charge reste allumée avant de pouvoir être délestée à nouveau.",
             "min_off_s": "Secondes pendant lesquelles la charge reste éteinte avant de pouvoir être rétablie. Protège les compresseurs.",
             "related_entities": "Entités qui appartiennent à cette charge, comme les autres capteurs de l'appareil.",
             "override_allowed": "Permettre de garder manuellement cette charge allumée ou éteinte."
           }
+        },
+        "action": {
+          "title": "Que faire lors du délestage",
+          "description": "Cible actuelle : {entity_now}. Les choix dépendent du type de l'entité cible.",
+          "data": {
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Préréglage",
+            "set_temperature": "Température",
+            "set_operation_mode": "Mode de fonctionnement",
+            "set_water_temperature": "Température de l'eau",
+            "set_number": "Valeur",
+            "set_option": "Option"
+          },
+          "data_description": {
+            "kind": "Éteindre, ou passer l'entité à un réglage plus bas.",
+            "set_hvac_mode": "Le mode appliqué à l'appareil tant que la charge est délestée.",
+            "set_preset": "Le préréglage appliqué à l'appareil tant que la charge est délestée.",
+            "set_temperature": "La température appliquée à l'appareil tant que la charge est délestée.",
+            "set_operation_mode": "Le mode de fonctionnement appliqué à l'appareil tant que la charge est délestée.",
+            "set_water_temperature": "La température de l'eau appliquée à l'appareil tant que la charge est délestée.",
+            "set_number": "La valeur appliquée à l'entité tant que la charge est délestée.",
+            "set_option": "L'option appliquée à l'entité tant que la charge est délestée."
+          }
+        },
+        "power": {
+          "title": "Puissance et durées",
+          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible. Également rétablies après le délestage : {related}. Modifiez cette liste plus tard sous Modifier → Avancé.",
+          "data": {
+            "power_entity": "Capteur de puissance",
+            "rated_w": "Puissance nominale"
+          },
+          "data_description": {
+            "power_entity": "Un capteur de puissance pour cette charge.",
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure."
+          }
         }
       },
       "error": {
-        "name_required": "Saisissez un nom.",
         "entity_in_use": "Une autre charge gère déjà cette entité.",
         "tier_missing": "Ce palier n'existe plus.",
         "value_required": "Choisissez une valeur.",
-        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W."
+        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W.",
+        "action_required": "Choisissez ce qu'il faut faire lors du délestage de cette charge."
       },
       "abort": {
         "no_tiers": "Ajoutez d'abord un palier de priorité, puis des charges."
@@ -1287,7 +1349,10 @@
     "role_battery_power": "puissance de la batterie",
     "role_capacity": "capacité",
     "role_solar": "puissance solaire",
-    "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse."
+    "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse.",
+    "tier_preset_hint": "Choisir un préréglage permet aussi à ce palier de fonctionner sur la batterie, sauf si vous modifiez vous-même les sources.",
+    "tier_orphan_band_note": "Ce palier a encore une plage de batterie, mais aucune batterie ne rapporte de pourcentage. Enregistrer cette page la supprime.",
+    "removed_source": "Source supprimée"
   },
   "services": {
     "override": {

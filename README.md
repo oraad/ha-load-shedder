@@ -109,8 +109,10 @@ Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**
 
 ### Tiers and loads
 
-- A **tier** has a level (1 is shed first, each level used once), the sources it may run on, an optional battery band (shed below, restore above; presets 25/40, 35/50, 45/60 %), an optional permission entity (a `binary_sensor`, `input_boolean` or `schedule`, for example a utility outage schedule), an optional minimum solar surplus, and what to do when readings go stale (hold or shed).
-- A **load** names its target entity, tier, order inside the tier and the shed action. Optional: a power or current sensor, the rated power (its size when no reading is available), the surge factor (3 for a compressor, 1 for a heating element), minimum on and off times (climate and water heater default to 5 min off) and related entities to snapshot and restore. "Allow manual override" lets people keep it on or off.
+- A **tier** is added in one short form: a name, a level (1 is shed first, each level used once) and the sources it may run on. A battery band preset (25/40, 35/50, 45/60 %) is offered when a battery reports a percentage, and picking one lets the tier run on the battery. Under Edit → Advanced: own band numbers (shed below, restore above), an optional permission entity (a `binary_sensor`, `input_boolean` or `schedule`, for example a utility outage schedule), an optional minimum solar surplus, and what to do when readings go stale (hold or shed).
+- A **load** is added in two short forms (three when the shed action needs a value): target entity, tier and order; the shed action; a power sensor and the rated power. The last form names the other entities of the device that are restored with the load. Under Edit: a current sensor, the surge factor (3 for a compressor, 1 for a heating element), minimum on and off times (climate and water heater default to 5 min off), related entities and "Allow manual override", which lets people keep it on or off.
+- An **input group** is added in one short form (name, sources, input sensor). Edit has one page per topic: sources, input sensor, mode, switch position.
+- Every Edit menu stores nothing until you choose **Save**; saving without a change keeps the item as it was.
 - One entity belongs to one load only.
 
 ### Site options (Configure)
