@@ -137,7 +137,7 @@ async def test_ishtirak_is_identified_by_its_line_sensors(hass: HomeAssistant, h
 
     data = home.coordinator.data
     assert data.supply.state == "ishtirak"
-    assert home.entity("sensor", None, "supply_state") == "ishtirak"
+    assert home.entity("sensor", None, "supply_state") == "generator"
     assert data.active_headroom is not None
     assert data.active_headroom.source_id == "ishtirak"
     assert home.commands("turn_off") == ["switch.water_heater"]

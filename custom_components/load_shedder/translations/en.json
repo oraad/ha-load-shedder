@@ -186,12 +186,20 @@
       "supply_state": {
         "name": "Supply",
         "state": {
+          "grid": "Grid",
+          "generator": "Generator",
           "battery": "Battery",
           "off": "Off",
           "undetermined": "Undetermined",
           "ambiguous": "Ambiguous"
         },
         "state_attributes": {
+          "source": {
+            "name": "Source"
+          },
+          "source_id": {
+            "name": "Source ID"
+          },
           "evidence": {
             "name": "Evidence"
           },
