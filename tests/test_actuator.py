@@ -34,8 +34,10 @@ def _load(entity_id: str = "switch.heater", action: ShedAction | None = None, **
     return LoadSpec(**base)
 
 
-def _actuator(hass: HomeAssistant, *, monitor_only: bool = False) -> Actuator:
-    return Actuator(hass, RuntimeStore(hass, "e1"), monitor_only, RuntimeData())
+def _actuator(
+    hass: HomeAssistant, *, monitor_only: bool = False, load_targets: frozenset[str] = frozenset()
+) -> Actuator:
+    return Actuator(hass, RuntimeStore(hass, "e1"), monitor_only, RuntimeData(), load_targets)
 
 
 def _calls(calls: list) -> list[tuple[str, dict]]:
@@ -388,6 +390,44 @@ async def test_related_entities_restored_after_main(hass: HomeAssistant) -> None
 
     assert result.outcome == "applied"
     assert order == ["switch.turn_on:switch.heater", "number.set_value:number.boost", "switch.turn_off:switch.pump"]
+
+
+async def test_related_entity_that_is_another_loads_target_is_not_restored(hass: HomeAssistant) -> None:
+    """Restoring A leaves B's switch alone; B's own restore turns it back on."""
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.a", "on")
+    hass.states.async_set("switch.b", "on")
+    hass.states.async_set("switch.pump", "on")
+    load_a = _load("switch.a", id="a", related_entities=("switch.b", "switch.pump"))
+    load_b = _load("switch.b", id="b")
+    actuator = _actuator(hass, load_targets=frozenset({"switch.a", "switch.b"}))
+    await actuator.shed(load_a)
+    await actuator.shed(load_b)
+    assert "switch.b" not in actuator.data.snapshots["a"].related
+    hass.states.async_set("switch.b", "off")
+    on = async_mock_service(hass, "switch", "turn_on")
+
+    assert (await actuator.restore(load_a)).outcome == "applied"
+    assert [c.data["entity_id"] for c in on] == ["switch.a", "switch.pump"]
+
+    assert (await actuator.restore(load_b)).outcome == "applied"
+    assert [c.data["entity_id"] for c in on] == ["switch.a", "switch.pump", "switch.b"]
+
+
+async def test_stored_snapshot_with_another_loads_target_skips_it_on_restore(hass: HomeAssistant) -> None:
+    """A snapshot taken before the guard existed still never re-applies another load's target."""
+    hass.states.async_set("switch.a", "off")
+    hass.states.async_set("switch.b", "off")
+    actuator = _actuator(hass, load_targets=frozenset({"switch.a", "switch.b"}))
+    actuator.data.snapshots["a"] = Snapshot(
+        was_on=True, state="on", attributes={}, related={"switch.b": ("on", {})}, taken=T0
+    )
+    on = async_mock_service(hass, "switch", "turn_on")
+
+    result = await actuator.restore(_load("switch.a", id="a", related_entities=("switch.b",)))
+
+    assert result.outcome == "applied"
+    assert [c.data["entity_id"] for c in on] == ["switch.a"]
 
 
 async def test_restore_service_error_keeps_snapshot(hass: HomeAssistant) -> None:

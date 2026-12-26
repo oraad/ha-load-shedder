@@ -119,7 +119,9 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.engine = Engine(config, data, decisions)
         self.decision_store = DecisionStore(hass, config_entry.entry_id)
         self._decisions_saved = self.engine.decisions_version
-        self.actuator = Actuator(hass, store, config.site.monitor_only, data)
+        self.actuator = Actuator(
+            hass, store, config.site.monitor_only, data, [load.entity_id for load in config.loads.values()]
+        )
         self.fights: set[str] = set()
         self.notifier = Notifier(hass, config, config_entry.entry_id)
         self._alerts = AlertTracker(self.notifier, config)
