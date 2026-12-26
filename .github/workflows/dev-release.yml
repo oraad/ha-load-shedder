@@ -1,0 +1,133 @@
+name: Dev pre-release
+
+# Publishes X.Y.Z-dev.N as a GitHub pre-release when a push to dev adds a feat, fix, perf or breaking commit. Final
+# releases come from main through release-please. Nothing is committed back: the version is set on the runner only.
+# This file is the project's own; the blueprint has no such workflow, so template sync never touches it.
+on:
+  push:
+    branches:
+      - dev
+  # Publishes from dev even without a releasable commit.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish a -dev pre-release
+    if: github.repository == 'oraad/ha-load-shedder'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the pre-release, upload the asset
+    steps:
+      - name: Refuse a manual run outside dev
+        if: github.ref != 'refs/heads/dev'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::Dev pre-releases are published from dev only, not ${REF}"
+          exit 1
+
+      - name: Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The plan reads every commit and tag since the last pre-release.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Plan the pre-release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          # A draft left by a failed run has no git tag yet, but its number is taken. A failed listing stops the run.
+          releases="$(gh release list --limit 200 --json tagName --jq '.[].tagName' --repo "${GITHUB_REPOSITORY}")"
+          unset GH_TOKEN
+          args=()
+          while read -r tag; do
+            [[ "${tag}" == *-dev.* ]] && args+=(--known-tag "${tag}")
+          done <<<"${releases}"
+          [[ "${FORCE}" == "true" ]] && args+=(--force)
+          python3 tools/dev_release.py plan --manifest custom_components/load_shedder/manifest.json \
+            --notes-file "${RUNNER_TEMP}/notes.md" "${args[@]}" | tee -a "${GITHUB_OUTPUT}"
+
+      - name: Nothing to publish
+        if: steps.plan.outputs.release != 'true'
+        run: echo "No feat, fix or perf commit since the last dev pre-release — nothing published" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Detect build hooks
+        id: hooks
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          if compgen -G "script/hooks/build.*.sh" >/dev/null; then
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # Only a project that builds needs its tools from mise.toml and .config/mise/conf.d/project.toml.
+      - name: Set up mise
+        if: steps.hooks.outputs.present == 'true'
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+          version: "2026.12.3"
+
+      # Build hooks may run third-party code (npm install scripts): they get no token.
+      - name: Build the ZIP asset
+        id: asset
+        if: steps.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          manifest=custom_components/load_shedder/manifest.json
+          jq --arg v "${VERSION}" '.version = $v' "${manifest}" > "${RUNNER_TEMP}/manifest.json"
+          mv "${RUNNER_TEMP}/manifest.json" "${manifest}"
+          filename=$(jq -er '.filename' hacs.json) ||
+            { echo "::error::hacs.json has no filename"; exit 1; }
+          script/build --zip "${filename}" --version "${VERSION}"
+          echo "filename=${filename}" >> "${GITHUB_OUTPUT}"
+
+      # The pre-release stays a draft until its asset is attached, so no install ever finds it missing.
+      - name: Publish the pre-release
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          FILENAME: ${{ steps.asset.outputs.filename }}
+          SHA: ${{ github.sha }}
+        run: |
+          notes="$(<"${RUNNER_TEMP}/notes.md")"
+          own=".github/release-notes"
+          if [[ -s "${own}/header.md" ]]; then
+            notes="$(<"${own}/header.md")"$'\n\n'"${notes}"
+          fi
+          if [[ -s "${own}/footer.md" ]]; then
+            notes+=$'\n\n'"$(<"${own}/footer.md")"
+          fi
+          printf '%s\n' "${notes}" > "${RUNNER_TEMP}/body.md"
+          gh release create "${TAG}" --draft --prerelease --target "${SHA}" --title "${TAG}" \
+            --notes-file "${RUNNER_TEMP}/body.md" --repo "${GITHUB_REPOSITORY}"
+          gh release upload "${TAG}" "${FILENAME}" --clobber --repo "${GITHUB_REPOSITORY}"
+          gh release edit "${TAG}" --draft=false --prerelease=true --repo "${GITHUB_REPOSITORY}"
+          echo "Published [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "${GITHUB_STEP_SUMMARY}"
+
+      # The Marketplace reads only the newest page of releases: piled-up -dev builds would hide the stable release
+      # from users without pre-releases. Finals and betas are never deleted.
+      - name: Delete older -dev pre-releases
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases="$(gh release list --limit 200 --json tagName --jq '.[].tagName' --repo "${GITHUB_REPOSITORY}")"
+          stale="$(python3 tools/dev_release.py stale --keep 10 <<<"${releases}")"
+          while read -r tag; do
+            [[ -z "${tag}" ]] && continue
+            gh release delete "${tag}" --cleanup-tag --yes --repo "${GITHUB_REPOSITORY}"
+            echo "Deleted ${tag}" >> "${GITHUB_STEP_SUMMARY}"
+          done <<<"${stale}"
