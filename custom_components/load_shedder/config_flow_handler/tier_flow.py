@@ -15,7 +15,7 @@ from .schemas.tier import tier_advanced_schema, tier_schema
 from .site import BATTERY, external_options, source_of_kind
 from .validators.source import SourceInvalid
 from .validators.tier import (
-    BAND,
+    BAND_INPUT,
     PRESET_CUSTOM,
     TIER_PRESETS,
     allowed_with_preset,
@@ -34,6 +34,8 @@ _ADVANCED_KEYS = (
     "surplus_min_w",
     "stale_policy",
 )
+# The fields a band error can name on the Advanced page.
+_ADVANCED_FIELDS = ("restore_above",)
 # Keys older tiers may lack, with the value a missing key means; the Advanced page writes one only when it differs.
 _ABSENT_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
 # Stands in for the name and allowed sources while the Advanced page checks only its own fields.
@@ -97,7 +99,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
             else:
                 try:
                     data = build_tier(
-                        {**user_input, "allowed_sources": allowed, BAND: {"preset": preset}},
+                        {**user_input, "allowed_sources": allowed, BAND_INPUT: {"preset": preset}},
                         taken_levels=levels,
                         allowed_choices=choices,
                         has_battery=battery is not None,
@@ -349,7 +351,9 @@ class TierSubentryFlow(ConfigSubentryFlow):
                 band_unit=site.band_unit or "%",
             )
         except SourceInvalid as err:
-            return self._show_page("edit_advanced" if err.field == BAND else "edit_tier", {err.field: err.key})
+            return self._show_page(
+                "edit_advanced" if err.field in _ADVANCED_FIELDS else "edit_tier", {err.field: err.key}
+            )
         return self.async_update_and_abort(
             self._get_entry(), self._get_reconfigure_subentry(), title=str(draft["name"]), data=draft
         )

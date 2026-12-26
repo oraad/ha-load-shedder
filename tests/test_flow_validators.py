@@ -213,5 +213,5 @@ def test_tier_preset_refused_for_voltage_band() -> None:
 
     with pytest.raises(SourceInvalid) as err:
         build({"preset": "balanced"})
-    assert (err.value.key, err.value.field) == ("preset_needs_percent", "battery_band")
+    assert (err.value.key, err.value.field) == ("preset_needs_percent", "preset")
     assert build({"preset": "none", "shed_below": 48, "restore_above": 51})["shed_below"] == 48

@@ -8,7 +8,8 @@ from custom_components.load_shedder.const import TIER_PRESET_BANDS_PCT
 
 from .source import SourceInvalid
 
-BAND = "battery_band"
+# Key of the nested band in the form-shaped input of ``build_tier``; no form field has this name.
+BAND_INPUT = "battery_band"
 TIER_PRESETS = ("none", "conservative", "balanced", "aggressive")
 STALE_POLICIES = ("hold", "shed")
 PRESET_CUSTOM = "custom"
@@ -53,7 +54,7 @@ def tier_form(data: Mapping[str, Any]) -> dict[str, Any]:
 
     """
     band = {key: data[key] for key in ("shed_below", "restore_above", "band_applies_on") if key in data}
-    return {**data, BAND: band}
+    return {**data, BAND_INPUT: band}
 
 
 def allowed_with_preset(
@@ -101,18 +102,18 @@ def _band(band: Mapping[str, Any], applies_choices: Collection[str], band_unit: 
 
     """
     if band_unit != "%" and band.get("preset", "none") != "none":
-        raise SourceInvalid("preset_needs_percent", BAND)
+        raise SourceInvalid("preset_needs_percent", "preset")
     shed = band.get("shed_below")
     restore = band.get("restore_above")
     preset = _PRESET_BANDS.get(band.get("preset", "none"))
     if shed is None and restore is None and preset is not None:
         shed, restore = preset
     if (shed is None) != (restore is None):
-        raise SourceInvalid("band_incomplete", BAND)
+        raise SourceInvalid("band_incomplete", "restore_above")
     result: dict[str, Any] = {}
     if shed is not None and restore is not None:
         if restore <= shed:
-            raise SourceInvalid("band_hysteresis", BAND)
+            raise SourceInvalid("band_hysteresis", "restore_above")
         result["shed_below"] = shed
         result["restore_above"] = restore
     applies = [source for source in band.get("band_applies_on", ()) if source in applies_choices]
@@ -153,7 +154,7 @@ def build_tier(
         raise SourceInvalid("allowed_sources_required", "allowed_sources")
     data: dict[str, Any] = {"name": name, "level": level, "allowed_sources": allowed}
     if has_battery:
-        data.update(_band(user_input.get(BAND) or {}, allowed_choices, band_unit))
+        data.update(_band(user_input.get(BAND_INPUT) or {}, allowed_choices, band_unit))
     if user_input.get("permission_entity"):
         data["permission_entity"] = user_input["permission_entity"]
     if has_solar and user_input.get("surplus_min_w") is not None:

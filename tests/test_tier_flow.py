@@ -535,7 +535,7 @@ async def test_tier_edit_save_band_error_opens_advanced(hass: HomeAssistant) -> 
     result = await _page(hass, await reconfigure(hass, entry, "tier1"), "save")
 
     assert result["step_id"] == "edit_advanced"
-    assert result["errors"] == {"battery_band": "band_incomplete"}
+    assert result["errors"] == {"restore_above": "band_incomplete"}
 
 
 async def test_tier_edit_close_writes_nothing(hass: HomeAssistant) -> None:
@@ -662,7 +662,7 @@ async def test_tier_edit_advanced_hysteresis(hass: HomeAssistant, band: dict[str
     result = await submit(hass, await _edit(hass, entry, "edit_advanced"), band)
 
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"battery_band": error}
+    assert result["errors"] == {"restore_above": error}
     assert "shed_below" not in entry.subentries["tier1"].data
 
 
