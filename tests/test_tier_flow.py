@@ -358,14 +358,17 @@ async def test_tier_edit_menu_and_pages(hass: HomeAssistant) -> None:
 
 
 async def test_tier_edit_unchanged_custom_band_identical(hass: HomeAssistant) -> None:
-    """A tier saved by the old form (custom band, a gone source, a permission) saves back byte-identical."""
+    """A tier saved by the old form saves back byte-identical after every page is submitted unchanged."""
     entry = flow_site(
         _stored(
             allowed_sources=["grid1", "gone"],
             shed_below=30,
             restore_above=45,
+            band_applies_on=["battery", "gone"],
             permission_entity="input_boolean.allow",
-        )
+            surplus_min_w=200,
+        ),
+        solar=False,
     )
     entry.add_to_hass(hass)
     stored = dict(entry.subentries["tier1"].data)
@@ -376,20 +379,8 @@ async def test_tier_edit_unchanged_custom_band_identical(hass: HomeAssistant) ->
     assert fields["allowed_sources"].description == {"suggested_value": ["grid1"]}
     assert "custom" in options_of(tier, "preset")
     menu = await submit(hass, tier, {"name": "Comfort", "level": 1, "allowed_sources": ["grid1"], "preset": "custom"})
-    assert menu["type"] is FlowResultType.MENU
-    assert dict(entry.subentries["tier1"].data) == stored
-
-    other = flow_site(
-        _stored(
-            allowed_sources=["grid1", "gone"],
-            shed_below=30,
-            restore_above=45,
-            permission_entity="input_boolean.allow",
-        ),
-        entry_id="site2",
-    )
-    other.add_to_hass(hass)
-    advanced = await _edit(hass, other, "edit_advanced")
+    advanced = await _page(hass, menu, "edit_advanced")
+    assert fields_of(advanced["data_schema"])["band_applies_on"].default() == ["battery"]
     menu = await submit(
         hass,
         advanced,
@@ -404,7 +395,21 @@ async def test_tier_edit_unchanged_custom_band_identical(hass: HomeAssistant) ->
     done = await _page(hass, menu, "save")
 
     assert done["type"] is FlowResultType.ABORT
-    assert dict(other.subentries["tier1"].data) == stored
+    assert dict(entry.subentries["tier1"].data) == stored
+
+
+async def test_tier_edit_changed_sources_drop_the_gone_one(hass: HomeAssistant) -> None:
+    """Changing the allowed sources writes the submitted list, so a gone source id leaves it."""
+    entry = flow_site(_stored(allowed_sources=["grid1", "gone"]))
+    entry.add_to_hass(hass)
+
+    tier = await _edit(hass, entry, "edit_tier")
+    menu = await submit(
+        hass, tier, {"name": "Comfort", "level": 1, "allowed_sources": ["grid1", "gen1"], "preset": "none"}
+    )
+    await _page(hass, menu, "save")
+
+    assert entry.subentries["tier1"].data["allowed_sources"] == ["grid1", "gen1"]
 
 
 async def test_tier_edit_unchanged_band_without_battery_no_warning(hass: HomeAssistant) -> None:
@@ -483,8 +488,8 @@ async def test_tier_edit_volt_battery_leaves_band_alone(hass: HomeAssistant) -> 
     assert (data["shed_below"], data["restore_above"]) == (48, 51)
 
 
-async def test_tier_edit_battery_removed_keeps_band_until_advanced(hass: HomeAssistant) -> None:
-    """A site that lost its battery keeps the stored thresholds until the Advanced page is submitted."""
+async def test_tier_edit_battery_removed_keeps_band(hass: HomeAssistant) -> None:
+    """A site that lost its battery keeps the stored thresholds: no page shows a field for them."""
     entry = flow_site(_stored(shed_below=30, restore_above=45, band_applies_on=["battery"]), battery=False)
     entry.add_to_hass(hass)
     stored = dict(entry.subentries["tier1"].data)
@@ -497,8 +502,7 @@ async def test_tier_edit_battery_removed_keeps_band_until_advanced(hass: HomeAss
     menu = await submit(hass, advanced, {"stale_policy": "hold"})
     await _page(hass, menu, "save")
 
-    data = entry.subentries["tier1"].data
-    assert not {"shed_below", "restore_above", "band_applies_on"} & set(data)
+    assert dict(entry.subentries["tier1"].data) == stored
 
 
 async def test_tier_edit_level_taken_meanwhile(hass: HomeAssistant) -> None:

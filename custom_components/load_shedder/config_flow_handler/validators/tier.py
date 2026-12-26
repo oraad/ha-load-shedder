@@ -47,7 +47,7 @@ def preset_band(preset: str) -> tuple[float, float] | None:
 
 def tier_form(data: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Turn stored tier data into the shape of the reconfigure form (the band as a section).
+    Turn stored tier data into the input shape of ``build_tier`` (the band keys gathered under ``BAND_INPUT``).
 
     Returns:
         The form values.

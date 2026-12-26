@@ -26,18 +26,10 @@ from .validators.tier import (
     tier_form,
 )
 
-_ADVANCED_KEYS = (
-    "shed_below",
-    "restore_above",
-    "band_applies_on",
-    "permission_entity",
-    "surplus_min_w",
-    "stale_policy",
-)
 # The fields a band error can name on the Advanced page.
 _ADVANCED_FIELDS = ("restore_above",)
-# Keys older tiers may lack, with the value a missing key means; the Advanced page writes one only when it differs.
-_ABSENT_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
+# What the Advanced page shows for a key the stored tier lacks; submitting that value leaves the key absent.
+_SHOWN_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
 # Stands in for the name and allowed sources while the Advanced page checks only its own fields.
 _PLACEHOLDER = "-"
 
@@ -63,7 +55,6 @@ class TierSubentryFlow(ConfigSubentryFlow):
         """Start with no draft."""
         super().__init__()
         self._draft: dict[str, Any] = {}
-        self._stored: dict[str, Any] = {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
@@ -162,8 +153,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
 
         """
         if not self._draft:
-            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
-            self._draft = copy.deepcopy(self._stored)
+            self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
         return self.async_show_menu(
             step_id="reconfigure",
             menu_options=["edit_tier", "edit_advanced", "save"],
@@ -271,7 +261,10 @@ class TierSubentryFlow(ConfigSubentryFlow):
             )
         except SourceInvalid as err:
             return self._tier_form(user_input, {err.field: err.key})
-        draft.update({key: data[key] for key in ("name", "level", "allowed_sources")})
+        # A page writes a key only when its submitted value differs from the one it showed.
+        for key, shown in (("name", draft["name"]), ("level", draft["level"]), ("allowed_sources", prefilled)):
+            if data[key] != shown:
+                draft[key] = data[key]
         if preset not in (previous, PRESET_CUSTOM):
             if (pair := preset_band(preset)) is None:
                 draft.pop("shed_below", None)
@@ -282,15 +275,48 @@ class TierSubentryFlow(ConfigSubentryFlow):
 
     # --- band, permission, surplus and stale policy ------------------------------------------------------------------
 
+    @staticmethod
+    def _advanced_fields(site: _Site) -> list[str]:
+        """
+        List the keys the Advanced page shows a field for.
+
+        Returns:
+            The keys; the band needs a battery and the surplus gate needs solar.
+
+        """
+        fields = ["permission_entity", "stale_policy"]
+        if site.band_unit is not None:
+            fields += ["shed_below", "restore_above", "band_applies_on"]
+        if site.has_solar:
+            fields.append("surplus_min_w")
+        return fields
+
+    def _advanced_shown(self, site: _Site) -> dict[str, Any]:
+        """
+        Work out the values the Advanced page shows: the stored ones, or the default for a key the tier lacks.
+
+        Returns:
+            The shown value of each field that has one; ``band_applies_on`` without the sources that are gone.
+
+        """
+        fields = self._advanced_fields(site)
+        shown = {key: self._draft[key] for key in fields if self._draft.get(key) is not None}
+        for key, default in _SHOWN_DEFAULTS.items():
+            if key in fields:
+                shown.setdefault(key, copy.deepcopy(default))
+        if "band_applies_on" in shown:
+            shown["band_applies_on"] = [source for source in shown["band_applies_on"] if source in site.choices]
+        return shown
+
     def _advanced_form(self, user_input: Mapping[str, Any] | None, errors: dict[str, str] | None) -> SubentryFlowResult:
         site = self._site()
-        shown: Mapping[str, Any] = user_input if user_input is not None else dict(self._draft)
-        if user_input is None and "band_applies_on" in self._draft:
-            shown = {**shown, "band_applies_on": [s for s in self._draft["band_applies_on"] if s in site.choices]}
         return self.async_show_form(
             step_id="edit_advanced",
             data_schema=tier_advanced_schema(
-                shown, source_options=site.options, band_unit=site.band_unit, has_solar=site.has_solar
+                self._advanced_shown(site) if user_input is None else user_input,
+                source_options=site.options,
+                band_unit=site.band_unit,
+                has_solar=site.has_solar,
             ),
             errors=errors or {},
             description_placeholders={"band_unit": site.band_unit or "%"},
@@ -300,6 +326,8 @@ class TierSubentryFlow(ConfigSubentryFlow):
         """
         Change the battery band, permission, surplus gate and stale policy; a field left out is cleared.
 
+        A key is written only when the page shows a field for it and the submitted value differs from the shown one.
+
         Returns:
             The form again, or the menu.
 
@@ -307,11 +335,13 @@ class TierSubentryFlow(ConfigSubentryFlow):
         if user_input is None:
             return self._advanced_form(None, None)
         site = self._site()
-        overlay = {key: value for key, value in self._draft.items() if key not in _ADVANCED_KEYS}
-        overlay.update({key: user_input[key] for key in _ADVANCED_KEYS if key in user_input})
+        fields = self._advanced_fields(site)
+        shown = self._advanced_shown(site)
+        submitted = {key: user_input[key] for key in fields if user_input.get(key) not in (None, "")}
+        overlay = {key: value for key, value in self._draft.items() if key not in fields}
         try:
-            data = build_tier(
-                tier_form({**overlay, "name": _PLACEHOLDER, "allowed_sources": [_PLACEHOLDER]}),
+            build_tier(
+                tier_form({**overlay, **submitted, "name": _PLACEHOLDER, "allowed_sources": [_PLACEHOLDER]}),
                 taken_levels=[],
                 allowed_choices=site.choices | {_PLACEHOLDER},
                 has_battery=site.has_battery,
@@ -320,13 +350,13 @@ class TierSubentryFlow(ConfigSubentryFlow):
             )
         except SourceInvalid as err:
             return self._advanced_form(user_input, {err.field: err.key})
-        for key in _ADVANCED_KEYS:
-            if key not in data or (
-                key in _ABSENT_DEFAULTS and key not in self._stored and data[key] == _ABSENT_DEFAULTS[key]
-            ):
-                self._draft.pop(key, None)
+        for key in fields:
+            if submitted.get(key) == shown.get(key):
+                continue
+            if key in submitted:
+                self._draft[key] = submitted[key]
             else:
-                self._draft[key] = data[key]
+                self._draft.pop(key, None)
         return await self.async_step_reconfigure()
 
     # --- save --------------------------------------------------------------------------------------------------------
