@@ -54,21 +54,6 @@ def strip_group_sensors(data: Mapping[str, Any], group: Mapping[str, Any]) -> di
     return result
 
 
-def link_members(
-    hass: HomeAssistant, entry: ConfigEntry, group_id: str, members: list[str], previous: tuple[str, ...]
-) -> None:
-    """Set ``group_id`` on the members and clear it on the sources that left the group."""
-    for source_id in previous:
-        source = entry.subentries.get(source_id)
-        if source_id not in members and source is not None and source.data.get("group_id") == group_id:
-            rest = {key: value for key, value in source.data.items() if key != "group_id"}
-            hass.config_entries.async_update_subentry(entry, source, data=rest)
-    for source_id in members:
-        source = entry.subentries.get(source_id)
-        if source is not None and source.data.get("group_id") != group_id:
-            hass.config_entries.async_update_subentry(entry, source, data={**source.data, "group_id": group_id})
-
-
 def write_new_shared_source(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -127,7 +112,10 @@ def write_new_shared_source(
                 ),
             )
             added.append(target_id)
-        link_members(hass, entry, target_id, list(group_data["members"]), ())
+        for member_id in group_data["members"]:
+            member = entry.subentries.get(member_id)
+            if member is not None and member.data.get("group_id") != target_id:
+                manager.async_update_subentry(entry, member, data=joined_member(member.data, group_data, target_id))
     except Exception:
         _roll_back(hass, entry, added, other_id, other_before, target_id if joining else None, group_before)
         raise
