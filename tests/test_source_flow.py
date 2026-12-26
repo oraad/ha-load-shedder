@@ -191,7 +191,7 @@ async def test_text_status_sensor_is_taken_as_status(hass: HomeAssistant, init_i
     assert result["step_id"] == "confirm"
     await _next(hass, result, {})
     assert _only(init_integration, "generator").data["evidence"] == [
-        {"entity_id": "sensor.genset_mode", "role": "status", "state_map": {"Off": "off"}, "max_age_s": 120}
+        {"entity_id": "sensor.genset_mode", "role": "status", "state_map": {"Off": "off"}}
     ]
 
 

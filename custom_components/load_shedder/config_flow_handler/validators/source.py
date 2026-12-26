@@ -104,7 +104,7 @@ def build_line_live(
     return evidence
 
 
-def build_mapped(section: Mapping[str, Any], role: str, field: str, *, max_age: bool) -> dict[str, Any] | None:
+def build_mapped(section: Mapping[str, Any], role: str, field: str) -> dict[str, Any] | None:
     """
     Build status or hint evidence with its state map.
 
@@ -117,8 +117,6 @@ def build_mapped(section: Mapping[str, Any], role: str, field: str, *, max_age: 
     evidence: dict[str, Any] = {"entity_id": entity_id, "role": role}
     if state_map := _checked_map(section.get("state_map"), STATUS_VALUES, "invalid_state_map", field):
         evidence["state_map"] = state_map
-    if max_age:
-        evidence["max_age_s"] = section.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S)
     return evidence
 
 
@@ -261,7 +259,7 @@ def build_generator(user_input: Mapping[str, Any], stored: Mapping[str, Any] | N
         if mode == "hold" and _domain(entity_id) not in HOLD_DOMAINS:
             raise SourceInvalid("hold_needs_switch", "output")
         generator |= {"output_entity": entity_id, "output_mode": mode}
-    if (evidence := build_mapped(starting, "status", "starting", max_age=False)) is not None:
+    if (evidence := build_mapped(starting, "status", "starting")) is not None:
         generator["starting"] = evidence
     if starting.get("warmup_s") is not None:
         generator["warmup_s"] = duration_to_s(starting["warmup_s"])

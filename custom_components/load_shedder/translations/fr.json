@@ -731,16 +731,6 @@
                 "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             },
-            "status": {
-              "name": "Statut",
-              "description": "Réglages du capteur de statut ; la signification de ses états vient ensuite.",
-              "data": {
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "max_age_s": "Non utilisé pour un capteur de statut : il signale chaque changement, son état n'est donc jamais périmé."
-              }
-            },
             "hint": {
               "name": "Indice",
               "description": "Un indice plus faible. Un indice ne relève jamais une limite à lui seul.",

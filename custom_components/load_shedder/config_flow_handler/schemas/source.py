@@ -254,8 +254,6 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
             }
         )
         sections[probatio.Required("line_live")] = _section({**threshold, _max_age(line)[0]: _max_age(line)[1]})
-    if status := evidence.get("status"):
-        sections[probatio.Required("status")] = _section({_max_age(status)[0]: _max_age(status)[1]})
     sections[probatio.Required("hint")] = _section(
         {suggested("entity_id", (evidence.get("hint") or {}).get("entity_id")): entity(STATUS_DOMAINS)}, collapsed=True
     )

@@ -731,16 +731,6 @@
                 "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
             },
-            "status": {
-              "name": "Status",
-              "description": "Settings of the status sensor; what its states mean comes next.",
-              "data": {
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "max_age_s": "Not used for a status sensor: it reports each change, so its state never goes stale."
-              }
-            },
             "hint": {
               "name": "Hint",
               "description": "A weaker clue. A hint never raises a limit by itself.",

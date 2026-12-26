@@ -544,14 +544,12 @@ async def test_edit_generator_starting_state_map_is_checked(hass: HomeAssistant)
 
 def test_state_maps_allow_only_the_four_values() -> None:
     """Status and hint evidence keep their state maps; any other value is refused."""
-    good = build_mapped(
-        {"entity_id": "sensor.st", "state_map": {"grid": "connected"}}, "status", "status", max_age=True
-    )
+    good = build_mapped({"entity_id": "sensor.st", "state_map": {"grid": "connected"}}, "status", "status")
 
-    assert good == {"entity_id": "sensor.st", "role": "status", "state_map": {"grid": "connected"}, "max_age_s": 120}
+    assert good == {"entity_id": "sensor.st", "role": "status", "state_map": {"grid": "connected"}}
     for bad in ({"on": "bogus"}, ["a"]):
         with pytest.raises(SourceInvalid) as err:
-            build_mapped({"entity_id": "sensor.st", "state_map": bad}, "hint", "hint", max_age=False)
+            build_mapped({"entity_id": "sensor.st", "state_map": bad}, "hint", "hint")
         assert (err.value.key, err.value.field) == ("invalid_state_map", "hint")
 
 
@@ -705,19 +703,15 @@ async def test_edit_advanced_battery(hass: HomeAssistant) -> None:
     }
 
 
-async def test_edit_advanced_status_age_and_hint_entity(hass: HomeAssistant) -> None:
-    """The status page keeps its sensor and changes its age; the hint section sets or clears the hint sensor."""
+async def test_edit_advanced_offers_no_status_age_and_keeps_a_stored_one(hass: HomeAssistant) -> None:
+    """The advanced page has no status section; a stored status age is kept as it is, and the hint is set."""
     hass.states.async_set(STATUS, "grid", {"options": ["grid", "gen"]})
-    evidence = [{"entity_id": STATUS, "role": "status", "state_map": {"grid": "connected"}, "max_age_s": 120}]
+    evidence = [{"entity_id": STATUS, "role": "status", "state_map": {"grid": "connected"}, "max_age_s": 30}]
     entry = _site(hass, _grid(evidence=evidence))
     form = await _form(hass, entry, "edit_advanced")
-    assert _names(form) == ["flow", "status", "hint", "voltage"]
+    assert _names(form) == ["flow", "hint", "voltage"]
 
-    states = await _next(
-        hass,
-        form,
-        {"flow": {}, "status": {"max_age_s": 30}, "hint": {"entity_id": HINT}, "voltage": {}},
-    )
+    states = await _next(hass, form, {"flow": {}, "hint": {"entity_id": HINT}, "voltage": {}})
     assert states["step_id"] == "edit_states"
     menu = await _next(hass, states, {"status": {"grid": "connected"}})
     await _save(hass, menu)
@@ -726,6 +720,7 @@ async def test_edit_advanced_status_age_and_hint_entity(hass: HomeAssistant) -> 
         {"entity_id": STATUS, "role": "status", "state_map": {"grid": "connected"}, "max_age_s": 30},
         {"entity_id": HINT, "role": "hint"},
     ]
+    assert parse_entry(entry).sources["grid1"].evidence[0].state_map == {"grid": "connected"}
 
 
 async def test_edit_states_per_state_selects(hass: HomeAssistant) -> None:
@@ -738,7 +733,7 @@ async def test_edit_states_per_state_selects(hass: HomeAssistant) -> None:
     ]
     entry = _site(hass, _grid(evidence=evidence))
     form = await _form(hass, entry, "edit_advanced")
-    states = await _next(hass, form, {"flow": {}, "status": {}, "hint": {"entity_id": HINT}, "voltage": {}})
+    states = await _next(hass, form, {"flow": {}, "hint": {"entity_id": HINT}, "voltage": {}})
 
     assert states["step_id"] == "edit_states"
     for name, expected in (("status", {"grid", "gen", "off", "stale"}), ("hint", {"x", "y"})):
@@ -1047,7 +1042,7 @@ async def test_edit_states_clear_a_map_and_fall_back_to_the_current_state(hass: 
     evidence = [{"entity_id": STATUS, "role": "status", "state_map": {"grid": "connected"}, "max_age_s": 120}]
     entry = _site(hass, _grid(evidence=evidence))
     form = await _form(hass, entry, "edit_advanced")
-    states = await _next(hass, form, {"flow": {}, "status": {}, "hint": {}, "voltage": {}})
+    states = await _next(hass, form, {"flow": {}, "hint": {}, "voltage": {}})
     assert set(_section_fields(states, "status")) == {"grid"}
 
     menu = await _next(hass, states, {"status": {}})
@@ -1062,7 +1057,7 @@ async def test_edit_states_skips_when_nothing_is_known_about_the_states(hass: Ho
     entry = _site(hass, _grid(evidence=evidence))
     form = await _form(hass, entry, "edit_advanced")
 
-    result = await _next(hass, form, {"flow": {}, "status": {}, "hint": {}, "voltage": {}})
+    result = await _next(hass, form, {"flow": {}, "hint": {}, "voltage": {}})
 
     assert result["type"] is FlowResultType.MENU
 

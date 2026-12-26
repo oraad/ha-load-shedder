@@ -4,7 +4,6 @@ import copy
 from typing import Any
 
 from custom_components.load_shedder.const import (
-    DEFAULT_EVIDENCE_MAX_AGE_S,
     DEFAULT_MIN_VOLTAGE_PCT,
     DEFAULT_PF_AMPS_FROM_WATTS,
     SUBENTRY_INPUT_GROUP,
@@ -295,12 +294,11 @@ class SourceEditMixin(SourceFlowBase):
         seen: set[str] = set()
         for item in new.get("evidence", ()):
             role = item["role"]
-            if role in seen or role not in ("line_live", "status", "hint"):
+            if role in seen or role not in ("line_live", "hint"):
                 continue
             seen.add(role)
             keys = {
                 "line_live": ("threshold", "on_states", "max_age_s"),
-                "status": ("max_age_s",),
                 "hint": ("entity_id",),
             }
             merged = merge(item, user_input.get(role) or {}, keys[role])
@@ -339,11 +337,6 @@ class SourceEditMixin(SourceFlowBase):
                 section = {**(user_input.get("line_live") or {}), "entity_id": item["entity_id"]}
                 built = build_line_live(section, lambda entity_id: is_numeric_entity(self.hass, entity_id))
                 items.append(built or item)
-            elif item["role"] == "status":
-                age = (user_input.get("status") or {}).get(
-                    "max_age_s", item.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S)
-                )
-                items.append({**item, "max_age_s": age})
             elif item["role"] == "hint":
                 stored_hint = item
             else:

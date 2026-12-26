@@ -55,7 +55,7 @@ When you add a source, Load Shedder picks the role of each sensor from its type,
 | **Status**                   | A sensor, select or binary sensor, with a state map to `connected`, `running`, `starting` or `off`.                                           |
 | **Hint**                     | A weaker clue with the same state map. A hint never raises a limit by itself and its map is informational. A status map counts as evidence.   |
 
-Each evidence has a **maximum age** (default 120 s); it applies to numeric readings (power, current, voltage): an older one counts as stale. On/off and state sensors (binary, position, status) are pushed on change and never age out; only `unavailable` or `unknown` makes them unreadable. Loss reacts in 2 s; presence settles in 30 s. Strongest evidence wins: flow, then position, line voltage, status, hint. A unit that is not W, kW, A, mA, V or % is rejected and raises a repair issue. The next step shows live interpreted values ("flow now") so you can check signs and units.
+Each evidence has a **maximum age** (default 120 s); it applies to numeric readings (power, current, voltage): an older one counts as stale. On/off and state sensors (binary, position, status) are pushed on change and never age out, so a status sensor has no maximum age setting; only `unavailable` or `unknown` makes them unreadable. Loss reacts in 2 s; presence settles in 30 s. Strongest evidence wins: flow, then position, line voltage, status, hint. A unit that is not W, kW, A, mA, V or % is rejected and raises a repair issue. The next step shows live interpreted values ("flow now") so you can check signs and units.
 
 ### Breaker cap
 

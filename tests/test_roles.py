@@ -123,7 +123,7 @@ def test_binary_wins_line_live_over_voltage() -> None:
 def test_status_enum_identity_needs_no_map() -> None:
     """States that are already status words need no state map."""
     result = infer_external([status()], nominal_v=230, signs={})
-    assert result.data["evidence"] == [{"entity_id": E, "role": "status", "max_age_s": 120}]
+    assert result.data["evidence"] == [{"entity_id": E, "role": "status"}]
     assert result.unmatched_states == ()
 
 
@@ -209,9 +209,7 @@ def _text(state: str | None, device_class: str | None = None) -> SensorInfo:
 def test_text_status_sensor_takes_its_current_state() -> None:
     """A text sensor without a list of states is a status sensor whose current state is matched."""
     result = infer_external([_text("Running")], nominal_v=230, signs={})
-    assert result.data["evidence"] == [
-        {"entity_id": E, "role": "status", "state_map": {"Running": "running"}, "max_age_s": 120}
-    ]
+    assert result.data["evidence"] == [{"entity_id": E, "role": "status", "state_map": {"Running": "running"}}]
     assert result.unmatched_states == ()
 
 

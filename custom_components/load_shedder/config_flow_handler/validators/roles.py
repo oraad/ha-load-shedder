@@ -241,7 +241,6 @@ def _status_evidence(info: SensorInfo) -> tuple[dict[str, Any], tuple[str, ...]]
     evidence: dict[str, Any] = {"entity_id": info.entity_id, "role": "status"}
     if mapping:
         evidence["state_map"] = mapping
-    evidence["max_age_s"] = DEFAULT_EVIDENCE_MAX_AGE_S
     return evidence, unmatched
 
 
