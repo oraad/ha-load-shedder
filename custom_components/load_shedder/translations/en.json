@@ -822,23 +822,41 @@
         },
         "reconfigure": {
           "title": "Edit an input group",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nSources: {members}\nInput sensor now: {input_now}\nMode: {mode}\nPosition sensor: {position}",
+          "menu_options": {
+            "edit_members": "Name and sources",
+            "edit_input": "Input sensor",
+            "edit_mode": "Mode",
+            "edit_position": "Switch position",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_members": "Rename the group, or add and remove its sources.",
+            "edit_input": "The sensor that shows power reaches the shared input.",
+            "edit_mode": "Manual or automatic transfer switch, and the preferred source.",
+            "edit_position": "An optional sensor that shows which source the switch is on.",
+            "save": "Check the group, then write every change."
+          }
+        },
+        "edit_members": {
+          "title": "Name and sources",
           "description": "Sources that share one physical input, such as the grid and a generator behind one transfer switch.",
           "data": {
             "name": "Name",
-            "members": "Sources",
-            "mode": "Mode",
-            "preferred": "Preferred source"
+            "members": "Sources"
           },
           "data_description": {
-            "name": "For example \"House input\".",
-            "members": "At least two grid or generator sources. A source can be in one group only.",
-            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
-            "preferred": "ATS only: the source the switch returns to."
-          },
+            "name": "Leave empty to name it after its sources.",
+            "members": "At least two grid or generator sources. A source can be in one group only."
+          }
+        },
+        "edit_input": {
+          "title": "Input sensor",
+          "description": "The sensor that shows power reaches the shared input.",
           "sections": {
             "input_present": {
               "name": "Input present",
-              "description": "A sensor that shows power reaches the shared input.",
+              "description": "A voltage sensor or a binary sensor.",
               "data": {
                 "entity_id": "Sensor",
                 "threshold": "Threshold",
@@ -851,30 +869,44 @@
                 "on_states": "For a binary or text sensor: the states that mean power is present.",
                 "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
               }
-            },
-            "position": {
-              "name": "Switch position",
-              "description": "An optional sensor that shows which source the switch is on.",
-              "data": {
-                "entity_id": "Position sensor",
-                "state_map": "State map"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means."
-              }
             }
           }
+        },
+        "edit_mode": {
+          "title": "Mode",
+          "description": "Manual: you move the switch. Automatic transfer switch: it moves by itself and returns to the preferred source.",
+          "data": {
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "mode": "Manual: you move the switch. ATS: an automatic transfer switch moves it.",
+            "preferred": "ATS only: the source the switch returns to."
+          }
+        },
+        "edit_position": {
+          "title": "Switch position",
+          "description": "An optional sensor that shows which source the switch is on. Leave it empty to remove it.",
+          "data": {
+            "entity_id": "Position sensor"
+          },
+          "data_description": {
+            "entity_id": "A sensor, select or binary sensor."
+          }
+        },
+        "edit_position_map": {
+          "title": "Which source is connected?",
+          "description": "Choose which source feeds the input in each state of the position sensor. Leave a state empty when it means that no source is connected."
         }
       },
       "error": {
-        "name_required": "Enter a name.",
         "members_required": "Choose at least two sources.",
         "member_in_other_group": "A source can be in only one group.",
         "preferred_required": "Choose the preferred source from the members.",
         "threshold_required": "A voltage sensor needs a threshold.",
         "evidence_required": "Choose the sensor that shows the input is present.",
-        "invalid_position_map": "Map each state to one of the members."
+        "invalid_position_map": "Map each state to one of the members.",
+        "member_without_sensor": "{source} has no sensor of its own, so it cannot leave the group. Give it a sensor on its Edit page first."
       },
       "abort": {
         "group_created": "The input group was saved."

@@ -98,6 +98,20 @@ def default_flow_threshold(hass: HomeAssistant, entity_id: str) -> float:
     return DEFAULT_FLOW_THRESHOLD_A if unit in frozenset(UnitOfElectricCurrent) else DEFAULT_FLOW_THRESHOLD_W
 
 
+def states_of(hass: HomeAssistant, entity_id: str, mapped: Iterable[str] = ()) -> list[str]:
+    """
+    List the states of a sensor: its options, else its readable state, then the mapped states it no longer reports.
+
+    Returns:
+        The state names, without repeats.
+
+    """
+    names = list(describe_entity(hass, entity_id).options)
+    if not names and (state := hass.states.get(entity_id)) is not None and state.state not in _UNREADABLE:
+        names = [state.state]
+    return list(dict.fromkeys([*names, *mapped]))
+
+
 def format_number(value: float) -> str:
     """
     Format a number with at most one decimal and no trailing zeros.

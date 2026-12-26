@@ -13,7 +13,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.helpers.selector import SelectOptionDict
 
 from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_change, strip_group_sensors
-from .live import default_flow_threshold, describe_entity, is_numeric_entity
+from .live import default_flow_threshold, describe_entity, is_numeric_entity, states_of
 from .schemas.source import (
     SENSORS,
     advanced_schema,
@@ -39,7 +39,6 @@ from .validators.source import (
 )
 
 _NONE = "none"
-_UNREADABLE = ("unknown", "unavailable", "")
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
 
 
@@ -390,11 +389,7 @@ class SourceEditMixin(SourceFlowBase):
             The state names, without repeats.
 
         """
-        entity_id = item["entity_id"]
-        names = list(describe_entity(self.hass, entity_id).options)
-        if not names and (state := self.hass.states.get(entity_id)) is not None and state.state not in _UNREADABLE:
-            names = [state.state]
-        return list(dict.fromkeys([*names, *(item.get("state_map") or {})]))
+        return states_of(self.hass, item["entity_id"], item.get("state_map") or {})
 
     # --- shared input ------------------------------------------------------------------------------------------------
 

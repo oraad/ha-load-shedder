@@ -70,11 +70,6 @@ def make_subentry(subentry_id: str, kind: str) -> Any:
     )
 
 
-def position_fields(result: dict[str, Any]) -> set[str]:
-    position = next(key for key in result["data_schema"].schema if key == "position")
-    return {str(key) for key in result["data_schema"].schema[position].schema.schema}
-
-
 def subentry_data(subentry_id: str, subentry_type: str, title: str, data: dict[str, Any]) -> ConfigSubentryData:
     return ConfigSubentryData(
         subentry_id=subentry_id, subentry_type=subentry_type, title=title, unique_id=None, data={"name": title, **data}

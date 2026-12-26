@@ -1,6 +1,7 @@
 """Tests for the input group subentry flow: the short add form and the code it shares with the source flow."""
 
 from datetime import timedelta
+from types import MappingProxyType
 from typing import Any
 from unittest.mock import patch
 
@@ -12,9 +13,10 @@ from custom_components.load_shedder.config_flow_handler.input_group_flow import 
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, validate_group
 from custom_components.load_shedder.const import SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.data import parse_entry
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 
 from .flow_helpers import (  # noqa: TID251 - shared test builders
@@ -23,6 +25,8 @@ from .flow_helpers import (  # noqa: TID251 - shared test builders
     fields_of,
     make_subentry,
     power_state,
+    reconfigure,
+    section_fields,
     source_entry,
     subentry_data,
     submit,
@@ -396,3 +400,366 @@ async def test_group_add_input_error_shows_on_input_entity(hass: HomeAssistant) 
         bad = await submit(hass, result, _add())
 
     assert bad["errors"] == {"input_entity": "evidence_required"}
+
+
+# --- Edit menu ------------------------------------------------------------------------------------------------------
+
+_POS = "select.ats_pos"
+_OWN: dict[str, Any] = {"flow": {"entity_id": "sensor.own_p", "role": "flow", "threshold": 50, "max_age_s": 120}}
+_STORED_PRESENT = {"entity_id": INPUT, "role": "line_live", "on_states": ["on"], "max_age_s": 120}
+
+
+def _src(sid: str, kind: str, title: str, *, grouped: str | None = "grp", **data: Any) -> Any:
+    return subentry_data(
+        sid, SUBENTRY_SOURCE, title, {"kind": kind, **({"group_id": grouped} if grouped else {}), **data}
+    )
+
+
+def _grp(members: list[str] | None = None, **data: Any) -> Any:
+    group = {"members": members or ["grid1", "gen1"], "mode": "manual", "input_present": dict(_STORED_PRESENT), **data}
+    return subentry_data("grp", SUBENTRY_INPUT_GROUP, "Input", group)
+
+
+def _group_site(*extra: Any, group: Any = None, sources: list[Any] | None = None) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain="load_shedder",
+        title="Home",
+        data={"name": "Home"},
+        subentries_data=[
+            *(sources or [_src("grid1", "grid", "Mains", **_OWN), _src("gen1", "generator", "Genset", **_OWN)]),
+            group or _grp(),
+            *extra,
+        ],
+    )
+
+
+async def _menu_page(hass: HomeAssistant, menu: dict[str, Any], page: str) -> dict[str, Any]:
+    assert menu["type"] is FlowResultType.MENU, menu
+    return await submit(hass, menu, {"next_step_id": page})
+
+
+async def _data_of(entry: MockConfigEntry) -> dict[str, dict[str, Any]]:
+    return {sid: dict(sub.data) for sid, sub in entry.subentries.items()}
+
+
+async def test_group_edit_menu_entries(hass: HomeAssistant) -> None:
+    """The menu offers one page per topic and describes the group as the draft has it."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(INPUT, "on")
+
+    menu = await reconfigure(hass, entry, "grp")
+
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["step_id"] == "reconfigure"
+    assert menu["menu_options"] == ["edit_members", "edit_input", "edit_mode", "edit_position", "save"]
+    assert menu["description_placeholders"] == {
+        "members": "Mains, Genset",
+        "input_now": "on",
+        "mode": "Manual",
+        "position": "-",
+    }
+
+
+@pytest.mark.parametrize("input_age", [{"max_age_s": 120}, {}])
+async def test_group_edit_unchanged_identical(hass: HomeAssistant, input_age: dict[str, Any]) -> None:
+    """Every page submitted unchanged and Save stores the group and its members exactly as they were."""
+    present = {"entity_id": INPUT, "role": "line_live", "on_states": ["on"], **input_age}
+    position = {
+        "entity_id": _POS,
+        "role": "position",
+        "state_map": {"Grid": "grid1", "Generator": "gen1"},
+        "max_age_s": 600,
+    }
+    entry = _group_site(group=_grp(mode="ats", preferred="gen1", input_present=present, position=position))
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "Grid", {"options": ["Grid", "Generator"]})
+    before = await _data_of(entry)
+
+    menu = await reconfigure(hass, entry, "grp")
+    page = await _menu_page(hass, menu, "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1"]})
+    page = await _menu_page(hass, menu, "edit_input")
+    menu = await submit(hass, page, {"input_present": {"entity_id": INPUT, "on_states": ["on"], "max_age_s": 120}})
+    page = await _menu_page(hass, menu, "edit_mode")
+    menu = await submit(hass, page, {"mode": "ats", "preferred": "gen1"})
+    page = await _menu_page(hass, menu, "edit_position")
+    page = await submit(hass, page, {"entity_id": _POS})
+    assert page["step_id"] == "edit_position_map"
+    menu = await submit(hass, page, {"Grid": "grid1", "Generator": "gen1"})
+    done = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert done["reason"] == "reconfigure_successful"
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_remove_member_keeps_its_evidence(hass: HomeAssistant) -> None:
+    """A removed member that has its own sensor loses only group_id; the group keeps two members."""
+    entry = _group_site(
+        group=_grp(["grid1", "gen1", "gen2"]),
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Spare", **_OWN),
+        ],
+    )
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1"]})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert entry.subentries["grp"].data["members"] == ["grid1", "gen1"]
+    assert dict(entry.subentries["gen2"].data) == {k: v for k, v in before["gen2"].items() if k != "group_id"}
+    assert "evidence" not in entry.subentries["gen2"].data
+    assert dict(entry.subentries["grid1"].data) == before["grid1"]
+
+
+async def test_group_edit_remove_member_without_sensor_refused(hass: HomeAssistant) -> None:
+    """A removed member whose only evidence was the group is refused, and nothing is written."""
+    entry = _group_site(
+        group=_grp(["grid1", "gen1", "gen2"]),
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Spare"),
+        ],
+    )
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1"]})
+    bad = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert bad["type"] is FlowResultType.FORM
+    assert bad["step_id"] == "edit_members"
+    assert bad["errors"] == {"members": "member_without_sensor"}
+    assert bad["description_placeholders"]["source"] == "Spare"
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_add_member_gives_up_line_live(hass: HomeAssistant) -> None:
+    """An added member's own line-live on the input sensor moves to the group; its other evidence stays."""
+    other = {"entity_id": "binary_sensor.gen2_ok", "role": "line_live", "on_states": ["on"], "max_age_s": 120}
+    entry = _group_site(
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Spare", grouped=None, evidence=[dict(_STORED_PRESENT), other]),
+        ]
+    )
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1", "gen2"]})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert entry.subentries["gen2"].data["group_id"] == "grp"
+    assert entry.subentries["gen2"].data["evidence"] == [other]
+    assert entry.subentries["grp"].data["members"] == ["grid1", "gen1", "gen2"]
+
+
+async def test_group_edit_preferred_leaving_resets_mode(hass: HomeAssistant) -> None:
+    """Removing the preferred source puts the group in manual mode and drops preferred."""
+    entry = _group_site(
+        group=_grp(["grid1", "gen1", "gen2"], mode="ats", preferred="gen1"),
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Spare", **_OWN),
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen2"]})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    group = entry.subentries["grp"].data
+    assert group["mode"] == "manual"
+    assert "preferred" not in group
+    assert group["members"] == ["grid1", "gen2"]
+
+
+async def test_group_edit_position_per_state_selects(hass: HomeAssistant) -> None:
+    """A select position sensor gets one dropdown per state, pre-filled by kind, and the saved group parses."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+    hass.states.async_set(_POS, "Grid", {"options": ["Grid", "Generator"]})
+
+    seen: list[Any] = []
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    seen.append(page["data_schema"])
+    page = await submit(hass, page, {"entity_id": _POS})
+    seen.append(page["data_schema"])
+    assert page["step_id"] == "edit_position_map"
+    suggested = {name: key.description["suggested_value"] for name, key in fields_of(page["data_schema"]).items()}
+    assert suggested == {"Grid": "grid1", "Generator": "gen1"}
+    menu = await submit(hass, page, suggested)
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert parse_entry(entry).groups["grp"].position is not None
+    assert entry.subentries["grp"].data["position"]["state_map"] == {"Grid": "grid1", "Generator": "gen1"}
+    assert not any(isinstance(value, selector.ObjectSelector) for schema in seen for value in schema.schema.values())
+
+
+async def test_group_edit_position_sensor_gone(hass: HomeAssistant) -> None:
+    """A position sensor without a state still lists the states of its stored map."""
+    position = {"entity_id": "sensor.pos", "role": "position", "state_map": {"U": "grid1"}}
+    entry = _group_site(group=_grp(position=position))
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    page = await submit(hass, page, {"entity_id": "sensor.pos"})
+
+    assert page["step_id"] == "edit_position_map"
+    assert set(fields_of(page["data_schema"])) == {"U"}
+
+
+async def test_group_edit_member_joined_other_group_meanwhile(hass: HomeAssistant) -> None:
+    """A member that joined another group while the dialog was open is refused on the members page."""
+    entry = _group_site(
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Spare", grouped=None, **_OWN),
+            _src("gen3", "generator", "Third", grouped=None, **_OWN),
+        ]
+    )
+    entry.add_to_hass(hass)
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen1", "gen2"]})
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {"name": "Other", "members": ["gen2", "gen3"], "mode": "manual", "input_present": dict(_STORED_PRESENT)}
+            ),
+            subentry_id="grp2",
+            subentry_type=SUBENTRY_INPUT_GROUP,
+            title="Other",
+            unique_id=None,
+        ),
+    )
+    before = await _data_of(entry)
+
+    bad = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert bad["step_id"] == "edit_members"
+    assert bad["errors"] == {"members": "member_in_other_group"}
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_close_writes_nothing(hass: HomeAssistant) -> None:
+    """Closing the dialog after edits writes nothing."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    menu = await submit(hass, page, {"name": "Renamed", "members": ["grid1", "gen1"]})
+    hass.config_entries.subentries.async_abort(menu["flow_id"])
+
+    assert await _data_of(entry) == before
+
+
+# --- ported from tests/test_subentry_flows.py -------------------------------------------------------------------------
+
+
+async def test_group_edit_pages_update_group(hass: HomeAssistant) -> None:
+    """The members page pre-fills the group, links new members and unlinks removed ones."""
+    entry = _group_site(
+        sources=[
+            _src("grid1", "grid", "Mains", **_OWN),
+            _src("gen1", "generator", "Genset", **_OWN),
+            _src("gen2", "generator", "Gen2", grouped=None, **_OWN),
+        ]
+    )
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    members = fields_of(page["data_schema"])["members"]
+    assert members.description == {"suggested_value": ["grid1", "gen1"]}
+    menu = await submit(hass, page, {"name": "Input", "members": ["grid1", "gen2"]})
+    result = await submit(hass, menu, {"next_step_id": "save"})
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["grp"].data["members"] == ["grid1", "gen2"]
+    assert entry.subentries["grid1"].data["group_id"] == "grp"
+    assert entry.subentries["gen2"].data["group_id"] == "grp"
+    assert "group_id" not in entry.subentries["gen1"].data
+
+
+async def test_group_edit_position_offers_no_maximum_age(hass: HomeAssistant) -> None:
+    """The position page asks for the sensor only."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+
+    assert list(fields_of(page["data_schema"])) == ["entity_id"]
+
+
+async def test_group_edit_position_age_kept_for_same_sensor(hass: HomeAssistant) -> None:
+    """The same position sensor with a new map keeps the stored age; another sensor drops it."""
+    position = {"entity_id": "sensor.ats_pos", "role": "position", "state_map": {"U": "grid1"}, "max_age_s": 30}
+    entry = _group_site(group=_grp(position=position))
+    entry.add_to_hass(hass)
+    hass.states.async_set("select.other_pos", "X", {"options": ["X"]})
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    page = await submit(hass, page, {"entity_id": "sensor.ats_pos"})
+    menu = await submit(hass, page, {"U": "gen1"})
+    await submit(hass, menu, {"next_step_id": "save"})
+    assert entry.subentries["grp"].data["position"] == {**position, "state_map": {"U": "gen1"}}
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_position")
+    page = await submit(hass, page, {"entity_id": "select.other_pos"})
+    menu = await submit(hass, page, {"X": "grid1"})
+    await submit(hass, menu, {"next_step_id": "save"})
+    assert entry.subentries["grp"].data["position"] == {
+        "entity_id": "select.other_pos",
+        "role": "position",
+        "state_map": {"X": "grid1"},
+    }
+
+
+async def test_group_edit_drops_deleted_member(hass: HomeAssistant) -> None:
+    """A member id that is no longer a source is not offered and does not count toward the two-member rule."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+    hass.config_entries.async_remove_subentry(entry, "gen1")
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_members")
+    members = fields_of(page["data_schema"])["members"]
+    assert members.description == {"suggested_value": ["grid1"]}
+    bad = await submit(hass, page, {"name": "Input", "members": ["grid1"]})
+
+    assert bad["errors"] == {"members": "members_required"}
+
+
+async def test_group_edit_input_numeric_needs_threshold(hass: HomeAssistant) -> None:
+    """A numeric input sensor needs a threshold; with one it is stored without on-states."""
+    entry = _group_site()
+    entry.add_to_hass(hass)
+    power_state(hass, "sensor.input_v", "230", "V", "voltage")
+
+    page = await _menu_page(hass, await reconfigure(hass, entry, "grp"), "edit_input")
+    assert list(section_fields(page, "input_present")) == ["entity_id", "threshold", "on_states", "max_age_s"]
+    bad = await submit(hass, page, {"input_present": {"entity_id": "sensor.input_v", "max_age_s": 120}})
+    assert bad["step_id"] == "edit_input"
+    assert bad["errors"] == {"input_present": "threshold_required"}
+    menu = await submit(
+        hass, bad, {"input_present": {"entity_id": "sensor.input_v", "threshold": 150, "max_age_s": 120}}
+    )
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert entry.subentries["grp"].data["input_present"] == {
+        "entity_id": "sensor.input_v",
+        "role": "line_live",
+        "max_age_s": 120,
+        "threshold": 150,
+    }

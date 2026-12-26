@@ -822,59 +822,91 @@
         },
         "reconfigure": {
           "title": "Modifier un groupe d'entrée",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nSources : {members}\nCapteur d'entrée actuel : {input_now}\nMode : {mode}\nCapteur de position : {position}",
+          "menu_options": {
+            "edit_members": "Nom et sources",
+            "edit_input": "Capteur d'entrée",
+            "edit_mode": "Mode",
+            "edit_position": "Position de l'inverseur",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_members": "Renommer le groupe, ou ajouter et retirer des sources.",
+            "edit_input": "Le capteur qui indique que la tension arrive à l'entrée partagée.",
+            "edit_mode": "Manuel ou inverseur de source automatique, et la source préférée.",
+            "edit_position": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
+            "save": "Vérifier le groupe, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_members": {
+          "title": "Nom et sources",
           "description": "Sources qui partagent une même entrée physique, comme le réseau et un groupe électrogène derrière un même inverseur de source.",
           "data": {
             "name": "Nom",
-            "members": "Sources",
-            "mode": "Mode",
-            "preferred": "Source préférée"
+            "members": "Sources"
           },
           "data_description": {
-            "name": "Par exemple « Arrivée de la maison ».",
-            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe.",
-            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
-            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
-          },
+            "name": "Laissez vide pour le nommer d'après ses sources.",
+            "members": "Au moins deux sources réseau ou groupe électrogène. Une source ne peut être que dans un seul groupe."
+          }
+        },
+        "edit_input": {
+          "title": "Capteur d'entrée",
+          "description": "Le capteur qui indique que la tension arrive à l'entrée partagée.",
           "sections": {
             "input_present": {
               "name": "Présence de tension à l'entrée",
-              "description": "Un capteur qui indique que la tension est présente à l'entrée partagée.",
+              "description": "Un capteur de tension ou un capteur binaire.",
               "data": {
                 "entity_id": "Capteur",
                 "threshold": "Seuil",
-                "on_states": "États « actif »",
+                "on_states": "États « actif »",
                 "max_age_s": "Âge maximal"
               },
               "data_description": {
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
-              }
-            },
-            "position": {
-              "name": "Position de l'inverseur",
-              "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur.",
-              "data": {
-                "entity_id": "Capteur de position",
-                "state_map": "Table des états"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état du capteur à la source qu'il désigne."
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
+                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             }
           }
+        },
+        "edit_mode": {
+          "title": "Mode",
+          "description": "Manuel : vous manœuvrez l'inverseur. Inverseur de source automatique : il se manœuvre seul et revient sur la source préférée.",
+          "data": {
+            "mode": "Mode",
+            "preferred": "Source préférée"
+          },
+          "data_description": {
+            "mode": "Manuel : vous manœuvrez l'inverseur. Automatique : un inverseur de source automatique le manœuvre.",
+            "preferred": "Mode automatique uniquement : la source sur laquelle l'inverseur revient."
+          }
+        },
+        "edit_position": {
+          "title": "Position de l'inverseur",
+          "description": "Un capteur facultatif qui indique sur quelle source se trouve l'inverseur. Laissez vide pour le retirer.",
+          "data": {
+            "entity_id": "Capteur de position"
+          },
+          "data_description": {
+            "entity_id": "Un capteur, un sélecteur ou un capteur binaire."
+          }
+        },
+        "edit_position_map": {
+          "title": "Quelle source est connectée ?",
+          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position. Laissez un état vide s'il signifie qu'aucune source n'est connectée."
         }
       },
       "error": {
-        "name_required": "Saisissez un nom.",
         "members_required": "Choisissez au moins deux sources.",
         "member_in_other_group": "Une source ne peut être que dans un seul groupe.",
         "preferred_required": "Choisissez la source préférée parmi les membres.",
         "threshold_required": "Un capteur de tension nécessite un seuil.",
         "evidence_required": "Choisissez le capteur qui indique la présence de tension à l'entrée.",
-        "invalid_position_map": "Associez chaque état à l'un des membres."
+        "invalid_position_map": "Associez chaque état à l'un des membres.",
+        "member_without_sensor": "{source} n'a pas de capteur propre : il ne peut pas quitter le groupe. Donnez-lui d'abord un capteur sur sa page de modification."
       },
       "abort": {
         "group_created": "Le groupe d'entrée a été enregistré."
