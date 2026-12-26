@@ -303,7 +303,8 @@ def validate_group(
     """
     Build the stored data of an input group.
 
-    ``taken`` holds the sources already in another group.
+    ``taken`` holds the sources already in another group. A position ``max_age_s`` is never asked for (a position
+    reading does not age); one already stored is carried over as it is.
 
     Returns:
         The stored data of the group, without ``name``.
@@ -330,12 +331,10 @@ def validate_group(
     position = user_input.get("position") or {}
     if entity_id := position.get("entity_id"):
         mapping = _checked_map(position.get("state_map"), members, "invalid_position_map", "position")
-        evidence = {
-            "entity_id": entity_id,
-            "role": "position",
-            "max_age_s": position.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S),
-        }
+        evidence: dict[str, Any] = {"entity_id": entity_id, "role": "position"}
         if mapping:
             evidence["state_map"] = mapping
+        if "max_age_s" in position:
+            evidence["max_age_s"] = position["max_age_s"]
         data["position"] = evidence
     return data

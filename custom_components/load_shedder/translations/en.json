@@ -838,13 +838,11 @@
               "description": "An optional sensor that shows which source the switch is on.",
               "data": {
                 "entity_id": "Position sensor",
-                "state_map": "State map",
-                "max_age_s": "Maximum age"
+                "state_map": "State map"
               },
               "data_description": {
                 "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "state_map": "Map each state of the sensor to the source it means."
               }
             }
           }
@@ -886,13 +884,11 @@
               "description": "An optional sensor that shows which source the switch is on.",
               "data": {
                 "entity_id": "Position sensor",
-                "state_map": "State map",
-                "max_age_s": "Maximum age"
+                "state_map": "State map"
               },
               "data_description": {
                 "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the sensor to the source it means.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+                "state_map": "Map each state of the sensor to the source it means."
               }
             }
           }
