@@ -48,7 +48,7 @@ def _commit(repo: Path, message: str) -> None:
 def _plan(repo: Path, *args: str) -> tuple[dict[str, str], str]:
     notes = repo / "notes.md"
     result = subprocess.run(
-        [sys.executable, str(TOOL), "--manifest", "manifest.json", "--notes-file", str(notes), *args],
+        [sys.executable, str(TOOL), "plan", "--manifest", "manifest.json", "--notes-file", str(notes), *args],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -196,3 +196,25 @@ def test_merge_back_from_main_publishes_nothing(repo: Path) -> None:
     output, notes = _plan(repo)
     assert output["version"] == "0.1.2-dev.1"
     assert notes == "- fix: after\n"
+
+
+@pytest.mark.unit
+def test_stale_dev_tags_keeps_the_newest() -> None:
+    """Older -dev builds go, by version and counter; finals and betas never do."""
+    tags = ["v0.1.1-dev.1", "v0.1.1-dev.10", "v0.1.1-dev.2", "v0.1.2-dev.1", "v0.1.1", "v0.1.1-beta.1"]
+    assert dev_release.stale_dev_tags(tags, keep=2) == ["v0.1.1-dev.2", "v0.1.1-dev.1"]
+    assert dev_release.stale_dev_tags(tags, keep=10) == []
+
+
+@pytest.mark.unit
+def test_stale_reads_tags_from_stdin(tmp_path: Path) -> None:
+    """The workflow pipes the release list in and deletes what comes out."""
+    result = subprocess.run(
+        [sys.executable, str(TOOL), "stale", "--keep", "1"],
+        cwd=tmp_path,
+        input="v0.1.1-dev.1\nv0.1.1-dev.2\nv0.1.1\n\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout == "v0.1.1-dev.1\n"

@@ -5,6 +5,9 @@ Reads the commits on HEAD since the last -dev pre-release, leaving out those a f
 (feat, fix, perf or a breaking change). If so, it picks the next version, X.Y.Z-dev.N, and writes the release notes.
 Prints `release=`, `version=` and `tag=` lines for $GITHUB_OUTPUT. Nothing is committed: the workflow writes the
 version into manifest.json on the runner only.
+
+`stale` reads release tags on stdin and prints the -dev ones beyond the newest few. The Marketplace reads only the
+newest page of releases, so piling up -dev builds would hide the stable release from users without pre-releases.
 """
 
 import argparse
@@ -13,12 +16,15 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 _RELEASABLE = re.compile(r"^(feat|fix|perf)(\([^)]*\))?!?: ")
 _BREAKING = re.compile(r"^BREAKING CHANGE:", re.MULTILINE)
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$")
 # A final or a pre-release other than -dev, such as a beta cut on main with Release-As.
 _RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?!-dev\.)(?:-[0-9A-Za-z.-]+)?$")
+
+_DEV_TAG = re.compile(r"^v(\d+\.\d+\.\d+)-dev\.(\d+)$")
 
 type Version = tuple[int, int, int]
 
@@ -62,6 +68,12 @@ def next_dev_version(base: str, tags: Iterable[str]) -> str:
     return f"{base}-dev.{max(numbers, default=0) + 1}"
 
 
+def stale_dev_tags(tags: Iterable[str], keep: int) -> list[str]:
+    """Return the -dev tags beyond the newest `keep`, newest first."""
+    dev = [(_parse(match[1]), int(match[2]), tag) for tag in tags if (match := _DEV_TAG.match(tag)) is not None]
+    return [tag for *_, tag in sorted(dev, reverse=True)[keep:]]
+
+
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
@@ -94,13 +106,22 @@ def _commits(start: str | None, tags: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def main() -> None:
-    """Print the plan for $GITHUB_OUTPUT and write the notes."""
-    parser = argparse.ArgumentParser(description="Plan a -dev pre-release.")
-    parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--notes-file", type=Path, required=True)
-    parser.add_argument("--force", action="store_true", help="publish even without a releasable commit")
-    parser.add_argument("--known-tag", action="append", default=[], help="a tag without a git tag, e.g. a draft")
+    """Run the plan or stale command."""
+    parser = argparse.ArgumentParser(description="Plan -dev pre-releases.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan", help="print the plan for $GITHUB_OUTPUT and write the notes")
+    plan.add_argument("--manifest", type=Path, required=True)
+    plan.add_argument("--notes-file", type=Path, required=True)
+    plan.add_argument("--force", action="store_true", help="publish even without a releasable commit")
+    plan.add_argument("--known-tag", action="append", default=[], help="a tag without a git tag, e.g. a draft")
+    stale = commands.add_parser("stale", help="print the -dev tags on stdin beyond the newest --keep")
+    stale.add_argument("--keep", type=int, required=True)
     args = parser.parse_args()
+
+    if args.command == "stale":
+        for tag in stale_dev_tags(sys.stdin.read().split(), args.keep):
+            print(tag)
+        return
 
     git_tags = _git("tag", "--list", "v*").split()
     subjects = [subject for subject, body in _commits(_range_start(), git_tags) if is_releasable(subject, body)]

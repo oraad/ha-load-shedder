@@ -62,6 +62,9 @@ users who switched on pre-releases for the repository are offered these builds.
   manifest, `CHANGELOG.md` and `.release-please-manifest.json` stay release-please's alone.
 - **The notes** list the releasable commit subjects since the previous `-dev` pre-release, between the usual
   `header.md` and `footer.md`.
+- **Only the newest 10 `-dev` pre-releases are kept.** After each publish the workflow deletes older ones with their
+  tags. The Marketplace reads only the newest page of releases, so piled-up `-dev` builds would hide the stable
+  release from users without pre-releases. Finals and betas are never deleted.
 - **A manual build**: **Actions** → **Dev pre-release** → **Run workflow** on `dev` publishes even without a
   releasable commit.
 
