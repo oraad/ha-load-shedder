@@ -27,6 +27,8 @@ from .validators.load import (
 from .validators.source import SourceInvalid
 
 _POWER_KEYS = ("power_entity", "current_entity")
+# Keys older loads may lack, with the value a missing key means; the Advanced page writes one only when it differs.
+_ABSENT_DEFAULTS: dict[str, Any] = {"related_entities": [], "override_allowed": True}
 
 
 class LoadEditMixin(ConfigSubentryFlow):
@@ -37,6 +39,7 @@ class LoadEditMixin(ConfigSubentryFlow):
         super().__init__()
         self._data: dict[str, Any] = {}
         self._draft: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
 
     @property
     def _reconfiguring(self) -> bool:
@@ -146,7 +149,8 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         if not self._draft:
-            self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._draft = copy.deepcopy(self._stored)
         options = ["edit_target"]
         if action_kinds(self._draft["entity_id"]) != list(ON_OFF_KINDS):
             options.append("edit_action")
@@ -196,8 +200,11 @@ class LoadEditMixin(ConfigSubentryFlow):
                 return self._target_form(None, errors)
             case "edit_action":
                 return self._action_form(None, errors)
-            case _:
+            case "edit_power":
                 return self._power_form(None, errors)
+            case _:
+                msg = f"No page {page} to show again"
+                raise ValueError(msg)
 
     # --- name, target, tier and order --------------------------------------------------------------------------------
 
@@ -340,7 +347,12 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         if user_input is not None:
-            self._draft.update(build_tuning(user_input))
+            tuning = build_tuning(user_input)
+            for key, default in _ABSENT_DEFAULTS.items():
+                if key not in self._stored and tuning[key] == default:
+                    del tuning[key]
+                    self._draft.pop(key, None)
+            self._draft.update(tuning)
             return await self.async_step_reconfigure()
         shown = load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft
         return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown))
