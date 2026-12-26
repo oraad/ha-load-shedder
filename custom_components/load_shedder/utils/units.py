@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 import math
 
-from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfPower
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower
 from homeassistant.core import State
 
 _POWER_TO_W: Mapping[str, float] = {UnitOfPower.WATT: 1.0, UnitOfPower.KILO_WATT: 1000.0}
@@ -14,6 +14,7 @@ _VOLTAGE_TO_V: Mapping[str, float] = {
     UnitOfElectricPotential.KILOVOLT: 1000.0,
 }
 _PERCENT: Mapping[str, float] = {PERCENTAGE: 1.0}
+_ENERGY_TO_KWH: Mapping[str, float] = {UnitOfEnergy.KILO_WATT_HOUR: 1.0, UnitOfEnergy.WATT_HOUR: 0.001}
 
 
 def _finite_state(state: State | None) -> float | None:
@@ -78,6 +79,11 @@ def read_voltage_v(state: State | None) -> float | None:
 def read_percent(state: State | None) -> float | None:
     """Read a percentage sensor as a number from 0 to 100 (as reported)."""
     return _read_scaled(state, _PERCENT)
+
+
+def read_energy_kwh(state: State | None) -> float | None:
+    """Read an energy sensor, such as a battery capacity, in kWh."""
+    return _read_scaled(state, _ENERGY_TO_KWH)
 
 
 def amps_from_watts(watts: float, volts: float, pf: float) -> float:
