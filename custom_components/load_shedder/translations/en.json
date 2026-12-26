@@ -1286,6 +1286,8 @@
     "supply_undetermined": "Undetermined",
     "supply_ambiguous": "Ambiguous",
     "found_nothing": "Nothing found — pick the sensors yourself.",
+    "found_shared": "also used by {other}",
+    "found_shared_note": "A sensor marked \"also used by\" already belongs to another source, so that source is pre-selected under \"Shares an inverter input with\". Keep it only if both sources feed the same inverter input; clear it otherwise.",
     "note_battery_voltage_dropped": "The battery voltage sensor is ignored because a state-of-charge sensor was chosen.",
     "role_flow": "power flow",
     "role_line_live": "line voltage or presence",

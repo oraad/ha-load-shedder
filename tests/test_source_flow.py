@@ -422,6 +422,29 @@ async def test_generator_sharing_grid_input_creates_group(hass: HomeAssistant) -
     assert config.groups[group.subentry_id].members == ("grid1", generator.subentry_id)
 
 
+async def test_suggested_shared_sensor_explains_the_preselection(hass: HomeAssistant) -> None:
+    """A suggested sensor another source reads is marked, and the form says why that source is pre-selected."""
+    gen_v = "sensor.generator_voltage"
+    _voltage(hass, gen_v)
+    _power(hass, GEN_POWER, "0")
+    entry = _grid_entry(
+        data={
+            "evidence": [{"entity_id": gen_v, "role": "line_live", "threshold": 115, "max_age_s": 120}],
+            "voltage": {"voltage_entity": gen_v, "nominal_v": 230, "min_v": 195.5, "pf_estimate": 0.9},
+        }
+    )
+    entry.add_to_hass(hass)
+
+    result = await _pick(hass, entry, "generator")
+
+    assert _field(result, "shared_with").description == {"suggested_value": "grid1"}
+    found = result["description_placeholders"]["found"]
+    (line,) = (line for line in found.splitlines() if "230 V" in line)
+    assert "also used by Grid" in line
+    assert "also used by" not in next(line for line in found.splitlines() if "0 W" in line)
+    assert 'pre-selected under "Shares an inverter input with"' in found
+
+
 async def test_shared_detected_reprompts_once(hass: HomeAssistant) -> None:
     """Overlapping sensors without the choice re-show the form once; a second submit keeps the sources apart."""
     _voltage(hass, AC_V)

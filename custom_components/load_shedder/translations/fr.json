@@ -1286,6 +1286,8 @@
     "supply_undetermined": "Indéterminée",
     "supply_ambiguous": "Ambiguë",
     "found_nothing": "Rien trouvé — choisissez vous-même les capteurs.",
+    "found_shared": "aussi utilisé par {other}",
+    "found_shared_note": "Un capteur marqué « aussi utilisé par » appartient déjà à une autre source ; cette source est donc présélectionnée dans « Partage une entrée de l'onduleur avec ». Gardez-la seulement si les deux sources alimentent la même entrée de l'onduleur ; sinon, effacez-la.",
     "note_battery_voltage_dropped": "Le capteur de tension de la batterie est ignoré car un capteur d'état de charge a été choisi.",
     "role_flow": "flux de puissance",
     "role_line_live": "tension ou présence de la ligne",

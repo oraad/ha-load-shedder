@@ -119,11 +119,17 @@ class SourceFlowBase(ConfigSubentryFlow):
             return NO_VALUE
         if not self._suggestion.entity_ids:
             return texts.get("found_nothing", NO_VALUE)
-        signs = self._suggestion.signs
-        return "\n".join(
-            f"- {self._name_of(entity_id)}: {live_text(self.hass, entity_id, signs.get(entity_id, 1))}"
-            for entity_id in self._suggestion.entity_ids
-        )
+        signs, shared = self._suggestion.signs, self._suggestion.shared_with
+        subentries = self._get_entry().subentries
+        lines: list[str] = []
+        for entity_id in self._suggestion.entity_ids:
+            line = f"- {self._name_of(entity_id)}: {live_text(self.hass, entity_id, signs.get(entity_id, 1))}"
+            if (other := subentries.get(shared.get(entity_id, ""))) is not None:
+                line += f" ({texts.get('found_shared', '').replace('{other}', other.title)})"
+            lines.append(line)
+        if any(entity_id in shared for entity_id in self._suggestion.entity_ids):
+            lines += ["", texts.get("found_shared_note", "")]
+        return "\n".join(lines)
 
     def _sensors_text(self, texts: Mapping[str, str]) -> str:
         return "\n".join(
