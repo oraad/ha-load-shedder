@@ -102,11 +102,15 @@ class TierSubentryFlow(ConfigSubentryFlow):
 
         """
         if preset == previous_preset or preset_band(preset) is None:
+            self._battery_warned = None
             return list(submitted), False
         allowed = allowed_with_preset(submitted, default=default, preset=preset, battery_offered=battery_offered)
         key = (step_id, frozenset(submitted), preset)
-        warn = band_without_battery(allowed, preset) and self._battery_warned != key
-        self._battery_warned = key if warn else None
+        if not band_without_battery(allowed, preset):
+            self._battery_warned = None
+            return allowed, False
+        warn = self._battery_warned != key
+        self._battery_warned = key
         return allowed, warn
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
