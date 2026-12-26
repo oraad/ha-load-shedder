@@ -1,6 +1,8 @@
 """Subentry flow of a priority tier: which sources it may use, its battery band, permission and stale policy."""
 
 from collections.abc import Mapping, Sequence
+import copy
+from dataclasses import dataclass
 from typing import Any
 
 from custom_components.load_shedder.const import SUBENTRY_TIER
@@ -8,24 +10,58 @@ from custom_components.load_shedder.utils.texts import async_load_texts, common_
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.helpers.selector import SelectOptionDict
 
-from .schemas.tier import legacy_tier_schema, tier_schema
+from .live import NO_VALUE, format_number
+from .schemas.tier import tier_advanced_schema, tier_schema
 from .site import BATTERY, external_options, source_of_kind
 from .validators.source import SourceInvalid
 from .validators.tier import (
     BAND,
+    PRESET_CUSTOM,
     TIER_PRESETS,
     allowed_with_preset,
     band_without_battery,
     build_tier,
     preset_band,
+    preset_of,
     tier_form,
 )
 
+_ADVANCED_KEYS = (
+    "shed_below",
+    "restore_above",
+    "band_applies_on",
+    "permission_entity",
+    "surplus_min_w",
+    "stale_policy",
+)
+# Keys older tiers may lack, with the value a missing key means; the Advanced page writes one only when it differs.
+_ABSENT_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
+# Stands in for the name and allowed sources while the Advanced page checks only its own fields.
+_PLACEHOLDER = "-"
+
+
+@dataclass(frozen=True, slots=True)
+class _Site:
+    """What the tier pages need to know about the site."""
+
+    options: list[SelectOptionDict]
+    choices: set[str]
+    has_battery: bool
+    band_unit: str | None
+    has_solar: bool
+    other_levels: list[int]
+
 
 class TierSubentryFlow(ConfigSubentryFlow):
-    """Add or reconfigure a priority tier."""
+    """Add a priority tier from one form, or edit one topic at a time; only Save writes."""
 
     _battery_warned: tuple[str, frozenset[str], str] | None = None
+
+    def __init__(self) -> None:
+        """Start with no draft."""
+        super().__init__()
+        self._draft: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
@@ -113,64 +149,209 @@ class TierSubentryFlow(ConfigSubentryFlow):
         self._battery_warned = key
         return allowed, warn
 
+    # --- Edit menu ---------------------------------------------------------------------------------------------------
+
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
-        Ask again, pre-filled from the stored tier.
+        Show the pages that can edit this tier; the first visit copies the stored tier into the draft.
 
         Returns:
-            The form, or the updated tier.
+            The menu.
 
         """
-        return await self._form("reconfigure", user_input, self._get_reconfigure_subentry())
+        if not self._draft:
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._draft = copy.deepcopy(self._stored)
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=["edit_tier", "edit_advanced", "save"],
+            description_placeholders=self._menu_placeholders(),
+        )
 
-    async def _form(
-        self, step_id: str, user_input: dict[str, Any] | None, subentry: ConfigSubentry | None
-    ) -> SubentryFlowResult:
+    def _menu_placeholders(self) -> dict[str, str]:
+        """
+        Describe the tier as the draft has it.
+
+        Returns:
+            Texts for the menu description: the level, the allowed sources' titles and the band; a dash where empty.
+
+        """
         entry = self._get_entry()
-        own_id = None if subentry is None else subentry.subentry_id
+        site = self._site()
+        draft = self._draft
+        titles = []
+        for source in draft.get("allowed_sources", ()):
+            subentry = source_of_kind(entry, BATTERY) if source == BATTERY else entry.subentries.get(source)
+            if subentry is not None:
+                titles.append(subentry.title)
+        shed = draft.get("shed_below")
+        restore = draft.get("restore_above")
+        band = NO_VALUE
+        if shed is not None and restore is not None:
+            band = f"{format_number(shed)}–{format_number(restore)} {site.band_unit or '%'}"
+        return {"level": str(int(draft["level"])), "allowed": ", ".join(titles) or NO_VALUE, "band": band}
+
+    def _site(self) -> _Site:
+        entry = self._get_entry()
         options = self._source_options(entry)
-        choices = {option["value"] for option in options}
-        if not options:
-            return self.async_abort(reason="no_sources")
         battery = source_of_kind(entry, BATTERY)
-        has_solar = source_of_kind(entry, "solar") is not None
-        levels = [level for sid, level in self._levels(entry) if sid != own_id]
-        band_unit = None if battery is None else self._band_unit(battery)
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            try:
-                data = build_tier(
-                    user_input,
-                    taken_levels=levels,
-                    allowed_choices=choices,
-                    has_battery=battery is not None,
-                    has_solar=has_solar,
-                    band_unit=band_unit or "%",
-                )
-            except SourceInvalid as err:
-                errors[err.field] = err.key
-            else:
-                if subentry is None:
-                    return self.async_create_entry(title=data["name"], data=data)
-                return self.async_update_and_abort(entry, subentry, title=data["name"], data=data)
-        current: Mapping[str, Any] = {}
-        if user_input is not None:
-            current = user_input
-        elif subentry is not None:
-            stored = dict(subentry.data)
-            stored["allowed_sources"] = [source for source in stored.get("allowed_sources", ()) if source in choices]
-            current = tier_form(stored)
+        own_id = self._get_reconfigure_subentry().subentry_id
+        return _Site(
+            options=options,
+            choices={option["value"] for option in options},
+            has_battery=battery is not None,
+            band_unit=None if battery is None else self._band_unit(battery),
+            has_solar=source_of_kind(entry, "solar") is not None,
+            other_levels=[level for sid, level in self._levels(entry) if sid != own_id],
+        )
+
+    def _show_page(self, page: str, errors: dict[str, str] | None = None) -> SubentryFlowResult:
+        return self._advanced_form(None, errors) if page == "edit_advanced" else self._tier_form(None, errors)
+
+    # --- name, level, allowed sources and preset ---------------------------------------------------------------------
+
+    def _tier_form(self, user_input: Mapping[str, Any] | None, errors: dict[str, str] | None) -> SubentryFlowResult:
+        site = self._site()
+        draft = self._draft
+        preset = preset_of(draft)
+        current: Mapping[str, Any] = user_input or {
+            "name": draft["name"],
+            "level": draft["level"],
+            "allowed_sources": [source for source in draft.get("allowed_sources", ()) if source in site.choices],
+            "preset": preset,
+        }
+        presets: list[str] | None = None
+        if site.band_unit == "%":
+            presets = [*TIER_PRESETS, PRESET_CUSTOM] if preset == PRESET_CUSTOM else list(TIER_PRESETS)
         return self.async_show_form(
-            step_id=step_id,
-            data_schema=legacy_tier_schema(
+            step_id="edit_tier",
+            data_schema=tier_schema(
                 current,
-                source_options=options,
-                level_default=max(levels, default=0) + 1,
-                band_unit=band_unit,
-                has_solar=has_solar,
+                source_options=site.options,
+                level_default=max(site.other_levels, default=0) + 1,
+                presets=presets,
             ),
-            errors=errors,
-            description_placeholders={"band_unit": band_unit or "%"},
+            errors=errors or {},
+        )
+
+    async def async_step_edit_tier(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Change the name, level, allowed sources and, where the battery reports a percentage, the preset.
+
+        Returns:
+            The form again, or the menu.
+
+        """
+        if user_input is None:
+            return self._tier_form(None, None)
+        site = self._site()
+        draft = self._draft
+        previous = preset_of(draft)
+        preset = user_input.get("preset", previous) if site.band_unit == "%" else previous
+        prefilled = [source for source in draft.get("allowed_sources", ()) if source in site.choices]
+        allowed, warn = self._apply_preset(
+            "edit_tier",
+            user_input.get("allowed_sources", ()),
+            default=prefilled,
+            preset=preset,
+            previous_preset=previous,
+            battery_offered=True,
+        )
+        if warn:
+            return self._tier_form(user_input, {"base": "band_needs_battery"})
+        try:
+            data = build_tier(
+                {**user_input, "allowed_sources": allowed},
+                taken_levels=site.other_levels,
+                allowed_choices=site.choices,
+                has_battery=False,
+                has_solar=False,
+            )
+        except SourceInvalid as err:
+            return self._tier_form(user_input, {err.field: err.key})
+        draft.update({key: data[key] for key in ("name", "level", "allowed_sources")})
+        if preset not in (previous, PRESET_CUSTOM):
+            if (pair := preset_band(preset)) is None:
+                draft.pop("shed_below", None)
+                draft.pop("restore_above", None)
+            else:
+                draft["shed_below"], draft["restore_above"] = pair
+        return await self.async_step_reconfigure()
+
+    # --- band, permission, surplus and stale policy ------------------------------------------------------------------
+
+    def _advanced_form(self, user_input: Mapping[str, Any] | None, errors: dict[str, str] | None) -> SubentryFlowResult:
+        site = self._site()
+        shown: Mapping[str, Any] = user_input if user_input is not None else dict(self._draft)
+        if user_input is None and "band_applies_on" in self._draft:
+            shown = {**shown, "band_applies_on": [s for s in self._draft["band_applies_on"] if s in site.choices]}
+        return self.async_show_form(
+            step_id="edit_advanced",
+            data_schema=tier_advanced_schema(
+                shown, source_options=site.options, band_unit=site.band_unit, has_solar=site.has_solar
+            ),
+            errors=errors or {},
+            description_placeholders={"band_unit": site.band_unit or "%"},
+        )
+
+    async def async_step_edit_advanced(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Change the battery band, permission, surplus gate and stale policy; a field left out is cleared.
+
+        Returns:
+            The form again, or the menu.
+
+        """
+        if user_input is None:
+            return self._advanced_form(None, None)
+        site = self._site()
+        overlay = {key: value for key, value in self._draft.items() if key not in _ADVANCED_KEYS}
+        overlay.update({key: user_input[key] for key in _ADVANCED_KEYS if key in user_input})
+        try:
+            data = build_tier(
+                tier_form({**overlay, "name": _PLACEHOLDER, "allowed_sources": [_PLACEHOLDER]}),
+                taken_levels=[],
+                allowed_choices=site.choices | {_PLACEHOLDER},
+                has_battery=site.has_battery,
+                has_solar=site.has_solar,
+                band_unit=site.band_unit or "%",
+            )
+        except SourceInvalid as err:
+            return self._advanced_form(user_input, {err.field: err.key})
+        for key in _ADVANCED_KEYS:
+            if key not in data or (
+                key in _ABSENT_DEFAULTS and key not in self._stored and data[key] == _ABSENT_DEFAULTS[key]
+            ):
+                self._draft.pop(key, None)
+            else:
+                self._draft[key] = data[key]
+        return await self.async_step_reconfigure()
+
+    # --- save --------------------------------------------------------------------------------------------------------
+
+    async def async_step_save(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """
+        Check the whole tier, then write every change.
+
+        Returns:
+            The page that owns the first problem, with its error, or the updated tier.
+
+        """
+        site = self._site()
+        draft = self._draft
+        try:
+            build_tier(
+                tier_form(draft),
+                taken_levels=site.other_levels,
+                allowed_choices=site.choices,
+                has_battery=site.has_battery,
+                has_solar=site.has_solar,
+                band_unit=site.band_unit or "%",
+            )
+        except SourceInvalid as err:
+            return self._show_page("edit_advanced" if err.field == BAND else "edit_tier", {err.field: err.key})
+        return self.async_update_and_abort(
+            self._get_entry(), self._get_reconfigure_subentry(), title=str(draft["name"]), data=draft
         )
 
     @staticmethod

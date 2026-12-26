@@ -119,17 +119,6 @@ def tier_sub(subentry_id: str = "tier1", level: int = 1, name: str = "Comfort") 
     )
 
 
-def legacy_tier_input(**changes: Any) -> dict[str, Any]:
-    return {
-        "name": "Essentials",
-        "level": 2,
-        "allowed_sources": ["grid1"],
-        "battery_band": {},
-        "stale_policy": "hold",
-        **changes,
-    }
-
-
 def tier_add_input(**changes: Any) -> dict[str, Any]:
     return {"name": "Essentials", "level": 2, "allowed_sources": ["grid1"], **changes}
 

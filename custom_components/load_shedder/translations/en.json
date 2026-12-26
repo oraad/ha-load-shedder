@@ -933,40 +933,52 @@
         },
         "reconfigure": {
           "title": "Edit a priority tier",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nLevel: {level}\nAllowed sources: {allowed}\nBattery band: {band}",
+          "menu_options": {
+            "edit_tier": "Name, level and sources",
+            "edit_advanced": "Advanced",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_tier": "Rename the tier, change its level or allowed sources, or pick a battery band preset.",
+            "edit_advanced": "The battery band thresholds, permission, solar surplus and what to do when readings go stale.",
+            "save": "Check the tier, then write every change."
+          }
+        },
+        "edit_tier": {
+          "title": "Name, level and sources",
           "description": "A tier groups loads that are shed together. 1 is shed first; higher levels are kept longer.",
           "data": {
             "name": "Name",
             "level": "Level",
             "allowed_sources": "Allowed sources",
-            "permission_entity": "Permission",
-            "surplus_min_w": "Minimum surplus",
-            "stale_policy": "When readings go stale"
+            "preset": "Preset"
           },
           "data_description": {
             "name": "For example \"Comfort\".",
             "level": "1 is shed first; higher levels are kept longer. Each tier has its own level.",
             "allowed_sources": "The loads of this tier may run on these sources. Choose at least one.",
+            "preset": "Fills the battery band with ready-made values. No preset removes the band; Custom keeps your own values. Fine-tune them under Advanced."
+          }
+        },
+        "edit_advanced": {
+          "title": "Advanced",
+          "description": "Fine settings of the tier. The battery band is in {band_unit}: the tier is shed when the battery falls below the first value and restored above the second. Leave both empty for no band.",
+          "data": {
+            "shed_below": "Shed below",
+            "restore_above": "Restore above",
+            "band_applies_on": "Apply the band on",
+            "permission_entity": "Permission",
+            "surplus_min_w": "Minimum surplus",
+            "stale_policy": "When readings go stale"
+          },
+          "data_description": {
+            "shed_below": "The tier is shed when the battery is below this.",
+            "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
+            "band_applies_on": "The band counts only while one of these sources supplies the house.",
             "permission_entity": "Optional. The tier's loads run only while this sensor, switch or schedule is on.",
             "surplus_min_w": "Optional. Run only while at least this much solar power is spare.",
             "stale_policy": "What to do with this tier's loads when the supply readings are too old to trust."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Battery band",
-              "description": "Shed the tier when the battery falls below the first value and restore it above the second. Both are in {band_unit}. Leave both empty to use the preset.",
-              "data": {
-                "preset": "Preset",
-                "shed_below": "Shed below",
-                "restore_above": "Restore above",
-                "band_applies_on": "Apply the band on"
-              },
-              "data_description": {
-                "preset": "Fills the two values when you leave them empty.",
-                "shed_below": "The tier is shed when the battery is below this.",
-                "restore_above": "The tier may return when the battery is above this. It must be higher than the shed value.",
-                "band_applies_on": "The band counts only while one of these sources supplies the house."
-              }
-            }
           }
         }
       },

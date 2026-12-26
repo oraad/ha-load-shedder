@@ -933,40 +933,52 @@
         },
         "reconfigure": {
           "title": "Modifier un palier de priorité",
-          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nNiveau : {level}\nSources autorisées : {allowed}\nPlage de batterie : {band}",
+          "menu_options": {
+            "edit_tier": "Nom, niveau et sources",
+            "edit_advanced": "Avancé",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_tier": "Renommer le palier, changer son niveau ou ses sources autorisées, ou choisir un préréglage de plage de batterie.",
+            "edit_advanced": "Les seuils de la plage de batterie, l'autorisation, le surplus solaire et la conduite à tenir lorsque les mesures sont périmées.",
+            "save": "Vérifier le palier, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_tier": {
+          "title": "Nom, niveau et sources",
+          "description": "Un palier regroupe des charges délestées ensemble. Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps.",
           "data": {
             "name": "Nom",
             "level": "Niveau",
             "allowed_sources": "Sources autorisées",
+            "preset": "Préréglage"
+          },
+          "data_description": {
+            "name": "Par exemple « Confort ».",
+            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
+            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "preset": "Remplit la plage de batterie avec des valeurs prêtes à l'emploi. Aucun préréglage supprime la plage ; Personnalisé conserve vos valeurs. Affinez-les dans Avancé."
+          }
+        },
+        "edit_advanced": {
+          "title": "Avancé",
+          "description": "Réglages fins du palier. La plage de batterie est en {band_unit} : le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Laissez les deux vides pour n'avoir aucune plage.",
+          "data": {
+            "shed_below": "Délester sous",
+            "restore_above": "Rétablir au-dessus de",
+            "band_applies_on": "Appliquer la plage sur",
             "permission_entity": "Autorisation",
             "surplus_min_w": "Surplus minimal",
             "stale_policy": "Quand les mesures sont périmées"
           },
           "data_description": {
-            "name": "Par exemple « Confort ».",
-            "level": "Le niveau 1 est délesté en premier ; les niveaux plus élevés sont conservés plus longtemps. Chaque palier a son propre niveau.",
-            "allowed_sources": "Les charges de ce palier peuvent fonctionner sur ces sources. Choisissez-en au moins une.",
+            "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
+            "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
+            "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison.",
             "permission_entity": "Facultatif. Les charges du palier ne fonctionnent que tant que cette planification, ce capteur ou cet interrupteur est activé.",
             "surplus_min_w": "Facultatif. Ne fonctionner que tant qu'au moins cette puissance solaire est excédentaire.",
             "stale_policy": "Que faire des charges de ce palier lorsque les mesures d'alimentation sont trop anciennes pour être fiables."
-          },
-          "sections": {
-            "battery_band": {
-              "name": "Plage de batterie",
-              "description": "Le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Les deux sont en {band_unit}. Laissez les deux vides pour utiliser le préréglage.",
-              "data": {
-                "preset": "Préréglage",
-                "shed_below": "Délester sous",
-                "restore_above": "Rétablir au-dessus de",
-                "band_applies_on": "Appliquer la plage sur"
-              },
-              "data_description": {
-                "preset": "Remplit les deux valeurs lorsque vous les laissez vides.",
-                "shed_below": "Le palier est délesté lorsque la batterie est sous cette valeur.",
-                "restore_above": "Le palier peut revenir lorsque la batterie est au-dessus de cette valeur. Elle doit être supérieure à la valeur de délestage.",
-                "band_applies_on": "La plage ne compte que lorsque l'une de ces sources alimente la maison."
-              }
-            }
           }
         }
       },

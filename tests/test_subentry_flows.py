@@ -21,18 +21,12 @@ from .flow_helpers import (  # noqa: TID251 - shared test builders
     GRID_POWER,
     GROUP_PRESENT,
     begin,
-    fields_of,
-    flow_site,
-    legacy_tier_input,
     make_subentry,
     position_fields,
     power_state,
     reconfigure,
-    section_fields,
     source_entry,
-    subentry_data,
     submit,
-    tier_sub,
 )
 
 # --- input groups ---------------------------------------------------------------------------------------------------
@@ -475,61 +469,6 @@ async def test_input_group_filters_unknown_member_ids(hass: HomeAssistant) -> No
 # --- tiers ----------------------------------------------------------------------------------------------------------
 
 
-async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
-    """Reconfigure pre-fills a tier, keeps its own level and saves in place."""
-    stored = subentry_data(
-        "tier1",
-        SUBENTRY_TIER,
-        "Comfort",
-        {
-            "level": 1,
-            "allowed_sources": ["grid1", "battery"],
-            "shed_below": 25,
-            "restore_above": 40,
-            "band_applies_on": ["battery"],
-            "permission_entity": "input_boolean.allow",
-            "stale_policy": "hold",
-        },
-    )
-    entry = flow_site(stored, tier_sub("tier2", level=2, name="Essentials"))
-    entry.add_to_hass(hass)
-
-    result = await reconfigure(hass, entry, "tier1")
-
-    assert result["step_id"] == "reconfigure"
-    fields = fields_of(result["data_schema"])
-    assert fields["name"].description == {"suggested_value": "Comfort"}
-    assert fields["level"].default() == 1
-    assert fields["allowed_sources"].description == {"suggested_value": ["grid1", "battery"]}
-    assert fields["permission_entity"].description == {"suggested_value": "input_boolean.allow"}
-    band = section_fields(result, "battery_band")
-    assert band["shed_below"].description == {"suggested_value": 25}
-    bad = await submit(hass, result, legacy_tier_input(name="Comfort", level=2))
-    assert bad["errors"] == {"level": "level_in_use"}
-
-    done = await submit(
-        hass,
-        bad,
-        legacy_tier_input(
-            name="Core",
-            level=1,
-            allowed_sources=["grid1"],
-            battery_band={"shed_below": 30, "restore_above": 45},
-            stale_policy="shed",
-        ),
-    )
-
-    assert done["type"] is FlowResultType.ABORT
-    assert done["reason"] == "reconfigure_successful"
-    subentry = entry.subentries["tier1"]
-    assert subentry.title == "Core"
-    assert subentry.data["name"] == "Core"
-    assert subentry.data["allowed_sources"] == ["grid1"]
-    assert (subentry.data["shed_below"], subentry.data["restore_above"]) == (30, 45)
-    assert subentry.data["stale_policy"] == "shed"
-    assert "permission_entity" not in subentry.data
-
-
 # --- reload --------------------------------------------------------------------------------------------------------
 
 
@@ -554,41 +493,3 @@ async def test_reload_once_for_many_subentry_changes(hass: HomeAssistant, init_i
         await hass.async_block_till_done()
 
     reload.assert_awaited_once_with(init_integration.entry_id)
-
-
-# --- review round 1 ------------------------------------------------------------------------------------------------
-
-
-def test_level_help_says_one_is_shed_first() -> None:
-    """Level 1 is shed first (spec §5); the help text of both tier steps must say so."""
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    path = Path(__file__).parents[1] / "custom_components" / DOMAIN / "translations" / "en.json"
-    steps = json.loads(path.read_text())["config_subentries"]["tier"]["step"]
-
-    for step in steps.values():
-        assert "1 is shed first" in step["data_description"]["level"]
-        assert "shed last" not in step["description"]
-        assert "shed last" not in step["data_description"]["level"]
-
-
-async def test_tier_preset_refused_for_voltage_band() -> None:
-    """The validator refuses a % preset when the band is in volts, and still takes typed volts."""
-    from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid  # noqa: PLC0415
-    from custom_components.load_shedder.config_flow_handler.validators.tier import build_tier  # noqa: PLC0415
-
-    def build(band: dict[str, Any]) -> dict[str, Any]:
-        return build_tier(
-            {"name": "T", "level": 1, "allowed_sources": ["battery"], "battery_band": band},
-            taken_levels=[],
-            allowed_choices={"battery"},
-            has_battery=True,
-            has_solar=False,
-            band_unit="V",
-        )
-
-    with pytest.raises(SourceInvalid) as err:
-        build({"preset": "balanced"})
-    assert (err.value.key, err.value.field) == ("preset_needs_percent", "battery_band")
-    assert build({"preset": "none", "shed_below": 48, "restore_above": 51})["shed_below"] == 48

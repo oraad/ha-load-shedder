@@ -17,6 +17,7 @@ from custom_components.load_shedder.config_flow_handler.validators.source import
 from custom_components.load_shedder.config_flow_handler.validators.tier import (
     allowed_with_preset,
     band_without_battery,
+    build_tier,
     preset_band,
     preset_of,
 )
@@ -195,3 +196,22 @@ def test_band_without_battery() -> None:
     assert not band_without_battery(["grid1", "battery"], "balanced")
     assert not band_without_battery(["grid1"], "none")
     assert not band_without_battery(["grid1"], "custom")
+
+
+def test_tier_preset_refused_for_voltage_band() -> None:
+    """The validator refuses a % preset when the band is in volts, and still takes typed volts."""
+
+    def build(band: dict[str, Any]) -> dict[str, Any]:
+        return build_tier(
+            {"name": "T", "level": 1, "allowed_sources": ["battery"], "battery_band": band},
+            taken_levels=[],
+            allowed_choices={"battery"},
+            has_battery=True,
+            has_solar=False,
+            band_unit="V",
+        )
+
+    with pytest.raises(SourceInvalid) as err:
+        build({"preset": "balanced"})
+    assert (err.value.key, err.value.field) == ("preset_needs_percent", "battery_band")
+    assert build({"preset": "none", "shed_below": 48, "restore_above": 51})["shed_below"] == 48
