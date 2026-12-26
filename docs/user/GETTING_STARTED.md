@@ -42,7 +42,7 @@ Use the buttons on the integration card. Every item is edited later with its pen
    - **Grid** or **generator**: optionally the breaker size in amps. Leave it empty for no cap (see [Configuration](CONFIGURATION.md#breaker-cap)).
    - **Generator**: "Can Load Shedder start it?". Leave it off if you start the generator by hand or it starts itself; then no control settings are needed at all. Turn it on to pick the start output.
    - **Battery**: a state-of-charge sensor or a voltage sensor, optionally power and capacity. **Solar**: one or more power sensors; they are added up.
-   - A check screen lists each sensor with what it was taken as and its live reading. Tick **Reverse direction** if a power sensor has the wrong sign.
+   - A check screen lists each sensor with what it was taken as and its live reading. Tick **Reverse the power direction** (or **Reverse the battery power direction**) if a power sensor has the wrong sign.
    - Everything else (thresholds, maximum age, start and stop conditions) has a sensible default. To tune it, open the source's pencil icon → **Advanced** (or the other topics in the Edit menu).
 2. **Shared input.** If the generator and the grid reach the house through the same inverter input, the form asks "Shares an inverter input with". It is answered for you when the sensors overlap with the other source. Load Shedder then sets up the input group itself; you do not need a separate **Add input group** (that stays for editing groups and for three or more sources).
 3. **Add priority tier.** Level 1 is shed first. Typical: 1 Comfort (water heater, pool pump), 2 Convenience, 3 Important. Choose which sources each tier may run on, and optionally a battery band, a permission entity or a solar-surplus gate.

@@ -32,17 +32,17 @@ Kinds: **grid**, **generator** (both external, protected by a limit), **battery*
 
 ### Adding and editing a source
 
-**Add power source** shows a menu of the kinds, then one form with the name, the sensors (pre-filled with suggestions from the Energy dashboard and from sensor names), and for grid and generator the breaker size in amps and a "Shares an inverter input with" choice. A generator also asks "Can Load Shedder start it?" (default off). A check screen shows what each sensor was taken as, with its live reading, and lets you reverse a power sensor's direction.
+**Add power source** shows a menu of the kinds, then one form with the name, the sensors (pre-filled with suggestions from the Energy dashboard and from sensor names), and for grid and generator the breaker size in amps and a "Shares an inverter input with" choice. A generator also asks "Can Load Shedder start it?" (default off). A check screen shows what each sensor was taken as, with its live reading, and lets you tick **Reverse the power direction** (or **Reverse the battery power direction**) for a sensor with the wrong sign.
 
 **Edit** (pencil icon) opens a menu; each topic is its own page and nothing is saved until you choose **Save**. Closing the dialog saves nothing.
 
-| Topic              | Contents                                                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Name and sensors   | The add form again. A sensor that was already there keeps its role and settings.                                                                             |
-| Shared input       | Which input group the source belongs to, or none. Leaving a group of two deletes it; its input sensor goes back to each source.                              |
-| Breaker limit      | The full [breaker cap](#breaker-cap) settings.                                                                                                               |
-| Generator control  | Start output and mode, starting state, start and stop conditions, quiet hours, timings, household access (generator only).                                   |
-| Advanced           | Thresholds, maximum ages, direction, status state map, hint sensor, nominal and minimum voltage, power factor (battery: direction, capacity, inverter data). |
+| Topic             | Contents                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name and sensors  | The add form again. A sensor that was already there keeps its role and settings.                                                                             |
+| Shared input      | Which input group the source belongs to, or none. Leaving a group of two deletes it; its input sensor goes back to each source.                              |
+| Breaker limit     | The full [breaker cap](#breaker-cap) settings. Leaving both limits empty means no cap.                                                                       |
+| Generator control | Start output and mode, starting state, start and stop conditions, quiet hours, timings, household access (generator only).                                   |
+| Advanced          | Thresholds, maximum ages, direction, status state map, hint sensor, nominal and minimum voltage, power factor (battery: direction, capacity, inverter data). |
 
 ### How to tell the source works (grid, generator)
 
@@ -61,16 +61,15 @@ Each evidence has a **maximum age** (default 120 s); it applies to numeric readi
 
 <a id="breaker-cap"></a>
 
-| Option                         | Default | Description                                                                             |
-| ------------------------------ | ------- | --------------------------------------------------------------------------------------- |
-| Breaker size (A)               | empty   | On the add form: the only cap field. Empty means no cap; a value turns the cap on.      |
-| Has a cap                      | off     | Turn it on to keep the load under the source's limit. Needs a current or a power limit. |
-| Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently.                            |
-| Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                              |
-| Profile                        | strict  | See below.                                                                              |
-| Allowed overload / allowed for | -       | Tolerant only: percent over the target and seconds. Both required.                      |
-| Inverter enforces the limit    | off     | See below.                                                                              |
-| Inverter limit entity          | -       | A number entity holding the inverter's limit.                                           |
+| Option                         | Default | Description                                                                               |
+| ------------------------------ | ------- | ----------------------------------------------------------------------------------------- |
+| Breaker size (A)               | empty   | On the add form: the only cap field. Empty means no cap; a value turns the cap on.        |
+| Maximum current / power        | -       | Breaker rating in A and/or W. Each is checked independently. Leave both empty for no cap. |
+| Target                         | 90 %    | Load Shedder keeps the load under this share of the limit.                                |
+| Profile                        | strict  | See below.                                                                                |
+| Allowed overload / allowed for | -       | Tolerant only: percent over the target and seconds. Both required.                        |
+| Inverter enforces the limit    | off     | See below.                                                                                |
+| Inverter limit entity          | -       | A number entity holding the inverter's limit.                                             |
 
 **Strict (default)** sheds as soon as a fresh reading or the running estimate exceeds the target. It is the right choice when the breaker is old or unknown: old breakers drift, hot enclosures derate them by about 6 % per 10 °C above 30 °C, and electronic limiters cut exactly at the rating.
 

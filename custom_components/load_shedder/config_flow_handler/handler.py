@@ -308,8 +308,8 @@ async def async_suggest_sensors(
 
     ``entry`` is the site the source is added to, or None at first setup. Sensors a load uses, sensors of another
     site's sources, and the entities of this site's battery and solar sources (of any source but the grid and
-    generator ones, for a grid or generator) are left out, and so are the entities of this integration itself (any site); sensors of this site's other grid or generator sources stay
-    in and are reported in ``shared_with``.
+    generator ones, for a grid or generator) are left out, and so are the entities of this integration itself (any
+    site); sensors of this site's other grid or generator sources stay in and are reported in ``shared_with``.
 
     Returns:
         The suggestion; empty when nothing fits.
