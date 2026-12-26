@@ -17,7 +17,7 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED
+from .const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED, SUBENTRY_INPUT_GROUP
 from .coordinator import LoadShedderCoordinator
 from .coordinator.still_shed import async_dismiss_still_shed, async_notify_still_shed
 from .coordinator.store import DecisionStore, RuntimeStore
@@ -26,6 +26,7 @@ from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
 from .utils.admin_ws import async_register_admin_commands
 from .utils.frontend import async_register_frontend, async_unregister_frontend
+from .utils.group_members import give_back_group_sensors
 from .utils.texts import async_load_texts
 from .utils.websocket import async_register_commands
 
@@ -116,7 +117,18 @@ async def _async_setup_entry(
         hass, LOGGER, cooldown=RELOAD_DEBOUNCE_S, immediate=False, function=_reload
     )
 
+    groups = {group.subentry_id: dict(group.data) for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+
     async def _async_entry_updated(_hass: HomeAssistant, _entry: LoadShedderConfigEntry) -> None:
+        # A group deleted with Home Assistant's own subentry delete never ran the leave rule: do it from the last data
+        # this listener saw. The snapshot follows every change, since the reload is debounced.
+        current = {group.subentry_id: dict(group.data) for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+        gone = {group_id: data for group_id, data in groups.items() if group_id not in current}
+        # Replace it before writing: each write below runs this listener again at once.
+        groups.clear()
+        groups.update(current)
+        if gone:
+            give_back_group_sensors(hass, entry, gone)
         reload_debouncer.async_schedule_call()
 
     @callback
