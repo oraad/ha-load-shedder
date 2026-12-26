@@ -441,6 +441,11 @@ async def test_shared_input_step_when_no_overlap(hass: HomeAssistant) -> None:
 
     assert result["step_id"] == "shared_input"
     assert _field(result, "entity_id").description == {"suggested_value": AC_V}
+    picker = result["data_schema"].schema[_field(result, "entity_id")]
+    assert picker.config["filter"] == [
+        {"domain": ["sensor"], "device_class": ["voltage"]},
+        {"domain": ["binary_sensor"]},
+    ]
     empty = await _next(hass, result, {})
     assert empty["step_id"] == "shared_input"
     assert empty["errors"] == {"entity_id": "evidence_required"}

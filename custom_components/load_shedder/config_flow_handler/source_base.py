@@ -1,0 +1,231 @@
+"""What the add and edit paths of the source flow share: its state, the live descriptions and the check screen."""
+
+from collections.abc import Mapping
+from typing import Any
+
+from custom_components.load_shedder.const import DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
+from custom_components.load_shedder.data import nominal_voltage_for_country
+from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
+from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
+from homeassistant.const import CONF_NAME
+
+from .handler import Suggestion
+from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
+from .schemas.source import check_schema
+from .site import BATTERY, source_of_kind
+from .validators.roles import SharedSplit
+
+
+class SourceFlowBase(ConfigSubentryFlow):
+    """State and helpers of the source flow: a pre-filled add form, or an Edit menu."""
+
+    def __init__(self) -> None:
+        """Start with no answers."""
+        self._data: dict[str, Any] = {}
+        self._slow_warned = False
+        self._suggestion: Suggestion | None = None
+        self._default_name = ""
+        self._unmatched: tuple[str, ...] = ()
+        self._notes: tuple[str, ...] = ()
+        self._can_start = False
+        self._sensor: str | None = None
+        self._shared_id: str | None = None
+        self._shared_prompted = False
+        self._shared_prefill: str | None = None
+        self._source_id = ""
+        self._split: SharedSplit | None = None
+        self._other_data: dict[str, Any] = {}
+        self._other_title = ""
+        self._input_present: dict[str, Any] | None = None
+        self._position: dict[str, Any] | None = None
+        self._group_data: dict[str, Any] | None = None
+        self._joined_group: str | None = None
+
+    @property
+    def _reconfiguring(self) -> bool:
+        return self.source == SOURCE_RECONFIGURE
+
+    @property
+    def _kind(self) -> str:
+        return str(self._data["kind"])
+
+    def _site_option(self, key: str, default: float) -> float:
+        return float(self._get_entry().options.get(key, default))
+
+    def _site_nominal_v(self) -> float:
+        return self._site_option("nominal_v", nominal_voltage_for_country(self.hass.config.country))
+
+    def _name_of(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        return entity_id if state is None else state.name
+
+    def _battery_exists(self) -> bool:
+        return any(
+            subentry.data.get("kind") == "battery"
+            for subentry in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)
+        )
+
+    def _battery_unit(self) -> str:
+        """
+        Pick the unit of the site battery's level.
+
+        Returns:
+            "V" when the site battery is known only by its voltage, otherwise "%".
+
+        """
+        battery = source_of_kind(self._get_entry(), BATTERY)
+        data = {} if battery is None else battery.data.get("battery") or {}
+        return "V" if data.get("voltage_entity") and not data.get("soc_entity") else "%"
+
+    def _sensor_rows(self) -> list[tuple[str, str, int]]:
+        """
+        List the sensors chosen so far, each with the role it was taken as and its direction.
+
+        Returns:
+            Tuples of entity id, role slug and sign; a sensor appears once, under its first role.
+
+        """
+        data = self._data
+        battery = data.get("battery") or {}
+        voltage = data.get("voltage") or {}
+        flow = data.get("flow") or {}
+        rows: list[tuple[str | None, str, int]] = [(flow.get("entity_id"), "flow", flow.get("sign", 1))]
+        rows += [(item["entity_id"], item["role"], 1) for item in data.get("evidence", ())]
+        rows += [(voltage.get("voltage_entity"), "voltage", 1), (voltage.get("current_entity"), "current", 1)]
+        rows += [
+            (battery.get("soc_entity"), "soc", 1),
+            (battery.get("voltage_entity"), "battery_voltage", 1),
+            (battery.get("power_entity"), "battery_power", battery.get("power_sign", 1)),
+            (battery.get("capacity_entity"), "capacity", 1),
+        ]
+        rows += [(entity_id, "solar", 1) for entity_id in data.get("solar_entities", ())]
+        seen: set[str] = set()
+        found: list[tuple[str, str, int]] = []
+        for entity_id, role, sign in rows:
+            if entity_id and entity_id not in seen:
+                seen.add(entity_id)
+                found.append((entity_id, role, sign))
+        return found
+
+    def _found_text(self, texts: Mapping[str, str]) -> str:
+        """
+        Describe the suggested sensors with their live readings.
+
+        Returns:
+            One line per sensor, or a sentence saying nothing was found.
+
+        """
+        if self._suggestion is None:
+            return NO_VALUE
+        if not self._suggestion.entity_ids:
+            return texts.get("found_nothing", NO_VALUE)
+        signs = self._suggestion.signs
+        return "\n".join(
+            f"- {self._name_of(entity_id)}: {live_text(self.hass, entity_id, signs.get(entity_id, 1))}"
+            for entity_id in self._suggestion.entity_ids
+        )
+
+    def _sensors_text(self, texts: Mapping[str, str]) -> str:
+        return "\n".join(
+            f"- {self._name_of(entity_id)} — {texts.get(f'role_{role}', role)} — "
+            f"{live_text(self.hass, entity_id, sign)}"
+            for entity_id, role, sign in self._sensor_rows()
+        )
+
+    def _shared_notes(self, texts: Mapping[str, str]) -> list[str]:
+        """
+        Say so when the two sources that share an input are left without a sensor of their own.
+
+        Returns:
+            The sentence, or nothing.
+
+        """
+        if self._split is None or (has_evidence(self._data) and has_evidence(self._other_data)):
+            return []
+        text = texts.get("note_cannot_tell_apart", "")
+        return [text.replace("{first}", self._other_title).replace("{second}", str(self._data.get(CONF_NAME, "")))]
+
+    async def _placeholders(self) -> dict[str, str]:
+        """
+        Describe the readings of everything chosen so far.
+
+        Returns:
+            Texts for the form description, by name; a dash where nothing was chosen or readable.
+
+        """
+        data = self._data
+        await async_load_texts(self.hass)
+        texts = common_texts(self.hass)
+        flow = data.get("flow") or {}
+        evidence = {item["role"]: item for item in data.get("evidence", ())}
+        voltage = data.get("voltage") or {}
+        battery = data.get("battery") or {}
+        interval = None if not flow else await async_update_interval_s(self.hass, flow["entity_id"])
+        interval_text = NO_VALUE if interval is None else format_number(interval)
+        return {
+            "sensor": NO_VALUE if self._sensor is None else self._name_of(self._sensor),
+            "found": self._found_text(texts),
+            "sensors": self._sensors_text(texts) or NO_VALUE,
+            "notes": " ".join([*(texts.get(f"note_{note}", note) for note in self._notes), *self._shared_notes(texts)]),
+            "other": self._other_title or NO_VALUE,
+            "flow_now": live_text(self.hass, flow.get("entity_id"), flow.get("sign", 1)),
+            "flow_interval": interval_text,
+            "interval_s": interval_text,
+            "warn_s": format_number(self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)),
+            "line_now": live_text(self.hass, (evidence.get("line_live") or {}).get("entity_id")),
+            "status_now": live_text(self.hass, (evidence.get("status") or {}).get("entity_id")),
+            "voltage_now": live_text(self.hass, voltage.get("voltage_entity")),
+            "current_now": live_text(self.hass, voltage.get("current_entity")),
+            "soc_now": live_text(self.hass, battery.get("soc_entity")),
+            "battery_voltage_now": live_text(self.hass, battery.get("voltage_entity")),
+            "battery_power_now": live_text(self.hass, battery.get("power_entity"), battery.get("power_sign", 1)),
+            "solar_now": summed_power_text(self.hass, data.get("solar_entities", ())),
+            "battery_unit": self._battery_unit(),
+        }
+
+    async def _show(self, step_id: str, schema: Any, errors: dict[str, str] | None = None) -> SubentryFlowResult:
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=schema,
+            errors=errors or {},
+            description_placeholders=await self._placeholders(),
+        )
+
+    async def _is_slow_sensor(self, cap: Mapping[str, Any] | None) -> bool:
+        """
+        Tell whether the flow sensor is too slow for a strict cap, once per flow.
+
+        Returns:
+            True the first time the sensor updates slower than the site's warning limit.
+
+        """
+        flow = self._data.get("flow")
+        if self._slow_warned or cap is None or cap["profile"] != "strict" or cap["inverter_enforced"] or flow is None:
+            return False
+        interval = await async_update_interval_s(self.hass, flow["entity_id"])
+        warn_s = self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)
+        self._slow_warned = interval is not None and interval > warn_s
+        return self._slow_warned
+
+    async def _show_check(self, errors: dict[str, str] | None = None) -> SubentryFlowResult:
+        step_id = "confirm_reconfigure" if self._reconfiguring else "confirm"
+        flow = self._data.get("flow")
+        battery = self._data.get("battery") or {}
+        schema = check_schema(
+            reverse_flow=None if flow is None else flow.get("sign", 1) == -1,
+            reverse_battery_power=battery.get("power_sign", 1) == -1 if battery.get("power_entity") else None,
+        )
+        return await self._show(step_id, schema, errors)
+
+    def _apply_signs(self, user_input: Mapping[str, Any]) -> None:
+        """Take the direction the user chose on the check screen."""
+        if (flow := self._data.get("flow")) is not None and "reverse_flow" in user_input:
+            self._data["flow"] = {**flow, "sign": -1 if user_input["reverse_flow"] else 1}
+        battery = self._data.get("battery")
+        if battery and battery.get("power_entity") and "reverse_battery_power" in user_input:
+            self._data["battery"] = {**battery, "power_sign": -1 if user_input["reverse_battery_power"] else 1}
+
+
+def has_evidence(data: Mapping[str, Any]) -> bool:
+    """Tell whether a source has evidence of its own: a status or presence sensor, or a flow with a threshold."""
+    return bool(data.get("evidence")) or (data.get("flow") or {}).get("threshold") is not None

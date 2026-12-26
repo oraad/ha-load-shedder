@@ -172,6 +172,11 @@
         "keep_on": "Keep on",
         "keep_off": "Keep off"
       }
+    },
+    "shared_group": {
+      "options": {
+        "none": "None"
+      }
     }
   },
   "entity": {
@@ -477,130 +482,116 @@
         },
         "reconfigure": {
           "title": "Edit a power source",
-          "description": "The kind of a source cannot be changed.",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nSensors now:\n{sensors}",
+          "menu_options": {
+            "edit_sensors": "Name and sensors",
+            "edit_shared_input": "Shared input",
+            "edit_limit": "Breaker limit",
+            "edit_generator": "Generator control",
+            "edit_advanced": "Advanced",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_sensors": "Rename the source or change which sensors it reads.",
+            "edit_shared_input": "Share an inverter input with another source, or stop sharing it.",
+            "edit_limit": "The most current or power the source may carry.",
+            "edit_generator": "How the generator is started and stopped, quiet hours and timings.",
+            "edit_advanced": "Thresholds, directions, ages, a hint sensor and the voltage.",
+            "save": "Check the sensors, then write every change."
+          }
+        },
+        "confirm": {
+          "title": "Check the sensors",
+          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below. Edit can change everything later; cancel to discard this source.",
           "data": {
-            "name": "Name"
+            "reverse_flow": "Reverse the power direction",
+            "reverse_battery_power": "Reverse the battery power direction"
           },
           "data_description": {
-            "name": "The name shown for this source."
+            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
+            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
           }
         },
-        "external": {
-          "title": "How to tell the source is working",
-          "description": "Choose at least one of power flow, line voltage or status. Readings appear on the next step so you can check signs and units.",
-          "sections": {
-            "flow": {
-              "name": "Power flow",
-              "description": "A power or current sensor on this source. The source counts as carrying load above the threshold.",
-              "data": {
-                "entity_id": "Sensor",
-                "threshold": "Threshold",
-                "sign": "Direction",
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "entity_id": "A power (W, kW) or current (A) sensor.",
-                "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
-                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while importing.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
-              }
-            },
-            "line_live": {
-              "name": "Line voltage or presence",
-              "description": "A sensor that shows the line is energised: a voltage sensor with a threshold, or a binary sensor.",
-              "data": {
-                "entity_id": "Sensor",
-                "threshold": "Threshold",
-                "on_states": "On states",
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "entity_id": "A voltage sensor or a binary sensor.",
-                "threshold": "Required for a voltage sensor: the line counts as live above this value.",
-                "on_states": "For a binary or text sensor: the states that mean the line is live.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
-              }
-            },
-            "status": {
-              "name": "Status",
-              "description": "A sensor that reports the source's state, such as a transfer switch or generator controller.",
-              "data": {
-                "entity_id": "Entity",
-                "state_map": "State map",
-                "max_age_s": "Maximum age"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the entity to connected, running, starting or off. Leave empty when the entity already reports those words.",
-                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
-              }
-            },
-            "hint": {
-              "name": "Hint",
-              "description": "A weaker clue. A hint never raises a limit by itself.",
-              "data": {
-                "entity_id": "Entity",
-                "state_map": "State map"
-              },
-              "data_description": {
-                "entity_id": "A sensor, select or binary sensor.",
-                "state_map": "Map each state of the entity to connected, running, starting or off."
-              }
-            }
+        "confirm_reconfigure": {
+          "title": "Check the sensors",
+          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below. Submitting saves everything you changed; cancel to change nothing.",
+          "data": {
+            "reverse_flow": "Reverse the power direction",
+            "reverse_battery_power": "Reverse the battery power direction"
+          },
+          "data_description": {
+            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
+            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
           }
         },
-        "limits": {
-          "title": "Limits",
-          "description": "This source now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s. Line: {line_now}. Status: {status_now}.",
-          "sections": {
-            "cap": {
-              "name": "Breaker cap",
-              "description": "Turn this on to keep the load under the source's limit.",
-              "data": {
-                "enabled": "Has a cap",
-                "max_current_a": "Maximum current",
-                "max_power_w": "Maximum power",
-                "target_pct": "Target",
-                "profile": "Profile",
-                "tolerant_over_pct": "Allowed overload",
-                "tolerant_duration_s": "Allowed for",
-                "inverter_enforced": "Inverter enforces the limit",
-                "inverter_limit_entity": "Inverter limit entity"
-              },
-              "data_description": {
-                "enabled": "Needs a current or a power limit.",
-                "max_current_a": "Breaker rating in amps.",
-                "max_power_w": "Limit in watts.",
-                "target_pct": "Load Shedder keeps the load below this share of the limit.",
-                "profile": "Strict reacts at once. Tolerant allows a short overload.",
-                "tolerant_over_pct": "Tolerant only: how far over the limit is allowed.",
-                "tolerant_duration_s": "Tolerant only: how long that overload is allowed, in seconds.",
-                "inverter_enforced": "The inverter already limits the draw by itself.",
-                "inverter_limit_entity": "A number entity that holds the inverter limit."
-              }
-            },
-            "voltage": {
-              "name": "Voltage",
-              "description": "Used to turn amps into watts. Voltage now: {voltage_now}. Current now: {current_now}.",
-              "data": {
-                "current_entity": "Current sensor",
-                "voltage_entity": "Voltage sensor",
-                "nominal_v": "Nominal voltage",
-                "min_v": "Lowest voltage",
-                "pf_estimate": "Power factor"
-              },
-              "data_description": {
-                "current_entity": "Used when the flow sensor reports watts.",
-                "voltage_entity": "Live voltage; the nominal voltage is used when this is empty.",
-                "nominal_v": "Defaults to the site's voltage.",
-                "min_v": "Defaults to 85 % of the nominal voltage.",
-                "pf_estimate": "Used to estimate amps from watts."
-              }
-            }
+        "shared_input": {
+          "title": "The shared inverter input",
+          "description": "The grid and the generator feed the same input, so one sensor must tell when that input is live. Choose a voltage sensor or an on/off sensor of the input.",
+          "data": {
+            "entity_id": "Input sensor"
+          },
+          "data_description": {
+            "entity_id": "A voltage sensor (live above half the nominal voltage) or an on/off sensor that is on while the input is live."
           }
         },
-        "generator": {
-          "title": "Generator",
+        "position_map": {
+          "title": "Which source is connected?",
+          "description": "Choose which source feeds the input in each state of the position sensor."
+        },
+        "edit_sensors": {
+          "title": "Name and sensors",
+          "description": "Change the name or the sensors. A sensor that was already used keeps its role and settings; Load Shedder works out the role of a new one. Nothing is saved until you choose Save.",
+          "data": {
+            "name": "Name",
+            "sensors": "Sensors"
+          },
+          "data_description": {
+            "name": "Shown in the dashboard and in messages.",
+            "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. A source that shares an inverter input may have none of its own."
+          }
+        },
+        "edit_shared_input": {
+          "title": "Shared input",
+          "description": "Choose the group whose inverter input this source shares, or none. To form a new group with another source, choose that source and the sensor that tells when the input is live. Leaving a group of two ends it: its input sensor goes back to each source as its line sensor, and its position sensor and automatic-transfer setting are dropped. Nothing is saved until you choose Save.",
+          "data": {
+            "group": "Shares an inverter input with",
+            "input_entity": "Input sensor",
+            "mode": "Mode",
+            "preferred": "Preferred source"
+          },
+          "data_description": {
+            "group": "None, a group of sources that feed the same input, or another source to form a new group with.",
+            "input_entity": "Needed when forming a new group: a voltage sensor (live above half the nominal voltage) or an on/off sensor that is on while the input is live.",
+            "mode": "Manual: you say which source is connected. Automatic transfer switch: the preferred source is used while it is available.",
+            "preferred": "For an automatic transfer switch: the source used first."
+          }
+        },
+        "edit_limit": {
+          "title": "Breaker limit",
+          "description": "The most current or power this source may carry; leave both empty for no limit. This source now: {flow_now} (a positive number means this source is carrying load). The sensor updates every {flow_interval} s.",
+          "data": {
+            "max_current_a": "Maximum current",
+            "max_power_w": "Maximum power",
+            "target_pct": "Target",
+            "profile": "Profile",
+            "tolerant_over_pct": "Allowed overload",
+            "tolerant_duration_s": "Allowed for",
+            "inverter_enforced": "Inverter enforces the limit",
+            "inverter_limit_entity": "Inverter limit entity"
+          },
+          "data_description": {
+            "max_current_a": "Breaker rating in amps. Leave both limits empty for no limit.",
+            "max_power_w": "Limit in watts.",
+            "target_pct": "Load Shedder keeps the load below this share of the limit.",
+            "profile": "Strict reacts at once. Tolerant allows a short overload.",
+            "tolerant_over_pct": "Tolerant only: how far over the limit is allowed.",
+            "tolerant_duration_s": "Tolerant only: how long that overload is allowed, in seconds.",
+            "inverter_enforced": "The inverter already limits the draw by itself.",
+            "inverter_limit_entity": "A number entity that holds the inverter limit."
+          }
+        },
+        "edit_generator": {
+          "title": "Generator control",
           "description": "How the generator is started and stopped. Flow now: {flow_now}; status: {status_now}.",
           "data": {
             "household_may_start": "Household may start it"
@@ -695,77 +686,97 @@
             }
           }
         },
-        "battery": {
-          "title": "Battery",
-          "description": "Choose a state-of-charge sensor or a voltage sensor, not both. Readings appear on the next step.",
+        "edit_advanced": {
+          "title": "Advanced",
+          "description": "Fine settings of the sensors this source has: thresholds, directions, ages, a hint sensor and the voltage. Changing a status or hint sensor's states comes next.",
           "data": {
-            "soc_entity": "State of charge",
-            "voltage_entity": "Voltage",
-            "power_entity": "Power",
             "power_sign": "Power direction",
             "capacity_kwh": "Capacity",
-            "capacity_entity": "Capacity sensor",
             "inverter_limit_w": "Inverter limit",
             "inverter_output_entity": "Inverter output"
           },
           "data_description": {
-            "soc_entity": "A battery sensor in %.",
-            "voltage_entity": "Use this when there is no state of charge.",
-            "power_entity": "Positive means discharging unless reversed.",
             "power_sign": "Choose \"Reversed\" when the sensor shows negative numbers while discharging.",
             "capacity_kwh": "Usable capacity in kWh.",
-            "capacity_entity": "A sensor that reports the capacity.",
             "inverter_limit_w": "Most the inverter can deliver.",
             "inverter_output_entity": "A sensor with the inverter's output power."
-          }
-        },
-        "solar": {
-          "title": "Solar",
-          "description": "Choose the sensors that report solar power. Readings appear on the next step.",
-          "data": {
-            "solar_entities": "Solar power sensors"
           },
-          "data_description": {
-            "solar_entities": "Their readings are added up."
+          "sections": {
+            "flow": {
+              "name": "Power flow",
+              "description": "Settings of the flow sensor. The source counts as carrying load above the threshold; leave it empty for a sensor that only measures.",
+              "data": {
+                "threshold": "Threshold",
+                "sign": "Direction",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
+                "sign": "Choose \"Reversed\" when the sensor shows negative numbers while importing.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "line_live": {
+              "name": "Line voltage or presence",
+              "description": "Settings of the sensor that shows the line is energised.",
+              "data": {
+                "threshold": "Threshold",
+                "on_states": "On states",
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "threshold": "Required for a voltage sensor: the line counts as live above this value.",
+                "on_states": "For a binary or text sensor: the states that mean the line is live.",
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "status": {
+              "name": "Status",
+              "description": "Settings of the status sensor; what its states mean comes next.",
+              "data": {
+                "max_age_s": "Maximum age"
+              },
+              "data_description": {
+                "max_age_s": "Seconds after which a numeric reading (power, current or voltage sensor) counts as stale. On/off and state sensors never age out."
+              }
+            },
+            "hint": {
+              "name": "Hint",
+              "description": "A weaker clue. A hint never raises a limit by itself.",
+              "data": {
+                "entity_id": "Entity"
+              },
+              "data_description": {
+                "entity_id": "A sensor, select or binary sensor."
+              }
+            },
+            "voltage": {
+              "name": "Voltage",
+              "description": "Used to turn amps into watts. Voltage now: {voltage_now}. Current now: {current_now}.",
+              "data": {
+                "nominal_v": "Nominal voltage",
+                "min_v": "Lowest voltage",
+                "pf_estimate": "Power factor"
+              },
+              "data_description": {
+                "nominal_v": "Defaults to the site's voltage.",
+                "min_v": "Defaults to 85 % of the nominal voltage.",
+                "pf_estimate": "Used to estimate amps from watts."
+              }
+            }
           }
         },
-        "confirm": {
-          "title": "Check the sensors",
-          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below. Edit can change everything later; cancel to discard this source.",
-          "data": {
-            "reverse_flow": "Reverse the power direction",
-            "reverse_battery_power": "Reverse the battery power direction"
-          },
-          "data_description": {
-            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
-            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
+        "edit_states": {
+          "title": "What do these states mean?",
+          "description": "Say what each state of the status and hint sensors means: connected, running, starting or off. Leave a state empty to leave it unmapped.",
+          "sections": {
+            "status": {
+              "name": "Status sensor"
+            },
+            "hint": {
+              "name": "Hint sensor"
+            }
           }
-        },
-        "confirm_reconfigure": {
-          "title": "Check the sensors",
-          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below; cancel to change nothing.",
-          "data": {
-            "reverse_flow": "Reverse the power direction",
-            "reverse_battery_power": "Reverse the battery power direction"
-          },
-          "data_description": {
-            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
-            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
-          }
-        },
-        "shared_input": {
-          "title": "The shared inverter input",
-          "description": "The grid and the generator feed the same input, so one sensor must tell when that input is live. Choose a voltage sensor or an on/off sensor of the input.",
-          "data": {
-            "entity_id": "Input sensor"
-          },
-          "data_description": {
-            "entity_id": "A voltage sensor (live above half the nominal voltage) or an on/off sensor that is on while the input is live."
-          }
-        },
-        "position_map": {
-          "title": "Which source is connected?",
-          "description": "Choose which source feeds the input in each state of the position sensor."
         }
       },
       "error": {
@@ -777,11 +788,15 @@
         "tolerant_incomplete": "A tolerant cap needs both the allowed overload and how long it is allowed.",
         "hold_needs_switch": "Hold mode needs a switch or toggle helper output. Choose one, or switch to pulse.",
         "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
-        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
+        "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it. If the inverter enforces the limit itself, set that under Edit → Breaker limit → \"Inverter enforces the limit\"; otherwise cancel and pick a faster flow sensor.",
         "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage.",
         "sensor_unusable": "{sensor} cannot be used here. Choose a power, current or voltage sensor, an on/off sensor or a status sensor.",
         "role_taken": "{sensor} does the same job as another chosen sensor. Choose one sensor for each job.",
-        "shared_detected": "Some of these sensors already belong to {other}. If both feed the same inverter input, keep it chosen under \"Shares an inverter input with\" and submit again. Submit with it empty to keep the sources separate."
+        "shared_detected": "Some of these sensors already belong to {other}. If both feed the same inverter input, keep it chosen under \"Shares an inverter input with\" and submit again. Submit with it empty to keep the sources separate.",
+        "members_required": "Choose at least two sources.",
+        "member_in_other_group": "A source can be in only one group.",
+        "invalid_position_map": "Map each state to one of the members.",
+        "preferred_required": "Choose the preferred source from the members."
       },
       "abort": {
         "battery_exists": "This site already has a battery source. Edit it instead.",

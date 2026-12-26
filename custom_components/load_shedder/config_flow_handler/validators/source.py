@@ -61,26 +61,6 @@ def _checked_map(raw: Any, allowed: Collection[str], key: str, field: str) -> di
     return dict(raw)
 
 
-def build_flow(section: Mapping[str, Any], default_threshold: Callable[[str], float]) -> dict[str, Any] | None:
-    """
-    Build the flow evidence.
-
-    Returns:
-        The stored dict, or None when no entity was chosen.
-
-    """
-    if not (entity_id := section.get("entity_id")):
-        return None
-    threshold = section.get("threshold")
-    return {
-        "entity_id": entity_id,
-        "role": "flow",
-        "threshold": default_threshold(entity_id) if threshold is None else threshold,
-        "sign": SIGN_VALUES[section.get("sign", "normal")],
-        "max_age_s": section.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S),
-    }
-
-
 def build_line_live(
     section: Mapping[str, Any], is_numeric: Callable[[str], bool], field: str = "line_live"
 ) -> dict[str, Any] | None:
@@ -128,86 +108,119 @@ def build_mapped(section: Mapping[str, Any], role: str, field: str, *, max_age: 
     return evidence
 
 
-def build_external(
-    user_input: Mapping[str, Any],
-    *,
-    default_threshold: Callable[[str], float],
-    is_numeric: Callable[[str], bool],
-    allow_empty: bool = False,
+def edit_flow(
+    section: Mapping[str, Any], stored: Mapping[str, Any], default_threshold: Callable[[str], float]
 ) -> dict[str, Any]:
     """
-    Build the evidence of a grid or generator.
+    Build the flow evidence from the advanced page; the sensor itself is chosen on the sensors page.
 
-    ``allow_empty`` lets a member of an input group have no evidence of its own.
-
-    Returns:
-        ``flow`` and ``evidence`` entries of the stored data.
-
-    Raises:
-        SourceInvalid: A section is invalid, or no flow, line-live or status evidence was given.
-
-    """
-    flow = build_flow(user_input.get("flow") or {}, default_threshold)
-    line_live = build_line_live(user_input.get("line_live") or {}, is_numeric)
-    status = build_mapped(user_input.get("status") or {}, "status", "status", max_age=True)
-    hint = build_mapped(user_input.get("hint") or {}, "hint", "hint", max_age=False)
-    if not allow_empty and flow is None and line_live is None and status is None:
-        raise SourceInvalid("evidence_required")
-    data: dict[str, Any] = {}
-    if flow is not None:
-        data["flow"] = flow
-    if evidence := [item for item in (line_live, status, hint) if item is not None]:
-        data["evidence"] = evidence
-    return data
-
-
-def build_limits(user_input: Mapping[str, Any], *, nominal_v: float, min_v: float, pf: float) -> dict[str, Any]:
-    """
-    Build the cap and the voltage settings.
-
-    ``nominal_v``, ``min_v`` and ``pf`` are the defaults; a voltage entry is stored only when it adds something.
+    A flow stored without a threshold (it only measures) stays without one unless the page sets one.
 
     Returns:
-        ``cap`` and ``voltage`` entries of the stored data, each only when set.
-
-    Raises:
-        SourceInvalid: The cap has no limit, or a tolerant cap lacks an allowance.
+        The stored dict.
 
     """
-    data: dict[str, Any] = {}
-    cap = user_input.get("cap") or {}
-    if cap.get("enabled"):
-        if cap.get("max_current_a") is None and cap.get("max_power_w") is None:
-            raise SourceInvalid("cap_required", "cap")
-        profile = cap.get("profile", DEFAULT_CAP_PROFILE)
-        stored = _clean(
-            {
-                "max_current_a": cap.get("max_current_a"),
-                "max_power_w": cap.get("max_power_w"),
-                "target_pct": cap.get("target_pct", DEFAULT_CAP_TARGET_PCT),
-                "profile": profile,
-                "inverter_limit_entity": cap.get("inverter_limit_entity"),
-            }
+    entity_id = stored["entity_id"]
+    flow: dict[str, Any] = {"entity_id": entity_id, "role": "flow"}
+    if (threshold := section.get("threshold")) is not None:
+        flow["threshold"] = threshold
+    elif "threshold" in stored:
+        flow["threshold"] = default_threshold(entity_id)
+    flow["sign"] = SIGN_VALUES[section.get("sign", "normal")]
+    flow["max_age_s"] = section.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S)
+    return flow
+
+
+def edit_hint(section: Mapping[str, Any], stored: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """
+    Build the hint evidence from the advanced page; its state map is edited on the states page.
+
+    Returns:
+        The stored dict, or None when the entity was cleared.
+
+    """
+    if not (entity_id := section.get("entity_id")):
+        return None
+    if stored is not None and stored.get("entity_id") == entity_id:
+        return dict(stored)
+    return {"entity_id": entity_id, "role": "hint"}
+
+
+def build_cap(user_input: Mapping[str, Any], stored: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """
+    Build the breaker cap from the limit page.
+
+    ``stored`` is the cap as it is now. With no current and no power limit the cap is removed, provided the rest of
+    the page is as it was pre-filled; changing anything else without a limit is refused.
+
+    Returns:
+        The ``cap`` entry of the stored data, or None for no cap.
+
+    Raises:
+        SourceInvalid: The page sets something but no limit, or a tolerant cap lacks an allowance.
+
+    """
+    stored = stored or {}
+    profile = user_input.get("profile", DEFAULT_CAP_PROFILE)
+    target = user_input.get("target_pct", DEFAULT_CAP_TARGET_PCT)
+    enforced = bool(user_input.get("inverter_enforced", False))
+    over, duration = user_input.get("tolerant_over_pct"), user_input.get("tolerant_duration_s")
+    if user_input.get("max_current_a") is None and user_input.get("max_power_w") is None:
+        untouched = (
+            profile == stored.get("profile", DEFAULT_CAP_PROFILE)
+            and target == stored.get("target_pct", DEFAULT_CAP_TARGET_PCT)
+            and enforced == bool(stored.get("inverter_enforced", False))
+            and over == stored.get("tolerant_over_pct")
+            and duration == stored.get("tolerant_duration_s")
+            and user_input.get("inverter_limit_entity") == stored.get("inverter_limit_entity")
         )
-        stored["inverter_enforced"] = bool(cap.get("inverter_enforced", False))
-        if profile == "tolerant":
-            over, duration = cap.get("tolerant_over_pct"), cap.get("tolerant_duration_s")
-            if over is None or duration is None:
-                raise SourceInvalid("tolerant_incomplete", "cap")
-            stored |= {"tolerant_over_pct": over, "tolerant_duration_s": duration}
-        data["cap"] = stored
-    voltage = user_input.get("voltage") or {}
-    chosen = _clean({key: voltage.get(key) for key in ("current_entity", "voltage_entity")})
-    nominal = voltage.get("nominal_v", nominal_v)
-    lowest = voltage.get("min_v", min_v)
-    if nominal != nominal_v and lowest == min_v:
+        if not untouched:
+            raise SourceInvalid("cap_required", "max_current_a")
+        return None
+    cap = _clean(
+        {
+            "max_current_a": user_input.get("max_current_a"),
+            "max_power_w": user_input.get("max_power_w"),
+            "target_pct": target,
+            "profile": profile,
+            "inverter_limit_entity": user_input.get("inverter_limit_entity"),
+        }
+    )
+    cap["inverter_enforced"] = enforced
+    if profile == "tolerant":
+        if over is None or duration is None:
+            raise SourceInvalid("tolerant_incomplete", "tolerant_over_pct")
+        cap |= {"tolerant_over_pct": over, "tolerant_duration_s": duration}
+    return cap
+
+
+def build_voltage(
+    section: Mapping[str, Any], stored: Mapping[str, Any] | None, *, nominal_v: float, min_v: float, pf: float
+) -> dict[str, Any] | None:
+    """
+    Build the voltage settings from the advanced page; the sensors come from the sensors page and stay as stored.
+
+    ``nominal_v``, ``min_v`` and ``pf`` are the site defaults; the entry is kept only when it adds something.
+
+    Returns:
+        The ``voltage`` entry of the stored data, or None.
+
+    Raises:
+        SourceInvalid: The lowest voltage is above the nominal voltage.
+
+    """
+    stored = stored or {}
+    chosen = _clean({key: stored.get(key) for key in ("current_entity", "voltage_entity")})
+    nominal = section.get("nominal_v", nominal_v)
+    lowest = section.get("min_v", min_v)
+    if nominal != stored.get("nominal_v", nominal_v) and lowest == stored.get("min_v", min_v):
         lowest = round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)
     if lowest > nominal:
         raise SourceInvalid("min_v_above_nominal", "voltage")
-    values = {"nominal_v": nominal, "min_v": lowest, "pf_estimate": voltage.get("pf_estimate", pf)}
+    values = {"nominal_v": nominal, "min_v": lowest, "pf_estimate": section.get("pf_estimate", pf)}
     if chosen or values != {"nominal_v": nominal_v, "min_v": min_v, "pf_estimate": pf}:
-        data["voltage"] = chosen | values
-    return data
+        return chosen | values
+    return None
 
 
 def build_generator(user_input: Mapping[str, Any]) -> dict[str, Any]:
@@ -245,22 +258,21 @@ def build_generator(user_input: Mapping[str, Any]) -> dict[str, Any]:
     return generator
 
 
-def build_battery(user_input: Mapping[str, Any]) -> dict[str, Any]:
+_BATTERY_TUNABLES = ("power_sign", "capacity_kwh", "inverter_limit_w", "inverter_output_entity")
+
+
+def edit_battery(user_input: Mapping[str, Any], stored: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Build the battery settings.
+    Build the battery settings from the advanced page, keeping the sensors as stored.
 
     Returns:
         The ``battery`` entry of the stored data.
 
-    Raises:
-        SourceInvalid: Neither or both of the state-of-charge and voltage sensors are set.
-
     """
-    if bool(user_input.get("soc_entity")) == bool(user_input.get("voltage_entity")):
-        raise SourceInvalid("battery_level_required")
-    battery = _clean(user_input)
+    battery = {key: value for key, value in stored.items() if key not in _BATTERY_TUNABLES}
+    battery |= _clean({key: user_input.get(key) for key in _BATTERY_TUNABLES if key != "power_sign"})
     battery["power_sign"] = SIGN_VALUES[user_input.get("power_sign", "normal")]
-    return {"battery": battery}
+    return battery
 
 
 def validate_group(

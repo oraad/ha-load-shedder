@@ -172,6 +172,11 @@
         "keep_on": "Garder allumée",
         "keep_off": "Garder éteinte"
       }
+    },
+    "shared_group": {
+      "options": {
+        "none": "Aucun"
+      }
     }
   },
   "entity": {
@@ -473,134 +478,120 @@
         },
         "status_map": {
           "title": "Que signifient ces états ?",
-          "description": "Le capteur de statut signale des états que Load Shedder ne reconnaît pas. Indiquez ce que signifie chacun : connected (le réseau alimente la maison), running (le groupe électrogène fonctionne), starting ou off."
+          "description": "Le capteur de statut signale des états que Load Shedder ne reconnaît pas. Indiquez ce que signifie chacun : Connecté (le réseau alimente la maison), En marche (le groupe électrogène fonctionne), Démarrage ou Arrêté."
         },
         "reconfigure": {
           "title": "Modifier une source d'énergie",
-          "description": "Le type d'une source ne peut pas être modifié.",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nCapteurs actuels :\n{sensors}",
+          "menu_options": {
+            "edit_sensors": "Nom et capteurs",
+            "edit_shared_input": "Entrée partagée",
+            "edit_limit": "Limite du disjoncteur",
+            "edit_generator": "Contrôle du groupe électrogène",
+            "edit_advanced": "Avancé",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_sensors": "Renommer la source ou changer les capteurs qu'elle lit.",
+            "edit_shared_input": "Partager une entrée de l'onduleur avec une autre source, ou cesser de la partager.",
+            "edit_limit": "Le courant ou la puissance maximal que la source peut fournir.",
+            "edit_generator": "Comment le groupe électrogène est démarré et arrêté, heures de silence et durées.",
+            "edit_advanced": "Seuils, sens, âges, un capteur indice et la tension.",
+            "save": "Vérifier les capteurs, puis enregistrer toutes les modifications."
+          }
+        },
+        "confirm": {
+          "title": "Vérifier les capteurs",
+          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous. Modifier permet de tout changer plus tard ; annulez pour abandonner cette source.",
           "data": {
-            "name": "Nom"
+            "reverse_flow": "Inverser le sens de la puissance",
+            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
           },
           "data_description": {
-            "name": "Le nom affiché pour cette source."
+            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
+            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
           }
         },
-        "external": {
-          "title": "Comment savoir que la source fonctionne",
-          "description": "Choisissez au moins un élément parmi le flux de puissance, la tension de ligne ou le statut. Les mesures s'affichent à l'étape suivante pour que vous puissiez vérifier les signes et les unités.",
-          "sections": {
-            "flow": {
-              "name": "Flux de puissance",
-              "description": "Un capteur de puissance ou de courant sur cette source. Au-dessus du seuil, la source est considérée comme alimentant des charges.",
-              "data": {
-                "entity_id": "Capteur",
-                "threshold": "Seuil",
-                "sign": "Sens",
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "entity_id": "Un capteur de puissance (W, kW) ou de courant (A).",
-                "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
-                "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
-              }
-            },
-            "line_live": {
-              "name": "Tension de ligne ou présence",
-              "description": "Un capteur qui indique que la ligne est sous tension : un capteur de tension avec un seuil, ou un capteur binaire.",
-              "data": {
-                "entity_id": "Capteur",
-                "threshold": "Seuil",
-                "on_states": "États « actif »",
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "entity_id": "Un capteur de tension ou un capteur binaire.",
-                "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
-                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
-              }
-            },
-            "status": {
-              "name": "Statut",
-              "description": "Un capteur qui indique l'état de la source, comme un inverseur de source ou le contrôleur d'un groupe électrogène.",
-              "data": {
-                "entity_id": "Entité",
-                "state_map": "Table des états",
-                "max_age_s": "Âge maximal"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état de l'entité à connected, running, starting ou off. Laissez vide si l'entité utilise déjà ces mots.",
-                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
-              }
-            },
-            "hint": {
-              "name": "Indice",
-              "description": "Un indice plus faible. Un indice ne relève jamais une limite à lui seul.",
-              "data": {
-                "entity_id": "Entité",
-                "state_map": "Table des états"
-              },
-              "data_description": {
-                "entity_id": "Un capteur, un sélecteur ou un capteur binaire.",
-                "state_map": "Associez chaque état de l'entité à connected, running, starting ou off."
-              }
-            }
+        "confirm_reconfigure": {
+          "title": "Vérifier les capteurs",
+          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous. Valider enregistre tout ce que vous avez modifié ; annulez, rien n'est modifié.",
+          "data": {
+            "reverse_flow": "Inverser le sens de la puissance",
+            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
+          },
+          "data_description": {
+            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
+            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
           }
         },
-        "limits": {
-          "title": "Limites",
-          "description": "Cette source actuellement : {flow_now} (une valeur positive signifie que cette source alimente des charges). Le capteur se met à jour toutes les {flow_interval} s. Ligne : {line_now}. Statut : {status_now}.",
-          "sections": {
-            "cap": {
-              "name": "Limite du disjoncteur",
-              "description": "Activez ceci pour garder la consommation sous la limite de la source.",
-              "data": {
-                "enabled": "Source limitée",
-                "max_current_a": "Courant maximal",
-                "max_power_w": "Puissance maximale",
-                "target_pct": "Cible",
-                "profile": "Profil",
-                "tolerant_over_pct": "Surcharge admise",
-                "tolerant_duration_s": "Admise pendant",
-                "inverter_enforced": "L'onduleur impose la limite",
-                "inverter_limit_entity": "Entité de limite de l'onduleur"
-              },
-              "data_description": {
-                "enabled": "Nécessite une limite de courant ou de puissance.",
-                "max_current_a": "Calibre du disjoncteur en ampères.",
-                "max_power_w": "Limite en watts.",
-                "target_pct": "Load Shedder garde la consommation sous cette part de la limite.",
-                "profile": "Strict réagit aussitôt. Tolérant admet une brève surcharge.",
-                "tolerant_over_pct": "Tolérant uniquement : dépassement de la limite admis.",
-                "tolerant_duration_s": "Tolérant uniquement : durée pendant laquelle cette surcharge est admise, en secondes.",
-                "inverter_enforced": "L'onduleur limite déjà lui-même le soutirage.",
-                "inverter_limit_entity": "Une entité numérique qui contient la limite de l'onduleur."
-              }
-            },
-            "voltage": {
-              "name": "Tension",
-              "description": "Sert à convertir les ampères en watts. Tension actuelle : {voltage_now}. Courant actuel : {current_now}.",
-              "data": {
-                "current_entity": "Capteur de courant",
-                "voltage_entity": "Capteur de tension",
-                "nominal_v": "Tension nominale",
-                "min_v": "Tension minimale",
-                "pf_estimate": "Facteur de puissance"
-              },
-              "data_description": {
-                "current_entity": "Utilisé lorsque le capteur de flux mesure en watts.",
-                "voltage_entity": "Tension en direct ; la tension nominale est utilisée si ce champ est vide.",
-                "nominal_v": "Par défaut, la tension du site.",
-                "min_v": "Par défaut, 85 % de la tension nominale.",
-                "pf_estimate": "Sert à estimer les ampères à partir des watts."
-              }
-            }
+        "shared_input": {
+          "title": "L'entrée partagée de l'onduleur",
+          "description": "Le réseau et le groupe électrogène alimentent la même entrée ; un seul capteur doit donc indiquer quand cette entrée est sous tension. Choisissez un capteur de tension ou un capteur marche/arrêt de l'entrée.",
+          "data": {
+            "entity_id": "Capteur d'entrée"
+          },
+          "data_description": {
+            "entity_id": "Un capteur de tension (sous tension au-dessus de la moitié de la tension nominale) ou un capteur marche/arrêt actif tant que l'entrée est sous tension."
           }
         },
-        "generator": {
-          "title": "Groupe électrogène",
+        "position_map": {
+          "title": "Quelle source est connectée ?",
+          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position."
+        },
+        "edit_sensors": {
+          "title": "Nom et capteurs",
+          "description": "Modifiez le nom ou les capteurs. Un capteur déjà utilisé garde son rôle et ses réglages ; Load Shedder détermine le rôle d'un nouveau capteur. Rien n'est enregistré avant d'avoir choisi Enregistrer.",
+          "data": {
+            "name": "Nom",
+            "sensors": "Capteurs"
+          },
+          "data_description": {
+            "name": "Affiché dans le tableau de bord et dans les messages.",
+            "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Une source qui partage une entrée de l'onduleur peut n'avoir aucun capteur propre."
+          }
+        },
+        "edit_shared_input": {
+          "title": "Entrée partagée",
+          "description": "Choisissez le groupe dont cette source partage l'entrée de l'onduleur, ou aucun. Pour former un nouveau groupe avec une autre source, choisissez cette source et le capteur qui indique quand l'entrée est sous tension. Quitter un groupe de deux le supprime : son capteur d'entrée revient à chaque source comme capteur de ligne, et son capteur de position et son réglage d'inverseur automatique sont perdus. Rien n'est enregistré avant d'avoir choisi Enregistrer.",
+          "data": {
+            "group": "Partage une entrée de l'onduleur avec",
+            "input_entity": "Capteur d'entrée",
+            "mode": "Mode",
+            "preferred": "Source préférée"
+          },
+          "data_description": {
+            "group": "Aucun, un groupe de sources qui alimentent la même entrée, ou une autre source avec laquelle former un nouveau groupe.",
+            "input_entity": "Nécessaire pour former un nouveau groupe : un capteur de tension (sous tension au-dessus de la moitié de la tension nominale) ou un capteur marche/arrêt actif tant que l'entrée est sous tension.",
+            "mode": "Manuel : vous indiquez quelle source est connectée. Inverseur de source automatique : la source préférée est utilisée tant qu'elle est disponible.",
+            "preferred": "Pour un inverseur de source automatique : la source utilisée en premier."
+          }
+        },
+        "edit_limit": {
+          "title": "Limite du disjoncteur",
+          "description": "Le courant ou la puissance maximal que cette source peut fournir ; laissez les deux vides pour aucune limite. Cette source maintenant : {flow_now} (un nombre positif signifie que la source alimente des charges). Le capteur se met à jour toutes les {flow_interval} s.",
+          "data": {
+            "max_current_a": "Courant maximal",
+            "max_power_w": "Puissance maximale",
+            "target_pct": "Cible",
+            "profile": "Profil",
+            "tolerant_over_pct": "Surcharge admise",
+            "tolerant_duration_s": "Admise pendant",
+            "inverter_enforced": "L'onduleur impose la limite",
+            "inverter_limit_entity": "Entité de limite de l'onduleur"
+          },
+          "data_description": {
+            "max_current_a": "Calibre du disjoncteur en ampères. Laissez les deux limites vides pour aucune limite.",
+            "max_power_w": "Limite en watts.",
+            "target_pct": "Load Shedder garde la consommation sous cette part de la limite.",
+            "profile": "Strict réagit aussitôt. Tolérant admet une brève surcharge.",
+            "tolerant_over_pct": "Tolérant uniquement : dépassement de la limite admis.",
+            "tolerant_duration_s": "Tolérant uniquement : durée pendant laquelle cette surcharge est admise, en secondes.",
+            "inverter_enforced": "L'onduleur limite déjà lui-même le soutirage.",
+            "inverter_limit_entity": "Une entité numérique qui contient la limite de l'onduleur."
+          }
+        },
+        "edit_generator": {
+          "title": "Contrôle du groupe électrogène",
           "description": "Comment le groupe électrogène est démarré et arrêté. Flux actuel : {flow_now} ; statut : {status_now}.",
           "data": {
             "household_may_start": "Les habitants peuvent le démarrer"
@@ -695,77 +686,97 @@
             }
           }
         },
-        "battery": {
-          "title": "Batterie",
-          "description": "Choisissez un capteur d'état de charge ou un capteur de tension, pas les deux. Les mesures s'affichent à l'étape suivante.",
+        "edit_advanced": {
+          "title": "Avancé",
+          "description": "Réglages fins des capteurs de cette source : seuils, sens, âges, un capteur indice et la tension. La signification des états d'un capteur de statut ou indice vient ensuite.",
           "data": {
-            "soc_entity": "État de charge",
-            "voltage_entity": "Tension",
-            "power_entity": "Puissance",
             "power_sign": "Sens de la puissance",
             "capacity_kwh": "Capacité",
-            "capacity_entity": "Capteur de capacité",
             "inverter_limit_w": "Limite de l'onduleur",
             "inverter_output_entity": "Sortie de l'onduleur"
           },
           "data_description": {
-            "soc_entity": "Un capteur de batterie en %.",
-            "voltage_entity": "À utiliser quand il n'y a pas d'état de charge.",
-            "power_entity": "Positif signifie décharge, sauf si le sens est inversé.",
             "power_sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant la décharge.",
             "capacity_kwh": "Capacité utilisable en kWh.",
-            "capacity_entity": "Un capteur qui indique la capacité.",
             "inverter_limit_w": "Puissance maximale que l'onduleur peut fournir.",
             "inverter_output_entity": "Un capteur de la puissance de sortie de l'onduleur."
-          }
-        },
-        "solar": {
-          "title": "Solaire",
-          "description": "Choisissez les capteurs qui mesurent la puissance solaire. Les mesures s'affichent à l'étape suivante.",
-          "data": {
-            "solar_entities": "Capteurs de puissance solaire"
           },
-          "data_description": {
-            "solar_entities": "Leurs mesures sont additionnées."
+          "sections": {
+            "flow": {
+              "name": "Flux de puissance",
+              "description": "Réglages du capteur de flux. La source compte comme alimentant des charges au-dessus du seuil ; laissez vide pour un capteur qui ne fait que mesurer.",
+              "data": {
+                "threshold": "Seuil",
+                "sign": "Sens",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
+                "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant l'import.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "line_live": {
+              "name": "Tension de ligne ou présence",
+              "description": "Réglages du capteur qui indique que la ligne est sous tension.",
+              "data": {
+                "threshold": "Seuil",
+                "on_states": "États « actif »",
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
+                "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "status": {
+              "name": "Statut",
+              "description": "Réglages du capteur de statut ; la signification de ses états vient ensuite.",
+              "data": {
+                "max_age_s": "Âge maximal"
+              },
+              "data_description": {
+                "max_age_s": "Secondes après lesquelles une mesure numérique (capteur de puissance, de courant ou de tension) est considérée comme périmée. Les capteurs marche/arrêt et d'état ne périment jamais."
+              }
+            },
+            "hint": {
+              "name": "Indice",
+              "description": "Un indice plus faible. Un indice ne relève jamais une limite à lui seul.",
+              "data": {
+                "entity_id": "Entité"
+              },
+              "data_description": {
+                "entity_id": "Un capteur, un sélecteur ou un capteur binaire."
+              }
+            },
+            "voltage": {
+              "name": "Tension",
+              "description": "Sert à convertir les ampères en watts. Tension actuelle : {voltage_now}. Courant actuel : {current_now}.",
+              "data": {
+                "nominal_v": "Tension nominale",
+                "min_v": "Tension minimale",
+                "pf_estimate": "Facteur de puissance"
+              },
+              "data_description": {
+                "nominal_v": "Par défaut, la tension du site.",
+                "min_v": "Par défaut, 85 % de la tension nominale.",
+                "pf_estimate": "Sert à estimer les ampères à partir des watts."
+              }
+            }
           }
         },
-        "confirm": {
-          "title": "Vérifier les capteurs",
-          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous. Modifier permet de tout changer plus tard ; annulez pour abandonner cette source.",
-          "data": {
-            "reverse_flow": "Inverser le sens de la puissance",
-            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
-          },
-          "data_description": {
-            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
-            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
+        "edit_states": {
+          "title": "Que signifient ces états ?",
+          "description": "Indiquez ce que signifie chaque état des capteurs de statut et indice : Connecté, En marche, Démarrage ou Arrêté. Laissez un état vide pour ne pas l'associer.",
+          "sections": {
+            "status": {
+              "name": "Capteur de statut"
+            },
+            "hint": {
+              "name": "Capteur indice"
+            }
           }
-        },
-        "confirm_reconfigure": {
-          "title": "Vérifier les capteurs",
-          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous ; annulez, rien n'est modifié.",
-          "data": {
-            "reverse_flow": "Inverser le sens de la puissance",
-            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
-          },
-          "data_description": {
-            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
-            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
-          }
-        },
-        "shared_input": {
-          "title": "L'entrée partagée de l'onduleur",
-          "description": "Le réseau et le groupe électrogène alimentent la même entrée ; un seul capteur doit donc indiquer quand cette entrée est sous tension. Choisissez un capteur de tension ou un capteur marche/arrêt de l'entrée.",
-          "data": {
-            "entity_id": "Capteur d'entrée"
-          },
-          "data_description": {
-            "entity_id": "Un capteur de tension (sous tension au-dessus de la moitié de la tension nominale) ou un capteur marche/arrêt actif tant que l'entrée est sous tension."
-          }
-        },
-        "position_map": {
-          "title": "Quelle source est connectée ?",
-          "description": "Choisissez la source qui alimente l'entrée pour chaque état du capteur de position."
         }
       },
       "error": {
@@ -777,11 +788,15 @@
         "tolerant_incomplete": "Une limite tolérante nécessite la surcharge admise et la durée pendant laquelle elle est admise.",
         "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou entrée logique. Choisissez-en une, ou passez en mode « Impulsion ».",
         "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
-        "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
+        "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver. Si l'onduleur impose lui-même la limite, réglez-le sous Modifier → Limite du disjoncteur → « L'onduleur impose la limite » ; sinon annulez et choisissez un capteur de flux plus rapide.",
         "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale.",
         "sensor_unusable": "{sensor} ne peut pas être utilisé ici. Choisissez un capteur de puissance, de courant ou de tension, un capteur marche/arrêt ou un capteur de statut.",
         "role_taken": "{sensor} a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle.",
-        "shared_detected": "Certains de ces capteurs appartiennent déjà à {other}. Si les deux alimentent la même entrée de l'onduleur, laissez-le choisi sous « Partage une entrée de l'onduleur avec » et validez à nouveau. Validez en le laissant vide pour garder les sources séparées."
+        "shared_detected": "Certains de ces capteurs appartiennent déjà à {other}. Si les deux alimentent la même entrée de l'onduleur, laissez-le choisi sous « Partage une entrée de l'onduleur avec » et validez à nouveau. Validez en le laissant vide pour garder les sources séparées.",
+        "members_required": "Choisissez au moins deux sources.",
+        "member_in_other_group": "Une source ne peut être que dans un seul groupe.",
+        "invalid_position_map": "Associez chaque état à l'un des membres.",
+        "preferred_required": "Choisissez la source préférée parmi les membres."
       },
       "abort": {
         "battery_exists": "Ce site a déjà une source batterie. Modifiez-la plutôt.",

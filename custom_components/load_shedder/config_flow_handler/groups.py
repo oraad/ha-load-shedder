@@ -1,5 +1,7 @@
 """Writing input groups and the sources that belong to them, in one go and all or nothing."""
 
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -8,6 +10,9 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.util.ulid import ulid_now
+
+from .validators.roles import drop_line_live, line_live_threshold
+from .validators.source import SourceInvalid, validate_group
 
 
 def link_members(
@@ -110,3 +115,236 @@ def _roll_back(
         group = entry.subentries.get(group_id)
         if group is not None and dict(group.data) != group_before:
             manager.async_update_subentry(entry, group, data=group_before)
+
+
+@dataclass(frozen=True, slots=True)
+class GroupChange:
+    """
+    What the Edit menu's shared-input page asks for, applied when the source is saved.
+
+    ``leave`` takes the source out of its group; ``join`` puts it in an existing group; ``form_with`` forms a new group
+    with another source around ``input_entity``; ``mode`` and ``preferred`` change the group the source ends up in.
+    """
+
+    leave: bool = False
+    join: str | None = None
+    form_with: str | None = None
+    input_entity: str | None = None
+    mode: str | None = None
+    preferred: str | None = None
+
+    @property
+    def active(self) -> bool:
+        """Tell whether anything has to be written besides the source itself."""
+        return bool(self.leave or self.join or self.form_with or self.mode or self.preferred)
+
+
+@dataclass(slots=True)
+class GroupPlan:
+    """
+    Every write one group change makes, worked out without writing anything.
+
+    ``source`` is the final data of the edited source; ``sources`` and ``groups`` map ids to the new data of the other
+    sources and the groups that change; ``added`` maps the id of a new group to its title and data.
+    """
+
+    source: dict[str, Any]
+    sources: dict[str, dict[str, Any]] = field(default_factory=dict)
+    groups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    removed: list[str] = field(default_factory=list)
+    added: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
+
+
+def _with_line_live(data: Mapping[str, Any], present: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Give a source the input sensor of a group that ends back as its own line-live evidence.
+
+    Returns:
+        A copy of the data without its group link, with the evidence first.
+
+    """
+    rest = drop_line_live({key: value for key, value in data.items() if key != "group_id"}, present["entity_id"])
+    rest["evidence"] = [dict(present), *rest.get("evidence", ())]
+    return rest
+
+
+def plan_group_change(
+    entry: ConfigEntry,
+    *,
+    source_id: str,
+    source_title: str,
+    source_data: Mapping[str, Any],
+    change: GroupChange,
+    is_numeric: Callable[[str], bool],
+    nominal_v: float,
+) -> GroupPlan:
+    """
+    Work out the writes that leave, join or form a group for one source.
+
+    A group left with fewer than two members is deleted and its input sensor goes back to each former member as
+    line-live evidence. The checks of ``validate_group`` apply to every group written.
+
+    Returns:
+        The plan; nothing has been written.
+
+    Raises:
+        SourceInvalid: A group would be invalid, or the other source is already in a group.
+
+    """
+    plan = GroupPlan(source=dict(source_data))
+    groups = {group.subentry_id: dict(group.data) for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+    titles = {group.subentry_id: group.title for group in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+
+    def taken(skip: str | None) -> set[str]:
+        return {member for gid, data in groups.items() if gid != skip for member in data.get("members", ())}
+
+    def rebuild(gid: str, raw: Mapping[str, Any]) -> None:
+        data = validate_group(raw, is_numeric=is_numeric, taken=taken(gid))
+        groups[gid] = {CONF_NAME: raw.get(CONF_NAME, titles.get(gid, "")), **data}
+
+    if change.leave and (gid := plan.source.get("group_id")) in groups:
+        group = groups[gid]
+        members = [member for member in group["members"] if member != source_id]
+        plan.source.pop("group_id", None)
+        if len(members) < 2:
+            plan.source = _with_line_live(plan.source, group["input_present"])
+            for member in members:
+                other = entry.subentries.get(member)
+                if other is not None and other.subentry_type == SUBENTRY_SOURCE:
+                    plan.sources[member] = _with_line_live(other.data, group["input_present"])
+            del groups[gid]
+            plan.removed.append(gid)
+        else:
+            raw = {**group, "members": members}
+            if raw.get("preferred") == source_id:
+                raw.pop("preferred")
+                raw["mode"] = "manual"
+            rebuild(gid, raw)
+
+    target = change.join or (
+        plan.source.get("group_id") if change.mode is not None or change.preferred is not None else None
+    )
+    if target is not None and target in groups:
+        group = groups[target]
+        raw = {**group, "members": list(group["members"])}
+        if target == change.join:
+            raw["members"] = [*raw["members"], source_id]
+            plan.source = drop_line_live(plan.source, group["input_present"]["entity_id"])
+            plan.source["group_id"] = target
+        if change.mode is not None:
+            raw["mode"] = change.mode
+        if change.preferred is not None:
+            raw["preferred"] = change.preferred
+        rebuild(target, raw)
+    if change.form_with is not None:
+        _form_group(entry, plan, groups, change, source_id, source_title, is_numeric, nominal_v)
+    plan.groups = {gid: data for gid, data in groups.items() if gid in entry.subentries and gid not in plan.removed}
+    plan.groups = {gid: data for gid, data in plan.groups.items() if data != entry.subentries[gid].data}
+    return plan
+
+
+def _form_group(
+    entry: ConfigEntry,
+    plan: GroupPlan,
+    groups: dict[str, dict[str, Any]],
+    change: GroupChange,
+    source_id: str,
+    source_title: str,
+    is_numeric: Callable[[str], bool],
+    nominal_v: float,
+) -> None:
+    """
+    Plan a new group of the source and another one, around the input sensor the user chose.
+
+    Raises:
+        SourceInvalid: The other source is in a group, no input sensor was chosen, or the group is invalid.
+
+    """
+    other_id = str(change.form_with)
+    other = entry.subentries[other_id]
+    other_data = plan.sources.get(other_id) or dict(other.data)
+    if other_data.get("group_id") is not None:
+        raise SourceInvalid("member_in_other_group", "group")
+    if not (entity_id := change.input_entity):
+        raise SourceInvalid("evidence_required", "input_entity")
+    present: dict[str, Any] = {"entity_id": entity_id}
+    if is_numeric(entity_id):
+        present["threshold"] = line_live_threshold(nominal_v)
+    taken: Collection[str] = {member for data in groups.values() for member in data.get("members", ())}
+    data = validate_group(
+        {
+            "members": [other_id, source_id],
+            "mode": change.mode or "manual",
+            "preferred": change.preferred,
+            "input_present": present,
+        },
+        is_numeric=is_numeric,
+        taken=taken,
+    )
+    group_id = ulid_now()
+    title = f"{other.title} / {source_title}"
+    groups[group_id] = {CONF_NAME: title, **data}
+    plan.added[group_id] = (title, groups[group_id])
+    plan.source = {**drop_line_live(plan.source, entity_id), "group_id": group_id}
+    plan.sources[other_id] = {**drop_line_live(other_data, entity_id), "group_id": group_id}
+
+
+def apply_group_change(
+    hass: HomeAssistant, entry: ConfigEntry, *, source_id: str, source_title: str, plan: GroupPlan
+) -> None:
+    """
+    Write a planned group change and the edited source, all or nothing.
+
+    When a write fails, every subentry of the entry is put back as it was and the error is raised again.
+    """
+    manager = hass.config_entries
+    before = {
+        sid: (sub.subentry_type, sub.title, dict(sub.data), sub.unique_id) for sid, sub in entry.subentries.items()
+    }
+    try:
+        for group_id, (title, data) in plan.added.items():
+            manager.async_add_subentry(
+                entry,
+                ConfigSubentry(
+                    data=MappingProxyType(data),
+                    subentry_type=SUBENTRY_INPUT_GROUP,
+                    title=title,
+                    unique_id=None,
+                    subentry_id=group_id,
+                ),
+            )
+        for other_id, data in plan.sources.items():
+            manager.async_update_subentry(entry, entry.subentries[other_id], data=data)
+        for group_id, data in plan.groups.items():
+            manager.async_update_subentry(entry, entry.subentries[group_id], title=data[CONF_NAME], data=data)
+        for group_id in plan.removed:
+            manager.async_remove_subentry(entry, group_id)
+        manager.async_update_subentry(entry, entry.subentries[source_id], title=source_title, data=plan.source)
+    except Exception:
+        _restore(hass, entry, before)
+        raise
+
+
+def _restore(
+    hass: HomeAssistant, entry: ConfigEntry, before: Mapping[str, tuple[str, str, dict[str, Any], str | None]]
+) -> None:
+    """Put the entry's subentries back as they were: remove new ones, re-add deleted ones, reset changed ones."""
+    manager = hass.config_entries
+    for subentry_id in list(entry.subentries):
+        if subentry_id not in before:
+            manager.async_remove_subentry(entry, subentry_id)
+    for subentry_id, (subentry_type, title, data, unique_id) in before.items():
+        subentry = entry.subentries.get(subentry_id)
+        if subentry is None:
+            manager.async_add_subentry(
+                entry,
+                ConfigSubentry(
+                    data=MappingProxyType(data),
+                    subentry_type=subentry_type,
+                    title=title,
+                    unique_id=unique_id,
+                    subentry_id=subentry_id,
+                ),
+            )
+        elif subentry.title != title or dict(subentry.data) != data:
+            manager.async_update_subentry(entry, subentry, title=title, data=data)
