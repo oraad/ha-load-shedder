@@ -488,8 +488,8 @@ async def test_tier_edit_volt_battery_leaves_band_alone(hass: HomeAssistant) -> 
     assert (data["shed_below"], data["restore_above"]) == (48, 51)
 
 
-async def test_tier_edit_battery_removed_keeps_band(hass: HomeAssistant) -> None:
-    """A site that lost its battery keeps the stored thresholds: no page shows a field for them."""
+async def test_tier_edit_battery_removed_keeps_band_until_advanced(hass: HomeAssistant) -> None:
+    """A site that lost its battery keeps the stored band on Save, and the Advanced page removes it, saying so."""
     entry = flow_site(_stored(shed_below=30, restore_above=45, band_applies_on=["battery"]), battery=False)
     entry.add_to_hass(hass)
     stored = dict(entry.subentries["tier1"].data)
@@ -499,10 +499,37 @@ async def test_tier_edit_battery_removed_keeps_band(hass: HomeAssistant) -> None
     assert dict(entry.subentries["tier1"].data) == stored
 
     advanced = await _edit(hass, entry, "edit_advanced")
+    assert "no battery reports a percentage" in advanced["description_placeholders"]["band_note"]
     menu = await submit(hass, advanced, {"stale_policy": "hold"})
     await _page(hass, menu, "save")
 
-    assert dict(entry.subentries["tier1"].data) == stored
+    data = entry.subentries["tier1"].data
+    assert not {"shed_below", "restore_above", "band_applies_on"} & set(data)
+
+
+async def test_tier_edit_advanced_band_note_only_for_an_orphaned_band(hass: HomeAssistant) -> None:
+    """The note appears only when no band field is shown and the tier still has band keys."""
+    plain = flow_site(_stored(), battery=False)
+    plain.add_to_hass(hass)
+    banded = flow_site(_stored(shed_below=30, restore_above=45), entry_id="site2")
+    banded.add_to_hass(hass)
+
+    assert (await _edit(hass, plain, "edit_advanced"))["description_placeholders"]["band_note"] == ""
+    assert (await _edit(hass, banded, "edit_advanced"))["description_placeholders"]["band_note"] == ""
+
+
+async def test_tier_edit_cleared_band_sources_are_removed(hass: HomeAssistant) -> None:
+    """An emptied "apply the band on" list is not stored; the key goes and the default applies."""
+    entry = flow_site(_stored(shed_below=30, restore_above=45, band_applies_on=["battery", "grid1"]))
+    entry.add_to_hass(hass)
+
+    advanced = await _edit(hass, entry, "edit_advanced")
+    menu = await submit(hass, advanced, {"shed_below": 30, "restore_above": 45, "band_applies_on": []})
+    await _page(hass, menu, "save")
+
+    data = entry.subentries["tier1"].data
+    assert "band_applies_on" not in data
+    assert parse_entry(entry).tiers[0].band_applies_on == frozenset({"battery"})
 
 
 async def test_tier_edit_level_taken_meanwhile(hass: HomeAssistant) -> None:

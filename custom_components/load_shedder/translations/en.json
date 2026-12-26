@@ -963,7 +963,7 @@
         },
         "edit_advanced": {
           "title": "Advanced",
-          "description": "Fine settings of the tier. The battery band is in {band_unit}: the tier is shed when the battery falls below the first value and restored above the second. Leave both empty for no band.",
+          "description": "Fine settings of the tier. The battery band is in {band_unit}: the tier is shed when the battery falls below the first value and restored above the second. Leave both empty for no band.\n\n{band_note}",
           "data": {
             "shed_below": "Shed below",
             "restore_above": "Restore above",
@@ -1346,7 +1346,8 @@
     "role_capacity": "capacity",
     "role_solar": "solar power",
     "note_cannot_tell_apart": "Load Shedder cannot tell {first} and {second} apart without a sensor of their own; while the input is live it assumes the tighter limit.",
-    "tier_preset_hint": "Picking a preset also lets this tier run on the battery, unless you change the sources yourself."
+    "tier_preset_hint": "Picking a preset also lets this tier run on the battery, unless you change the sources yourself.",
+    "tier_orphan_band_note": "This tier still has a battery band, but no battery reports a percentage. Saving this page removes it."
   },
   "services": {
     "override": {

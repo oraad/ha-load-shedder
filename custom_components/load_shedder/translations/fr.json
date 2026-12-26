@@ -963,7 +963,7 @@
         },
         "edit_advanced": {
           "title": "Avancé",
-          "description": "Réglages fins du palier. La plage de batterie est en {band_unit} : le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Laissez les deux vides pour n'avoir aucune plage.",
+          "description": "Réglages fins du palier. La plage de batterie est en {band_unit} : le palier est délesté lorsque la batterie passe sous la première valeur et rétabli au-dessus de la seconde. Laissez les deux vides pour n'avoir aucune plage.\n\n{band_note}",
           "data": {
             "shed_below": "Délester sous",
             "restore_above": "Rétablir au-dessus de",
@@ -1346,7 +1346,8 @@
     "role_capacity": "capacité",
     "role_solar": "puissance solaire",
     "note_cannot_tell_apart": "Load Shedder ne peut pas distinguer {first} et {second} sans capteur propre à chacun ; tant que l'entrée est sous tension, il applique la limite la plus basse.",
-    "tier_preset_hint": "Choisir un préréglage permet aussi à ce palier de fonctionner sur la batterie, sauf si vous modifiez vous-même les sources."
+    "tier_preset_hint": "Choisir un préréglage permet aussi à ce palier de fonctionner sur la batterie, sauf si vous modifiez vous-même les sources.",
+    "tier_orphan_band_note": "Ce palier a encore une plage de batterie, mais aucune batterie ne rapporte de pourcentage. Enregistrer cette page la supprime."
   },
   "services": {
     "override": {

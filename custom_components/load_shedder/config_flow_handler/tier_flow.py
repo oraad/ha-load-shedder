@@ -28,10 +28,16 @@ from .validators.tier import (
 
 # The fields a band error can name on the Advanced page.
 _ADVANCED_FIELDS = ("restore_above",)
+_BAND_KEYS = ("shed_below", "restore_above", "band_applies_on")
 # What the Advanced page shows for a key the stored tier lacks; submitting that value leaves the key absent.
 _SHOWN_DEFAULTS: dict[str, Any] = {"band_applies_on": ["battery"], "stale_policy": "hold"}
 # Stands in for the name and allowed sources while the Advanced page checks only its own fields.
 _PLACEHOLDER = "-"
+
+
+def _blank(value: Any) -> bool:
+    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
+    return value is None or value in ("", [])
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +159,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
 
         """
         if not self._draft:
+            await async_load_texts(self.hass)
             self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
         return self.async_show_menu(
             step_id="reconfigure",
@@ -319,8 +326,23 @@ class TierSubentryFlow(ConfigSubentryFlow):
                 has_solar=site.has_solar,
             ),
             errors=errors or {},
-            description_placeholders={"band_unit": site.band_unit or "%"},
+            description_placeholders={
+                "band_unit": site.band_unit or "%",
+                "band_note": self._band_note(site),
+            },
         )
+
+    def _band_note(self, site: _Site) -> str:
+        """
+        Warn that saving the Advanced page removes a band the site can no longer measure.
+
+        Returns:
+            The note, or an empty text when a band field is shown or the tier has no band.
+
+        """
+        if site.band_unit is not None or not any(key in self._draft for key in _BAND_KEYS):
+            return ""
+        return common_texts(self.hass).get("tier_orphan_band_note", "")
 
     async def async_step_edit_advanced(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
@@ -337,7 +359,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
         site = self._site()
         fields = self._advanced_fields(site)
         shown = self._advanced_shown(site)
-        submitted = {key: user_input[key] for key in fields if user_input.get(key) not in (None, "")}
+        submitted = {key: user_input[key] for key in fields if not _blank(user_input.get(key))}
         overlay = {key: value for key, value in self._draft.items() if key not in fields}
         try:
             build_tier(
@@ -351,11 +373,15 @@ class TierSubentryFlow(ConfigSubentryFlow):
         except SourceInvalid as err:
             return self._advanced_form(user_input, {err.field: err.key})
         for key in fields:
-            if submitted.get(key) == shown.get(key):
+            if submitted.get(key) == shown.get(key) or (key not in submitted and _blank(shown.get(key))):
                 continue
             if key in submitted:
                 self._draft[key] = submitted[key]
             else:
+                self._draft.pop(key, None)
+        if site.band_unit is None:
+            # No band field was shown, so a band left from a battery that is gone is cleared by this page.
+            for key in _BAND_KEYS:
                 self._draft.pop(key, None)
         return await self.async_step_reconfigure()
 
