@@ -2,17 +2,20 @@
 
 from datetime import timedelta
 from types import MappingProxyType
+from typing import Any
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.load_shedder.config_flow_handler.handler import async_selector_label
+from custom_components.load_shedder.config_flow_handler.load_flow import LoadSubentryFlow
 from custom_components.load_shedder.config_flow_handler.schemas.load import action_form
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -28,6 +31,7 @@ from .flow_helpers import (  # noqa: TID251 - shared test builders
     load_to_action,
     options_of,
     power_state,
+    reconfigure,
     submit,
     tier_sub,
 )
@@ -435,3 +439,375 @@ async def test_load_power_placeholders_show_live_state(hass: HomeAssistant) -> N
     assert again["errors"] == {"rated_w": "rated_required"}
     assert again["description_placeholders"]["entity_now"] == "on"
     assert again["description_placeholders"]["power_now"] == "950 W"
+
+
+# --- Edit menu ------------------------------------------------------------------------------------------------------
+
+
+async def _page(hass: HomeAssistant, menu: dict[str, Any], page: str) -> dict[str, Any]:
+    assert menu["type"] is FlowResultType.MENU, menu
+    return await submit(hass, menu, {"next_step_id": page})
+
+
+async def _edit(hass: HomeAssistant, entry: MockConfigEntry, page: str, load_id: str = "load1") -> dict[str, Any]:
+    return await _page(hass, await reconfigure(hass, entry, load_id), page)
+
+
+def _pump_device(hass: HomeAssistant) -> None:
+    """Register a pump with a switch and a power sensor on one device."""
+    hardware = MockConfigEntry(domain="test", entry_id="hw")
+    hardware.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "pump")})
+    registry = er.async_get(hass)
+    for domain, uid, device_class in (("switch", "pump", None), ("sensor", "pump_power", "power")):
+        registry.async_get_or_create(
+            domain,
+            "test",
+            uid,
+            suggested_object_id=uid,
+            device_id=device.id,
+            config_entry=hardware,
+            original_device_class=device_class,
+        )
+
+
+async def test_load_edit_menu_entries(hass: HomeAssistant) -> None:
+    """The menu lists the topic pages; the action page only for a target with a choice of actions."""
+    entry = load_site(load_sub("load1", HEATER), load_sub("load2", AC, order=2))
+    entry.add_to_hass(hass)
+
+    switch = await reconfigure(hass, entry, "load1")
+    climate = await reconfigure(hass, entry, "load2")
+
+    assert switch["type"] is FlowResultType.MENU
+    assert switch["step_id"] == "reconfigure"
+    assert switch["menu_options"] == ["edit_target", "edit_power", "edit_advanced", "save"]
+    assert climate["menu_options"] == ["edit_target", "edit_action", "edit_power", "edit_advanced", "save"]
+
+
+async def test_load_edit_menu_placeholders(hass: HomeAssistant) -> None:
+    """The menu describes the target, tier, action, power and related entities as they are in the draft."""
+    entry = load_site(
+        load_sub(
+            "load1",
+            AC,
+            action={"kind": "set_preset", "value": "eco"},
+            power_entity="sensor.ac_w",
+            related_entities=["sensor.t", "sensor.h"],
+        )
+    )
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"friendly_name": "Air conditioner"})
+    hass.states.async_set("sensor.t", "21", {"friendly_name": "Temperature"})
+    power_state(hass, "sensor.ac_w", "840")
+
+    menu = await reconfigure(hass, entry, "load1")
+
+    assert menu["description_placeholders"] == {
+        "target": "Air conditioner · cool",
+        "tier": "1 · Comfort",
+        "action": "Set the preset: eco",
+        "power_now": "840 W",
+        "rated_w": "1500 W",
+        "related": "Temperature, sensor.h",
+    }
+
+
+async def test_load_edit_unchanged_old_shape_identical(hass: HomeAssistant) -> None:
+    """A load saved by the old flows, opened and saved with every page unchanged, is stored exactly as it was."""
+    entry = load_site(load_sub("load1", HEATER, current_entity="sensor.heater_a"))
+    entry.add_to_hass(hass)
+    stored = dict(entry.subentries["load1"].data)
+    assert "related_entities" not in stored
+    assert "override_allowed" not in stored
+
+    result = await _edit(hass, entry, "edit_target")
+    assert result["step_id"] == "edit_target"
+    menu = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1", "order": 1})
+    assert menu["type"] is FlowResultType.MENU
+    result = await _page(hass, menu, "edit_power")
+    assert result["step_id"] == "edit_power"
+    menu = await submit(hass, result, {"current_entity": "sensor.heater_a", "rated_w": 1500})
+    done = await _page(hass, menu, "save")
+
+    assert done["type"] is FlowResultType.ABORT
+    assert done["reason"] == "reconfigure_successful"
+    assert dict(entry.subentries["load1"].data) == stored
+    assert entry.subentries["load1"].title == "Heater"
+
+
+async def test_load_edit_close_writes_nothing(hass: HomeAssistant) -> None:
+    """Closing the dialog after an edited page stores nothing."""
+    entry = load_site(load_sub("load1", HEATER))
+    entry.add_to_hass(hass)
+    stored = dict(entry.subentries["load1"].data)
+
+    result = await _edit(hass, entry, "edit_target")
+    menu = await submit(hass, result, {"name": "Renamed", "entity_id": HEATER, "tier_id": "tier1", "order": 1})
+    assert menu["type"] is FlowResultType.MENU
+    hass.config_entries.subentries.async_abort(menu["flow_id"])
+
+    assert dict(entry.subentries["load1"].data) == stored
+    assert entry.subentries["load1"].title == "Heater"
+
+
+async def test_load_edit_advanced_round_trip(hass: HomeAssistant) -> None:
+    """The advanced page shows the stored or default tuning and saves its five keys; the rest is kept."""
+    entry = load_site(load_sub("load1", HEATER, power_entity="sensor.heater_w"))
+    entry.add_to_hass(hass)
+    stored = dict(entry.subentries["load1"].data)
+
+    result = await _edit(hass, entry, "edit_advanced")
+    assert result["step_id"] == "edit_advanced"
+    fields = fields_of(result["data_schema"])
+    assert set(fields) == {"surge_factor", "min_on_s", "min_off_s", "related_entities", "override_allowed"}
+    assert fields["override_allowed"].default() is True
+    menu = await submit(
+        hass,
+        result,
+        {
+            "surge_factor": 2.5,
+            "min_on_s": 60,
+            "min_off_s": 0,
+            "related_entities": ["sensor.t"],
+            "override_allowed": False,
+        },
+    )
+    await _page(hass, menu, "save")
+
+    assert dict(entry.subentries["load1"].data) == {
+        **stored,
+        "surge_factor": 2.5,
+        "min_on_s": 60,
+        "min_off_s": 0,
+        "related_entities": ["sensor.t"],
+        "override_allowed": False,
+    }
+
+
+async def test_load_edit_surge_below_one_refused(hass: HomeAssistant) -> None:
+    """A surge factor under 1 is refused by the advanced page's own bound."""
+    entry = load_site(load_sub("load1", HEATER))
+    entry.add_to_hass(hass)
+    result = await _edit(hass, entry, "edit_advanced")
+
+    with pytest.raises(InvalidData):
+        await submit(hass, result, {"surge_factor": 0.5})
+
+
+async def test_load_edit_action_prefilled(hass: HomeAssistant) -> None:
+    """The action page shows the stored kind and its value."""
+    entry = load_site(load_sub("load1", AC, action={"kind": "set_preset", "value": "eco"}))
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"preset_modes": ["eco", "away"]})
+
+    result = await _edit(hass, entry, "edit_action")
+
+    assert result["step_id"] == "edit_action"
+    fields = fields_of(result["data_schema"])
+    assert fields["kind"].description == {"suggested_value": "set_preset"}
+    assert fields["set_preset"].description == {"suggested_value": "eco"}
+    menu = await submit(hass, result, {"kind": "set_temperature", "set_temperature": 18})
+    await _page(hass, menu, "save")
+    assert entry.subentries["load1"].data["action"] == {"kind": "set_temperature", "value": 18}
+
+
+async def test_load_edit_pages_update_subentry(hass: HomeAssistant) -> None:
+    """Each page pre-fills from the load, writes only its own keys to the draft, and Save writes them all."""
+    entry = load_site(
+        load_sub(
+            "load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"], override_allowed=False
+        ),
+        load_sub("load2", "switch.other", order=2),
+    )
+    entry.add_to_hass(hass)
+    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"]})
+
+    result = await _edit(hass, entry, "edit_target")
+    fields = fields_of(result["data_schema"])
+    assert fields["name"].description == {"suggested_value": "Heater"}
+    assert fields["entity_id"].description == {"suggested_value": HEATER}
+    assert fields["tier_id"].description == {"suggested_value": "tier1"}
+    assert fields["order"].description == {"suggested_value": 1}
+    taken = await submit(hass, result, {"name": "Heater", "entity_id": "switch.other", "tier_id": "tier1"})
+    assert taken["errors"] == {"entity_id": "entity_in_use"}
+    menu = await submit(hass, taken, {"name": "AC", "entity_id": AC, "tier_id": "tier1", "order": 1})
+    assert menu["menu_options"][:2] == ["edit_target", "edit_action"]  # turn_off still suits a climate
+    result = await _page(hass, menu, "edit_action")
+    assert result["step_id"] == "edit_action"
+    assert fields_of(result["data_schema"])["kind"].description == {"suggested_value": "turn_off"}
+    assert options_of(result, "kind") == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
+    menu = await submit(hass, result, {"kind": "set_hvac_mode", "set_hvac_mode": "off"})
+    assert menu["type"] is FlowResultType.MENU
+    result = await _page(hass, menu, "edit_power")
+    fields = fields_of(result["data_schema"])
+    assert set(fields) == {"power_entity", "current_entity", "rated_w"}
+    assert fields["power_entity"].description is None  # the old device's sensor is not carried over
+    assert fields["rated_w"].description == {"suggested_value": 1500}
+    menu = await submit(hass, result, {"rated_w": 1100, "power_entity": "sensor.heater_w"})
+    result = await _page(hass, menu, "edit_advanced")
+    assert fields_of(result["data_schema"])["override_allowed"].default() is False
+    menu = await submit(hass, result, {"override_allowed": True})
+    done = await _page(hass, menu, "save")
+
+    assert done["type"] is FlowResultType.ABORT
+    assert done["reason"] == "reconfigure_successful"
+    subentry = entry.subentries["load1"]
+    assert subentry.title == "AC"
+    assert subentry.data["entity_id"] == AC
+    assert subentry.data["action"] == {"kind": "set_hvac_mode", "value": "off"}
+    assert subentry.data["rated_w"] == 1100
+    assert subentry.data["power_entity"] == "sensor.heater_w"
+    assert subentry.data["override_allowed"] is True
+    assert subentry.data["related_entities"] == []
+
+
+async def test_load_edit_power_page_removes_emptied_sensor(hass: HomeAssistant) -> None:
+    """An emptied sensor field removes its key; the rated power stays required."""
+    entry = load_site(load_sub("load1", HEATER, power_entity="sensor.heater_w", current_entity="sensor.heater_a"))
+    entry.add_to_hass(hass)
+    result = await _edit(hass, entry, "edit_power")
+
+    refused = await submit(hass, result, {"rated_w": 0})
+    menu = await submit(hass, result, {"rated_w": 900, "current_entity": "sensor.heater_a"})
+    await _page(hass, menu, "save")
+
+    assert refused["errors"] == {"rated_w": "rated_required"}
+    data = entry.subentries["load1"].data
+    assert "power_entity" not in data
+    assert data["current_entity"] == "sensor.heater_a"
+    assert data["rated_w"] == 900
+
+
+async def test_load_edit_keeps_own_entity(hass: HomeAssistant) -> None:
+    """A load may be saved again with the entity it already manages."""
+    entry = load_site(load_sub("load1", HEATER))
+    entry.add_to_hass(hass)
+
+    result = await _edit(hass, entry, "edit_target")
+    result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+
+    assert result["type"] is FlowResultType.MENU
+
+
+async def test_load_edit_target_change_resuggests_from_device(hass: HomeAssistant) -> None:
+    """Changing the target takes power and related entities from the new device; the same target keeps its own."""
+    entry = load_site(load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]))
+    entry.add_to_hass(hass)
+    _pump_device(hass)
+
+    result = await _edit(hass, entry, "edit_target")
+    menu = await submit(hass, result, {"name": "Pump", "entity_id": "switch.pump", "tier_id": "tier1"})
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["description_placeholders"]["related"] == "sensor.pump_power"
+    page = await _page(hass, menu, "edit_power")
+    assert fields_of(page["data_schema"])["power_entity"].description == {"suggested_value": "sensor.pump_power"}
+    menu = await submit(hass, page, {"power_entity": "sensor.pump_power", "rated_w": 700})
+    await _page(hass, menu, "save")
+    data = entry.subentries["load1"].data
+    assert data["entity_id"] == "switch.pump"
+    assert data["power_entity"] == "sensor.pump_power"
+    assert data["related_entities"] == ["sensor.pump_power"]
+
+    again = flow_site(
+        tier_sub(),
+        load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]),
+        entry_id="site2",
+    )
+    again.add_to_hass(hass)
+    page = await _edit(hass, again, "edit_target")
+    menu = await submit(hass, page, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
+    await _page(hass, menu, "save")
+    kept = again.subentries["load1"].data
+    assert kept["power_entity"] == "sensor.heater_w"
+    assert kept["related_entities"] == ["sensor.t"]
+
+
+async def test_load_edit_target_change_to_switch_sets_turn_off(hass: HomeAssistant) -> None:
+    """A target that can only be turned off gets that action without asking; a climate preset is not kept."""
+    entry = load_site(load_sub("load1", AC, action={"kind": "set_preset", "value": "eco"}))
+    entry.add_to_hass(hass)
+
+    result = await _edit(hass, entry, "edit_target")
+    menu = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1", "order": 1})
+
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["menu_options"] == ["edit_target", "edit_power", "edit_advanced", "save"]
+    await _page(hass, menu, "save")
+    assert entry.subentries["load1"].data["action"] == {"kind": "turn_off"}
+    assert entry.subentries["load1"].data["entity_id"] == HEATER
+
+
+async def test_load_edit_target_change_to_select_asks_action(hass: HomeAssistant) -> None:
+    """A target with another set of actions opens the action page, and Save never stores an action it cannot run."""
+    entry = load_site(load_sub("load1", HEATER))
+    entry.add_to_hass(hass)
+    hass.states.async_set("select.mode", "a", {"options": ["a", "b"]})
+    stored = dict(entry.subentries["load1"].data)
+
+    result = await _edit(hass, entry, "edit_target")
+    asked = await submit(hass, result, {"name": "Mode", "entity_id": "select.mode", "tier_id": "tier1", "order": 1})
+
+    assert asked["step_id"] == "edit_action"
+    assert set(fields_of(asked["data_schema"])) == {"set_option"}
+
+    # The dialog offers no way back to the menu without answering, so drive the flow object to reach it.
+    flow = LoadSubentryFlow()
+    flow.hass = hass
+    flow.handler = (entry.entry_id, "load")
+    flow.context = {"source": "reconfigure", "subentry_id": "load1"}
+    menu = dict(await flow.async_step_reconfigure())
+    assert menu["type"] is FlowResultType.MENU
+    await flow.async_step_edit_target({"name": "Mode", "entity_id": "select.mode", "tier_id": "tier1", "order": 1})
+    refused: dict[str, Any] = dict(await flow.async_step_save())
+
+    assert refused["type"] is FlowResultType.FORM
+    assert refused["step_id"] == "edit_action"
+    assert refused["errors"] == {"base": "action_required"}
+    assert dict(entry.subentries["load1"].data) == stored
+
+
+async def test_load_edit_save_entity_taken_meanwhile(hass: HomeAssistant) -> None:
+    """Another load took the new target while the dialog was open: Save shows the target page and writes nothing."""
+    entry = load_site(load_sub("load1", HEATER))
+    entry.add_to_hass(hass)
+    stored = dict(entry.subentries["load1"].data)
+
+    result = await _edit(hass, entry, "edit_target")
+    menu = await submit(hass, result, {"name": "Free", "entity_id": "switch.free", "tier_id": "tier1", "order": 1})
+    taken = load_sub("load2", "switch.free", order=2)
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(**{**taken, "data": MappingProxyType(taken["data"])}))
+    refused = await _page(hass, menu, "save")
+
+    assert refused["type"] is FlowResultType.FORM
+    assert refused["step_id"] == "edit_target"
+    assert refused["errors"] == {"entity_id": "entity_in_use"}
+    assert dict(entry.subentries["load1"].data) == stored
+
+
+async def test_load_edit_new_tier_gets_next_order(hass: HomeAssistant) -> None:
+    """Moving a load to another tier without changing its order puts it last there; an edited order is kept."""
+    entry = load_site(
+        tier_sub("tier2", level=2, name="Essentials"),
+        load_sub("load1", HEATER, order=3),
+        load_sub("load2", "switch.b", order=5, tier_id="tier2"),
+    )
+    entry.add_to_hass(hass)
+
+    async def move(order: int) -> None:
+        result = await _edit(hass, entry, "edit_target")
+        menu = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier2", "order": order})
+        await _page(hass, menu, "save")
+
+    await move(3)
+    assert entry.subentries["load1"].data["order"] == 6
+    assert entry.subentries["load1"].data["tier_id"] == "tier2"
+    await move(6)  # same tier now: order stays
+    assert entry.subentries["load1"].data["order"] == 6
+
+
+async def test_async_selector_label_fallback(hass: HomeAssistant) -> None:
+    """A selector option is named in the user's language; an unknown one gets the fallback, else its own key."""
+    assert await async_selector_label(hass, "shed_action", "turn_off") == "Turn off"
+    assert await async_selector_label(hass, "shed_action", "nope", "Fallback") == "Fallback"
+    assert await async_selector_label(hass, "shed_action", "nope") == "nope"

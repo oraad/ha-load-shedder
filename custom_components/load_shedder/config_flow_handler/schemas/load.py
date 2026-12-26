@@ -5,14 +5,8 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.validators.load import (
-    LOAD_DOMAINS,
-    MIN_OFF_S_BY_DOMAIN,
-    NUMERIC_KINDS,
-    SURGE_DOMAINS,
-    value_kinds,
-)
-from custom_components.load_shedder.const import DEFAULT_SURGE_FACTOR_COMPRESSOR, DEFAULT_SURGE_FACTOR_RESISTIVE
+from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS, NUMERIC_KINDS, value_kinds
+from custom_components.load_shedder.const import DEFAULT_SURGE_FACTOR_RESISTIVE
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
@@ -130,71 +124,23 @@ def power_schema(current: Mapping[str, Any], *, with_current: bool) -> probatio.
     return probatio.Schema(fields)
 
 
-def legacy_user_schema(current: Mapping[str, Any], tier_options: list[selector.SelectOptionDict]) -> probatio.Schema:
+def tuning_schema(current: Mapping[str, Any]) -> probatio.Schema:
     """
-    Build the first form: the load's name, target, tier and order.
+    Build the form of a load's surge factor, timings, related entities and override flag.
+
+    ``current`` is the stored load overlaid with the defaults of its kind of load, for display only.
 
     Returns:
-        The schema.
+        The schema; a field left empty falls back to what it shows.
 
     """
     return probatio.Schema(
         {
-            probatio.Required(
-                CONF_NAME, description={"suggested_value": current[CONF_NAME]} if current.get(CONF_NAME) else None
-            ): selector.TextSelector(),
-            probatio.Required(
-                "entity_id", description={"suggested_value": current["entity_id"]} if current.get("entity_id") else None
-            ): entity(LOAD_DOMAINS),
-            probatio.Required(
-                "tier_id", description={"suggested_value": current["tier_id"]} if current.get("tier_id") else None
-            ): members(tier_options),
-            suggested("order", current.get("order")): number(1, 9999),
-        }
-    )
-
-
-def legacy_action_schema(kinds: list[str], current_kind: str | None) -> probatio.Schema:
-    """
-    Build the form that asks which shed action to use.
-
-    Returns:
-        The schema; the stored kind is suggested when it still suits the target.
-
-    """
-    marker = probatio.Required("kind", description={"suggested_value": current_kind} if current_kind in kinds else None)
-    return probatio.Schema({marker: choice(kinds, "shed_action")})
-
-
-def legacy_value_schema(kind: str, attributes: Mapping[str, Any], current_value: Any) -> probatio.Schema:
-    """
-    Build the form that asks for the action's value, from what the target entity reports.
-
-    Returns:
-        The schema: a dropdown of the entity's own options, or a number within its limits.
-
-    """
-    value = _value_selector(kind, attributes)
-    return probatio.Schema({suggested("value", current_value): value})
-
-
-def legacy_power_schema(current: Mapping[str, Any], domain: str) -> probatio.Schema:
-    """
-    Build the form of the load's power data, timings and related entities.
-
-    Returns:
-        The schema; surge factor and minimum off time default by the kind of load.
-
-    """
-    surge = DEFAULT_SURGE_FACTOR_COMPRESSOR if domain in SURGE_DOMAINS else DEFAULT_SURGE_FACTOR_RESISTIVE
-    return probatio.Schema(
-        {
-            suggested("power_entity", current.get("power_entity")): entity("sensor", "power"),
-            suggested("current_entity", current.get("current_entity")): entity("sensor", "current"),
-            suggested("rated_w", current.get("rated_w")): number(0, WIDE, "W", step="any"),
-            defaulted("surge_factor", current.get("surge_factor"), surge): number(1, 20, step="any"),
+            defaulted("surge_factor", current.get("surge_factor"), DEFAULT_SURGE_FACTOR_RESISTIVE): number(
+                1, 20, step="any"
+            ),
             defaulted("min_on_s", current.get("min_on_s"), 0): number(0, 86400, "s"),
-            defaulted("min_off_s", current.get("min_off_s"), MIN_OFF_S_BY_DOMAIN.get(domain, 0)): number(0, 86400, "s"),
+            defaulted("min_off_s", current.get("min_off_s"), 0): number(0, 86400, "s"),
             suggested("related_entities", current.get("related_entities")): selector.EntitySelector(
                 selector.EntitySelectorConfig(multiple=True)
             ),

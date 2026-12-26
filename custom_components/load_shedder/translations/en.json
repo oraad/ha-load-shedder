@@ -1028,7 +1028,25 @@
         },
         "reconfigure": {
           "title": "Edit a load",
-          "description": "Choose what to manage and in which tier.",
+          "description": "Choose what to change. Nothing is saved until you choose Save.\n\nTarget: {target}\nTier: {tier}\nWhen shedding: {action}\nPower now: {power_now}, rated {rated_w}\nAlso restored after shedding: {related}",
+          "menu_options": {
+            "edit_target": "Name, target and tier",
+            "edit_action": "Action when shedding",
+            "edit_power": "Power sensors",
+            "edit_advanced": "Advanced",
+            "save": "Save"
+          },
+          "menu_option_descriptions": {
+            "edit_target": "Rename the load, or change its target entity, tier and order.",
+            "edit_action": "What happens to the target while the load is shed.",
+            "edit_power": "The power and current sensors, and the rated power.",
+            "edit_advanced": "Surge factor, minimum on and off times, related entities and manual override.",
+            "save": "Check the load, then write every change."
+          }
+        },
+        "edit_target": {
+          "title": "Name, target and tier",
+          "description": "Choose what to manage and in which tier. Changing the target brings in the sensors and related entities of its device.",
           "data": {
             "name": "Name",
             "entity_id": "Target entity",
@@ -1036,10 +1054,66 @@
             "order": "Order"
           },
           "data_description": {
-            "name": "For example \"Water heater\".",
+            "name": "For example \"Water heater\". Leave empty to use the target's name.",
             "entity_id": "The entity to switch off, or to change, when power is short. One entity can belong to one load only.",
             "tier_id": "Shown as level · name.",
-            "order": "Within a tier, loads with a lower order are shed first. Leave empty to add it last."
+            "order": "Within a tier, loads with a lower order are shed first. Leave empty to put the load last in its tier."
+          }
+        },
+        "edit_action": {
+          "title": "Action when shedding",
+          "description": "Target now: {entity_now}. The choices depend on the type of the target entity.",
+          "data": {
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Preset",
+            "set_temperature": "Temperature",
+            "set_operation_mode": "Operation mode",
+            "set_water_temperature": "Water temperature",
+            "set_number": "Value",
+            "set_option": "Option"
+          },
+          "data_description": {
+            "kind": "Turn off, or move the entity to a lower setting.",
+            "set_hvac_mode": "The mode the device is set to while the load is shed.",
+            "set_preset": "The preset the device is set to while the load is shed.",
+            "set_temperature": "The temperature the device is set to while the load is shed.",
+            "set_operation_mode": "The operation mode the device is set to while the load is shed.",
+            "set_water_temperature": "The water temperature the device is set to while the load is shed.",
+            "set_number": "The value the entity is set to while the load is shed.",
+            "set_option": "The option the entity is set to while the load is shed."
+          }
+        },
+        "edit_power": {
+          "title": "Power sensors",
+          "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available.",
+          "data": {
+            "power_entity": "Power sensor",
+            "current_entity": "Current sensor",
+            "rated_w": "Rated power"
+          },
+          "data_description": {
+            "power_entity": "A power sensor for this load.",
+            "current_entity": "A current sensor, used when there is no power sensor.",
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading."
+          }
+        },
+        "edit_advanced": {
+          "title": "Advanced",
+          "description": "Fine settings of the load. Related entities are restored together with the target after shedding.",
+          "data": {
+            "surge_factor": "Surge factor",
+            "min_on_s": "Minimum on time",
+            "min_off_s": "Minimum off time",
+            "related_entities": "Related entities",
+            "override_allowed": "Allow manual override"
+          },
+          "data_description": {
+            "surge_factor": "How many times the rated power the load draws when it starts. 3 for a compressor, 1 for a heating element.",
+            "min_on_s": "Seconds the load stays on before it may be shed again.",
+            "min_off_s": "Seconds the load stays off before it may be restored. Protects compressors.",
+            "related_entities": "Entities that belong to this load, such as the device's other sensors.",
+            "override_allowed": "Let people keep this load on or off by hand."
           }
         },
         "action": {
@@ -1066,38 +1140,16 @@
             "set_option": "The option the entity is set to while the load is shed."
           }
         },
-        "value": {
-          "title": "Value for the action",
-          "description": "The choices come from the target entity itself.",
-          "data": {
-            "value": "Value"
-          },
-          "data_description": {
-            "value": "What the entity is set to while the load is shed."
-          }
-        },
         "power": {
           "title": "Power and timing",
           "description": "Target now: {entity_now}. Power now: {power_now}. The rated power is used when no reading is available. Also restored after shedding: {related}. Change this list later under Edit → Advanced.",
           "data": {
             "power_entity": "Power sensor",
-            "current_entity": "Current sensor",
-            "rated_w": "Rated power",
-            "surge_factor": "Surge factor",
-            "min_on_s": "Minimum on time",
-            "min_off_s": "Minimum off time",
-            "related_entities": "Related entities",
-            "override_allowed": "Allow manual override"
+            "rated_w": "Rated power"
           },
           "data_description": {
             "power_entity": "A power sensor for this load.",
-            "current_entity": "A current sensor, used when there is no power sensor.",
-            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading.",
-            "surge_factor": "How many times the rated power the load draws when it starts. 3 for a compressor, 1 for a heating element.",
-            "min_on_s": "Seconds the load stays on before it may be shed again.",
-            "min_off_s": "Seconds the load stays off before it may be restored. Protects compressors.",
-            "related_entities": "Entities that belong to this load, such as the device's other sensors.",
-            "override_allowed": "Let people keep this load on or off by hand."
+            "rated_w": "Typical power while on, in watts. It is the load's size when there is no reading."
           }
         }
       },
@@ -1105,7 +1157,8 @@
         "entity_in_use": "Another load already manages this entity.",
         "tier_missing": "This tier no longer exists.",
         "value_required": "Choose a value.",
-        "rated_required": "Enter the rated power, above 0 W."
+        "rated_required": "Enter the rated power, above 0 W.",
+        "action_required": "Choose what to do when this load is shed."
       },
       "abort": {
         "no_tiers": "Add a priority tier first, then add loads to it."

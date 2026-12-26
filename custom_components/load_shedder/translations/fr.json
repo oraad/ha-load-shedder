@@ -1028,7 +1028,25 @@
         },
         "reconfigure": {
           "title": "Modifier une charge",
-          "description": "Choisissez ce qu'il faut gérer et dans quel palier.",
+          "description": "Choisissez ce qu'il faut changer. Rien n'est enregistré avant d'avoir choisi Enregistrer.\n\nCible : {target}\nPalier : {tier}\nLors du délestage : {action}\nPuissance actuelle : {power_now}, nominale {rated_w}\nÉgalement rétablies après le délestage : {related}",
+          "menu_options": {
+            "edit_target": "Nom, cible et palier",
+            "edit_action": "Action lors du délestage",
+            "edit_power": "Capteurs de puissance",
+            "edit_advanced": "Avancé",
+            "save": "Enregistrer"
+          },
+          "menu_option_descriptions": {
+            "edit_target": "Renommer la charge, ou changer son entité cible, son palier et son ordre.",
+            "edit_action": "Ce qui arrive à la cible tant que la charge est délestée.",
+            "edit_power": "Les capteurs de puissance et de courant, et la puissance nominale.",
+            "edit_advanced": "Facteur d'appel, durées minimales d'allumage et d'arrêt, entités associées et forçage manuel.",
+            "save": "Vérifier la charge, puis enregistrer toutes les modifications."
+          }
+        },
+        "edit_target": {
+          "title": "Nom, cible et palier",
+          "description": "Choisissez ce qu'il faut gérer et dans quel palier. Changer la cible reprend les capteurs et les entités associées de son appareil.",
           "data": {
             "name": "Nom",
             "entity_id": "Entité cible",
@@ -1036,10 +1054,66 @@
             "order": "Ordre"
           },
           "data_description": {
-            "name": "Par exemple « Chauffe-eau ».",
+            "name": "Par exemple « Chauffe-eau ». Laissez vide pour reprendre le nom de la cible.",
             "entity_id": "L'entité à éteindre, ou à modifier, quand la puissance manque. Une entité ne peut appartenir qu'à une seule charge.",
             "tier_id": "Affiché sous la forme niveau · nom.",
-            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour l'ajouter en dernier."
+            "order": "Dans un palier, les charges d'ordre inférieur sont délestées en premier. Laissez vide pour placer la charge en dernier dans son palier."
+          }
+        },
+        "edit_action": {
+          "title": "Action lors du délestage",
+          "description": "Cible actuelle : {entity_now}. Les choix dépendent du type de l'entité cible.",
+          "data": {
+            "kind": "Action",
+            "set_hvac_mode": "Mode",
+            "set_preset": "Préréglage",
+            "set_temperature": "Température",
+            "set_operation_mode": "Mode de fonctionnement",
+            "set_water_temperature": "Température de l'eau",
+            "set_number": "Valeur",
+            "set_option": "Option"
+          },
+          "data_description": {
+            "kind": "Éteindre, ou passer l'entité à un réglage plus bas.",
+            "set_hvac_mode": "Le mode appliqué à l'appareil tant que la charge est délestée.",
+            "set_preset": "Le préréglage appliqué à l'appareil tant que la charge est délestée.",
+            "set_temperature": "La température appliquée à l'appareil tant que la charge est délestée.",
+            "set_operation_mode": "Le mode de fonctionnement appliqué à l'appareil tant que la charge est délestée.",
+            "set_water_temperature": "La température de l'eau appliquée à l'appareil tant que la charge est délestée.",
+            "set_number": "La valeur appliquée à l'entité tant que la charge est délestée.",
+            "set_option": "L'option appliquée à l'entité tant que la charge est délestée."
+          }
+        },
+        "edit_power": {
+          "title": "Capteurs de puissance",
+          "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible.",
+          "data": {
+            "power_entity": "Capteur de puissance",
+            "current_entity": "Capteur de courant",
+            "rated_w": "Puissance nominale"
+          },
+          "data_description": {
+            "power_entity": "Un capteur de puissance pour cette charge.",
+            "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure."
+          }
+        },
+        "edit_advanced": {
+          "title": "Avancé",
+          "description": "Réglages fins de la charge. Les entités associées sont rétablies avec la cible après le délestage.",
+          "data": {
+            "surge_factor": "Facteur d'appel",
+            "min_on_s": "Durée minimale d'allumage",
+            "min_off_s": "Durée minimale d'arrêt",
+            "related_entities": "Entités associées",
+            "override_allowed": "Autoriser le forçage manuel"
+          },
+          "data_description": {
+            "surge_factor": "Multiple de la puissance nominale appelé par la charge au démarrage : 3 pour un compresseur, 1 pour une résistance chauffante.",
+            "min_on_s": "Secondes pendant lesquelles la charge reste allumée avant de pouvoir être délestée à nouveau.",
+            "min_off_s": "Secondes pendant lesquelles la charge reste éteinte avant de pouvoir être rétablie. Protège les compresseurs.",
+            "related_entities": "Entités qui appartiennent à cette charge, comme les autres capteurs de l'appareil.",
+            "override_allowed": "Permettre de garder manuellement cette charge allumée ou éteinte."
           }
         },
         "action": {
@@ -1066,38 +1140,16 @@
             "set_option": "L'option appliquée à l'entité tant que la charge est délestée."
           }
         },
-        "value": {
-          "title": "Valeur pour l'action",
-          "description": "Les choix viennent de l'entité cible elle-même.",
-          "data": {
-            "value": "Valeur"
-          },
-          "data_description": {
-            "value": "Le réglage de l'entité tant que la charge est délestée."
-          }
-        },
         "power": {
           "title": "Puissance et durées",
           "description": "Cible actuelle : {entity_now}. Puissance actuelle : {power_now}. La puissance nominale est utilisée lorsqu'aucune mesure n'est disponible. Également rétablies après le délestage : {related}. Modifiez cette liste plus tard sous Modifier → Avancé.",
           "data": {
             "power_entity": "Capteur de puissance",
-            "current_entity": "Capteur de courant",
-            "rated_w": "Puissance nominale",
-            "surge_factor": "Facteur d'appel",
-            "min_on_s": "Durée minimale d'allumage",
-            "min_off_s": "Durée minimale d'arrêt",
-            "related_entities": "Entités associées",
-            "override_allowed": "Autoriser le forçage manuel"
+            "rated_w": "Puissance nominale"
           },
           "data_description": {
             "power_entity": "Un capteur de puissance pour cette charge.",
-            "current_entity": "Un capteur de courant, utilisé en l'absence de capteur de puissance.",
-            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure.",
-            "surge_factor": "Multiple de la puissance nominale appelé par la charge au démarrage : 3 pour un compresseur, 1 pour une résistance chauffante.",
-            "min_on_s": "Secondes pendant lesquelles la charge reste allumée avant de pouvoir être délestée à nouveau.",
-            "min_off_s": "Secondes pendant lesquelles la charge reste éteinte avant de pouvoir être rétablie. Protège les compresseurs.",
-            "related_entities": "Entités qui appartiennent à cette charge, comme les autres capteurs de l'appareil.",
-            "override_allowed": "Permettre de garder manuellement cette charge allumée ou éteinte."
+            "rated_w": "Puissance typique en fonctionnement, en watts. C'est la valeur retenue pour cette charge en l'absence de mesure."
           }
         }
       },
@@ -1105,7 +1157,8 @@
         "entity_in_use": "Une autre charge gère déjà cette entité.",
         "tier_missing": "Ce palier n'existe plus.",
         "value_required": "Choisissez une valeur.",
-        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W."
+        "rated_required": "Saisissez la puissance nominale, supérieure à 0 W.",
+        "action_required": "Choisissez ce qu'il faut faire lors du délestage de cette charge."
       },
       "abort": {
         "no_tiers": "Ajoutez d'abord un palier de priorité, puis des charges."

@@ -14,20 +14,15 @@ from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType, InvalidData
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
 
 from .flow_helpers import (  # noqa: TID251 - shared test builders
-    AC,
     GRID_POWER,
     GROUP_PRESENT,
-    HEATER,
     begin,
     fields_of,
     flow_site,
-    load_site,
-    load_sub,
     make_subentry,
     options_of,
     position_fields,
@@ -748,78 +743,6 @@ async def test_tier_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
     assert "permission_entity" not in subentry.data
 
 
-# --- loads ----------------------------------------------------------------------------------------------------------
-
-
-async def test_load_surge_below_one_refused(hass: HomeAssistant) -> None:
-    """A surge factor under 1 is refused by the reconfigure power form's own bound."""
-    entry = load_site(load_sub("load1", HEATER))
-    entry.add_to_hass(hass)
-    result = await reconfigure(hass, entry, "load1")
-    result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
-    result = await submit(hass, result, {"kind": "turn_off"})
-    assert result["step_id"] == "power"
-
-    with pytest.raises(InvalidData):
-        await submit(hass, result, {"rated_w": 100, "surge_factor": 0.5})
-
-
-async def test_load_reconfigure_updates_subentry(hass: HomeAssistant) -> None:
-    """Reconfigure pre-fills every step, lets the entity change, and keeps its own entity valid."""
-    entry = load_site(
-        load_sub(
-            "load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"], override_allowed=False
-        ),
-        load_sub("load2", "switch.other", order=2),
-    )
-    entry.add_to_hass(hass)
-    hass.states.async_set(AC, "cool", {"hvac_modes": ["off", "cool"]})
-
-    result = await reconfigure(hass, entry, "load1")
-    assert result["step_id"] == "reconfigure"
-    fields = fields_of(result["data_schema"])
-    assert fields["name"].description == {"suggested_value": "Heater"}
-    assert fields["entity_id"].description == {"suggested_value": HEATER}
-    assert fields["tier_id"].description == {"suggested_value": "tier1"}
-    assert fields["order"].description == {"suggested_value": 1}
-
-    taken = await submit(hass, result, {"name": "Heater", "entity_id": "switch.other", "tier_id": "tier1"})
-    assert taken["errors"] == {"entity_id": "entity_in_use"}
-    result = await submit(hass, taken, {"name": "AC", "entity_id": AC, "tier_id": "tier1", "order": 1})
-    assert result["step_id"] == "action"
-    assert options_of(result, "kind") == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
-    result = await submit(hass, result, {"kind": "set_hvac_mode"})
-    assert result["step_id"] == "value"
-    result = await submit(hass, result, {"value": "off"})
-    assert result["step_id"] == "power"
-    fields = fields_of(result["data_schema"])
-    assert fields["power_entity"].description is None  # the old device's sensors are not carried over
-    assert fields["related_entities"].description is None
-    assert fields["rated_w"].description == {"suggested_value": 1500}
-    assert fields["override_allowed"].default() is False
-    done = await submit(hass, result, {"rated_w": 1100, "power_entity": "sensor.heater_w", "override_allowed": True})
-
-    assert done["type"] is FlowResultType.ABORT
-    assert done["reason"] == "reconfigure_successful"
-    subentry = entry.subentries["load1"]
-    assert subentry.title == "AC"
-    assert subentry.data["entity_id"] == AC
-    assert subentry.data["action"] == {"kind": "set_hvac_mode", "value": "off"}
-    assert subentry.data["rated_w"] == 1100
-    assert subentry.data["override_allowed"] is True
-
-
-async def test_load_reconfigure_keeps_own_entity(hass: HomeAssistant) -> None:
-    """A load may be saved again with the entity it already manages."""
-    entry = load_site(load_sub("load1", HEATER))
-    entry.add_to_hass(hass)
-
-    result = await reconfigure(hass, entry, "load1")
-    result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
-
-    assert result["step_id"] == "action"
-
-
 # --- reload --------------------------------------------------------------------------------------------------------
 
 
@@ -918,61 +841,3 @@ async def test_tier_aborts_without_any_source(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_sources"
     assert (await begin(hass, entry, SUBENTRY_TIER))["type"] is FlowResultType.FORM
-
-
-async def test_load_reconfigure_resuggests_from_new_entity_device(hass: HomeAssistant) -> None:
-    """Changing the target re-suggests power and related entities from the new device; the same target keeps its own."""
-    entry = load_site(
-        load_sub("load1", HEATER, power_entity="sensor.heater_w", related_entities=["sensor.t"]),
-    )
-    entry.add_to_hass(hass)
-    hardware = MockConfigEntry(domain="test", entry_id="hw")
-    hardware.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(config_entry_id="hw", identifiers={("test", "pump")})
-    registry = er.async_get(hass)
-    for domain, uid, device_class in (("switch", "pump", None), ("sensor", "pump_power", "power")):
-        registry.async_get_or_create(
-            domain,
-            "test",
-            uid,
-            suggested_object_id=uid,
-            device_id=device.id,
-            config_entry=hardware,
-            original_device_class=device_class,
-        )
-
-    result = await reconfigure(hass, entry, "load1")
-    result = await submit(hass, result, {"name": "Pump", "entity_id": "switch.pump", "tier_id": "tier1"})
-    result = await submit(hass, result, {"kind": "turn_off"})
-    fields = fields_of(result["data_schema"])
-    assert fields["power_entity"].description == {"suggested_value": "sensor.pump_power"}
-    assert fields["related_entities"].description == {"suggested_value": ["sensor.pump_power"]}
-
-    again = await reconfigure(hass, entry, "load1")
-    again = await submit(hass, again, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier1"})
-    again = await submit(hass, again, {"kind": "turn_off"})
-    kept = fields_of(again["data_schema"])
-    assert kept["power_entity"].description == {"suggested_value": "sensor.heater_w"}
-    assert kept["related_entities"].description == {"suggested_value": ["sensor.t"]}
-
-
-async def test_load_reconfigure_new_tier_gets_next_order(hass: HomeAssistant) -> None:
-    """Moving a load to another tier without changing its order puts it last there; an edited order is kept."""
-    entry = load_site(
-        tier_sub("tier2", level=2, name="Essentials"),
-        load_sub("load1", HEATER, order=3),
-        load_sub("load2", "switch.b", order=5, tier_id="tier2"),
-    )
-    entry.add_to_hass(hass)
-
-    async def move(order: int) -> None:
-        result = await reconfigure(hass, entry, "load1")
-        result = await submit(hass, result, {"name": "Heater", "entity_id": HEATER, "tier_id": "tier2", "order": order})
-        result = await submit(hass, result, {"kind": "turn_off"})
-        await submit(hass, result, {"rated_w": 100})
-
-    await move(3)
-    assert entry.subentries["load1"].data["order"] == 6
-    assert entry.subentries["load1"].data["tier_id"] == "tier2"
-    await move(6)  # same tier now: order stays
-    assert entry.subentries["load1"].data["order"] == 6
