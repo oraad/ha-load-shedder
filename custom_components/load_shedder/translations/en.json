@@ -109,6 +109,14 @@
         "solar": "Solar"
       }
     },
+    "status_value": {
+      "options": {
+        "connected": "Connected",
+        "running": "Running",
+        "starting": "Starting",
+        "off": "Off"
+      }
+    },
     "sign": {
       "options": {
         "normal": "Normal",
@@ -379,15 +387,89 @@
       "step": {
         "user": {
           "title": "Add a power source",
-          "description": "Name the source and say what it is. A site has at most one battery.",
+          "description": "What kind of power source do you want to add? A site has at most one battery.",
+          "menu_options": {
+            "add_grid": "Grid",
+            "add_generator": "Generator",
+            "add_battery": "Battery",
+            "add_solar": "Solar"
+          },
+          "menu_option_descriptions": {
+            "add_grid": "The utility supply that feeds the house.",
+            "add_generator": "A generator that backs up the grid, started by hand, automatically or by Load Shedder.",
+            "add_battery": "The battery bank behind the inverter.",
+            "add_solar": "Solar panels, read from their power sensors."
+          }
+        },
+        "add_grid": {
+          "title": "Add a grid source",
+          "description": "Choose the sensors that describe the grid; Load Shedder works out what each one is for.\n\nSuggested from the Energy dashboard and sensor names:\n{found}",
           "data": {
             "name": "Name",
-            "kind": "Kind"
+            "sensors": "Sensors",
+            "breaker_a": "Breaker size"
           },
           "data_description": {
-            "name": "For example \"Mains\" or \"Generator\".",
-            "kind": "Grid and generator are the sources Load Shedder protects with a limit."
+            "name": "Shown in the dashboard and in messages.",
+            "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
+            "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit."
           }
+        },
+        "add_generator": {
+          "title": "Add a generator",
+          "description": "Choose the sensors that describe the generator; Load Shedder works out what each one is for.\n\nSuggested from sensor names:\n{found}",
+          "data": {
+            "name": "Name",
+            "sensors": "Sensors",
+            "breaker_a": "Breaker size",
+            "can_start": "Can Load Shedder start it?"
+          },
+          "data_description": {
+            "name": "Shown in the dashboard and in messages.",
+            "sensors": "Power, current or voltage sensors, an on/off sensor or a status sensor. Load Shedder works out what each one is for and shows it before saving.",
+            "breaker_a": "The most current this source's breaker allows, in amps. Leave empty for no limit.",
+            "can_start": "Turn on only if Load Shedder should start and stop the generator itself. Leave off if you start it by hand or it starts on its own."
+          }
+        },
+        "add_battery": {
+          "title": "Add the battery",
+          "description": "Choose a state-of-charge sensor, or a voltage sensor if there is none, and optionally power and capacity sensors.\n\nSuggested from the Energy dashboard:\n{found}",
+          "data": {
+            "name": "Name",
+            "sensors": "Sensors"
+          },
+          "data_description": {
+            "name": "Shown in the dashboard and in messages.",
+            "sensors": "A battery level in %, or a voltage sensor. A power sensor and a capacity sensor are optional."
+          }
+        },
+        "add_solar": {
+          "title": "Add solar",
+          "description": "Choose the sensors that report solar power; their readings are added up.\n\nSuggested from the Energy dashboard:\n{found}",
+          "data": {
+            "name": "Name",
+            "sensors": "Sensors"
+          },
+          "data_description": {
+            "name": "Shown in the dashboard and in messages.",
+            "sensors": "Power sensors only."
+          }
+        },
+        "generator_control": {
+          "title": "How the generator is started",
+          "description": "Choose the switch, button or script that starts the generator. Start and stop conditions, quiet hours and timings keep sensible defaults; change them later under Edit → Generator control.",
+          "data": {
+            "output_entity": "Start output",
+            "household_may_start": "Household may start it"
+          },
+          "data_description": {
+            "output_entity": "A switch or toggle helper is held on while the generator runs; a button or script is pressed once.",
+            "household_may_start": "Let people start the generator from the household controls."
+          }
+        },
+        "status_map": {
+          "title": "What do these states mean?",
+          "description": "The status sensor reports states Load Shedder does not recognise. Say what each one means: connected (the grid feeds the house), running (the generator runs), starting, or off."
         },
         "reconfigure": {
           "title": "Edit a power source",
@@ -644,12 +726,28 @@
           }
         },
         "confirm": {
-          "title": "Check the readings",
-          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel to discard this source and start again."
+          "title": "Check the sensors",
+          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below. Edit can change everything later; cancel to discard this source.",
+          "data": {
+            "reverse_flow": "Reverse the power direction",
+            "reverse_battery_power": "Reverse the battery power direction"
+          },
+          "data_description": {
+            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
+            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
+          }
         },
         "confirm_reconfigure": {
-          "title": "Check the readings",
-          "description": "Flow: {flow_now} (positive means carrying load). Line: {line_now}. Status: {status_now}. Voltage: {voltage_now}. Current: {current_now}. Battery: {soc_now}, voltage {battery_voltage_now}, power {battery_power_now} (positive means discharging). Solar: {solar_now}. If a sign or unit looks wrong, cancel; nothing is changed."
+          "title": "Check the sensors",
+          "description": "Load Shedder will use these sensors:\n{sensors}\n\n{notes}\nIf a direction looks wrong, reverse it below; cancel to change nothing.",
+          "data": {
+            "reverse_flow": "Reverse the power direction",
+            "reverse_battery_power": "Reverse the battery power direction"
+          },
+          "data_description": {
+            "reverse_flow": "Tick when the sensor shows negative numbers while the source carries load.",
+            "reverse_battery_power": "Tick when the sensor shows negative numbers while the battery discharges."
+          }
         }
       },
       "error": {
@@ -662,7 +760,9 @@
         "hold_needs_switch": "Hold mode needs a switch or toggle helper output. Choose one, or switch to pulse.",
         "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
         "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it, tick \"Inverter enforces the limit\", or cancel and start again with a faster flow sensor.",
-        "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage."
+        "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage.",
+        "sensor_unusable": "{sensor} cannot be used here. Choose a power, current or voltage sensor, an on/off sensor or a status sensor.",
+        "role_taken": "{sensor} does the same job as another chosen sensor. Choose one sensor for each job."
       },
       "abort": {
         "battery_exists": "This site already has a battery source. Edit it instead."
@@ -1148,7 +1248,20 @@
     "supply_battery": "Battery",
     "supply_off": "Off",
     "supply_undetermined": "Undetermined",
-    "supply_ambiguous": "Ambiguous"
+    "supply_ambiguous": "Ambiguous",
+    "found_nothing": "Nothing found — pick the sensors yourself.",
+    "note_battery_voltage_dropped": "The battery voltage sensor is ignored because a state-of-charge sensor was chosen.",
+    "role_flow": "power flow",
+    "role_line_live": "line voltage or presence",
+    "role_status": "status",
+    "role_hint": "hint",
+    "role_voltage": "line voltage",
+    "role_current": "current",
+    "role_soc": "state of charge",
+    "role_battery_voltage": "battery voltage",
+    "role_battery_power": "battery power",
+    "role_capacity": "capacity",
+    "role_solar": "solar power"
   },
   "services": {
     "override": {

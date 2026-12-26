@@ -109,6 +109,14 @@
         "solar": "Solaire"
       }
     },
+    "status_value": {
+      "options": {
+        "connected": "Connecté",
+        "running": "En marche",
+        "starting": "Démarrage",
+        "off": "Arrêté"
+      }
+    },
     "sign": {
       "options": {
         "normal": "Normal",
@@ -379,15 +387,89 @@
       "step": {
         "user": {
           "title": "Ajouter une source d'énergie",
-          "description": "Nommez la source et indiquez son type. Un site a au plus une batterie.",
+          "description": "Quel type de source d'énergie voulez-vous ajouter ? Un site a au plus une batterie.",
+          "menu_options": {
+            "add_grid": "Réseau",
+            "add_generator": "Groupe électrogène",
+            "add_battery": "Batterie",
+            "add_solar": "Solaire"
+          },
+          "menu_option_descriptions": {
+            "add_grid": "L'alimentation du réseau qui alimente la maison.",
+            "add_generator": "Un groupe électrogène en secours du réseau, démarré à la main, automatiquement ou par Load Shedder.",
+            "add_battery": "Le parc de batteries derrière l'onduleur.",
+            "add_solar": "Les panneaux solaires, lus à partir de leurs capteurs de puissance."
+          }
+        },
+        "add_grid": {
+          "title": "Ajouter une source réseau",
+          "description": "Choisissez les capteurs qui décrivent le réseau ; Load Shedder détermine le rôle de chacun.\n\nSuggérés d'après le tableau de bord Énergie et les noms des capteurs :\n{found}",
           "data": {
             "name": "Nom",
-            "kind": "Type"
+            "sensors": "Capteurs",
+            "breaker_a": "Calibre du disjoncteur"
           },
           "data_description": {
-            "name": "Par exemple « Secteur » ou « Groupe électrogène ».",
-            "kind": "Le réseau et le groupe électrogène sont les sources que Load Shedder protège avec une limite."
+            "name": "Affiché dans le tableau de bord et dans les messages.",
+            "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
+            "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite."
           }
+        },
+        "add_generator": {
+          "title": "Ajouter un groupe électrogène",
+          "description": "Choisissez les capteurs qui décrivent le groupe électrogène ; Load Shedder détermine le rôle de chacun.\n\nSuggérés d'après les noms des capteurs :\n{found}",
+          "data": {
+            "name": "Nom",
+            "sensors": "Capteurs",
+            "breaker_a": "Calibre du disjoncteur",
+            "can_start": "Load Shedder peut-il le démarrer ?"
+          },
+          "data_description": {
+            "name": "Affiché dans le tableau de bord et dans les messages.",
+            "sensors": "Capteurs de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut. Load Shedder détermine le rôle de chacun et l'affiche avant l'enregistrement.",
+            "breaker_a": "Le courant maximal que le disjoncteur de cette source admet, en ampères. Laissez vide pour aucune limite.",
+            "can_start": "Activez seulement si Load Shedder doit démarrer et arrêter le groupe électrogène lui-même. Laissez désactivé si vous le démarrez à la main ou s'il démarre seul."
+          }
+        },
+        "add_battery": {
+          "title": "Ajouter la batterie",
+          "description": "Choisissez un capteur d'état de charge, ou un capteur de tension à défaut, et éventuellement des capteurs de puissance et de capacité.\n\nSuggérés d'après le tableau de bord Énergie :\n{found}",
+          "data": {
+            "name": "Nom",
+            "sensors": "Capteurs"
+          },
+          "data_description": {
+            "name": "Affiché dans le tableau de bord et dans les messages.",
+            "sensors": "Un niveau de batterie en % ou un capteur de tension. Les capteurs de puissance et de capacité sont facultatifs."
+          }
+        },
+        "add_solar": {
+          "title": "Ajouter le solaire",
+          "description": "Choisissez les capteurs qui mesurent la puissance solaire ; leurs mesures sont additionnées.\n\nSuggérés d'après le tableau de bord Énergie :\n{found}",
+          "data": {
+            "name": "Nom",
+            "sensors": "Capteurs"
+          },
+          "data_description": {
+            "name": "Affiché dans le tableau de bord et dans les messages.",
+            "sensors": "Capteurs de puissance uniquement."
+          }
+        },
+        "generator_control": {
+          "title": "Comment le groupe électrogène est démarré",
+          "description": "Choisissez l'interrupteur, le bouton ou le script qui démarre le groupe électrogène. Les conditions de démarrage et d'arrêt, les heures calmes et les durées gardent des valeurs par défaut raisonnables ; modifiez-les plus tard dans Modifier → Commande du groupe électrogène.",
+          "data": {
+            "output_entity": "Sortie de démarrage",
+            "household_may_start": "Le foyer peut le démarrer"
+          },
+          "data_description": {
+            "output_entity": "Un interrupteur ou une entrée logique reste activé pendant le fonctionnement du groupe électrogène ; un bouton ou un script est actionné une fois.",
+            "household_may_start": "Permet aux occupants de démarrer le groupe électrogène depuis les commandes du foyer."
+          }
+        },
+        "status_map": {
+          "title": "Que signifient ces états ?",
+          "description": "Le capteur de statut signale des états que Load Shedder ne reconnaît pas. Indiquez ce que signifie chacun : connected (le réseau alimente la maison), running (le groupe électrogène fonctionne), starting ou off."
         },
         "reconfigure": {
           "title": "Modifier une source d'énergie",
@@ -644,12 +726,28 @@
           }
         },
         "confirm": {
-          "title": "Vérifier les mesures",
-          "description": "Flux : {flow_now} (positif signifie que la source alimente des charges). Ligne : {line_now}. Statut : {status_now}. Tension : {voltage_now}. Courant : {current_now}. Batterie : {soc_now}, tension {battery_voltage_now}, puissance {battery_power_now} (positif signifie décharge). Solaire : {solar_now}. Si un signe ou une unité semble faux, annulez pour abandonner cette source et recommencer."
+          "title": "Vérifier les capteurs",
+          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous. Modifier permet de tout changer plus tard ; annulez pour abandonner cette source.",
+          "data": {
+            "reverse_flow": "Inverser le sens de la puissance",
+            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
+          },
+          "data_description": {
+            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
+            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
+          }
         },
         "confirm_reconfigure": {
-          "title": "Vérifier les mesures",
-          "description": "Flux : {flow_now} (positif signifie que la source alimente des charges). Ligne : {line_now}. Statut : {status_now}. Tension : {voltage_now}. Courant : {current_now}. Batterie : {soc_now}, tension {battery_voltage_now}, puissance {battery_power_now} (positif signifie décharge). Solaire : {solar_now}. Si un signe ou une unité semble faux, annulez ; rien n'est modifié."
+          "title": "Vérifier les capteurs",
+          "description": "Load Shedder utilisera ces capteurs :\n{sensors}\n\n{notes}\nSi un sens semble faux, inversez-le ci-dessous ; annulez, rien n'est modifié.",
+          "data": {
+            "reverse_flow": "Inverser le sens de la puissance",
+            "reverse_battery_power": "Inverser le sens de la puissance de la batterie"
+          },
+          "data_description": {
+            "reverse_flow": "Cochez si le capteur affiche des valeurs négatives pendant que la source alimente des charges.",
+            "reverse_battery_power": "Cochez si le capteur affiche des valeurs négatives pendant la décharge de la batterie."
+          }
         }
       },
       "error": {
@@ -662,7 +760,9 @@
         "hold_needs_switch": "Le mode « Maintien » nécessite une sortie de type interrupteur ou entrée logique. Choisissez-en une, ou passez en mode « Impulsion ».",
         "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
         "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver, cochez « L'onduleur impose la limite », ou annulez et recommencez avec un capteur de flux plus rapide.",
-        "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale."
+        "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale.",
+        "sensor_unusable": "{sensor} ne peut pas être utilisé ici. Choisissez un capteur de puissance, de courant ou de tension, un capteur marche/arrêt ou un capteur de statut.",
+        "role_taken": "{sensor} a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle."
       },
       "abort": {
         "battery_exists": "Ce site a déjà une source batterie. Modifiez-la plutôt."
@@ -1148,7 +1248,20 @@
     "supply_battery": "Batterie",
     "supply_off": "Coupée",
     "supply_undetermined": "Indéterminée",
-    "supply_ambiguous": "Ambiguë"
+    "supply_ambiguous": "Ambiguë",
+    "found_nothing": "Rien trouvé — choisissez vous-même les capteurs.",
+    "note_battery_voltage_dropped": "Le capteur de tension de la batterie est ignoré car un capteur d'état de charge a été choisi.",
+    "role_flow": "flux de puissance",
+    "role_line_live": "tension ou présence de la ligne",
+    "role_status": "statut",
+    "role_hint": "indice",
+    "role_voltage": "tension de ligne",
+    "role_current": "courant",
+    "role_soc": "état de charge",
+    "role_battery_voltage": "tension de la batterie",
+    "role_battery_power": "puissance de la batterie",
+    "role_capacity": "capacité",
+    "role_solar": "puissance solaire"
   },
   "services": {
     "override": {

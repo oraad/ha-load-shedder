@@ -1,10 +1,11 @@
 """Schemas of the source subentry flow. ``current`` is form-shaped: sections as nested dicts."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.source import STATUS_VALUES
 from custom_components.load_shedder.const import (
     DEFAULT_CAP_PROFILE,
     DEFAULT_CAP_TARGET_PCT,
@@ -24,6 +25,8 @@ from homeassistant.helpers import selector
 
 from .fields import choice, defaulted, duration, entity, number, state_map, suggested
 
+SENSORS = "sensors"
+SENSOR_DOMAINS = ["sensor", "binary_sensor", "select"]
 SOURCE_KINDS = ("grid", "generator", "battery", "solar")
 SIGNS = ("normal", "inverted")
 PROFILES = ("strict", "tolerant")
@@ -293,15 +296,73 @@ def solar_schema(current: Mapping[str, Any]) -> probatio.Schema:
     return probatio.Schema({marker: entity("sensor", "power", multiple=True)})
 
 
-def confirm_schema() -> probatio.Schema:
+def add_schema(kind: str, current: Mapping[str, Any]) -> probatio.Schema:
     """
-    Build the last form, which only shows the live readings.
+    Build the one form that adds a source: name, sensors and, for grid and generator, the breaker size.
 
     Returns:
-        An empty schema.
+        The schema; a generator also asks whether Load Shedder may start it.
 
     """
-    return probatio.Schema({})
+    name = current.get(CONF_NAME)
+    fields: dict[Any, Any] = {
+        probatio.Required(CONF_NAME, description={"suggested_value": name} if name else None): selector.TextSelector(),
+        suggested(SENSORS, current.get(SENSORS) or None): entity(SENSOR_DOMAINS, multiple=True),
+    }
+    if kind in ("grid", "generator"):
+        fields[suggested("breaker_a", current.get("breaker_a"))] = number(0.1, 10000, "A", step="any")
+    if kind == "generator":
+        fields[probatio.Optional("can_start", default=bool(current.get("can_start", False)))] = (
+            selector.BooleanSelector()
+        )
+    return probatio.Schema(fields)
+
+
+def generator_control_schema(current: Mapping[str, Any]) -> probatio.Schema:
+    """
+    Build the form that asks how Load Shedder starts the generator.
+
+    Returns:
+        The schema: the start output and whether the household may start it.
+
+    """
+    output = current.get("output_entity")
+    marker = probatio.Required("output_entity", description={"suggested_value": output} if output else None)
+    return probatio.Schema(
+        {
+            marker: entity(OUTPUT_DOMAINS),
+            probatio.Optional(
+                "household_may_start", default=bool(current.get("household_may_start", False))
+            ): selector.BooleanSelector(),
+        }
+    )
+
+
+def states_schema(states: Sequence[str]) -> probatio.Schema:
+    """
+    Build the form that maps each unrecognised state of a status sensor to what it means.
+
+    Returns:
+        The schema; one dropdown per state.
+
+    """
+    return probatio.Schema({probatio.Required(state): choice(list(STATUS_VALUES), "status_value") for state in states})
+
+
+def check_schema(*, reverse_flow: bool | None = None, reverse_battery_power: bool | None = None) -> probatio.Schema:
+    """
+    Build the check screen's form: a reverse toggle per direction-sensitive sensor, defaulting to the inferred sign.
+
+    Returns:
+        The schema; each toggle appears only when its sensor exists (not None).
+
+    """
+    fields: dict[Any, Any] = {}
+    if reverse_flow is not None:
+        fields[probatio.Optional("reverse_flow", default=reverse_flow)] = selector.BooleanSelector()
+    if reverse_battery_power is not None:
+        fields[probatio.Optional("reverse_battery_power", default=reverse_battery_power)] = selector.BooleanSelector()
+    return probatio.Schema(fields)
 
 
 START_KEYS = ("start_soc_below", "start_load_above_w", "start_permission_entity")
