@@ -45,6 +45,29 @@ releases the update dialog shows. Text for every release — a support link, a s
 sees — run the workflow by hand with that tag (**Actions** → **Release Please** → **Run workflow**). A pre-release only reaches users who switched on
 pre-releases for the repository. Details: [Releases and updates](https://contributors.home-assistant.io/marketplace/guides/releases/).
 
+### Pre-releases from `dev`
+
+Work lands on `dev` first; `main` only publishes final releases. Every push to `dev` that adds a `feat`, `fix`, `perf`
+or breaking commit publishes a GitHub pre-release named `vX.Y.Z-dev.N` with the ZIP asset
+(`.github/workflows/dev-release.yml`). Pushes with only `docs`, `ci`, `test` or `chore` commits publish nothing. Only
+users who switched on pre-releases for the repository are offered these builds.
+
+- **The version** is the next final version plus a counter. The final version is the higher of the `dev` manifest
+  version without its pre-release part (or, when it has none, with its patch raised) and the newest final tag with its
+  patch raised, so a `-dev` build never sorts below a release `main` already published. The counter is one more than
+  the highest `-dev` tag of that version. `tools/dev_release.py` makes this plan.
+- **Nothing is committed to `dev`.** The workflow writes the version into `manifest.json` on the runner only, so the
+  manifest, `CHANGELOG.md` and `.release-please-manifest.json` stay release-please's alone.
+- **The notes** list the releasable commit subjects since the previous `-dev` pre-release, between the usual
+  `header.md` and `footer.md`.
+- **A manual build**: **Actions** → **Dev pre-release** → **Run workflow** on `dev` publishes even without a
+  releasable commit.
+
+A final release then goes: merge `dev` into `main` → merge the release-please PR on `main` → merge `main` back into
+`dev`, so `dev` carries the released version and changelog. The `dev` ruleset (`.github/rulesets/dev.json`) mirrors
+`main`'s required checks and also allows merge commits for that merge back. Like every ruleset, it takes effect only
+once applied — `script/setup/github` applies all files in `.github/rulesets/`.
+
 ### The Release PR
 
 After any `feat`, `fix`, or `perf` commit reaches `main`, release-please opens a pull request titled:
@@ -193,6 +216,9 @@ If you want an additional manual gate, you can add a required label (`release: a
 | File                                   | Purpose                                                          |
 | -------------------------------------- | ---------------------------------------------------------------- |
 | `.github/workflows/release-please.yml` | GitHub Actions workflow, triggers on push to `main`              |
+| `.github/workflows/dev-release.yml`    | `-dev` pre-releases, triggers on push to `dev`                   |
+| `tools/dev_release.py`                 | Decides whether a push to `dev` publishes, and its version       |
+| `.github/rulesets/dev.json`            | Required checks for `dev`, applied by `script/setup/github`      |
 | `release-please-config.json`           | Changelog sections, version bump rules, extra-files              |
 | `.release-please-manifest.json`        | Current version tracked by release-please                        |
 | `CHANGELOG.md`                         | Auto-generated, committed in the same commit as the version bump |
