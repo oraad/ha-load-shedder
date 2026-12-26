@@ -79,9 +79,9 @@ def test_is_releasable(subject: str, body: str, *, expected: bool) -> None:
 
 
 @pytest.mark.unit
-def test_base_version_drops_a_pre_release_part() -> None:
-    """A beta in the manifest leads to the final it precedes."""
-    assert dev_release.base_version("0.1.0-beta.1", []) == "0.1.0"
+def test_base_version_ranks_above_a_beta() -> None:
+    """Home Assistant sorts dev below beta, so a beta in the manifest raises the patch."""
+    assert dev_release.base_version("0.1.0-beta.1", []) == "0.1.1"
 
 
 @pytest.mark.unit
@@ -92,9 +92,10 @@ def test_base_version_raises_a_final_patch() -> None:
 
 @pytest.mark.unit
 def test_base_version_follows_a_newer_final_tag() -> None:
-    """A final release dev has not merged back yet still raises the base; dev and beta tags do not."""
+    """A final or beta dev has not merged back yet still raises the base; dev tags do not."""
     assert dev_release.base_version("0.1.0-beta.1", ["v0.1.0-beta.1", "v0.1.0"]) == "0.1.1"
-    assert dev_release.base_version("0.1.0-beta.1", ["v0.2.0-dev.3"]) == "0.1.0"
+    assert dev_release.base_version("0.1.0", ["v0.2.0-beta.1"]) == "0.2.1"
+    assert dev_release.base_version("0.1.0-beta.1", ["v0.2.0-dev.3"]) == "0.1.1"
 
 
 @pytest.mark.unit
@@ -130,7 +131,7 @@ def test_plan_releases_a_fix(repo: Path) -> None:
 
     output, notes = _plan(repo)
 
-    assert output == {"release": "true", "version": "0.1.0-dev.1", "tag": "v0.1.0-dev.1"}
+    assert output == {"release": "true", "version": "0.1.1-dev.1", "tag": "v0.1.1-dev.1"}
     assert notes == "- fix: a\n- feat(x): c\n"
 
 
@@ -138,12 +139,12 @@ def test_plan_releases_a_fix(repo: Path) -> None:
 def test_range_starts_at_the_newest_dev_tag(repo: Path) -> None:
     """Commits a previous dev pre-release already shipped are not listed again."""
     _commit(repo, "feat: old")
-    _git(repo, "tag", "v0.1.0-dev.1")
+    _git(repo, "tag", "v0.1.1-dev.1")
     _commit(repo, "fix: new")
 
     output, notes = _plan(repo)
 
-    assert output["version"] == "0.1.0-dev.2"
+    assert output["version"] == "0.1.1-dev.2"
     assert "fix: new" in notes
     assert "feat: old" not in notes
 
@@ -155,9 +156,9 @@ def test_known_tags_raise_the_counter(repo: Path) -> None:
     _git(repo, "tag", "v0.1.0-beta.1")
     _commit(repo, "fix: a")
 
-    output, _ = _plan(repo, "--known-tag", "v0.1.0-dev.1")
+    output, _ = _plan(repo, "--known-tag", "v0.1.1-dev.1")
 
-    assert output["version"] == "0.1.0-dev.2"
+    assert output["version"] == "0.1.1-dev.2"
 
 
 @pytest.mark.unit
@@ -169,3 +170,29 @@ def test_force_releases_without_releasable_commits(repo: Path) -> None:
 
     assert output["release"] == "true"
     assert notes.startswith("Manual build of ")
+
+
+@pytest.mark.unit
+def test_merge_back_from_main_publishes_nothing(repo: Path) -> None:
+    """Work squashed into main and released comes back to dev without being shipped again."""
+    _commit(repo, "chore: start")
+    _git(repo, "tag", "v0.1.0-beta.1")
+    _git(repo, "branch", "-M", "dev")
+    _git(repo, "branch", "main")
+    _commit(repo, "feat: a")
+    _commit(repo, "fix: b")
+    _git(repo, "tag", "v0.1.1-dev.1")
+    _git(repo, "switch", "-q", "main")
+    _commit(repo, "feat: release dev (#20)")
+    _commit(repo, "chore(main): release 0.1.1")
+    _git(repo, "tag", "v0.1.1")
+    _git(repo, "switch", "-q", "dev")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into dev", "main")
+
+    output, _ = _plan(repo)
+    assert output["release"] == "false"
+
+    _commit(repo, "fix: after")
+    output, notes = _plan(repo)
+    assert output["version"] == "0.1.2-dev.1"
+    assert notes == "- fix: after\n"

@@ -52,10 +52,12 @@ or breaking commit publishes a GitHub pre-release named `vX.Y.Z-dev.N` with the 
 (`.github/workflows/dev-release.yml`). Pushes with only `docs`, `ci`, `test` or `chore` commits publish nothing. Only
 users who switched on pre-releases for the repository are offered these builds.
 
-- **The version** is the next final version plus a counter. The final version is the higher of the `dev` manifest
-  version without its pre-release part (or, when it has none, with its patch raised) and the newest final tag with its
-  patch raised, so a `-dev` build never sorts below a release `main` already published. The counter is one more than
-  the highest `-dev` tag of that version. `tools/dev_release.py` makes this plan.
+- **The version** is one patch above both the `dev` manifest version and the newest final or beta tag, plus a
+  counter: after `v0.1.0-beta.1` comes `v0.1.1-dev.1`. Home Assistant sorts `dev` below `alpha`, `beta` and `rc`, so
+  `0.1.0-dev.1` would rank below `0.1.0-beta.1` and testers would get no update. The counter is one more than the
+  highest `-dev` tag of that version. `tools/dev_release.py` makes this plan.
+- **Commits a final or beta release already shipped are never listed again**, so merging `main` back into `dev`
+  publishes nothing by itself.
 - **Nothing is committed to `dev`.** The workflow writes the version into `manifest.json` on the runner only, so the
   manifest, `CHANGELOG.md` and `.release-please-manifest.json` stay release-please's alone.
 - **The notes** list the releasable commit subjects since the previous `-dev` pre-release, between the usual
@@ -63,9 +65,10 @@ users who switched on pre-releases for the repository are offered these builds.
 - **A manual build**: **Actions** → **Dev pre-release** → **Run workflow** on `dev` publishes even without a
   releasable commit.
 
-A final release then goes: merge `dev` into `main` → merge the release-please PR on `main` → merge `main` back into
-`dev`, so `dev` carries the released version and changelog. The `dev` ruleset (`.github/rulesets/dev.json`) mirrors
-`main`'s required checks and also allows merge commits for that merge back. Like every ruleset, it takes effect only
+A final release then goes: a pull request from `dev` into `main` (squash or rebase, as `main`'s ruleset allows) →
+merge the release-please PR on `main` → a pull request from `main` back into `dev`, merged with **Create a merge
+commit**, so `dev` carries the released version and changelog without its history being flattened. The `dev` ruleset
+(`.github/rulesets/dev.json`) mirrors `main`'s required checks and also allows merge commits for that merge back. Like every ruleset, it takes effect only
 once applied — `script/setup/github` applies all files in `.github/rulesets/`.
 
 ### The Release PR
