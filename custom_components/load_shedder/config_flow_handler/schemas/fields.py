@@ -113,3 +113,21 @@ def state_map() -> selector.ObjectSelector:
 
     """
     return selector.ObjectSelector()
+
+
+def input_sensor() -> selector.EntitySelector:
+    """
+    Build the picker of the sensor that tells whether a shared inverter input is live.
+
+    Returns:
+        The selector; it offers voltage sensors and binary sensors only.
+
+    """
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            filter=[
+                selector.EntityWithDeviceFilterSelectorConfig(domain="sensor", device_class="voltage"),
+                selector.EntityWithDeviceFilterSelectorConfig(domain="binary_sensor"),
+            ]
+        )
+    )

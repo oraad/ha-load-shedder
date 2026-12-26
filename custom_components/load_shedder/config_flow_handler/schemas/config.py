@@ -5,8 +5,8 @@ import probatio
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
-CONF_IMPORT = "import"
-IMPORT_OPTIONS = ("grid", "battery", "solar")
+CONF_FOUND = "found"
+FOUND_OPTIONS = ("grid", "generator", "battery", "solar")
 
 
 def user_schema(name: str | None = None) -> probatio.Schema:
@@ -21,9 +21,9 @@ def user_schema(name: str | None = None) -> probatio.Schema:
     return probatio.Schema({marker: selector.TextSelector()})
 
 
-def energy_schema(proposed: list[str]) -> probatio.Schema:
+def found_schema(proposed: list[str]) -> probatio.Schema:
     """
-    Build the schema of the energy step.
+    Build the schema of the found step.
 
     Returns:
         A schema with a multi-select of the proposed source kinds, all chosen by default.
@@ -31,11 +31,11 @@ def energy_schema(proposed: list[str]) -> probatio.Schema:
     """
     return probatio.Schema(
         {
-            probatio.Optional(CONF_IMPORT, default=proposed): selector.SelectSelector(
+            probatio.Optional(CONF_FOUND, default=proposed): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=proposed,
+                    options=[kind for kind in FOUND_OPTIONS if kind in proposed],
                     multiple=True,
-                    translation_key="energy_import",
+                    translation_key="found_import",
                     mode=selector.SelectSelectorMode.LIST,
                 )
             ),

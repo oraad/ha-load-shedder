@@ -1,4 +1,4 @@
-"""Config flow for load_shedder: one site, named by the user, optionally prefilled from the Energy dashboard."""
+"""Config flow for load_shedder: one site, named by the user, optionally prefilled with the sources found."""
 
 from typing import Any
 
@@ -8,9 +8,9 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 
-from .handler import EnergyProposal, async_propose_energy_sources
+from .handler import EnergyProposal, async_propose_sources
 from .options_flow import LoadShedderOptionsFlow
-from .schemas.config import CONF_IMPORT, energy_schema, user_schema
+from .schemas.config import CONF_FOUND, found_schema, user_schema
 from .subentry_flow import supported_subentry_types
 
 
@@ -56,7 +56,7 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         Handle a flow started by the user: ask for the site name.
 
         Returns:
-            The form, the energy step, or the created config entry.
+            The form, the found step, or the created config entry.
 
         """
         errors: dict[str, str] = {}
@@ -65,32 +65,35 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             if not self._name:
                 errors[CONF_NAME] = "name_required"
             else:
-                self._proposal = await async_propose_energy_sources(self.hass)
+                self._proposal = await async_propose_sources(self.hass)
                 if self._proposal.sources:
-                    return await self.async_step_energy()
+                    return await self.async_step_found()
                 return self._create()
 
         return self.async_show_form(step_id="user", data_schema=user_schema(self._name), errors=errors)
 
-    async def async_step_energy(
+    async def async_step_found(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> config_entries.ConfigFlowResult:
         """
-        Offer the sources found in the Energy dashboard.
+        Offer the sources found: the Energy dashboard's and sensors named after a generator or a grid.
 
         Returns:
             The form, or the created config entry.
 
         """
         if user_input is not None:
-            return self._create(user_input[CONF_IMPORT])
+            return self._create(user_input[CONF_FOUND])
 
         skipped = ", ".join(self._proposal.skipped)
         return self.async_show_form(
-            step_id="energy",
-            data_schema=energy_schema(list(self._proposal.sources)),
-            description_placeholders={"skipped": skipped or "-"},
+            step_id="found",
+            data_schema=found_schema(list(self._proposal.sources)),
+            description_placeholders={
+                "found": "\n".join(self._proposal.readings.values()),
+                "skipped": skipped or "-",
+            },
         )
 
     def _create(self, chosen: list[str] | None = None) -> config_entries.ConfigFlowResult:

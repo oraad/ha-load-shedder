@@ -61,7 +61,7 @@ Requires Home Assistant **2026.12.0** or newer.
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=load_shedder)
 
-Or go to **Settings** → **Devices & services** → **Add integration** → **Load Shedder**. Name your site (for example "Home"). If your Energy dashboard already describes a grid, battery or solar source, you can import it as a starting point. Then add power sources, tiers and loads as described in [Configuration](#configuration).
+Or go to **Settings** → **Devices & services** → **Add integration** → **Load Shedder**. Name your site (for example "Home"). Load Shedder then lists the sources it found, from your Energy dashboard and from sensor names (including a generator), and you tick the ones to create. Then add power sources, tiers and loads as described in [Configuration](#configuration).
 
 ## Supported devices
 
@@ -92,8 +92,10 @@ Order: sources first, then tiers (a tier needs at least one source or battery), 
 
 Kinds: **grid**, **generator**, **battery** (at most one per site) and **solar**.
 
+- **Adding.** Pick the kind, then fill in one form: name, sensors (pre-filled from the Energy dashboard and from sensor names), and for grid and generator an optional breaker size in amps. A generator also asks "Can Load Shedder start it?"; leave it off for a generator you start by hand and no control settings appear. A check screen shows what each sensor was taken as and lets you reverse a power sensor's direction.
+- **Editing.** The pencil icon opens a menu: name and sensors, shared input, breaker limit, generator control, **Advanced** (thresholds, maximum ages, state maps, voltage and power factor). Nothing is saved until **Save**.
 - **Evidence kinds** (grid and generator; use at least one): _power flow_ (sensor above a threshold; default 50 W or 0.2 A), _line voltage or presence_ (voltage sensor with a threshold, or a binary sensor), _status_ (an entity mapped to connected, running, starting or off). A _hint_ is a weaker clue that never raises a limit by itself; its state map is informational. A status map counts as evidence.
-- **Separate or shared input.** If each source has its own port or meter, it is judged by its own evidence. If two or more sources sit behind one input (for example grid and generator behind one transfer switch), create an **input group**. Choose manual or automatic transfer switch (ATS, with a preferred source), an "input present" sensor and an optional switch-position sensor. When the evidence cannot tell which source is connected, the supply is **ambiguous**: the tightest cap applies and nothing is restored.
+- **Separate or shared input.** If each source has its own port or meter, it is judged by its own evidence. If two or more sources sit behind one input (for example grid and generator behind one transfer switch), say so in the add form ("Shares an inverter input with", pre-answered when the sensors overlap) and the **input group** is created for you; the standalone **Add input group** stays for edits and larger groups. Choose manual or automatic transfer switch (ATS, with a preferred source), an "input present" sensor and an optional switch-position sensor. When the evidence cannot tell which source is connected, the supply is **ambiguous**: the tightest cap applies and nothing is restored.
 
 ### Breaker caps
 

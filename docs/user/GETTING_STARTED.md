@@ -29,7 +29,7 @@ A restart is not needed for the first installation; updates and removal ask for 
 
 1. **Settings** → **Devices & services** → **Add integration** → **Load Shedder**
 2. Enter a site name, for example "Home".
-3. If your Energy dashboard describes a grid, battery or solar source, choose which ones to import. One source is created per kind. Sources that are not Home Assistant entities are skipped.
+3. Load Shedder lists the power sources it found and you tick the ones to create. It looks at your Energy dashboard (grid, battery, solar) and at your sensor names (a generator, for example, if a sensor is called "generator" or "genset"). Each line shows its sensors and their live readings. A sensor already taken by another proposal is left out, so a generator that shares its sensors with the grid is not proposed here; add it afterwards with **Add power source**. Sources that are not Home Assistant entities are skipped.
 
 A new site starts in **watch-only (monitor-only) mode**. It decides and reports, but switches nothing.
 
@@ -37,11 +37,14 @@ A new site starts in **watch-only (monitor-only) mode**. It decides and reports,
 
 Use the buttons on the integration card. Every item is edited later with its pencil icon.
 
-1. **Add power source.** Add what you have; all are optional.
-   - **Grid** or **generator**: choose how to tell the source works (power flow, line voltage or presence, status). You see live readings on the next step; check the sign and units. Then set an optional breaker cap (see [Configuration](CONFIGURATION.md#breaker-cap)).
-   - **Battery**: a state-of-charge sensor or a voltage sensor, optionally power and capacity.
-   - **Solar**: one or more power sensors; they are added up.
-2. **Add input group** (only if two sources share one physical input, for example grid and generator behind one transfer switch).
+1. **Add power source.** Add what you have; all are optional. Pick **Grid**, **Generator**, **Battery** or **Solar**, then fill in one form:
+   - The name (pre-filled) and the sensors. The list is pre-filled with suggestions from the Energy dashboard and from sensor names; remove or add sensors as needed. You do not say what each sensor is for: Load Shedder works it out from its type (power, current, voltage, on/off, status).
+   - **Grid** or **generator**: optionally the breaker size in amps. Leave it empty for no cap (see [Configuration](CONFIGURATION.md#breaker-cap)).
+   - **Generator**: "Can Load Shedder start it?". Leave it off if you start the generator by hand or it starts itself; then no control settings are needed at all. Turn it on to pick the start output.
+   - **Battery**: a state-of-charge sensor or a voltage sensor, optionally power and capacity. **Solar**: one or more power sensors; they are added up.
+   - A check screen lists each sensor with what it was taken as and its live reading. Tick **Reverse the power direction** (or **Reverse the battery power direction**) if a power sensor has the wrong sign.
+   - Everything else (thresholds, maximum age, start and stop conditions) has a sensible default. To tune it, open the source's pencil icon → **Advanced** (or the other topics in the Edit menu).
+2. **Shared input.** If the generator and the grid reach the house through the same inverter input, the form asks "Shares an inverter input with". It is answered for you when the sensors overlap with the other source. Load Shedder then sets up the input group itself; you do not need a separate **Add input group** (that stays for editing groups and for three or more sources).
 3. **Add priority tier.** Level 1 is shed first. Typical: 1 Comfort (water heater, pool pump), 2 Convenience, 3 Important. Choose which sources each tier may run on, and optionally a battery band, a permission entity or a solar-surplus gate.
 4. **Add load.** Choose the entity, the tier, and what to do when shedding (turn off, or a lower setting). Add the rated power (or a power sensor), the surge factor (3 is the default for climate and humidifier loads, 1 otherwise; set 3 yourself for a compressor behind a plain switch such as a fridge, 1 for heating elements) and the minimum off time.
 

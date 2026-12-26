@@ -1,19 +1,66 @@
 """Live values and measured update intervals shown on the subentry forms."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 
 from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
 from custom_components.load_shedder.utils.interval import UpdateIntervalTracker
-from custom_components.load_shedder.utils.units import read_current_a, read_percent, read_power_w, read_voltage_v
+from custom_components.load_shedder.utils.units import (
+    read_current_a,
+    read_energy_kwh,
+    read_percent,
+    read_power_w,
+    read_voltage_v,
+)
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import get_last_state_changes
-from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfPower
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfElectricPotential, UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 NO_VALUE = "-"
 _HISTORY_STATES = 20
 _UNREADABLE = ("unknown", "unavailable", "")
+
+
+@dataclass(frozen=True, slots=True)
+class SensorInfo:
+    """What the flow knows about a chosen sensor: enough to infer its role without reading Home Assistant."""
+
+    entity_id: str
+    domain: str
+    device_class: str | None
+    unit: str | None
+    numeric: bool
+    options: tuple[str, ...]
+    name: str
+    state: str | None = None
+
+
+def describe_entity(hass: HomeAssistant, entity_id: str) -> SensorInfo:
+    """
+    Collect what role inference needs to know about an entity.
+
+    Returns:
+        The entity's domain, device class, unit, numeric-ness, options, display name and current state.
+
+    """
+    state = hass.states.get(entity_id)
+    attributes = {} if state is None else state.attributes
+    device_class = attributes.get("device_class")
+    if device_class is None and (entry := er.async_get(hass).async_get(entity_id)) is not None:
+        device_class = entry.device_class or entry.original_device_class
+    return SensorInfo(
+        entity_id=entity_id,
+        domain=entity_id.partition(".")[0],
+        device_class=device_class,
+        unit=attributes.get("unit_of_measurement"),
+        numeric=is_numeric_entity(hass, entity_id),
+        options=tuple(str(option) for option in attributes.get("options") or ()),
+        name=attributes.get("friendly_name") or entity_id,
+        state=None if state is None else state.state,
+    )
 
 
 def is_numeric_entity(hass: HomeAssistant, entity_id: str) -> bool:
@@ -56,10 +103,11 @@ def format_number(value: float) -> str:
     Format a number with at most one decimal and no trailing zeros.
 
     Returns:
-        The text, for example "820" or "1.5".
+        The text, for example "820" or "1.5"; "0" for anything that rounds to zero, never "-0".
 
     """
-    return f"{value:.1f}".rstrip("0").rstrip(".")
+    text = f"{value:.1f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def live_text(hass: HomeAssistant, entity_id: str | None, sign: int = 1) -> str:
@@ -67,7 +115,7 @@ def live_text(hass: HomeAssistant, entity_id: str | None, sign: int = 1) -> str:
     Describe what the integration reads from a sensor, in base units with ``sign`` applied.
 
     Returns:
-        For example "820 W" or "64 %"; a dash when the sensor is missing or unreadable.
+        For example "820 W", "64 %" or "10 kWh"; a dash when the sensor is missing or unreadable.
 
     """
     state = None if entity_id is None else hass.states.get(entity_id)
@@ -88,6 +136,9 @@ def live_text(hass: HomeAssistant, entity_id: str | None, sign: int = 1) -> str:
     if unit == PERCENTAGE:
         percent = read_percent(state)
         return NO_VALUE if percent is None else f"{format_number(percent)} %"
+    if unit in frozenset(UnitOfEnergy):
+        energy = read_energy_kwh(state)
+        return NO_VALUE if energy is None else f"{format_number(energy)} kWh"
     return NO_VALUE
 
 
