@@ -38,6 +38,12 @@ requirements.txt
 #   - .github/renovate.json: home-assistant-frontend in the "Home Assistant test environment" group
 requirements_test.txt
 
+# lint.yml, validate.yml and newer-home-assistant.yml carry a project edit the sync DOES overwrite: `dev` in their
+# pull_request branches, so pull requests into dev run the checks the dev ruleset requires. Re-check them on every
+# template-sync PR; without it, pull requests into dev wait forever for those checks.
+# .github/dependabot.yml (target-branch: dev on every entry) and .github/renovate.json (baseBranchPatterns: dev)
+# carry the same kind of edit: re-check them too, or dependency PRs go straight to main.
+
 # ── Command-line tools ──────────────────────────────────────
 # Your integration's own tools; mise.toml holds the blueprint's and does get synced.
 .config/mise/conf.d/project.toml

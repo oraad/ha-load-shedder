@@ -252,6 +252,10 @@ split-on-trailing-comma = false
     "T20",    # print() allowed in scripts
     "INP001", # Implicit namespace package (scripts are not a package)
 ]
+"tools/*" = [
+    "T20",    # print() allowed in repository tools
+    "INP001", # Implicit namespace package (tools are not a package)
+]
 "tests/*" = [
     "S101",    # assert is fine in tests
     "PLR2004", # Magic values are fine in tests
