@@ -68,11 +68,24 @@ users who switched on pre-releases for the repository are offered these builds.
 - **A manual build**: **Actions** → **Dev pre-release** → **Run workflow** on `dev` publishes even without a
   releasable commit.
 
-A final release then goes: a pull request from `dev` into `main` (squash or rebase, as `main`'s ruleset allows) →
-merge the release-please PR on `main` → a pull request from `main` back into `dev`, merged with **Create a merge
-commit**, so `dev` carries the released version and changelog without its history being flattened. The `dev` ruleset
-(`.github/rulesets/dev.json`) mirrors `main`'s required checks and also allows merge commits for that merge back. Like every ruleset, it takes effect only
-once applied — `script/setup/github` applies all files in `.github/rulesets/`.
+A final release then goes:
+
+1. A pull request from `dev` into `main`, merged with **Squash and merge** and GitHub's own squash message. `main`
+   takes no merge commits, and `dev` holds some, so a rebase is refused and the squash leaves one commit — which
+   release-please alone would read as one change. The `Release override` workflow
+   (`.github/workflows/release-override.yml`) therefore writes a `BEGIN_COMMIT_OVERRIDE` section into the pull
+   request's body, one entry per change on `dev` with its `BREAKING CHANGE:` footer, and release-please reads that
+   section instead. It is rewritten on every push to `dev` while the pull request is open; `tools/release_override.py`
+   builds it and leaves out changes an earlier squash already carried to `main`, found by their subject in `main`'s
+   commit messages. Do not replace the squash message by hand: that is where those subjects come from. A
+   `Release-As:` footer for a beta still goes at the end of the description, outside the section.
+2. Merge the release-please PR on `main`.
+3. A pull request from `main` back into `dev`, merged with **Create a merge commit**, so `dev` carries the released
+   version and changelog without its history being flattened.
+
+The `dev` ruleset (`.github/rulesets/dev.json`) mirrors `main`'s required checks and also allows merge commits for
+that merge back. Like every ruleset, it takes effect only once applied — `script/setup/github` applies all files in
+`.github/rulesets/`.
 
 ### The Release PR
 
@@ -219,14 +232,16 @@ If you want an additional manual gate, you can add a required label (`release: a
 
 ## Files
 
-| File                                   | Purpose                                                          |
-| -------------------------------------- | ---------------------------------------------------------------- |
-| `.github/workflows/release-please.yml` | GitHub Actions workflow, triggers on push to `main`              |
-| `.github/workflows/dev-release.yml`    | `-dev` pre-releases, triggers on push to `dev`                   |
-| `tools/dev_release.py`                 | Decides whether a push to `dev` publishes, and its version       |
-| `.github/rulesets/dev.json`            | Required checks for `dev`, applied by `script/setup/github`      |
-| `release-please-config.json`           | Changelog sections, version bump rules, extra-files              |
-| `.release-please-manifest.json`        | Current version tracked by release-please                        |
-| `CHANGELOG.md`                         | Auto-generated, committed in the same commit as the version bump |
-| `script/version`                       | Local version utility                                            |
-| `script/release-notes`                 | Local release notes rewrite with a coding agent CLI              |
+| File                                     | Purpose                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| `.github/workflows/release-please.yml`   | GitHub Actions workflow, triggers on push to `main`              |
+| `.github/workflows/dev-release.yml`      | `-dev` pre-releases, triggers on push to `dev`                   |
+| `tools/dev_release.py`                   | Decides whether a push to `dev` publishes, and its version       |
+| `.github/rulesets/dev.json`              | Required checks for `dev`, applied by `script/setup/github`      |
+| `.github/workflows/release-override.yml` | Lists `dev`'s changes in the pull request into `main`            |
+| `tools/release_override.py`              | Builds that list as a release-please commit override             |
+| `release-please-config.json`             | Changelog sections, version bump rules, extra-files              |
+| `.release-please-manifest.json`          | Current version tracked by release-please                        |
+| `CHANGELOG.md`                           | Auto-generated, committed in the same commit as the version bump |
+| `script/version`                         | Local version utility                                            |
+| `script/release-notes`                   | Local release notes rewrite with a coding agent CLI              |
