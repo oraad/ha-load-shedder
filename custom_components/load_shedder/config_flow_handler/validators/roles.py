@@ -35,6 +35,7 @@ __all__ = [
     "restore_status",
     "source_words",
     "split_shared",
+    "status_states",
 ]
 
 type SensorClass = Literal["power", "current", "voltage", "binary", "enum", "percent", "energy"]
@@ -76,6 +77,7 @@ STATUS_WORDS: Mapping[str, str] = {
 _GRID_WORDS = frozenset({"grid", "utility", "mains", "on-grid", "réseau", "secteur", "شبكة", "الدولة", "دولة", "edl"})
 _GENERATOR_WORDS = frozenset({"generator", "gen", "genset", "مولد", "مولّد", "générateur", "groupe-électrogène"})
 _LINE_LIVE_PCT = 50
+_UNREADABLE = frozenset({"unknown", "unavailable", ""})
 _UNITS: tuple[tuple[SensorClass, frozenset[str]], ...] = (
     ("power", frozenset(UnitOfPower)),
     ("current", frozenset(UnitOfElectricCurrent)),
@@ -107,12 +109,44 @@ class Inferred:
     notes: tuple[str, ...] = ()
 
 
+def _is_word(state: str | None) -> bool:
+    """
+    Tell whether a state is a readable word rather than a number or a placeholder.
+
+    Returns:
+        False for a missing, unknown, unavailable, empty or numeric state.
+
+    """
+    if state is None or state in _UNREADABLE:
+        return False
+    try:
+        float(state)
+    except ValueError:
+        return True
+    return False
+
+
+def status_states(info: SensorInfo) -> tuple[str, ...]:
+    """
+    List the states of a status sensor: its ``options``, or else its current state when that is a word.
+
+    Returns:
+        The states; empty when neither is known.
+
+    """
+    if info.options:
+        return info.options
+    if info.device_class in (None, "enum") and _is_word(info.state):
+        return (str(info.state),)
+    return ()
+
+
 def classify(info: SensorInfo) -> SensorClass | None:
     """
     Tell what kind of sensor this is.
 
     Returns:
-        The class, or None when the sensor cannot be used (no unit, no device class and no state options).
+        The class, or None when the sensor cannot be used (no unit, no device class and no state that is a word).
 
     """
     if info.domain == "binary_sensor":
@@ -120,7 +154,7 @@ def classify(info: SensorInfo) -> SensorClass | None:
     if info.domain in ("select", "input_select"):
         return "enum"
     if not info.numeric:
-        return "enum" if info.options else None
+        return "enum" if status_states(info) else None
     for kind, units in _UNITS:
         if info.unit in units:
             return kind
@@ -235,7 +269,7 @@ def _external_rank(kind: SensorClass) -> int:
 
 
 def _status_evidence(info: SensorInfo) -> tuple[dict[str, Any], tuple[str, ...]]:
-    mapping, unmatched = match_states(info.options)
+    mapping, unmatched = match_states(status_states(info))
     evidence: dict[str, Any] = {"entity_id": info.entity_id, "role": "status"}
     if mapping:
         evidence["state_map"] = mapping

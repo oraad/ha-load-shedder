@@ -29,6 +29,7 @@ class SensorInfo:
     numeric: bool
     options: tuple[str, ...]
     name: str
+    state: str | None = None
 
 
 def describe_entity(hass: HomeAssistant, entity_id: str) -> SensorInfo:
@@ -36,7 +37,7 @@ def describe_entity(hass: HomeAssistant, entity_id: str) -> SensorInfo:
     Collect what role inference needs to know about an entity.
 
     Returns:
-        The entity's domain, device class, unit, numeric-ness, options and display name.
+        The entity's domain, device class, unit, numeric-ness, options, display name and current state.
 
     """
     state = hass.states.get(entity_id)
@@ -52,6 +53,7 @@ def describe_entity(hass: HomeAssistant, entity_id: str) -> SensorInfo:
         numeric=is_numeric_entity(hass, entity_id),
         options=tuple(str(option) for option in attributes.get("options") or ()),
         name=attributes.get("friendly_name") or entity_id,
+        state=None if state is None else state.state,
     )
 
 

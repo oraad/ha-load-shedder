@@ -181,6 +181,20 @@ async def test_status_map_step_for_unknown_states(hass: HomeAssistant, init_inte
     assert evidence["state_map"] == {"Gen": "running", "Util": "connected", "Running": "running"}
 
 
+async def test_text_status_sensor_is_taken_as_status(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A text sensor with no list of states is a status sensor; a common word needs no status_map step."""
+    hass.states.async_set("sensor.genset_mode", "Off")
+    result = await _pick(hass, init_integration, "generator")
+
+    result = await _next(hass, result, {CONF_NAME: "Genset", "sensors": ["sensor.genset_mode"]})
+
+    assert result["step_id"] == "confirm"
+    await _next(hass, result, {})
+    assert _only(init_integration, "generator").data["evidence"] == [
+        {"entity_id": "sensor.genset_mode", "role": "status", "state_map": {"Off": "off"}, "max_age_s": 120}
+    ]
+
+
 async def test_confirm_reverse_flow_flips_sign(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
     """The check screen offers a reverse toggle for the flow sensor; saving takes it."""
     _power(hass, GRID_POWER, "-820")

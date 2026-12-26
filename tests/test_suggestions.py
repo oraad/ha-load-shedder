@@ -49,6 +49,15 @@ async def test_generator_suggested_by_name(hass: HomeAssistant) -> None:
     assert not suggestion.shared_with
 
 
+async def test_text_status_sensor_suggested_by_name(hass: HomeAssistant) -> None:
+    """A text sensor named after the generator is suggested as its status, though it lists no states."""
+    hass.states.async_set("sensor.generator_status", "Off")
+
+    suggestion = await async_suggest_sensors(hass, None, "generator")
+
+    assert suggestion.entity_ids == ("sensor.generator_status",)
+
+
 async def test_arabic_name_hint(hass: HomeAssistant) -> None:
     """A friendly name with an Arabic hint matches."""
     _power(hass, "sensor.meter_1", "مولد قدرة")

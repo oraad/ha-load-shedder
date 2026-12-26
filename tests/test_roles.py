@@ -202,6 +202,35 @@ def test_unavailable_sensor_without_unit_is_unusable() -> None:
     assert err.value.key == "sensor_unusable"
 
 
+def _text(state: str | None, device_class: str | None = None) -> SensorInfo:
+    return SensorInfo(E, "sensor", device_class, None, False, (), E, state)
+
+
+def test_text_status_sensor_takes_its_current_state() -> None:
+    """A text sensor without a list of states is a status sensor whose current state is matched."""
+    result = infer_external([_text("Running")], nominal_v=230, signs={})
+    assert result.data["evidence"] == [
+        {"entity_id": E, "role": "status", "state_map": {"Running": "running"}, "max_age_s": 120}
+    ]
+    assert result.unmatched_states == ()
+
+
+def test_text_status_sensor_unknown_word_is_asked() -> None:
+    """A current state no word matches is asked for like any other unmatched state."""
+    assert infer_external([_text("Fault 7")], nominal_v=230, signs={}).unmatched_states == ("Fault 7",)
+
+
+@pytest.mark.parametrize("state", [None, "unknown", "unavailable", "", "12.5", "nan"])
+def test_text_status_needs_a_readable_word(state: str | None) -> None:
+    """A missing, unreadable or numeric state does not make a status sensor."""
+    assert classify(_text(state)) is None
+
+
+def test_text_with_another_device_class_is_no_status() -> None:
+    """A timestamp or date sensor reports text but no status."""
+    assert classify(_text("2026-12-26T10:00:00+00:00", "timestamp")) is None
+
+
 def test_empty_is_evidence_required() -> None:
     """Nothing chosen is an error for a source on its own."""
     with pytest.raises(SourceInvalid) as err:
