@@ -10,14 +10,14 @@
           "name": "A name for the house or building whose power you want to protect."
         }
       },
-      "energy": {
-        "title": "Use your Energy dashboard",
-        "description": "Your Energy dashboard already describes some power sources. Choose which ones Load Shedder should start with; you can change them later. Skipped because they are not Home Assistant entities: {skipped}",
+      "found": {
+        "title": "Sources found",
+        "description": "Load Shedder found these sources from your Energy dashboard and from sensors named after a generator or the grid:\n{found}\n\nChoose which ones to start with; you can change them later. If two of them read the same sensor, set up the shared inverter input afterwards with Add power source. Skipped because they are not Home Assistant entities: {skipped}",
         "data": {
-          "import": "Sources to import"
+          "found": "Sources to create"
         },
         "data_description": {
-          "import": "One source is created per kind. The grid is read as consumption when positive; export is ignored for a two-sensor grid."
+          "found": "One source is created per kind, with the sensors listed above."
         }
       }
     },
@@ -86,9 +86,10 @@
     }
   },
   "selector": {
-    "energy_import": {
+    "found_import": {
       "options": {
         "grid": "Grid",
+        "generator": "Generator",
         "battery": "Battery",
         "solar": "Solar"
       }

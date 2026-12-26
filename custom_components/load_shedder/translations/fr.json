@@ -10,14 +10,14 @@
           "name": "Un nom pour la maison ou le bâtiment dont vous voulez protéger l'alimentation."
         }
       },
-      "energy": {
-        "title": "Utiliser votre tableau de bord Énergie",
-        "description": "Votre tableau de bord Énergie décrit déjà certaines sources d'énergie. Choisissez celles par lesquelles Load Shedder doit commencer ; vous pourrez les modifier plus tard. Ignorées car ce ne sont pas des entités Home Assistant : {skipped}",
+      "found": {
+        "title": "Sources trouvées",
+        "description": "Load Shedder a trouvé ces sources dans votre tableau de bord Énergie et parmi les capteurs nommés d'après un groupe électrogène ou le réseau :\n{found}\n\nChoisissez celles par lesquelles commencer ; vous pourrez les modifier plus tard. Si deux d'entre elles lisent le même capteur, configurez ensuite l'entrée d'onduleur partagée avec Ajouter une source d'énergie. Ignorées car ce ne sont pas des entités Home Assistant : {skipped}",
         "data": {
-          "import": "Sources à importer"
+          "found": "Sources à créer"
         },
         "data_description": {
-          "import": "Une source est créée par type. Le réseau est lu comme une consommation lorsque la valeur est positive ; l'export est ignoré pour un réseau à deux capteurs."
+          "found": "Une source est créée par type, avec les capteurs listés ci-dessus."
         }
       }
     },
@@ -86,9 +86,10 @@
     }
   },
   "selector": {
-    "energy_import": {
+    "found_import": {
       "options": {
         "grid": "Réseau",
+        "generator": "Groupe électrogène",
         "battery": "Batterie",
         "solar": "Solaire"
       }

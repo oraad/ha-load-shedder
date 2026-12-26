@@ -2,15 +2,14 @@
 
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_CAP_TARGET_PCT, DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
+from custom_components.load_shedder.const import DEFAULT_CAP_TARGET_PCT, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from homeassistant.config_entries import ConfigSubentry, SubentryFlowResult
 from homeassistant.const import CONF_NAME
-from homeassistant.helpers import translation
 from homeassistant.helpers.selector import SelectOptionDict
 from homeassistant.util.ulid import ulid_now
 
 from .groups import write_new_shared_source
-from .handler import Suggestion, async_suggest_sensors
+from .handler import Suggestion, async_kind_label, async_suggest_sensors
 from .live import describe_entity, is_numeric_entity
 from .schemas.source import (
     SENSORS,
@@ -34,7 +33,6 @@ from .validators.roles import (
 )
 from .validators.source import HOLD_DOMAINS, SourceInvalid, build_generator, validate_group
 
-_KIND_LABEL = f"component.{DOMAIN}.selector.source_kind.options."
 _BREAKER_TARGET = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": "strict", "inverter_enforced": False}
 
 
@@ -104,8 +102,7 @@ class SourceSubentryFlow(SourceEditMixin):
             For example "Generator" or "Generator 2".
 
         """
-        labels = await translation.async_get_translations(self.hass, self.hass.config.language, "selector", [DOMAIN])
-        label = labels.get(f"{_KIND_LABEL}{kind}") or kind.title()
+        label = await async_kind_label(self.hass, kind)
         titles = {subentry.title for subentry in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)}
         name, number = label, 1
         while name in titles:

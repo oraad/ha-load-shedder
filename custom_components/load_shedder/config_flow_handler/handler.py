@@ -5,28 +5,38 @@ from dataclasses import dataclass, field
 from typing import Any
 import unicodedata
 
-from custom_components.load_shedder.config_flow_handler.live import SensorInfo, describe_entity
+from custom_components.load_shedder.config_flow_handler.live import SensorInfo, describe_entity, live_text
 from custom_components.load_shedder.config_flow_handler.validators.roles import (
     SensorClass,
     _normal,
     classify,
     entities_of,
+    infer_battery,
+    infer_external,
+    infer_solar,
     source_words,
 )
+from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD, SUBENTRY_SOURCE
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant.components.energy.data import async_get_manager
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryData
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, valid_entity_id
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, translation
 
 
 @dataclass
 class EnergyProposal:
-    """Sources the Energy dashboard suggests, and the statistic ids that could not be used."""
+    """
+    Sources proposed at first setup, and the Energy statistic ids that could not be used.
+
+    ``readings`` describes each proposed source's sensors and their live values, by kind.
+    """
 
     sources: dict[str, ConfigSubentryData] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
+    readings: dict[str, str] = field(default_factory=dict)
 
 
 def _usable(hass: HomeAssistant, proposal: EnergyProposal, statistic_id: str | None) -> str | None:
@@ -354,3 +364,90 @@ async def async_suggest_sensors(
         if entity_id in entities
     }
     return Suggestion(tuple(chosen), signs, shared, capacity)
+
+
+_KIND_LABEL = f"component.{DOMAIN}.selector.source_kind.options."
+PROPOSED_KINDS = ("grid", "generator", "battery", "solar")
+
+
+async def async_kind_label(hass: HomeAssistant, kind: str) -> str:
+    """
+    Name a source kind in the user's language.
+
+    Returns:
+        For example "Generator"; the title-cased kind when it has no translation.
+
+    """
+    labels = await translation.async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
+    return labels.get(f"{_KIND_LABEL}{kind}") or kind.title()
+
+
+def _infer_proposal(
+    hass: HomeAssistant, kind: str, suggestion: Suggestion, entity_ids: list[str]
+) -> dict[str, Any] | None:
+    """
+    Infer a source from sensors without asking, as the add flow does when nothing is changed.
+
+    A status sensor with states that cannot be matched is dropped and the rest inferred again.
+
+    Returns:
+        The inferred data, or None when the sensors do not make a source.
+
+    """
+    ids = list(entity_ids)
+    while ids:
+        infos = [describe_entity(hass, entity_id) for entity_id in ids]
+        try:
+            if kind in _EXTERNAL_KINDS:
+                inferred = infer_external(
+                    infos, nominal_v=nominal_voltage_for_country(hass.config.country), signs=suggestion.signs
+                )
+            elif kind == "battery":
+                inferred = infer_battery(infos, signs=suggestion.signs, capacity_kwh=suggestion.capacity_kwh)
+            else:
+                inferred = infer_solar(infos)
+        except SourceInvalid:
+            return None
+        if not inferred.unmatched_states:
+            return inferred.data
+        status = {item["entity_id"] for item in inferred.data.get("evidence", ()) if item["role"] == "status"}
+        if not status:
+            return None
+        ids = [entity_id for entity_id in ids if entity_id not in status]
+    return None
+
+
+def _reading(hass: HomeAssistant, name: str, suggestion: Suggestion, entity_ids: Iterable[str]) -> str:
+    sensors = ", ".join(
+        f"{describe_entity(hass, entity_id).name} ({live_text(hass, entity_id, suggestion.signs.get(entity_id, 1))})"
+        for entity_id in entity_ids
+    )
+    return f"{name}: {sensors}"
+
+
+async def async_propose_sources(hass: HomeAssistant) -> EnergyProposal:
+    """
+    Propose a source of every kind the site seems to have: the Energy dashboard's, and sensors named after them.
+
+    Each source holds what the add flow would store for the same sensors with no further answers. A generator
+    does not reuse the grid's sensors, and a kind whose sensors make no source is left out.
+
+    Returns:
+        The proposal; empty when nothing is found.
+
+    """
+    proposal = EnergyProposal(skipped=(await async_propose_energy_sources(hass)).skipped)
+    grid_entities: frozenset[str] = frozenset()
+    for kind in PROPOSED_KINDS:
+        suggestion = await async_suggest_sensors(hass, None, kind)
+        entity_ids = [entity_id for entity_id in suggestion.entity_ids if entity_id not in grid_entities]
+        if (data := _infer_proposal(hass, kind, suggestion, entity_ids)) is None:
+            continue
+        if kind == "generator":
+            data["generator"] = {"household_may_start": False}
+        title = await async_kind_label(hass, kind)
+        proposal.sources[kind] = _subentry(kind, title, data)
+        proposal.readings[kind] = _reading(hass, title, suggestion, entity_ids)
+        if kind == "grid":
+            grid_entities = entities_of(data)
+    return proposal

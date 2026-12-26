@@ -13,6 +13,8 @@ from homeassistant.data_entry_flow import FlowResultType
 
 GRID_ENTITY = "sensor.grid_power"
 BATTERY_SOC = "sensor.battery_soc"
+POWER = {"unit_of_measurement": "W", "device_class": "power"}
+PERCENT = {"unit_of_measurement": "%", "device_class": "battery"}
 
 
 async def _set_energy_sources(hass: HomeAssistant, sources: list[dict[str, Any]]) -> None:
@@ -68,7 +70,7 @@ async def test_multiple_sites_allowed(hass: HomeAssistant) -> None:
     assert len(hass.config_entries.async_entries(DOMAIN)) == 2
 
 
-async def test_energy_step_skipped_without_prefs(hass: HomeAssistant) -> None:
+async def test_found_step_skipped_without_prefs(hass: HomeAssistant) -> None:
     """With no energy preferences the flow goes straight to the entry."""
     manager = await async_get_manager(hass)
     assert manager.data is None
@@ -78,7 +80,7 @@ async def test_energy_step_skipped_without_prefs(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-async def test_energy_step_skipped_without_usable_sources(hass: HomeAssistant) -> None:
+async def test_found_step_skipped_without_usable_sources(hass: HomeAssistant) -> None:
     """Energy sources with nothing the engine can use (a gas source) skip the step."""
     await _set_energy_sources(hass, [{"type": "gas", "stat_energy_from": "sensor.gas"}])
 
@@ -88,10 +90,10 @@ async def test_energy_step_skipped_without_usable_sources(hass: HomeAssistant) -
     assert not result["result"].subentries
 
 
-async def test_energy_prefill_creates_sources(hass: HomeAssistant) -> None:
+async def test_found_prefill_creates_sources(hass: HomeAssistant) -> None:
     """Grid (inverted power) and battery (state of charge) become two source subentries."""
-    hass.states.async_set(GRID_ENTITY, "1500")
-    hass.states.async_set(BATTERY_SOC, "80")
+    hass.states.async_set(GRID_ENTITY, "1500", POWER)
+    hass.states.async_set(BATTERY_SOC, "80", PERCENT)
     await _set_energy_sources(
         hass,
         [
@@ -112,32 +114,32 @@ async def test_energy_prefill_creates_sources(hass: HomeAssistant) -> None:
 
     result = await _start_with_name(hass)
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "energy"
+    assert result["step_id"] == "found"
 
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["grid", "battery"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["grid", "battery"]})
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
     sources = {subentry.data["kind"]: subentry for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)}
     assert set(sources) == {"grid", "battery"}
-    assert sources["grid"].data["flow"] == {"entity_id": GRID_ENTITY, "role": "flow", "sign": -1}
-    assert sources["battery"].data["battery"] == {
-        "soc_entity": BATTERY_SOC,
-        "power_entity": None,
-        "power_sign": 1,
-        "capacity_kwh": 10.0,
-        "capacity_entity": None,
+    assert sources["grid"].data["flow"] == {
+        "entity_id": GRID_ENTITY,
+        "role": "flow",
+        "threshold": 50,
+        "sign": -1,
+        "max_age_s": 120,
     }
+    assert sources["battery"].data["battery"] == {"soc_entity": BATTERY_SOC, "power_sign": 1, "capacity_kwh": 10.0}
     assert entry.options == {"monitor_only": True, "nominal_v": 230}
     assert entry.state is ConfigEntryState.LOADED
 
 
-async def test_energy_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> None:
+async def test_found_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> None:
     """Unchecked kinds are not imported; solar stat_rates are all collected."""
-    hass.states.async_set("sensor.pv1", "100")
-    hass.states.async_set("sensor.pv2", "200")
-    hass.states.async_set(GRID_ENTITY, "1500")
+    hass.states.async_set("sensor.pv1", "100", POWER)
+    hass.states.async_set("sensor.pv2", "200", POWER)
+    hass.states.async_set(GRID_ENTITY, "1500", POWER)
     await _set_energy_sources(
         hass,
         [
@@ -148,7 +150,7 @@ async def test_energy_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> N
     )
 
     result = await _start_with_name(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["solar"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["solar"]})
 
     subentries = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert len(subentries) == 1
@@ -156,23 +158,29 @@ async def test_energy_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> N
     assert subentries[0].data["solar_entities"] == ["sensor.pv1", "sensor.pv2"]
 
 
-async def test_energy_grid_two_sensor_form_uses_from(hass: HomeAssistant) -> None:
+async def test_found_grid_two_sensor_form_uses_from(hass: HomeAssistant) -> None:
     """The two-sensor grid form imports the consumption sensor with sign +1."""
-    hass.states.async_set(GRID_ENTITY, "1500")
+    hass.states.async_set(GRID_ENTITY, "1500", POWER)
     await _set_energy_sources(
         hass, [{"type": "grid", "power_config": {"stat_rate_from": GRID_ENTITY, "stat_rate_to": "sensor.export"}}]
     )
 
     result = await _start_with_name(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["grid"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["grid"]})
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
-    assert subentry.data["flow"] == {"entity_id": GRID_ENTITY, "role": "flow", "sign": 1}
+    assert subentry.data["flow"] == {
+        "entity_id": GRID_ENTITY,
+        "role": "flow",
+        "threshold": 50,
+        "sign": 1,
+        "max_age_s": 120,
+    }
 
 
-async def test_energy_statistic_ids_that_are_not_entities_are_skipped(hass: HomeAssistant) -> None:
+async def test_found_statistic_ids_that_are_not_entities_are_skipped(hass: HomeAssistant) -> None:
     """External statistics and unknown entities are not imported, and the step says so."""
-    hass.states.async_set(BATTERY_SOC, "80")
+    hass.states.async_set(BATTERY_SOC, "80", PERCENT)
     await _set_energy_sources(
         hass,
         [
@@ -184,58 +192,131 @@ async def test_energy_statistic_ids_that_are_not_entities_are_skipped(hass: Home
 
     result = await _start_with_name(hass)
 
-    assert result["step_id"] == "energy"
+    assert result["step_id"] == "found"
     skipped = result["description_placeholders"]["skipped"]
     assert "external:grid_power" in skipped
     assert "sensor.missing" in skipped
     assert "Skipped" not in skipped  # the sentence lives in translations
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["battery"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["battery"]})
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert subentry.data["kind"] == "battery"
-    assert subentry.data["battery"]["power_entity"] is None
+    assert "power_entity" not in subentry.data["battery"]
     assert subentry.data["battery"]["soc_entity"] == BATTERY_SOC
 
 
-async def test_energy_step_placeholder_dash_when_nothing_skipped(hass: HomeAssistant) -> None:
+async def test_found_step_placeholder_dash_when_nothing_skipped(hass: HomeAssistant) -> None:
     """When every id is usable the skipped placeholder is a dash."""
-    hass.states.async_set(GRID_ENTITY, "1500")
+    hass.states.async_set(GRID_ENTITY, "1500", POWER)
     await _set_energy_sources(hass, [{"type": "grid", "stat_rate": GRID_ENTITY}])
 
     result = await _start_with_name(hass)
 
-    assert result["description_placeholders"] == {"skipped": "-"}
+    assert result["description_placeholders"]["skipped"] == "-"
+    assert "Grid" in result["description_placeholders"]["found"]
 
 
-async def test_energy_prefers_normalised_stat_rate(hass: HomeAssistant) -> None:
+async def test_found_prefers_normalised_stat_rate(hass: HomeAssistant) -> None:
     """Energy's normalised top-level stat_rate is used with sign 1 when it is an entity."""
     await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
     manager = await async_get_manager(hass)
     normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
     assert normalised != GRID_ENTITY
-    hass.states.async_set(normalised, "1500")
-    hass.states.async_set(GRID_ENTITY, "-1500")
+    hass.states.async_set(normalised, "1500", POWER)
+    hass.states.async_set(GRID_ENTITY, "-1500", POWER)
 
     result = await _start_with_name(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["grid"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["grid"]})
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
-    assert subentry.data["flow"] == {"entity_id": normalised, "role": "flow", "sign": 1}
+    assert subentry.data["flow"] == {
+        "entity_id": normalised,
+        "role": "flow",
+        "threshold": 50,
+        "sign": 1,
+        "max_age_s": 120,
+    }
 
 
-async def test_energy_battery_entity_capacity_imported(hass: HomeAssistant) -> None:
+async def test_found_battery_entity_capacity_imported(hass: HomeAssistant) -> None:
     """A battery's capacity sensor becomes capacity_entity."""
-    hass.states.async_set(BATTERY_SOC, "80")
-    hass.states.async_set("sensor.battery_capacity", "10")
+    hass.states.async_set(BATTERY_SOC, "80", PERCENT)
+    hass.states.async_set("sensor.battery_capacity", "10", {"unit_of_measurement": "kWh", "device_class": "energy"})
     await _set_energy_sources(
         hass, [{"type": "battery", "stat_soc": BATTERY_SOC, "entity_capacity": "sensor.battery_capacity"}]
     )
 
     result = await _start_with_name(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"import": ["battery"]})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["battery"]})
 
     (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
     assert subentry.data["battery"]["capacity_entity"] == "sensor.battery_capacity"
+
+
+async def test_found_offers_generator_by_name(hass: HomeAssistant) -> None:
+    """A generator is proposed from name hints, with the same data the add flow stores."""
+    hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
+
+    result = await _start_with_name(hass)
+    assert result["step_id"] == "found"
+    assert "Generator" in result["description_placeholders"]["found"]
+    assert "sensor.generator_power" in result["description_placeholders"]["found"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["generator"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert subentry.title == "Generator"
+    assert subentry.data == {
+        "kind": "generator",
+        "name": "Generator",
+        "flow": {
+            "entity_id": "sensor.generator_power",
+            "role": "flow",
+            "threshold": 50,
+            "sign": 1,
+            "max_age_s": 120,
+        },
+        "generator": {"household_may_start": False},
+    }
+
+
+async def test_found_drops_generator_sharing_grid_sensor(hass: HomeAssistant) -> None:
+    """A generator sensor the grid proposal uses is dropped; a generator left with none is not proposed."""
+    hass.states.async_set(GRID_ENTITY, "1500", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set("sensor.generator_voltage", "230", {"unit_of_measurement": "V", "device_class": "voltage"})
+    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
+
+    result = await _start_with_name(hass)
+    assert result["step_id"] == "found"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["grid", "generator"]})
+
+    sources = {s.data["kind"]: s.data for s in result["result"].get_subentries_of_type(SUBENTRY_SOURCE)}
+    assert sources["grid"]["flow"]["entity_id"] == "sensor.generator_power"
+    assert "sensor.generator_power" not in str(sources["generator"])
+    assert sources["generator"]["voltage"]["voltage_entity"] == "sensor.generator_voltage"
+
+
+async def test_found_generator_not_proposed_when_only_grid_sensors(hass: HomeAssistant) -> None:
+    """A generator whose only sensor is the grid's is not proposed."""
+    hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
+    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
+
+    result = await _start_with_name(hass)
+
+    assert result["step_id"] == "found"
+    schema = result["data_schema"].schema
+    options = next(v for k, v in schema.items() if k == "found").config["options"]
+    assert list(options) == ["grid"]
+
+
+async def test_found_skipped_without_anything(hass: HomeAssistant) -> None:
+    """Nothing to propose goes straight to the entry."""
+    hass.states.async_set("sensor.kitchen_power", "5", {"unit_of_measurement": "W", "device_class": "power"})
+
+    result = await _start_with_name(hass)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert not result["result"].subentries
 
 
 async def test_entry_nominal_voltage_follows_country(hass: HomeAssistant) -> None:
@@ -420,3 +501,29 @@ async def test_setup_and_unload_entry(hass: HomeAssistant, init_integration: Moc
     await hass.async_block_till_done()
 
     assert init_integration.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_found_titles_follow_language(hass: HomeAssistant) -> None:
+    """Proposed sources are named in the user's language."""
+    hass.config.language = "ar"
+    hass.states.async_set("sensor.generator_power", "0", POWER)
+
+    result = await _start_with_name(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["generator"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert subentry.title == "المولّد"
+    assert subentry.data["name"] == "المولّد"
+
+
+async def test_found_drops_status_sensor_with_unmatched_states(hass: HomeAssistant) -> None:
+    """A status sensor whose states cannot be matched is left out; the other sensors still make the source."""
+    hass.states.async_set("sensor.generator_power", "0", POWER)
+    hass.states.async_set("sensor.generator_mode", "zzz", {"options": ["zzz", "qqq"]})
+
+    result = await _start_with_name(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"found": ["generator"]})
+
+    (subentry,) = result["result"].get_subentries_of_type(SUBENTRY_SOURCE)
+    assert "sensor.generator_mode" not in str(subentry.data)
+    assert subentry.data["flow"]["entity_id"] == "sensor.generator_power"
