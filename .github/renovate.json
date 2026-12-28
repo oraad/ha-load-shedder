@@ -2,7 +2,6 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Renovate raises what Dependabot cannot read: mise.toml, the mise version pins and the integration's runtime requirements. Inert without the Renovate GitHub App.",
-    "Its pull requests target dev, where work lands first; main only takes releases (docs/development/RELEASE.md).",
     "manifest.json is bumped together with requirements.txt, so one package lands in one pull request; a workflow input is named by a `# renovate:` comment directly above it.",
     "script/template-sync-guard reads the managers and patterns here to know which pins a template sync must not lower."
   ],
@@ -12,7 +11,6 @@
     ":semanticCommitTypeAll(chore)",
     ":semanticCommitScope(deps)"
   ],
-  "baseBranchPatterns": ["dev"],
   "enabledManagers": ["mise", "pip_requirements", "custom.regex", "github-actions", "npm", "devcontainer"],
   "ignorePaths": ["**/node_modules/**"],
   "minimumReleaseAge": "3 days",
@@ -180,7 +178,7 @@
     },
     {
       "description": "Each release tracks one Home Assistant version; a pre-release dependency is closed by the HA stability check workflow. In the blueprint the minimum moves in the same pull request, so a new project starts on the newest release.",
-      "matchPackageNames": ["pytest-homeassistant", "homeassistant", "home-assistant-frontend"],
+      "matchPackageNames": ["pytest-homeassistant", "homeassistant"],
       "groupName": "Home Assistant test environment",
       "addLabels": ["home-assistant"]
     },

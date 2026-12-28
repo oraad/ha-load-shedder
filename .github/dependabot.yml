@@ -3,9 +3,6 @@ version: 2
 updates:
   - package-ecosystem: "devcontainers"
     directory: "/"
-    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
-    # target main, the default branch.
-    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -24,9 +21,6 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
-    # target main, the default branch.
-    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -53,9 +47,6 @@ updates:
     # Renovate (.github/renovate.json) raises both files together; without it they are bumped by hand.
     exclude-paths:
       - "requirements.txt"
-    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
-    # target main, the default branch.
-    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -66,8 +57,6 @@ updates:
       - dependency-name: "homeassistant"
       # Each pytest-homeassistant release matches one Home Assistant release; Renovate raises it.
       - dependency-name: "pytest-homeassistant"
-      # The frontend package of the panel tests must match the Home Assistant pin; Renovate raises it with the group.
-      - dependency-name: "home-assistant-frontend"
     # Let patch releases settle 3 days, minor releases 7 days before opening a PR
     cooldown:
       semver-patch-days: 3
@@ -85,9 +74,6 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/"
-    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
-    # target main, the default branch.
-    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -109,9 +95,6 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/docs/*"
-    # Work lands on dev first; main only takes releases (docs/development/RELEASE.md). Security updates still
-    # target main, the default branch.
-    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
