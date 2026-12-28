@@ -18,6 +18,3 @@
 *.woff  binary
 *.woff2 binary
 *.zip   binary
-
-# Committed frontend build output (rebuilt by frontend/, checked by the Frontend workflow)
-custom_components/load_shedder/frontend/** linguist-generated=true
