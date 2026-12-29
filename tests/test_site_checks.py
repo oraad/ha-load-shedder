@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
@@ -20,7 +21,12 @@ from custom_components.load_shedder.config_flow_handler.validators.site import (
     taken_members,
     voltage_only,
 )
-from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, check_name
+from custom_components.load_shedder.config_flow_handler.validators.source import (
+    SourceInvalid,
+    check_min_v,
+    check_name,
+    check_output,
+)
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.data import parse_entry
 from homeassistant.config_entries import ConfigSubentryData
@@ -372,3 +378,133 @@ async def test_other_sites_load_entities(hass: HomeAssistant) -> None:
     first.add_to_hass(hass)
     second.add_to_hass(hass)
     assert other_sites_load_entities(hass, first.entry_id) == {"switch.b"}
+
+
+@pytest.mark.parametrize(
+    ("source_id", "change", "expected"),
+    [
+        (
+            "grid1",
+            {"evidence": [{"entity_id": "sensor.in_v", "role": "line_live"}]},
+            {"grid1": {"line_live": "threshold_required"}},
+        ),
+        (
+            "grid1",
+            {"evidence": [{"entity_id": "sensor.st", "role": "status", "state_map": {"a": "bogus"}}]},
+            {"grid1": {"status": "invalid_state_map"}},
+        ),
+        (
+            "grid1",
+            {"cap": {"profile": "tolerant", "max_current_a": 30}},
+            {"grid1": {"tolerant_over_pct": "tolerant_incomplete"}},
+        ),
+        (
+            "gen1",
+            {"generator": {"output_entity": "script.go", "output_mode": "hold"}},
+            {"gen1": {"output": "hold_needs_switch"}},
+        ),
+        (
+            "grid1",
+            {"voltage": {"nominal_v": 230, "min_v": 240}},
+            {"grid1": {"voltage": "min_v_above_nominal"}},
+        ),
+        ("bat1", {"battery": {}}, {"bat1": {"sensors": "battery_level_required"}}),
+    ],
+)
+def test_source_item_checks(source_id: str, change: dict[str, Any], expected: dict[str, dict[str, str]]) -> None:
+    """A stored source is checked the way the source flow builds it."""
+    site = _base()
+    source = site.sources[source_id] | change
+    staged = _with(site, sources={**site.sources, source_id: source})
+    assert check_site(staged, is_numeric=_numeric) == expected
+
+
+def test_unknown_line_sensor_not_flagged() -> None:
+    """A line sensor with no state yet raises no threshold error."""
+    site = _base()
+    grid = site.sources["grid1"] | {"evidence": [{"entity_id": "sensor.in_v", "role": "line_live"}]}
+    staged = _with(site, sources={**site.sources, "grid1": grid})
+    assert check_site(staged, is_numeric=lambda e: None if e == "sensor.in_v" else e.startswith("sensor.")) == {}
+
+
+def test_malformed_items_are_reported_not_raised() -> None:
+    """A malformed item gets invalid_format and changes no other item's result."""
+    site = _with(_base(), groups={"g1": _group(["grid1", "gen1"])})
+    loads = {**site.loads, "l1": _without(site.loads["l1"], "tier_id"), "l2": None}
+    tiers = {**site.tiers, "t1": site.tiers["t1"] | {"level": "x"}}
+    sources = {
+        **site.sources,
+        "grid1": site.sources["grid1"] | {"kind": "wind"},
+        "gen1": _without(site.sources["gen1"], "evidence"),
+    }
+    staged = _with(site, sources=sources, tiers=tiers, loads=loads, groups={"g1": _group("grid1")})
+    assert check_site(staged, is_numeric=_numeric) == {
+        "l1": {"base": "invalid_format"},
+        "t1": {"base": "invalid_format"},
+        "grid1": {"base": "invalid_format"},
+        "g1": {"base": "invalid_format"},
+        "l2": {"base": "invalid_format"},
+        "gen1": {"sensors": "evidence_required"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        ("loads", {"name": 5}),
+        ("tiers", {"allowed_sources": "grid1"}),
+        ("sources", {"evidence": {"entity_id": "x"}}),
+        ("sources", {"name": 5}),
+    ],
+)
+def test_wrong_typed_fields_are_malformed(kind: str, change: dict[str, Any]) -> None:
+    """A non-string name or a field of the wrong container type makes the item malformed."""
+    site = _base()
+    items = getattr(site, kind)
+    item_id = next(iter(items))
+    staged = _with(site, **{kind: {**items, item_id: items[item_id] | change}})
+    assert check_site(staged, is_numeric=_numeric) == {item_id: {"base": "invalid_format"}}
+
+
+async def test_old_shapes_pass(hass: HomeAssistant) -> None:
+    """Items stored by earlier versions, and sensors without a state, check clean."""
+    site = _base()
+    grid = site.sources["grid1"] | {"cap": {"max_current_a": 30}}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        subentries_data=[
+            _subentry("source", "grid1", grid),
+            _subentry("source", "gen1", site.sources["gen1"]),
+            _subentry("source", "bat1", site.sources["bat1"]),
+            _subentry("input_group", "g1", _group(["grid1", "gen1"])),
+            _subentry("tier", "t1", site.tiers["t1"]),
+            _subentry("tier", "t2", site.tiers["t2"]),
+            _subentry("load", "l1", site.loads["l1"]),
+            _subentry("load", "l2", site.loads["l2"]),
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert check_site(site_draft_of(entry), is_numeric=lambda e: numeric_or_unknown(hass, e)) == {}
+
+
+async def test_numeric_or_unknown(hass: HomeAssistant) -> None:
+    """A sensor without a state is unknown; others are numeric by unit, state class or state."""
+    assert numeric_or_unknown(hass, "sensor.none") is None
+    assert numeric_or_unknown(hass, "binary_sensor.none") is False
+    hass.states.async_set("sensor.v", "230", {"unit_of_measurement": "V"})
+    assert numeric_or_unknown(hass, "sensor.v") is True
+    hass.states.async_set("sensor.text", "grid")
+    assert numeric_or_unknown(hass, "sensor.text") is False
+
+
+def test_check_output_and_min_v() -> None:
+    """The output and the lowest voltage have their own checks."""
+    with pytest.raises(SourceInvalid) as hold:
+        check_output("script.go", "hold")
+    assert (hold.value.key, hold.value.field) == ("hold_needs_switch", "output")
+    check_output("switch.go", "hold")
+    check_output("script.go", "pulse")
+    with pytest.raises(SourceInvalid) as low:
+        check_min_v(230, 240)
+    assert (low.value.key, low.value.field) == ("min_v_above_nominal", "voltage")
+    check_min_v(230, 230)

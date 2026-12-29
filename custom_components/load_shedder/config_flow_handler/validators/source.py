@@ -210,6 +210,18 @@ def build_cap(user_input: Mapping[str, Any], stored: Mapping[str, Any] | None) -
     return cap
 
 
+def check_min_v(nominal_v: float, min_v: float) -> None:
+    """
+    Check that the lowest voltage is not above the nominal voltage.
+
+    Raises:
+        SourceInvalid: It is.
+
+    """
+    if min_v > nominal_v:
+        raise SourceInvalid("min_v_above_nominal", "voltage")
+
+
 def build_voltage(
     section: Mapping[str, Any], stored: Mapping[str, Any] | None, *, nominal_v: float, min_v: float, pf: float
 ) -> dict[str, Any] | None:
@@ -231,12 +243,23 @@ def build_voltage(
     lowest = section.get("min_v", min_v)
     if nominal != stored.get("nominal_v", nominal_v) and lowest == stored.get("min_v", min_v):
         lowest = round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)
-    if lowest > nominal:
-        raise SourceInvalid("min_v_above_nominal", "voltage")
+    check_min_v(nominal, lowest)
     values = {"nominal_v": nominal, "min_v": lowest, "pf_estimate": section.get("pf_estimate", pf)}
     if chosen or values != {"nominal_v": nominal_v, "min_v": min_v, "pf_estimate": pf}:
         return chosen | values
     return None
+
+
+def check_output(entity_id: str, mode: str) -> None:
+    """
+    Check that a generator output can be used in its mode.
+
+    Raises:
+        SourceInvalid: Hold mode is used with an output that cannot be held.
+
+    """
+    if mode == "hold" and _domain(entity_id) not in HOLD_DOMAINS:
+        raise SourceInvalid("hold_needs_switch", "output")
 
 
 def build_generator(user_input: Mapping[str, Any], stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -260,8 +283,7 @@ def build_generator(user_input: Mapping[str, Any], stored: Mapping[str, Any] | N
     generator: dict[str, Any] = {}
     if entity_id := output.get("output_entity"):
         mode = output.get("output_mode", "hold")
-        if mode == "hold" and _domain(entity_id) not in HOLD_DOMAINS:
-            raise SourceInvalid("hold_needs_switch", "output")
+        check_output(entity_id, mode)
         generator |= {"output_entity": entity_id, "output_mode": mode}
     if (evidence := build_mapped(starting, "status", "starting")) is not None:
         generator["starting"] = evidence
@@ -368,16 +390,42 @@ def has_evidence(data: Mapping[str, Any]) -> bool:
     )
 
 
-def check_source(data: Mapping[str, Any], *, grouped: bool) -> None:
+def check_source(data: Mapping[str, Any], *, grouped: bool, is_numeric: IsNumeric) -> None:
     """
     Check a stored source on its own.
 
-    ``grouped`` tells whether an input group lists it, which stands in for evidence of its own.
+    ``grouped`` tells whether an input group lists it, which stands in for evidence of its own. A sensor
+    ``is_numeric`` cannot tell (None) is not checked for a threshold.
 
     Raises:
-        SourceInvalid: The name is blank, or a grid or generator has no way to tell it is connected.
+        SourceInvalid: The name is blank, the kind is unknown, a grid or generator has no way to tell it is
+            connected, or a section holds a value the source flow would refuse.
 
     """
     check_name(data.get("name"))
-    if data.get("kind") in EXTERNAL_KINDS and not grouped and not has_evidence(data):
+    kind = data.get("kind")
+    if kind in EXTERNAL_KINDS and not grouped and not has_evidence(data):
         raise SourceInvalid("evidence_required", "sensors")
+    if kind not in (*EXTERNAL_KINDS, BATTERY, "solar"):
+        raise SourceInvalid("invalid_format", BASE)
+    for item in data.get("evidence", ()):
+        role = item["role"]
+        if role == "line_live":
+            if (numeric := is_numeric(item["entity_id"])) is not None:
+                build_line_live(item, lambda _entity_id, numeric=numeric: numeric)
+        elif role in ("status", "hint"):
+            _checked_map(item.get("state_map"), STATUS_VALUES, "invalid_state_map", role)
+    if cap := data.get("cap"):
+        build_cap(cap, cap)
+    if generator := data.get("generator"):
+        if output_entity := generator.get("output_entity"):
+            check_output(output_entity, generator.get("output_mode", "hold"))
+        if starting := generator.get("starting"):
+            build_mapped(starting, "status", "starting")
+    voltage = data.get("voltage") or {}
+    if voltage.get("nominal_v") is not None and voltage.get("min_v") is not None:
+        check_min_v(voltage["nominal_v"], voltage["min_v"])
+    if kind == BATTERY:
+        battery = data.get("battery") or {}
+        if not battery.get("soc_entity") and not battery.get("voltage_entity"):
+            raise SourceInvalid("battery_level_required", "sensors")

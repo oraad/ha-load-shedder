@@ -86,6 +86,19 @@ def is_numeric_entity(hass: HomeAssistant, entity_id: str) -> bool:
     return True
 
 
+def numeric_or_unknown(hass: HomeAssistant, entity_id: str) -> bool | None:
+    """
+    Tell whether an entity reports a number, or None when a sensor has no state yet and so cannot be told.
+
+    Returns:
+        None for a ``sensor`` without a state, otherwise what ``is_numeric_entity`` says.
+
+    """
+    if entity_id.partition(".")[0] == "sensor" and hass.states.get(entity_id) is None:
+        return None
+    return is_numeric_entity(hass, entity_id)
+
+
 def default_flow_threshold(hass: HomeAssistant, entity_id: str) -> float:
     """
     Pick the "this source carries load" threshold by the sensor's unit.
