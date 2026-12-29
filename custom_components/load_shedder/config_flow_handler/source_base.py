@@ -11,7 +11,7 @@ from homeassistant.const import CONF_NAME
 from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
-from .site import BATTERY, site_nominal_v, source_of_kind
+from .site import BATTERY, site_nominal_v, source_of_kind, subentry_data
 from .validators.roles import SharedSplit
 from .validators.site import battery_ids, voltage_only
 from .validators.source import has_evidence
@@ -61,7 +61,7 @@ class SourceFlowBase(ConfigSubentryFlow):
         return entity_id if state is None else state.name
 
     def _sources(self) -> dict[str, dict[str, Any]]:
-        return {sub.subentry_id: dict(sub.data) for sub in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)}
+        return subentry_data(self._get_entry(), SUBENTRY_SOURCE)
 
     def _battery_exists(self) -> bool:
         return bool(battery_ids(self._sources()))

@@ -26,6 +26,7 @@ __all__ = [
     "site_draft_of",
     "site_nominal_v",
     "source_of_kind",
+    "subentry_data",
 ]
 
 
@@ -69,6 +70,17 @@ def source_of_kind(entry: ConfigEntry, kind: str) -> ConfigSubentry | None:
         (sub for sub in entry.get_subentries_of_type(SUBENTRY_SOURCE) if sub.data.get("kind") == kind),
         None,
     )
+
+
+def subentry_data(entry: ConfigEntry, subentry_type: str) -> dict[str, dict[str, Any]]:
+    """
+    Read the data of the subentries of one type.
+
+    Returns:
+        A shallow copy of each subentry's data, by subentry id.
+
+    """
+    return {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(subentry_type)}
 
 
 def site_draft_of(entry: ConfigEntry) -> SiteDraft:

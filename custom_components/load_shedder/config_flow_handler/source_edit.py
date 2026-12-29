@@ -24,7 +24,7 @@ from .schemas.source import (
     generator_current,
     generator_schema,
 )
-from .site import EXTERNAL_KINDS, external_options
+from .site import EXTERNAL_KINDS, external_options, subentry_data
 from .source_base import SourceFlowBase, has_evidence
 from .validators.roles import infer_battery, infer_external, infer_solar
 from .validators.site import live_group_id
@@ -66,9 +66,7 @@ class SourceEditMixin(SourceFlowBase):
             The group id, or None.
 
         """
-        groups = {
-            sub.subentry_id: dict(sub.data) for sub in self._get_entry().get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-        }
+        groups = subentry_data(self._get_entry(), SUBENTRY_INPUT_GROUP)
         return live_group_id(self._get_reconfigure_subentry().subentry_id, data, groups)
 
     # --- menu --------------------------------------------------------------------------------------------------------

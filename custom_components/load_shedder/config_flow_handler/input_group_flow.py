@@ -22,7 +22,7 @@ from .schemas.input_group import (
     group_position_schema,
 )
 from .schemas.source import position_map_schema
-from .site import external_options, site_nominal_v
+from .site import external_options, site_nominal_v, subentry_data
 from .source_base import has_evidence
 from .validators.roles import line_live_threshold, position_hits
 from .validators.site import existing_members, taken_members
@@ -530,8 +530,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             The ids, in their given order.
 
         """
-        sources = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_SOURCE)}
-        return existing_members(member_ids, sources)
+        return existing_members(member_ids, subentry_data(entry, SUBENTRY_SOURCE))
 
     @staticmethod
     def _taken(entry: ConfigEntry, own_id: str | None) -> set[str]:
@@ -542,5 +541,4 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             Their ids.
 
         """
-        groups = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
-        return taken_members(groups, skip=own_id)
+        return taken_members(subentry_data(entry, SUBENTRY_INPUT_GROUP), skip=own_id)

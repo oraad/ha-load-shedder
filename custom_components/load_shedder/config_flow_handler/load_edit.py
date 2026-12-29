@@ -13,7 +13,7 @@ from homeassistant.helpers.selector import SelectOptionDict
 from .handler import async_selector_label
 from .live import NO_VALUE, format_number, live_text
 from .schemas.load import action_form, action_schema, power_schema, target_schema, tuning_schema
-from .site import other_sites_load_entities
+from .site import other_sites_load_entities, subentry_data
 from .validators.load import (
     LOAD_PAGE_OF,
     ON_OFF_KINDS,
@@ -78,7 +78,7 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         entry = self._get_entry()
-        own = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)}
+        own = subentry_data(entry, SUBENTRY_LOAD)
         return other_sites_load_entities(self.hass, entry.entry_id) | load_entities(own, skip=self._own_id())
 
     def _next_order(self, tier_id: str) -> int:
