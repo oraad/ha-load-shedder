@@ -27,12 +27,14 @@ from .schemas.source import (
 from .site import EXTERNAL_KINDS, external_options
 from .source_base import SourceFlowBase, has_evidence
 from .validators.roles import infer_battery, infer_external, infer_solar
+from .validators.site import live_group_id
 from .validators.source import (
     SourceInvalid,
     build_cap,
     build_generator,
     build_line_live,
     build_voltage,
+    check_name,
     edit_battery,
     edit_flow,
     edit_hint,
@@ -64,11 +66,10 @@ class SourceEditMixin(SourceFlowBase):
             The group id, or None.
 
         """
-        group_id = data.get("group_id")
-        group = None if group_id is None else self._get_entry().subentries.get(group_id)
-        if group is None or group.subentry_type != SUBENTRY_INPUT_GROUP:
-            return None
-        return group_id if self._get_reconfigure_subentry().subentry_id in group.data.get("members", ()) else None
+        groups = {
+            sub.subentry_id: dict(sub.data) for sub in self._get_entry().get_subentries_of_type(SUBENTRY_INPUT_GROUP)
+        }
+        return live_group_id(self._get_reconfigure_subentry().subentry_id, data, groups)
 
     # --- menu --------------------------------------------------------------------------------------------------------
 
@@ -133,9 +134,7 @@ class SourceEditMixin(SourceFlowBase):
             SourceInvalid: The name is blank or the sensors cannot be used.
 
         """
-        name = str(user_input[CONF_NAME]).strip()
-        if not name:
-            raise SourceInvalid("name_required", CONF_NAME)
+        name = check_name(user_input[CONF_NAME], CONF_NAME)
         draft, kind = self._draft, self._kind
         infos = [describe_entity(self.hass, entity_id) for entity_id in user_input.get(SENSORS) or ()]
         if kind in EXTERNAL_KINDS:

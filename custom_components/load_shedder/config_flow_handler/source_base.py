@@ -13,6 +13,7 @@ from .live import NO_VALUE, async_update_interval_s, format_number, live_text, s
 from .schemas.source import check_schema
 from .site import BATTERY, site_nominal_v, source_of_kind
 from .validators.roles import SharedSplit
+from .validators.site import battery_ids, voltage_only
 from .validators.source import has_evidence
 
 
@@ -59,11 +60,11 @@ class SourceFlowBase(ConfigSubentryFlow):
         state = self.hass.states.get(entity_id)
         return entity_id if state is None else state.name
 
+    def _sources(self) -> dict[str, dict[str, Any]]:
+        return {sub.subentry_id: dict(sub.data) for sub in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)}
+
     def _battery_exists(self) -> bool:
-        return any(
-            subentry.data.get("kind") == "battery"
-            for subentry in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)
-        )
+        return bool(battery_ids(self._sources()))
 
     def _battery_unit(self) -> str:
         """
@@ -74,8 +75,8 @@ class SourceFlowBase(ConfigSubentryFlow):
 
         """
         battery = source_of_kind(self._get_entry(), BATTERY)
-        data = {} if battery is None else battery.data.get("battery") or {}
-        return "V" if data.get("voltage_entity") and not data.get("soc_entity") else "%"
+        data = (battery.data.get("battery") or {}) if battery is not None else {}
+        return "V" if voltage_only(data) else "%"
 
     def _check_data(self) -> Mapping[str, Any]:
         """

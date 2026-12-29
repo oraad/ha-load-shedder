@@ -13,6 +13,7 @@ from homeassistant.helpers.selector import SelectOptionDict
 from .live import NO_VALUE, format_number, is_blank
 from .schemas.tier import tier_advanced_schema, tier_schema
 from .site import BATTERY, external_options, source_of_kind
+from .validators.site import band_unit as battery_band_unit
 from .validators.source import SourceInvalid
 from .validators.tier import (
     BAND_INPUT,
@@ -422,7 +423,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
             "%" when the battery reports a state of charge, otherwise "V".
 
         """
-        return "%" if (battery.data.get("battery") or {}).get("soc_entity") else "V"
+        return battery_band_unit(battery.data.get("battery") or {})
 
     @staticmethod
     def _source_options(entry: ConfigEntry) -> list[SelectOptionDict]:

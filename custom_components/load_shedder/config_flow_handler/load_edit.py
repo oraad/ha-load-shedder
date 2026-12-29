@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 import copy
 from typing import Any
 
-from custom_components.load_shedder.const import DOMAIN, RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
+from custom_components.load_shedder.const import RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.helpers import entity_registry as er
@@ -13,6 +13,7 @@ from homeassistant.helpers.selector import SelectOptionDict
 from .handler import async_selector_label
 from .live import NO_VALUE, format_number, live_text
 from .schemas.load import action_form, action_schema, power_schema, target_schema, tuning_schema
+from .site import other_sites_load_entities
 from .validators.load import (
     LOAD_PAGE_OF,
     ON_OFF_KINDS,
@@ -24,6 +25,7 @@ from .validators.load import (
     check_load,
     load_defaults,
 )
+from .validators.site import load_entities
 from .validators.source import SourceInvalid
 
 _POWER_KEYS = ("power_entity", "current_entity")
@@ -75,13 +77,9 @@ class LoadEditMixin(ConfigSubentryFlow):
             The entity ids.
 
         """
-        own_id = self._own_id()
-        return {
-            sub.data["entity_id"]
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-            for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)
-            if sub.subentry_id != own_id
-        }
+        entry = self._get_entry()
+        own = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)}
+        return other_sites_load_entities(self.hass, entry.entry_id) | load_entities(own, skip=self._own_id())
 
     def _next_order(self, tier_id: str) -> int:
         own_id = self._own_id()

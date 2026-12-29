@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 import copy
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP
+from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -25,6 +25,7 @@ from .schemas.source import position_map_schema
 from .site import external_options, site_nominal_v
 from .source_base import has_evidence
 from .validators.roles import line_live_threshold, position_hits
+from .validators.site import existing_members, taken_members
 from .validators.source import SourceInvalid, build_line_live, validate_group
 
 TITLE_SEPARATOR = " / "
@@ -529,8 +530,8 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             The ids, in their given order.
 
         """
-        valid = {option["value"] for option in external_options(entry)}
-        return [source_id for source_id in member_ids if source_id in valid]
+        sources = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_SOURCE)}
+        return existing_members(member_ids, sources)
 
     @staticmethod
     def _taken(entry: ConfigEntry, own_id: str | None) -> set[str]:
@@ -541,9 +542,5 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             Their ids.
 
         """
-        return {
-            member
-            for subentry in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-            if subentry.subentry_id != own_id
-            for member in subentry.data.get("members", ())
-        }
+        groups = {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)}
+        return taken_members(groups, skip=own_id)

@@ -1,6 +1,5 @@
 """Options flow of a site: monitor-only, margins, timings, notifications, house load."""
 
-from collections.abc import Mapping
 from typing import Any
 
 from custom_components.load_shedder.const import SUBENTRY_SOURCE
@@ -8,6 +7,7 @@ from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant import config_entries
 
 from .schemas.options import ADVANCED_KEYS, SECTION_ADVANCED, SECTION_HOUSE_LOAD, options_schema
+from .validators.site import voltage_only
 
 DURATION_FIELDS = ("override_durations_min", "pause_durations_min")
 
@@ -27,12 +27,6 @@ def _minutes(values: list[str]) -> list[int] | None:
     if not minutes or min(minutes) <= 0:
         return None
     return sorted(minutes)
-
-
-def _voltage_only(source: Mapping[str, Any]) -> bool:
-    """Whether a battery source is known by its voltage alone, so a percentage floor cannot apply."""
-    battery = source.get("battery") or {}
-    return bool(battery.get("voltage_entity")) and not battery.get("soc_entity")
 
 
 class LoadShedderOptionsFlow(config_entries.OptionsFlow):
@@ -57,7 +51,7 @@ class LoadShedderOptionsFlow(config_entries.OptionsFlow):
 
         entry = self.config_entry
         has_battery = any(
-            subentry.data.get("kind") == "battery" and not _voltage_only(subentry.data)
+            subentry.data.get("kind") == "battery" and not voltage_only(subentry.data.get("battery") or {})
             for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)
         )
         schema = options_schema(
