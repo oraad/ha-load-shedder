@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .load import check_load
-from .source import IsNumeric, SourceInvalid, check_name, check_source, validate_group
-from .tier import BATTERY, EXTERNAL_KINDS, build_tier, tier_form
+from .source import BATTERY, EXTERNAL_KINDS, IsNumeric, SourceInvalid, check_name, check_source, validate_group
+from .tier import build_tier, tier_form
 
 OPTIONS_ID = "options"
 INVALID_ITEM = "invalid_format"

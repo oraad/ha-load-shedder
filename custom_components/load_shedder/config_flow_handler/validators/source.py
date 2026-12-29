@@ -19,6 +19,8 @@ from custom_components.load_shedder.utils.duration import duration_to_s
 
 type IsNumeric = Callable[[str], bool | None]
 
+BATTERY = "battery"
+EXTERNAL_KINDS = ("grid", "generator")
 STATUS_VALUES = ("connected", "running", "starting", "off")
 HOLD_DOMAINS = ("switch", "input_boolean")
 BASE = "base"
@@ -376,8 +378,6 @@ def check_source(data: Mapping[str, Any], *, grouped: bool) -> None:
         SourceInvalid: The name is blank, or a grid or generator has no way to tell it is connected.
 
     """
-    from .tier import EXTERNAL_KINDS  # noqa: PLC0415 - tier imports SourceInvalid from this module
-
     check_name(data.get("name"))
     if data.get("kind") in EXTERNAL_KINDS and not grouped and not has_evidence(data):
         raise SourceInvalid("evidence_required", "sensors")

@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.selector import SelectOptionDict
 
 from .validators.site import SiteDraft, load_entities
-from .validators.tier import BATTERY, EXTERNAL_KINDS
+from .validators.source import BATTERY, EXTERNAL_KINDS
 
 __all__ = [
     "BATTERY",
