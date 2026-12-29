@@ -508,3 +508,74 @@ def test_check_output_and_min_v() -> None:
         check_min_v(230, 240)
     assert (low.value.key, low.value.field) == ("min_v_above_nominal", "voltage")
     check_min_v(230, 230)
+
+
+@pytest.mark.parametrize(
+    ("item", "numeric", "expected"),
+    [
+        ({"on_states": ["on"]}, True, {}),
+        ({"threshold": 5}, False, {}),
+        ({}, True, {"grid1": {"line_live": "threshold_required"}}),
+        ({}, None, {}),
+        ({}, False, {}),
+    ],
+)
+def test_stored_line_sensor_is_judged_by_what_it_stores(
+    item: dict[str, Any], numeric: bool | None, expected: dict[str, dict[str, str]]
+) -> None:
+    """Live state decides only for a line sensor that stores neither a threshold nor on-states."""
+    site = _base()
+    grid = site.sources["grid1"] | {"evidence": [{"entity_id": "sensor.in_v", "role": "line_live"} | item]}
+    staged = _with(site, sources={**site.sources, "grid1": grid})
+    assert check_site(staged, is_numeric=lambda e: numeric if e == "sensor.in_v" else False) == expected
+
+
+async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
+    """Every optional key the flows added later may be missing; the whole site still checks clean."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        subentries_data=[
+            _subentry(
+                "source",
+                "grid1",
+                {
+                    "kind": "grid",
+                    "name": "Grid",
+                    "flow": {"entity_id": "sensor.grid_w", "role": "flow", "threshold": 5},
+                    "evidence": [{"entity_id": "binary_sensor.live", "role": "line_live", "on_states": ["on"]}],
+                    "cap": {"max_current_a": 30, "profile": "strict", "target_pct": 95},
+                },
+            ),
+            _subentry(
+                "source",
+                "gen1",
+                {
+                    "kind": "generator",
+                    "name": "Gen",
+                    "evidence": [{"entity_id": "sensor.gen_live", "role": "line_live", "threshold": 3}],
+                    "generator": {"output_entity": "switch.gen", "output_mode": "hold"},
+                },
+            ),
+            _subentry("source", "bat1", {"kind": "battery", "name": "Bat", "battery": {"soc_entity": "sensor.soc"}}),
+            _subentry(
+                "input_group",
+                "g1",
+                {"name": "G", "members": ["grid1", "gen1"], "input_present": {"entity_id": "binary_sensor.in"}},
+            ),
+            _subentry("tier", "t1", {"name": "T1", "level": 1, "allowed_sources": ["grid1", "gen1"]}),
+            _subentry(
+                "tier",
+                "t2",
+                {
+                    "name": "T2",
+                    "level": 2,
+                    "allowed_sources": ["grid1", "battery"],
+                    "shed_below": 35,
+                    "restore_above": 50,
+                },
+            ),
+            _subentry("load", "l1", _load("switch.a", "t1", 500, {"kind": "turn_off"})),
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert check_site(site_draft_of(entry), is_numeric=lambda e: numeric_or_unknown(hass, e)) == {}

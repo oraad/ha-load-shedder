@@ -404,14 +404,15 @@ def check_source(data: Mapping[str, Any], *, grouped: bool, is_numeric: IsNumeri
     """
     check_name(data.get("name"))
     kind = data.get("kind")
-    if kind in EXTERNAL_KINDS and not grouped and not has_evidence(data):
-        raise SourceInvalid("evidence_required", "sensors")
     if kind not in (*EXTERNAL_KINDS, BATTERY, "solar"):
         raise SourceInvalid("invalid_format", BASE)
+    if kind in EXTERNAL_KINDS and not grouped and not has_evidence(data):
+        raise SourceInvalid("evidence_required", "sensors")
     for item in data.get("evidence", ()):
         role = item["role"]
         if role == "line_live":
-            if (numeric := is_numeric(item["entity_id"])) is not None:
+            stores_rule = item.get("threshold") is not None or bool(item.get("on_states"))
+            if not stores_rule and (numeric := is_numeric(item["entity_id"])) is not None:
                 build_line_live(item, lambda _entity_id, numeric=numeric: numeric)
         elif role in ("status", "hint"):
             _checked_map(item.get("state_map"), STATUS_VALUES, "invalid_state_map", role)
