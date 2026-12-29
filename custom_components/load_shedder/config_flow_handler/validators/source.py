@@ -17,6 +17,8 @@ from custom_components.load_shedder.const import (
 )
 from custom_components.load_shedder.utils.duration import duration_to_s
 
+type IsNumeric = Callable[[str], bool | None]
+
 STATUS_VALUES = ("connected", "running", "starting", "off")
 HOLD_DOMAINS = ("switch", "input_boolean")
 BASE = "base"
@@ -338,3 +340,44 @@ def validate_group(
             evidence["max_age_s"] = position["max_age_s"]
         data["position"] = evidence
     return data
+
+
+def check_name(value: Any, field: str = "name") -> str:
+    """
+    Strip a name.
+
+    Returns:
+        The name without surrounding blanks.
+
+    Raises:
+        SourceInvalid: The name is missing or blank.
+
+    """
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        raise SourceInvalid("name_required", field)
+    return text
+
+
+def has_evidence(data: Mapping[str, Any]) -> bool:
+    """Tell whether a source can tell by itself that it is connected: a flow with a threshold, a line or a status."""
+    return (data.get("flow") or {}).get("threshold") is not None or any(
+        item["role"] in ("line_live", "status") for item in data.get("evidence", ())
+    )
+
+
+def check_source(data: Mapping[str, Any], *, grouped: bool) -> None:
+    """
+    Check a stored source on its own.
+
+    ``grouped`` tells whether an input group lists it, which stands in for evidence of its own.
+
+    Raises:
+        SourceInvalid: The name is blank, or a grid or generator has no way to tell it is connected.
+
+    """
+    from .tier import EXTERNAL_KINDS  # noqa: PLC0415 - tier imports SourceInvalid from this module
+
+    check_name(data.get("name"))
+    if data.get("kind") in EXTERNAL_KINDS and not grouped and not has_evidence(data):
+        raise SourceInvalid("evidence_required", "sensors")

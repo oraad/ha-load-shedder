@@ -3,11 +3,12 @@
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from custom_components.load_shedder.config_flow_handler.site import BATTERY
 from custom_components.load_shedder.const import TIER_PRESET_BANDS_PCT
 
 from .source import SourceInvalid
 
+BATTERY = "battery"
+EXTERNAL_KINDS = ("grid", "generator")
 # Key of the nested band in the form-shaped input of ``build_tier``; no form field has this name.
 BAND_INPUT = "battery_band"
 TIER_PRESETS = ("none", "conservative", "balanced", "aggressive")

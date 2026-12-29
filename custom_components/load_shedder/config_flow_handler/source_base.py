@@ -13,6 +13,7 @@ from .live import NO_VALUE, async_update_interval_s, format_number, live_text, s
 from .schemas.source import check_schema
 from .site import BATTERY, site_nominal_v, source_of_kind
 from .validators.roles import SharedSplit
+from .validators.source import has_evidence
 
 
 class SourceFlowBase(ConfigSubentryFlow):
@@ -248,10 +249,3 @@ class SourceFlowBase(ConfigSubentryFlow):
         battery = self._data.get("battery")
         if battery and battery.get("power_entity") and "reverse_battery_power" in user_input:
             self._data["battery"] = {**battery, "power_sign": -1 if user_input["reverse_battery_power"] else 1}
-
-
-def has_evidence(data: Mapping[str, Any]) -> bool:
-    """Tell whether a source can tell by itself that it is connected: a flow with a threshold, a line or a status."""
-    return (data.get("flow") or {}).get("threshold") is not None or any(
-        item["role"] in ("line_live", "status") for item in data.get("evidence", ())
-    )

@@ -1,0 +1,374 @@
+"""The whole-site checker: a staged site is checked against its final state, and the cross-item rules."""
+
+from collections.abc import Mapping
+from copy import deepcopy
+from typing import Any
+
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
+from custom_components.load_shedder.config_flow_handler.validators.site import (
+    SiteDraft,
+    band_unit,
+    battery_ids,
+    check_site,
+    existing_members,
+    live_group_id,
+    load_entities,
+    membership,
+    taken_members,
+    voltage_only,
+)
+from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, check_name
+from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.data import parse_entry
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant
+
+
+def _numeric(entity_id: str) -> bool | None:
+    return entity_id.startswith("sensor.")
+
+
+def _load(entity: str, tier: str, rated: int, action: dict[str, Any], surge: float = 1.0) -> dict[str, Any]:
+    return {
+        "name": entity,
+        "entity_id": entity,
+        "tier_id": tier,
+        "order": 1,
+        "action": action,
+        "rated_w": rated,
+        "surge_factor": surge,
+        "min_on_s": 0,
+        "min_off_s": 0,
+    }
+
+
+def _base() -> SiteDraft:
+    return SiteDraft(
+        options={},
+        sources={
+            "grid1": {
+                "kind": "grid",
+                "name": "Grid",
+                "flow": {"entity_id": "sensor.grid_w", "role": "flow", "threshold": 5},
+            },
+            "gen1": {
+                "kind": "generator",
+                "name": "Gen",
+                "evidence": [{"entity_id": "binary_sensor.gen_live", "role": "line_live", "on_states": ["on"]}],
+            },
+            "bat1": {"kind": "battery", "name": "Battery", "battery": {"soc_entity": "sensor.soc"}},
+        },
+        groups={},
+        tiers={
+            "t1": {"name": "T1", "level": 1, "allowed_sources": ["grid1", "gen1"]},
+            "t2": {
+                "name": "T2",
+                "level": 2,
+                "allowed_sources": ["grid1", "battery"],
+                "shed_below": 35,
+                "restore_above": 50,
+            },
+        },
+        loads={
+            "l1": _load("switch.a", "t1", 500, {"kind": "turn_off"}),
+            "l2": _load("climate.b", "t2", 1500, {"kind": "set_preset", "value": "eco"}),
+        },
+    )
+
+
+def _with(site: SiteDraft | None = None, **changes: Mapping[str, Any]) -> SiteDraft:
+    base = site or _base()
+    fields = {
+        "options": base.options,
+        "sources": base.sources,
+        "groups": base.groups,
+        "tiers": base.tiers,
+        "loads": base.loads,
+    }
+    return SiteDraft(**{**fields, **deepcopy(changes)})
+
+
+def _without(mapping: Mapping[str, Any], *ids: str) -> dict[str, Any]:
+    return {key: value for key, value in mapping.items() if key not in ids}
+
+
+def _group(members: list[str], **extra: Any) -> dict[str, Any]:
+    return {
+        "name": "G",
+        "members": members,
+        "mode": "manual",
+        "input_present": {"entity_id": "binary_sensor.in"},
+    } | extra
+
+
+def test_valid_site_has_no_errors() -> None:
+    """The base site is valid."""
+    assert check_site(_base(), is_numeric=_numeric) == {}
+
+
+def test_tier_removed_with_its_loads_is_fine() -> None:
+    """A tier removed together with its loads leaves nothing dangling."""
+    site = _base()
+    staged = _with(site, tiers=_without(site.tiers, "t2"), loads=_without(site.loads, "l2"))
+    assert check_site(staged, is_numeric=_numeric) == {}
+
+
+def test_tier_removed_without_its_loads() -> None:
+    """A load on a removed tier is flagged."""
+    site = _base()
+    staged = _with(site, tiers=_without(site.tiers, "t2"))
+    assert check_site(staged, is_numeric=_numeric) == {"l2": {"tier_id": "tier_missing"}}
+
+
+def test_level_swap_is_fine() -> None:
+    """Two tiers that swap levels are valid as a whole."""
+    site = _base()
+    tiers = {"t1": {**site.tiers["t1"], "level": 2}, "t2": {**site.tiers["t2"], "level": 1}}
+    assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {}
+
+
+def test_level_used_twice_flags_both() -> None:
+    """Both tiers that share a level are flagged."""
+    site = _base()
+    tiers = {**site.tiers, "t2": {**site.tiers["t2"], "level": 1}}
+    assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {
+        "t1": {"level": "level_in_use"},
+        "t2": {"level": "level_in_use"},
+    }
+
+
+def test_load_entity_twice_flags_both() -> None:
+    """Both loads that manage one entity are flagged."""
+    site = _base()
+    loads = {**site.loads, "l2": _load("switch.a", "t2", 1500, {"kind": "turn_off"})}
+    assert check_site(_with(site, loads=loads), is_numeric=_numeric) == {
+        "l1": {"entity_id": "entity_in_use"},
+        "l2": {"entity_id": "entity_in_use"},
+    }
+
+
+def test_load_entity_of_another_site() -> None:
+    """A load whose entity another site manages is flagged."""
+    result = check_site(_base(), is_numeric=_numeric, foreign_load_entities={"switch.a"})
+    assert result == {"l1": {"entity_id": "entity_in_use"}}
+
+
+def test_tier_with_only_removed_sources() -> None:
+    """A tier whose allowed sources are all gone is flagged; ghosts beside live ids are tolerated."""
+    site = _base()
+    only = {**site.tiers, "t1": {**site.tiers["t1"], "allowed_sources": ["gone"]}}
+    assert check_site(_with(site, tiers=only), is_numeric=_numeric) == {
+        "t1": {"allowed_sources": "allowed_sources_required"}
+    }
+    ghost = {**site.tiers, "t1": {**site.tiers["t1"], "allowed_sources": ["grid1", "gone"]}}
+    assert check_site(_with(site, tiers=ghost), is_numeric=_numeric) == {}
+
+
+def test_group_needs_two_existing_members() -> None:
+    """A group left with one existing member is flagged."""
+    groups = {"g1": _group(["grid1", "gone"])}
+    assert check_site(_with(groups=groups), is_numeric=_numeric) == {"g1": {"members": "members_required"}}
+
+
+def test_member_in_two_groups_flags_both() -> None:
+    """Both groups that list one source are flagged."""
+    groups = {"g1": _group(["grid1", "gen1"]), "g2": _group(["grid1", "gen1"])}
+    assert check_site(_with(groups=groups), is_numeric=_numeric) == {
+        "g1": {"members": "member_in_other_group"},
+        "g2": {"members": "member_in_other_group"},
+    }
+
+
+def test_preferred_must_be_an_existing_member() -> None:
+    """An ATS group needs a preferred source that is a member."""
+    groups = {"g1": _group(["grid1", "gen1"], mode="ats", preferred="gone")}
+    assert check_site(_with(groups=groups), is_numeric=_numeric) == {"g1": {"preferred": "preferred_required"}}
+
+
+def test_source_moves_between_groups() -> None:
+    """A source that leaves one group for another is valid as a whole."""
+    site = _base()
+    plain = {"kind": "generator", "name": "G"}
+    sources = {**site.sources, "gen2": plain, "gen3": plain}
+    groups = {"g1": _group(["grid1", "gen1"]), "g2": _group(["gen2", "gen3"])}
+    assert check_site(_with(site, sources=sources, groups=groups), is_numeric=_numeric) == {}
+
+
+def test_ungrouped_source_needs_evidence() -> None:
+    """A grid or generator that no group lists needs evidence of its own."""
+    site = _base()
+    bare = {**site.sources, "gen1": {"kind": "generator", "name": "Gen"}}
+    assert check_site(_with(site, sources=bare), is_numeric=_numeric) == {"gen1": {"sensors": "evidence_required"}}
+    grouped = _with(site, sources=bare, groups={"g1": _group(["grid1", "gen1"])})
+    assert check_site(grouped, is_numeric=_numeric) == {}
+    linked = {**bare, "gen1": {**bare["gen1"], "group_id": "g1"}}
+    stale = _with(site, sources=linked, groups={"g1": _group(["grid1", "gen2"])})
+    assert check_site(stale, is_numeric=_numeric)["gen1"] == {"sensors": "evidence_required"}
+
+
+def test_second_battery_refused() -> None:
+    """Every battery after the first is flagged."""
+    site = _base()
+    sources = {**site.sources, "bat2": deepcopy(site.sources["bat1"])}
+    assert check_site(_with(site, sources=sources), is_numeric=_numeric) == {"bat2": {"base": "battery_exists"}}
+
+
+def test_band_errors_reach_the_tier() -> None:
+    """The tier's own band rules run on the final state."""
+    site = _base()
+    tiers = {**site.tiers, "t2": {**site.tiers["t2"], "shed_below": 50, "restore_above": 35}}
+    assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {"t2": {"restore_above": "band_hysteresis"}}
+
+
+def test_blank_names_refused() -> None:
+    """A blank name is refused on sources, tiers, loads and groups."""
+    site = _base()
+    sources = {**site.sources, "grid1": {**site.sources["grid1"], "name": " "}}
+    tiers = {**site.tiers, "t1": {**site.tiers["t1"], "name": " "}}
+    loads = {**site.loads, "l1": {**site.loads["l1"], "name": " "}}
+    groups = {"g1": _group(["grid1", "gen1"], name="")}
+    staged = _with(site, sources=sources, tiers=tiers, loads=loads, groups=groups)
+    assert check_site(staged, is_numeric=_numeric) == {
+        "grid1": {"name": "name_required"},
+        "t1": {"name": "name_required"},
+        "l1": {"name": "name_required"},
+        "g1": {"name": "name_required"},
+    }
+
+
+def test_unknown_input_sensor_not_flagged() -> None:
+    """A group input sensor without a state raises no threshold error."""
+    groups = {"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in_v"})}
+    assert check_site(_with(groups=groups), is_numeric=lambda _entity: None) == {}
+
+
+def test_membership_first_group_wins() -> None:
+    """A source listed twice belongs to the first group."""
+    groups = {"g1": {"members": ["a", "b"]}, "g2": {"members": ["b", "c"]}}
+    assert membership(groups) == {"a": "g1", "b": "g1", "c": "g2"}
+
+
+def test_live_group_id() -> None:
+    """The group id counts only while that group lists the source."""
+    groups = {"g1": {"members": ["a"]}}
+    assert live_group_id("a", {"group_id": "g1"}, groups) == "g1"
+    assert live_group_id("b", {"group_id": "g1"}, groups) is None
+    assert live_group_id("a", {"group_id": "gone"}, groups) is None
+    assert live_group_id("a", {}, groups) is None
+
+
+def test_taken_members_and_load_entities() -> None:
+    """Both aggregates can skip one item."""
+    assert taken_members({"g1": {"members": ["a"]}, "g2": {"members": ["b"]}}, skip="g1") == {"b"}
+    loads = {"l1": {"entity_id": "switch.a"}, "l2": {"entity_id": "switch.b"}}
+    assert load_entities(loads, skip="l1") == {"switch.b"}
+
+
+def test_existing_members() -> None:
+    """Only grid and generator sources count as members."""
+    sources = {"g": {"kind": "grid"}, "n": {"kind": "generator"}, "b": {"kind": "battery"}}
+    assert existing_members(["n", "gone", "b", "g"], sources) == ["n", "g"]
+
+
+def test_battery_ids() -> None:
+    """Battery ids come in order."""
+    sources = {"x": {"kind": "battery"}, "g": {"kind": "grid"}, "y": {"kind": "battery"}}
+    assert battery_ids(sources) == ["x", "y"]
+
+
+def test_band_unit_and_voltage_only() -> None:
+    """The battery's unit follows which sensor it has."""
+    assert (band_unit({"soc_entity": "s"}), voltage_only({"soc_entity": "s"})) == ("%", False)
+    assert (band_unit({"voltage_entity": "v"}), voltage_only({"voltage_entity": "v"})) == ("V", True)
+    both = {"soc_entity": "s", "voltage_entity": "v"}
+    assert (band_unit(both), voltage_only(both)) == ("%", False)
+    assert (band_unit({}), voltage_only({})) == ("V", False)
+
+
+def test_aggregates_skip_malformed_items() -> None:
+    """A malformed item changes no neighbour's result."""
+    groups: dict[str, Any] = {"g1": None, "g2": {"members": "ab"}, "g3": {"members": ["a", 5]}}
+    assert membership(groups) == {"a": "g3"}
+    assert taken_members(groups) == {"a"}
+    assert load_entities({"l1": None, "l2": {"entity_id": 5}, "l3": {"entity_id": "switch.c"}}) == {"switch.c"}
+    assert battery_ids({"x": None, "y": {"kind": "battery"}}) == ["y"]
+
+
+def test_check_name() -> None:
+    """A name is stripped; blank is refused with the field."""
+    assert check_name(" Pump ") == "Pump"
+    for blank in (None, "", " "):
+        with pytest.raises(SourceInvalid) as caught:
+            check_name(blank)
+        assert (caught.value.key, caught.value.field) == ("name_required", "name")
+    with pytest.raises(SourceInvalid) as caught:
+        check_name("", "site")
+    assert caught.value.field == "site"
+
+
+def _subentry(kind: str, sid: str, data: Mapping[str, Any]) -> ConfigSubentryData:
+    return ConfigSubentryData(data=dict(data), subentry_id=sid, subentry_type=kind, title=sid, unique_id=None)
+
+
+def test_membership_agrees_with_parse_entry() -> None:
+    """The pure membership gives what the parser gives."""
+    sources = {sid: {"kind": "grid", "name": sid} for sid in "abc"}
+    groups = {
+        "g1": {"name": "g1", "members": ["a", "b"], "input_present": {"entity_id": "sensor.i", "role": "line_live"}},
+        "g2": {"name": "g2", "members": ["b", "c"], "input_present": {"entity_id": "sensor.i", "role": "line_live"}},
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        subentries_data=[
+            *(_subentry("source", sid, data) for sid, data in sources.items()),
+            *(_subentry("input_group", gid, data) for gid, data in groups.items()),
+        ],
+    )
+    parsed = {sid: s.group_id for sid, s in parse_entry(entry).sources.items() if s.group_id}
+    assert parsed == membership(groups)
+
+
+def _entry_with(load_entity: str, **kwargs: Any) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        subentries_data=[_subentry("load", "l1", _load(load_entity, "t1", 500, {"kind": "turn_off"}))],
+        **kwargs,
+    )
+
+
+async def test_site_draft_of_entry(hass: HomeAssistant) -> None:
+    """The draft holds deep copies of the entry's options and subentry data, by type."""
+    site = _base()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        options={"margin_w": 100},
+        subentries_data=[
+            _subentry("source", "grid1", site.sources["grid1"]),
+            _subentry("input_group", "g1", _group(["grid1", "gen1"])),
+            _subentry("tier", "t1", site.tiers["t1"]),
+            _subentry("load", "l1", site.loads["l1"]),
+        ],
+    )
+    entry.add_to_hass(hass)
+    draft = site_draft_of(entry)
+    assert draft.options == {"margin_w": 100}
+    assert draft.sources == {"grid1": site.sources["grid1"]}
+    assert draft.groups == {"g1": _group(["grid1", "gen1"])}
+    assert draft.tiers == {"t1": site.tiers["t1"]}
+    assert draft.loads == {"l1": site.loads["l1"]}
+    draft.sources["grid1"]["flow"]["threshold"] = 99
+    draft.loads["l1"]["action"]["kind"] = "x"
+    assert entry.subentries["grid1"].data["flow"]["threshold"] == 5
+    assert entry.subentries["l1"].data["action"]["kind"] == "turn_off"
+
+
+async def test_other_sites_load_entities(hass: HomeAssistant) -> None:
+    """The loads of every other entry count, not this one's."""
+    first = _entry_with("switch.a")
+    second = _entry_with("switch.b")
+    first.add_to_hass(hass)
+    second.add_to_hass(hass)
+    assert other_sites_load_entities(hass, first.entry_id) == {"switch.b"}
