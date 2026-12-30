@@ -88,14 +88,18 @@ export class LsAdminLoadAction extends LitElement {
     const spec = (this.suggestion?.values[kind] ?? {}) as { options?: string[]; step?: number | string };
     const label = t("admin.settings.action_value");
     const value = this.action.kind === kind ? this.action.value : undefined;
-    if (Array.isArray(spec.options)) {
+    // The suggestion's shape decides the control; before it arrives (or if it fails), the stored value's type does.
+    const textual =
+      Array.isArray(spec.options) || (this.suggestion?.values[kind] === undefined && typeof value === "string");
+    if (textual) {
+      const options = spec.options ?? [];
       return html`<div class="ls-field">
         <label class="ls-field-label" for="value">${label}</label>
         <input
           id="value"
           class="ls-value"
           type="text"
-          list="options"
+          list=${options.length > 0 ? "options" : nothing}
           dir="ltr"
           .value=${typeof value === "string" ? value : ""}
           @input=${(e: Event) => {
@@ -104,7 +108,7 @@ export class LsAdminLoadAction extends LitElement {
             else this.onValue(kind, text);
           }}
         />
-        <datalist id="options">${spec.options.map((o) => html`<option value=${o}></option>`)}</datalist>
+        ${options.length > 0 ? html`<datalist id="options">${options.map((o) => html`<option value=${o}></option>`)}</datalist>` : nothing}
       </div>`;
     }
     return html`<ls-admin-field

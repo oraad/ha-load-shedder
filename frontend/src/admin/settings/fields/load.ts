@@ -32,7 +32,7 @@ const tuning = (key: string): FieldDescriptor => ({
 const ACTION: SpecialPiece = {
   topic: "action",
   key: "action",
-  errorKeys: ["action", "base"],
+  errorKeys: ["action"],
   visible: (env) => {
     const kinds = env.suggestion?.kinds;
     return !(kinds !== undefined && kinds.length === 1 && kinds[0] === "turn_off");

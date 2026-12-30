@@ -238,9 +238,9 @@ export class LsAdminField extends LitElement {
     this.emit(text === "" ? null : text);
   }
 
-  /** The list a multiple field shows: its value, or its default while it holds none. */
+  /** The list a multiple field shows: its value (an empty list is a value), or its default while it has none. */
   private list(): unknown[] {
-    if (Array.isArray(this.value) && this.value.length > 0) return this.value as unknown[];
+    if (Array.isArray(this.value)) return this.value as unknown[];
     return Array.isArray(this.shownDefault) ? (this.shownDefault as unknown[]) : [];
   }
 

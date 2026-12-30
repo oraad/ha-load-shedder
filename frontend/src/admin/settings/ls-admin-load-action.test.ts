@@ -148,6 +148,35 @@ describe("ls-admin-load-action", () => {
     expect(el.shadowRoot!.querySelector<HTMLInputElement>("input.ls-value")!.value).toBe("a");
   });
 
+  it("without a suggestion, a stored string shows as text and editing fires text", async () => {
+    const el = await mount<El>("ls-admin-load-action", {
+      env: env({ action: { kind: "set_hvac_mode", value: "off" } }),
+      suggestion: undefined,
+    });
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>("input.ls-value")!;
+    expect(input.value).toBe("off");
+    expect(el.shadowRoot!.querySelector("datalist")).toBeNull();
+    expect(el.shadowRoot!.querySelector("ls-admin-field")).toBeNull();
+    const updates = listen("ls-piece-update");
+    input.value = "cool";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(updates.seen.map((e) => e.detail)).toEqual([
+      { key: "action", value: { kind: "set_hvac_mode", value: "cool" } },
+    ]);
+    updates.stop();
+  });
+
+  it("without a suggestion, a stored number shows in the number control", async () => {
+    const el = await mount<El>("ls-admin-load-action", {
+      env: env({ action: { kind: "set_temperature", value: 22 } }),
+      suggestion: undefined,
+    });
+    const field = el.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { updateComplete: Promise<boolean> };
+    await field.updateComplete;
+    expect(field.shadowRoot!.querySelector("input")!.value).toBe("22");
+    expect(el.shadowRoot!.querySelector("input.ls-value")).toBeNull();
+  });
+
   it("uses logical CSS only", () => {
     expect(
       physicalDeclarations(

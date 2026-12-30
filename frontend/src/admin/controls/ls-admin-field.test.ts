@@ -278,4 +278,9 @@ describe("ls-admin-field", () => {
     expect(change.seen.map((e) => e.detail.value)).toEqual([[120]]);
     change.stop();
   });
+
+  it("a stored empty list shows no chips, not the default", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [], shownDefault: [60, 120] }));
+    expect(el.shadowRoot!.querySelectorAll(".ls-chip")).toHaveLength(0);
+  });
 });

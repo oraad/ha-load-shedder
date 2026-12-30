@@ -41,7 +41,7 @@ export const OPTIONS_FIELDS: ItemFields = {
       topic: "general",
       label: label("notify_targets"),
       filter: filterOf(get("notify_targets")),
-      ...numberSpec({ default: get("notify_targets").default }),
+      default: get("notify_targets").default,
     },
     durations("override_durations_min"),
     durations("pause_durations_min"),

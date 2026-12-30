@@ -155,4 +155,25 @@ describe("field lists", () => {
     expect(fieldsOf("tier", {}).topics).toEqual(["tier", "advanced"]);
     expect(fieldsOf("load", {}).topics).toEqual(["target", "action", "power", "advanced"]);
   });
+
+  it("a base error on a load shows at the top, not under the action", async () => {
+    const item = config.loads["l2"]!;
+    const e = envOf("load", "l2", item);
+    const el = await mount<El>("ls-admin-item-editor", {
+      fields: fieldsOf("load", item),
+      env: e,
+      errors: { base: "action_required" },
+      resetKey: 0,
+    });
+    expect(el.shadowRoot!.querySelector("ul.ls-top-errors")?.textContent).toContain("Choose");
+    expect(el.shadowRoot!.querySelector("ls-admin-load-action + .ls-error")).toBeNull();
+  });
+
+  it("the house load sensor is not rendered unless the mode is measured", async () => {
+    for (const mode of ["derived", "none", undefined]) {
+      const el = await editor("options", "options", mode === undefined ? {} : { house_load: { mode } });
+      expect(text(el)).not.toContain("House load sensor");
+      document.body.innerHTML = "";
+    }
+  });
 });
