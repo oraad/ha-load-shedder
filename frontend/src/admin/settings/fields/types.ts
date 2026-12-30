@@ -17,6 +17,8 @@ export interface EditorEnv {
   lang: Lang;
   /** The latest `suggest_load` answer for a load's current target. */
   suggestion?: LoadSuggestion;
+  /** Entity id → name of the working load that already targets it, for the load target picker. */
+  usedBy?: Record<string, string>;
 }
 
 export interface FieldChoiceSpec {

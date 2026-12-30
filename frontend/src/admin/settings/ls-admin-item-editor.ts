@@ -159,6 +159,7 @@ export class LsAdminItemEditor extends LitElement {
       return html`<ls-admin-entity-picker
         .hass=${this.env.hass}
         .filter=${field.filter ?? {}}
+        .usedBy=${field.key === "entity_id" ? (this.env.usedBy ?? {}) : {}}
         ?multiple=${field.multiple === true}
         .value=${value}
         .label=${label}
