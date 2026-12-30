@@ -160,5 +160,10 @@
   "admin.toolbar.on": "Activée",
   "admin.toolbar.off": "Désactivée",
   "admin.confirm.title": "Confirmation",
-  "admin.sites_loading": "Chargement des sites…"
+  "admin.sites_loading": "Chargement des sites…",
+  "admin.field.default": "(par défaut)",
+  "admin.field.not_a_number": "Saisissez un nombre.",
+  "admin.field.remove_value": "Retirer {value}",
+  "admin.field.add_value": "Ajouter",
+  "admin.field.none": "Non défini"
 }

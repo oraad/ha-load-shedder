@@ -160,5 +160,10 @@
   "admin.toolbar.on": "On",
   "admin.toolbar.off": "Off",
   "admin.confirm.title": "Please confirm",
-  "admin.sites_loading": "Loading sites…"
+  "admin.sites_loading": "Loading sites…",
+  "admin.field.default": "(default)",
+  "admin.field.not_a_number": "Enter a number.",
+  "admin.field.remove_value": "Remove {value}",
+  "admin.field.add_value": "Add",
+  "admin.field.none": "Not set"
 }

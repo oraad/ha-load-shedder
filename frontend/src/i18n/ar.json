@@ -160,5 +160,10 @@
   "admin.toolbar.on": "مفعّل",
   "admin.toolbar.off": "معطّل",
   "admin.confirm.title": "تأكيد",
-  "admin.sites_loading": "جارٍ تحميل المواقع…"
+  "admin.sites_loading": "جارٍ تحميل المواقع…",
+  "admin.field.default": "(افتراضي)",
+  "admin.field.not_a_number": "أدخل رقمًا.",
+  "admin.field.remove_value": "إزالة {value}",
+  "admin.field.add_value": "إضافة",
+  "admin.field.none": "غير محدد"
 }
