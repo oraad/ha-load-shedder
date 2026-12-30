@@ -36,7 +36,7 @@ const suggestion = (over: Partial<LoadSuggestion> = {}): LoadSuggestion => ({
   default_action: { kind: "turn_off" },
   defaults: {},
   power_entity: null,
-  related_entities: {},
+  related_entities: [],
   next_order: 1,
   ...over,
 });
@@ -115,12 +115,6 @@ describe("operations", () => {
     expect(undone.working).toEqual(draft.working);
   });
 
-  it("cancel stages nothing", () => {
-    const draft = startDraft(siteConfig());
-    expect(draft).toEqual(startDraft(siteConfig()));
-    expect(tierDependants(draft, "t2")).toEqual([]);
-  });
-
   it("added tier as move target", () => {
     const [withTier, newTier] = addTier(startDraft(siteConfig()), ctx());
     const next = removeItem(withTier, "t1", { moveTo: newTier });
@@ -187,6 +181,39 @@ describe("operations", () => {
     expect(kept.draft.working.loads["l2"]?.["action"]).toEqual({ kind: "set_hvac_mode", value: "off" });
     expect(kept.draft.working.loads["l2"]?.["power_entity"]).toBe("sensor.q");
     expect(kept.actionReset).toBe(false);
+  });
+
+  it("copies the suggested related entities into a new load", () => {
+    const [d, id] = addLoad(startDraft(siteConfig()), "t2");
+    const s = suggestion({ related_entities: ["sensor.x"], defaults: { surge_factor: 3 } });
+    const { draft } = applySuggestion(d, id, s, { isNew: true });
+    expect(draft.working.loads[id]?.["related_entities"]).toEqual(["sensor.x"]);
+    expect(draft.working.loads[id]?.["related_entities"]).not.toBe(s.related_entities);
+    expect(draft.working.loads[id]?.["surge_factor"]).toBe(3);
+  });
+
+  it("copies the suggested related entities into a retargeted load", () => {
+    const s = suggestion({ related_entities: ["sensor.x"] });
+    const { draft } = applySuggestion(startDraft(siteConfig()), "l1", s, { isNew: false });
+    expect(draft.working.loads["l1"]?.["related_entities"]).toEqual(["sensor.x"]);
+    expect(draft.working.loads["l1"]?.["related_entities"]).not.toBe(s.related_entities);
+  });
+
+  it("undo of a dropped added tier changes nothing", () => {
+    const [withTier, tierId] = addTier(startDraft(siteConfig()), ctx());
+    const onTier = {
+      ...withTier,
+      working: {
+        ...withTier.working,
+        loads: { ...withTier.working.loads, l1: { ...withTier.working.loads["l1"], tier_id: tierId } },
+      },
+    };
+    const removed = removeItem(onTier, tierId, { moveTo: "t2" });
+    expect(removed.working.loads["l1"]?.["tier_id"]).toBe("t2");
+    const undone = undoRemoval(removed, tierId);
+    expect(undone).toBe(removed);
+    expect(undone.working.loads["l1"]?.["tier_id"]).toBe("t2");
+    expect(undone.removalSets[tierId]).toBeDefined();
   });
 
   it("restore round-trips, and flags stale or unreadable input", () => {

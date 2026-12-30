@@ -56,9 +56,9 @@ export function applySuggestion(
   const next = copy(draft);
   let load: Item = { ...(draft.working.loads[loadId] ?? {}) };
   if (opts.isNew) {
-    load = { ...load, ...s.defaults };
+    load = { ...load, ...structuredClone(s.defaults) };
     if (s.power_entity !== null) load["power_entity"] = s.power_entity;
-    load["related_entities"] = s.related_entities;
+    load["related_entities"] = [...s.related_entities];
     const tierId = load["tier_id"];
     const siblings = Object.entries(draft.working.loads).filter(
       ([id, other]) => id !== loadId && id in draft.added && other["tier_id"] === tierId
@@ -68,7 +68,7 @@ export function applySuggestion(
   } else {
     load = setPath(load, "power_entity", s.power_entity);
     load = setPath(load, "current_entity", null);
-    load = setPath(load, "related_entities", s.related_entities);
+    load = setPath(load, "related_entities", [...s.related_entities]);
   }
   let actionReset = false;
   const action = load["action"];
@@ -142,7 +142,7 @@ export function removeItem(draft: Draft, id: string, plan?: { moveTo: string } |
 
 export function undoRemoval(draft: Draft, id: string): Draft {
   const set = draft.removalSets[id];
-  if (set === undefined) return draft;
+  if (set === undefined || !draft.removed.has(id)) return draft;
   const next = copy(draft);
   for (const gone of set.removed) next.removed.delete(gone);
   for (const [loadId, tierId] of Object.entries(set.moved)) {

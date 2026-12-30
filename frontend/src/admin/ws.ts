@@ -311,7 +311,7 @@ export interface LoadSuggestion {
   default_action: { kind: string; value?: unknown } | null;
   defaults: Record<string, unknown>;
   power_entity: string | null;
-  related_entities: Record<string, unknown>;
+  related_entities: string[];
   next_order: number | null;
 }
 
