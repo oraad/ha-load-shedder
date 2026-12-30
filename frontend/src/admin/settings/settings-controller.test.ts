@@ -6,7 +6,7 @@ import { removeItem, addTier } from "./operations";
 import { SettingsController, storageKey } from "./settings-controller";
 import { startDraft, type Draft } from "./working-copy";
 
-type Msg = { type: string; changes?: Changes; base_revision?: string };
+type Msg = { type: string; entry_id?: string; changes?: Changes; base_revision?: string };
 type Handler = (msg: Msg) => unknown;
 
 const KEY = storageKey("e1");
@@ -112,6 +112,21 @@ describe("open", () => {
     expect(controller.config?.revision).toBe("rev1");
     expect(controller.dirty).toBe(false);
     expect(controller.ctx).toEqual(siteConfig().context);
+  });
+
+  it("drops the previous site when another one is opened", async () => {
+    const { controller } = setup(
+      scripted({ get: (msg) => (msg.entry_id === "e2" ? reject("not_found") : siteConfig()) })
+    );
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "Changed"));
+    expect(controller.dirty).toBe(true);
+    await controller.open("e2");
+    expect(controller.config).toBeUndefined();
+    expect(controller.draft).toBeUndefined();
+    expect(controller.errors).toEqual({});
+    expect(controller.dirty).toBe(false);
+    controller.close();
   });
 
   it("retries every second while the site is not loaded", async () => {

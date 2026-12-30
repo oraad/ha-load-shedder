@@ -64,6 +64,12 @@ async function mountSettings(
   });
   return { el, callWS };
 }
+async function mountSettingsWith(draft: Draft, friendly: string) {
+  const made = await mountSettings({}, draft);
+  const state = made.el.hass.states["switch.boiler2"]!;
+  (state.attributes as Record<string, unknown>)["friendly_name"] = friendly;
+  return { ...made, hass: made.el.hass };
+}
 const root = (el: Settings): ShadowRoot => el.shadowRoot!;
 const row = (el: Settings, id: string): HTMLElement => root(el).querySelector<HTMLElement>(`[data-row="${id}"]`)!;
 const act = (el: Settings, id: string, action: string): HTMLElement =>
@@ -120,6 +126,12 @@ describe("ls-admin-settings", () => {
       expect(root(el).querySelector(`[data-section=${section}] [data-action^=add]`)).toBeNull();
     }
     expect(row(el, "g1")).not.toBeNull();
+  });
+
+  it("an input group row shows its input-present and position sensors live", async () => {
+    const { el } = await mountSettings();
+    const live = row(el, "g1").querySelector("ls-admin-live-value") as unknown as { entities: { entity_id: string }[] };
+    expect(live.entities.map((e) => e.entity_id)).toEqual(["binary_sensor.input", "sensor.input_position"]);
   });
 
   it("loads grouped by tier and order", async () => {
@@ -372,6 +384,29 @@ describe("ls-admin-settings", () => {
     blur(name);
     await el.updateComplete;
     expect(el.draft.working.loads[id]!["name"]).toBe("Boiler");
+  });
+
+  it("a whitespace friendly name fills like the picker does: from the object id", async () => {
+    const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
+    draft.working.loads[id] = { ...draft.working.loads[id]!, entity_id: "switch.boiler2" };
+    const { el, hass } = await mountSettingsWith(draft, "   ");
+    await openRow(el, id);
+    const editor = editorOf(el, id);
+    await (editor as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    const name = [...editor.shadowRoot!.querySelectorAll("ls-admin-field")].find(
+      (f) => (f as unknown as { label: string }).label === "Name"
+    )!;
+    name.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(hass).toBeDefined();
+    expect(el.draft.working.loads[id]!["name"]).toBe("boiler2");
+  });
+
+  it("Show lands on the link of a read-only row that has the first problem", async () => {
+    const { el } = await mountSettings({ errors: { grid: { evidence: "role_taken" } } as SiteErrors });
+    await el.showFirstProblem();
+    const link = row(el, "grid").querySelector("a[data-action=open-in-ha]")!;
+    expect(root(el).activeElement).toBe(link);
   });
 
   describe("rows keep their editor when the order changes", () => {

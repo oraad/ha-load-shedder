@@ -769,6 +769,14 @@ export class LoadShedderAdminPanel extends LitElement {
     return html`
       ${this._settingsBanners()}
       ${
+        draft === undefined && entry !== undefined && c.notice === "none" && !this._settingsFailed
+          ? html`<ls-banner
+              kind="info"
+              .text=${t(c.reloading ? "admin.settings.reloading" : "admin.settings.loading")}
+            ></ls-banner>`
+          : nothing
+      }
+      ${
         draft === undefined || ctx === undefined || entry === undefined || this._hass === undefined
           ? nothing
           : html`<ls-admin-settings

@@ -7,7 +7,7 @@ import type { HomeAssistant } from "../../types/hass";
 import type { Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
-import { rowSummary, sourceSensors } from "./summaries";
+import { groupSensors, rowSummary, sourceSensors } from "./summaries";
 import { isBlank, type Draft } from "./working-copy";
 
 export const HA_PATH = "/config/integrations/integration/load_shedder";
@@ -53,6 +53,7 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
     t: host.t,
     lang: host.lang,
     usedBy,
+    resetKey: host.resetKey,
   };
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;
@@ -180,10 +181,7 @@ export function renderRow(
 /** A read-only row: Sources and input groups are edited in Home Assistant for now. */
 export function renderReadOnly(host: RowHost, type: "source" | "input_group", id: string, item: Item): TemplateResult {
   const { t } = host;
-  const sensors =
-    type === "source"
-      ? sourceSensors(item)
-      : [{ entity_id: str(item["input_present"]), role: "input" }].filter((s) => s.entity_id !== "");
+  const sensors = type === "source" ? sourceSensors(item) : groupSensors(item);
   const problems = Object.keys(host.errors[id] ?? {}).length;
   return html`<div class="ls-item" data-row=${id}>
     <div class="ls-row">

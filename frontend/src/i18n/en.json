@@ -327,6 +327,8 @@
   "admin.settings.not_back": "The site has not come back after saving (state: {state}). Check it in Home Assistant.",
   "admin.settings.not_loaded": "This site is not loaded right now. Your changes are kept.",
   "admin.settings.load_failed": "The site could not be read. Trying again…",
+  "admin.settings.reloading": "Saved. Reloading the site…",
+  "admin.settings.loading": "Loading the site…",
   "admin.settings.entry_state.loaded": "Loaded",
   "admin.settings.entry_state.setup_in_progress": "Setting up",
   "admin.settings.entry_state.setup_error": "Setup failed",

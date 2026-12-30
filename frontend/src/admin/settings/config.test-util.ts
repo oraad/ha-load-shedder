@@ -48,7 +48,14 @@ export function siteConfig(over: Partial<SiteConfig> = {}): SiteConfig {
       },
       solar: { kind: "solar", name: "Solar", evidence: [] },
     },
-    input_groups: { g1: { name: "Inverter", members: ["grid", "gen"], input_present: "binary_sensor.input" } },
+    input_groups: {
+      g1: {
+        name: "Inverter",
+        members: ["grid", "gen"],
+        input_present: { entity_id: "binary_sensor.input", role: "line_live" },
+        position: { entity_id: "sensor.input_position", role: "status", state_map: { grid: "grid", gen: "gen" } },
+      },
+    },
     tiers: {
       t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 35, restore_above: 50 },
       t2: { name: "Kitchen", level: 3, allowed_sources: ["grid"] },

@@ -19,6 +19,8 @@ export interface EditorEnv {
   suggestion?: LoadSuggestion;
   /** Entity id → name of the working load that already targets it, for the load target picker. */
   usedBy?: Record<string, string>;
+  /** The draft generation: a field that holds typed text drops it when this changes (Discard). */
+  resetKey?: unknown;
 }
 
 export interface FieldChoiceSpec {

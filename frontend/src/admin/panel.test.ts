@@ -851,6 +851,21 @@ describe("settings", () => {
     expect(root(el).querySelector('a[href="/config/integrations/integration/load_shedder"]')).not.toBeNull();
   });
 
+  it("says it is reloading between Save and the refetch, and stops once the notice shows", async () => {
+    vi.useFakeTimers();
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    fx.mock.getError = { code: "not_found", message: "gone" };
+    await pressBar(el, /^Save/);
+    expect(settings(el)).toBeNull();
+    expect(allBanners(el).some((b) => b.text === "Saved. Reloading the site…")).toBe(true);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await settle(el);
+    expect(allBanners(el).some((b) => b.text === "Saved. Reloading the site…")).toBe(false);
+    expect(allBanners(el).some((b) => b.text.includes("has not come back"))).toBe(true);
+  });
+
   it("earlier problems notice", async () => {
     const fx = build();
     fx.mock.validateErrors = { options: { margin_w: "too_low" } };

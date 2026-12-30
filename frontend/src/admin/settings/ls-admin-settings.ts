@@ -4,6 +4,7 @@ import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
+import { friendlyName } from "../controls/entity-search";
 import "../controls/ls-admin-live-value";
 import { suggestLoad, type Item, type LoadSuggestion, type SiteContext, type SiteErrors } from "../ws";
 import { fieldRefs } from "./fields/index";
@@ -154,13 +155,8 @@ export class LsAdminSettings extends LitElement {
     fire<{ draft: Draft }>(this, "ls-draft-change", { draft: next });
   }
 
-  private nameOf = (entityId: string): string => {
-    const state = this.hass?.states[entityId];
-    const friendly = state?.attributes["friendly_name"];
-    if (typeof friendly === "string" && friendly !== "") return friendly;
-    if (state === undefined) return entityId;
-    return (entityId.split(".")[1] ?? entityId).replaceAll("_", " ");
-  };
+  private nameOf = (entityId: string): string =>
+    this.hass === undefined ? entityId : friendlyName(this.hass, entityId);
 
   private withValue(id: string, key: string, value: unknown): Draft | undefined {
     const { working } = this.draft;
@@ -410,7 +406,13 @@ export class LsAdminSettings extends LitElement {
     if (id === undefined) return;
     if (!this.openRows.has(id) && !this.draft.removed.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
-    const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`);
+    // A read-only source or group row has no toggle: land on its link into Home Assistant, else on the row itself.
+    const rowEl = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"]`);
+    let target = rowEl?.querySelector<HTMLElement>(".ls-row-toggle, a[data-action=open-in-ha]") ?? null;
+    if (target === null && rowEl !== null && rowEl !== undefined) {
+      rowEl.tabIndex = -1;
+      target = rowEl;
+    }
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
   }

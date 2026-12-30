@@ -38,6 +38,17 @@ export function sourceSensors(source: Item): SourceSensor[] {
   return found;
 }
 
+/** The sensors of an input group: the input-present evidence and the position evidence, as stored. */
+export function groupSensors(group: Item): SourceSensor[] {
+  const found: SourceSensor[] = [];
+  for (const key of ["input_present", "position"]) {
+    const evidence = group[key];
+    const id = isItem(evidence) ? text(evidence["entity_id"]) : undefined;
+    if (id !== undefined) found.push({ entity_id: id, role: key });
+  }
+  return found;
+}
+
 export function rowSummary(type: ItemType | "options", item: Item, ctx: SiteContext, t: Translate, lang: Lang): string {
   const number = (value: number): string => new Intl.NumberFormat(lang, { useGrouping: false }).format(value);
   if (type === "options") {

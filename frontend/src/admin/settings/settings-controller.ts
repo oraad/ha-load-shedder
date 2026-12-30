@@ -102,6 +102,11 @@ export class SettingsController {
     return this.saving || this.refetching;
   }
 
+  /** The save went through and the site is being fetched again, so the working copy is gone for a moment. */
+  get reloading(): boolean {
+    return this.refetching;
+  }
+
   /** A conflict is latched: Save stays refused until `reload()`, even after the notice was closed. */
   get inConflict(): boolean {
     return this.conflicted;
@@ -122,6 +127,17 @@ export class SettingsController {
   }
 
   private async start(entryId: string, first: boolean): Promise<void> {
+    if (entryId !== this.entryId) {
+      // Another site: nothing of the previous one may stay on screen or be saved under this one.
+      this.config = undefined;
+      this.draft = undefined;
+      this.latestContext = undefined;
+      this.errors = {};
+      this.baseErrors = {};
+      this.earlierErrors = false;
+      this.pending = new Set();
+      this.entryState = null;
+    }
     this.entryId = entryId;
     this.session++;
     this.stopTimers();

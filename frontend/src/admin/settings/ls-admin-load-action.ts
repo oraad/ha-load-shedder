@@ -5,6 +5,7 @@ import type { FieldChangeDetail } from "../controls/ls-admin-field";
 import "../controls/ls-admin-field";
 import type { LoadSuggestion } from "../ws";
 import type { EditorEnv } from "./fields/types";
+import type { ItemPendingDetail } from "./ls-admin-item-editor";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
 
 interface Action {
@@ -118,6 +119,15 @@ export class LsAdminLoadAction extends LitElement {
       .step=${spec.step === undefined ? "" : String(spec.step)}
       .t=${t}
       .lang=${lang}
+      .resetKey=${this.env.resetKey}
+      @ls-field-pending=${(e: Event) => {
+        e.stopPropagation();
+        fire<ItemPendingDetail>(this, "ls-item-pending", {
+          id: this.env.id,
+          key: "action",
+          pending: (e as CustomEvent<{ pending: boolean }>).detail.pending,
+        });
+      }}
       @ls-field-change=${(e: Event) => {
         e.stopPropagation();
         const next = (e as CustomEvent<FieldChangeDetail>).detail.value;

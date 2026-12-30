@@ -327,6 +327,8 @@
   "admin.settings.not_back": "Le site n'est pas revenu après l'enregistrement (état : {state}). Vérifiez-le dans Home Assistant.",
   "admin.settings.not_loaded": "Ce site n'est pas chargé pour le moment. Vos modifications sont conservées.",
   "admin.settings.load_failed": "Le site n'a pas pu être lu. Nouvelle tentative…",
+  "admin.settings.reloading": "Enregistré. Rechargement du site…",
+  "admin.settings.loading": "Chargement du site…",
   "admin.settings.entry_state.loaded": "Chargé",
   "admin.settings.entry_state.setup_in_progress": "Configuration en cours",
   "admin.settings.entry_state.setup_error": "Échec de la configuration",

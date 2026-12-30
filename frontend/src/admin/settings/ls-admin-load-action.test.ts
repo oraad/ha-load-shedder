@@ -139,6 +139,33 @@ describe("ls-admin-load-action", () => {
     updates.stop();
   });
 
+  it("forwards a number that does not parse as a pending item, and clears it again", async () => {
+    const el = await mount<El>("ls-admin-load-action", {
+      env: env({ action: { kind: "set_temperature" } }),
+      suggestion: CLIMATE,
+    });
+    const pending = listen("ls-item-pending");
+    await typeInto(el, "abc");
+    expect(pending.seen.at(-1)!.detail).toEqual({ id: "l2", key: "action", pending: true });
+    await typeInto(el, "21");
+    expect(pending.seen.at(-1)!.detail).toEqual({ id: "l2", key: "action", pending: false });
+    pending.stop();
+  });
+
+  it("drops typed text when the reset key changes", async () => {
+    const el = await mount<El>("ls-admin-load-action", {
+      env: { ...env({ action: { kind: "set_temperature" } }), resetKey: 0 },
+      suggestion: CLIMATE,
+    });
+    await typeInto(el, "abc");
+    const field = el.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { updateComplete: Promise<boolean> };
+    expect(field.shadowRoot!.querySelector("input")!.value).toBe("abc");
+    el.env = { ...env({ action: { kind: "set_temperature" } }), resetKey: 1 };
+    await el.updateComplete;
+    await field.updateComplete;
+    expect(field.shadowRoot!.querySelector("input")!.value).toBe("");
+  });
+
   it("with one kind that needs a value, shows no kind select", async () => {
     const el = await mount<El>("ls-admin-load-action", {
       env: env({ action: { kind: "set_option", value: "a" } }),
