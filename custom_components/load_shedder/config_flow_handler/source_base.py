@@ -12,9 +12,12 @@ from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
 from .site import BATTERY, site_nominal_v, source_of_kind, subentry_data
+from .validators.edit_rule import apply_page
 from .validators.roles import SharedSplit
 from .validators.site import battery_ids, voltage_only
 from .validators.source import has_evidence
+
+BATTERY_SENSORS = ("soc_entity", "voltage_entity", "power_entity")
 
 
 class SourceFlowBase(ConfigSubentryFlow):
@@ -23,6 +26,7 @@ class SourceFlowBase(ConfigSubentryFlow):
     def __init__(self) -> None:
         """Start with no answers."""
         self._data: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
         self._slow_warned = False
         self._suggestion: Suggestion | None = None
         self._default_name = ""
@@ -246,13 +250,42 @@ class SourceFlowBase(ConfigSubentryFlow):
         return await self._show(step_id, schema, errors, check=True)
 
     def _apply_signs(self, user_input: Mapping[str, Any]) -> None:
-        """Take the direction the user chose on the check screen; a direction left as it was stays unwritten."""
+        """Take the direction the user chose on the check screen; one the stored source lacks stays unwritten at 1."""
         if (flow := self._data.get("flow")) is not None and "reverse_flow" in user_input:
-            sign = -1 if user_input["reverse_flow"] else 1
-            if sign != flow.get("sign", 1):
-                self._data["flow"] = {**flow, "sign": sign}
+            self._data["flow"] = self._with_sign(flow, "flow", "sign", user_input["reverse_flow"], ("entity_id",))
         battery = self._data.get("battery")
         if battery and battery.get("power_entity") and "reverse_battery_power" in user_input:
-            sign = -1 if user_input["reverse_battery_power"] else 1
-            if sign != battery.get("power_sign", 1):
-                self._data["battery"] = {**battery, "power_sign": sign}
+            self._data["battery"] = self._with_sign(
+                battery, "battery", "power_sign", user_input["reverse_battery_power"], BATTERY_SENSORS
+            )
+
+    def _original(self, key: str, identity: tuple[str, ...]) -> dict[str, Any]:
+        """
+        Find the section as stored before this Edit, when the sensors it describes are still the same.
+
+        Returns:
+            The stored section; the section as edited so far when a sensor was replaced (inference then wrote it).
+
+        """
+        stored, draft = self._stored.get(key) or {}, self._data.get(key) or {}
+        return stored if all(stored.get(name) == draft.get(name) for name in identity) else draft
+
+    def _with_sign(
+        self, section: Mapping[str, Any], key: str, field: str, reverse: bool, identity: tuple[str, ...]
+    ) -> dict[str, Any]:
+        """
+        Set a direction on a section of the source, by the Edit write rule when editing a stored source.
+
+        Returns:
+            The section; the add flow writes the direction as inference does.
+
+        """
+        stored = self._original(key, identity) if self._reconfiguring else {}
+        return apply_page(
+            stored,
+            section,
+            fields=(field,),
+            shown={field: section.get(field, 1)},
+            submitted={field: -1 if reverse else 1},
+            absent_defaults={field: 1} if self._reconfiguring else None,
+        )

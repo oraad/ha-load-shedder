@@ -5,6 +5,9 @@ import copy
 from typing import Any
 
 from custom_components.load_shedder.const import (
+    DEFAULT_CAP_PROFILE,
+    DEFAULT_CAP_TARGET_PCT,
+    DEFAULT_EVIDENCE_MAX_AGE_S,
     DEFAULT_MIN_VOLTAGE_PCT,
     DEFAULT_PF_AMPS_FROM_WATTS,
     SUBENTRY_INPUT_GROUP,
@@ -29,11 +32,12 @@ from .schemas.source import (
     generator_schema,
 )
 from .site import EXTERNAL_KINDS, external_options, subentry_data
-from .source_base import SourceFlowBase, has_evidence
+from .source_base import BATTERY_SENSORS, SourceFlowBase, has_evidence
 from .validators.edit_rule import apply_page, put_section
 from .validators.roles import infer_battery, infer_external, infer_solar
 from .validators.site import live_group_id
 from .validators.source import (
+    GENERATOR_TIMING_DEFAULTS_S,
     SourceInvalid,
     build_cap,
     build_generator,
@@ -46,6 +50,10 @@ from .validators.source import (
 )
 
 _NONE = "none"
+_CAP_DEFAULTS = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": DEFAULT_CAP_PROFILE, "inverter_enforced": False}
+_GENERATOR_DEFAULTS = {**GENERATOR_TIMING_DEFAULTS_S, "household_may_start": False}
+_FLOW_DEFAULTS = {"sign": 1, "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
+_LINE_DEFAULTS = {"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
 
 
@@ -54,12 +62,16 @@ def _changed_section(
     user_input: Mapping[str, Any],
     form_values: Mapping[str, Any],
     build: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None],
+    *,
+    original: Mapping[str, Any],
+    absent_defaults: Mapping[str, Any],
 ) -> dict[str, Any] | None:
     """
     Apply one page to a nested section: only the keys the user changed against what the page showed are written.
 
     ``form_values`` is the section as the page pre-fills it. A stored section the form cannot represent (its shown
-    build is refused) takes the whole submitted build, as before.
+    build is refused) takes the whole submitted build, as before. ``original`` is the section as stored before this
+    Edit: a key it lacks that ends at its default in ``absent_defaults`` stays absent.
 
     Returns:
         The new section, or None when the page removes it.
@@ -76,7 +88,14 @@ def _changed_section(
         shown = build(form_values, section) or {}
     except SourceInvalid:
         return dict(submitted)
-    return apply_page(section, section, fields=set(shown) | set(submitted), shown=shown, submitted=submitted)
+    return apply_page(
+        original,
+        section,
+        fields=set(shown) | set(submitted),
+        shown=shown,
+        submitted=submitted,
+        absent_defaults=absent_defaults if original else None,
+    )
 
 
 def _first_index(items: list[dict[str, Any]], role: str) -> int | None:
@@ -125,7 +144,8 @@ class SourceEditMixin(SourceFlowBase):
 
         """
         if not self._draft:
-            draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            draft = copy.deepcopy(self._stored)
             if self._live_group_id(draft) is None:
                 draft.pop("group_id", None)
             self._commit(draft)
@@ -242,7 +262,14 @@ class SourceEditMixin(SourceFlowBase):
         if user_input is not None:
             try:
                 cap = build_cap(user_input, stored)
-                section = _changed_section(stored, user_input, cap_current(stored), build_cap)
+                section = _changed_section(
+                    stored,
+                    user_input,
+                    cap_current(stored),
+                    build_cap,
+                    original=self._stored.get("cap") or {},
+                    absent_defaults=_CAP_DEFAULTS,
+                )
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
@@ -268,7 +295,12 @@ class SourceEditMixin(SourceFlowBase):
         if user_input is not None:
             try:
                 section = _changed_section(
-                    self._draft.get("generator"), user_input, generator_current(self._draft), build_generator
+                    self._draft.get("generator"),
+                    user_input,
+                    generator_current(self._draft),
+                    build_generator,
+                    original=self._stored.get("generator") or {},
+                    absent_defaults=_GENERATOR_DEFAULTS,
                 )
                 self._commit(put_section(self._draft, "generator", section))
             except SourceInvalid as err:
@@ -342,15 +374,33 @@ class SourceEditMixin(SourceFlowBase):
         new = copy.deepcopy(draft)
         if flow := draft.get("flow"):
             section = apply_page(
-                flow, flow, fields=set(shown["flow"]) | set(built["flow"]), shown=shown["flow"], submitted=built["flow"]
+                self._original("flow", ("entity_id",)),
+                flow,
+                fields=set(shown["flow"]) | set(built["flow"]),
+                shown=shown["flow"],
+                submitted=built["flow"],
+                absent_defaults=_FLOW_DEFAULTS,
             )
             new = put_section(new, "flow", section)
         evidence = list(new.get("evidence", ()))
         if (position := _first_index(evidence, "line_live")) is not None:
             item = evidence[position]
             shown_line, built_line = _first_item(shown, "line_live"), _first_item(built, "line_live")
+            original = next(
+                (
+                    stored
+                    for stored in self._stored.get("evidence", ())
+                    if stored["role"] == "line_live" and stored["entity_id"] == item["entity_id"]
+                ),
+                item,
+            )
             evidence[position] = apply_page(
-                item, item, fields=set(shown_line) | set(built_line), shown=shown_line, submitted=built_line
+                original,
+                item,
+                fields=set(shown_line) | set(built_line),
+                shown=shown_line,
+                submitted=built_line,
+                absent_defaults=_LINE_DEFAULTS,
             )
         built_hint, shown_hint = _first_item(built, "hint"), _first_item(shown, "hint")
         if built_hint.get("entity_id") != shown_hint.get("entity_id"):
@@ -429,7 +479,14 @@ class SourceEditMixin(SourceFlowBase):
         """
         draft = self._draft
         if self._kind == "battery":
-            section = _changed_section(draft.get("battery"), user_input, battery_current(draft), edit_battery)
+            section = _changed_section(
+                draft.get("battery"),
+                user_input,
+                battery_current(draft),
+                edit_battery,
+                original=self._original("battery", BATTERY_SENSORS),
+                absent_defaults={"power_sign": 1},
+            )
             return put_section(draft, "battery", section)
         new = {key: value for key, value in draft.items() if key not in ("flow", "evidence", "voltage")}
         if flow := draft.get("flow"):

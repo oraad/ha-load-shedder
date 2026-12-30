@@ -1472,3 +1472,97 @@ async def test_edit_advanced_unrepresentable_keeps_todays_write(hass: HomeAssist
     await _save(hass, menu)
 
     assert _stored(entry)["evidence"] == [{**old, "threshold": 100}]
+
+
+async def test_edit_advanced_sign_flipped_and_set_back_identical(hass: HomeAssistant) -> None:
+    """A flow stored without ``sign`` flipped on one visit and set back on the next is stored as it was."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    form = await _form(hass, entry, "edit_advanced")
+    menu = await _next(hass, form, {**values, "flow": {**values["flow"], "sign": "inverted"}})
+
+    form = await _page(hass, menu, "edit_advanced")
+    menu = await _next(hass, form, values)
+    await _save(hass, menu)
+
+    assert _stored(entry) == stored
+
+
+async def test_check_screen_sign_set_back_identical(hass: HomeAssistant) -> None:
+    """A flow flipped on the Advanced page and reversed back on the check screen is stored as it was."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    form = await _form(hass, entry, "edit_advanced")
+    menu = await _next(hass, form, {**values, "flow": {**values["flow"], "sign": "inverted"}})
+
+    await _save(hass, menu, {"reverse_flow": False})
+
+    assert _stored(entry) == stored
+
+
+async def test_edit_advanced_battery_sign_set_back_identical(hass: HomeAssistant) -> None:
+    """A battery stored without ``power_sign`` flipped and set back, on the page or on the check screen, is unchanged."""
+    old = {"soc_entity": "sensor.soc", "power_entity": GEN_POWER, "capacity_kwh": 10}
+    entry = _site(hass, _sub("bat1", "battery", "Battery", battery=dict(old)))
+    form = await _form(hass, entry, "edit_advanced", "bat1")
+    menu = await _next(hass, form, {"power_sign": "inverted", "capacity_kwh": 10})
+    form = await _page(hass, menu, "edit_advanced")
+    menu = await _next(hass, form, {"power_sign": "normal", "capacity_kwh": 10})
+    await _save(hass, menu)
+    assert _stored(entry, "bat1")["battery"] == old
+
+    form = await _form(hass, entry, "edit_advanced", "bat1")
+    menu = await _next(hass, form, {"power_sign": "inverted", "capacity_kwh": 10})
+    await _save(hass, menu, {"reverse_battery_power": False})
+    assert _stored(entry, "bat1")["battery"] == old
+
+
+async def test_edit_limit_changed_and_set_back_identical(hass: HomeAssistant) -> None:
+    """A cap field changed on one visit and set back on the next leaves the cap as stored."""
+    entry = _site(hass, _grid(cap=dict(_OLD_CAP)))
+    form = await _form(hass, entry, "edit_limit")
+    menu = await _next(hass, form, {**_OLD_CAP, "inverter_enforced": True})
+
+    form = await _page(hass, menu, "edit_limit")
+    menu = await _next(hass, form, {**_OLD_CAP, "inverter_enforced": False})
+    await _save(hass, menu)
+
+    assert _stored(entry)["cap"] == _OLD_CAP
+
+
+async def test_edit_generator_changed_and_set_back_identical(hass: HomeAssistant) -> None:
+    """``household_may_start`` switched on and back off leaves a generator stored without it as it was."""
+    old = {"output_entity": "switch.gen", "output_mode": "hold", "min_run_s": 600}
+    entry = _site(hass, _generator(generator=dict(old)))
+    form = await _form(hass, entry, "edit_generator", "gen1")
+    values = generator_current({"generator": old})
+    menu = await _next(hass, form, {**values, "household_may_start": True})
+
+    form = await _page(hass, menu, "edit_generator")
+    menu = await _next(hass, form, values)
+    await _save(hass, menu)
+
+    assert _stored(entry, "gen1")["generator"] == old
+
+
+async def test_edit_advanced_ages_and_voltage_set_back_identical(hass: HomeAssistant) -> None:
+    """Ages and voltage changed on one visit and set back on the next leave the source as stored."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    changed = {
+        "flow": {**values["flow"], "max_age_s": 60},
+        "line_live": {**values["line_live"], "max_age_s": 60},
+        "hint": {},
+        "voltage": {**values["voltage"], "pf_estimate": 0.9},
+    }
+    form = await _form(hass, entry, "edit_advanced")
+    menu = await _next(hass, form, changed)
+
+    form = await _page(hass, menu, "edit_advanced")
+    menu = await _next(hass, form, values)
+    await _save(hass, menu)
+
+    assert _stored(entry) == stored
