@@ -6,7 +6,6 @@ leaves the stored item byte-identical. No Home Assistant import and no ``hass`` 
 """
 
 from collections.abc import Iterable, Mapping
-import copy
 from typing import Any
 
 from .validators.edit_rule import apply_page, put_section
@@ -53,7 +52,7 @@ def patch_item(stored: Mapping[str, Any], set_: Mapping[str, Any], unset: Iterab
     """
     unset = tuple(unset)
     for key in (*set_, *unset):
-        if key in SERVER_OWNED:
+        if key.split(".")[0] in SERVER_OWNED:
             raise PatchInvalid(key)
     for key in unset:
         if key in set_:
@@ -87,4 +86,4 @@ def patch_item(stored: Mapping[str, Any], set_: Mapping[str, Any], unset: Iterab
         patched = apply_page(current, current, fields=leaves, shown=current, submitted=leaves)
         if patched != current:
             result = put_section(result, name, patched)
-    return copy.deepcopy(result)
+    return result

@@ -84,3 +84,24 @@ def test_patch_does_not_mutate() -> None:
     before = copy.deepcopy((stored, set_, unset))
     patch_item(stored, set_, unset)
     assert (stored, set_, unset) == before
+
+
+@pytest.mark.parametrize(("set_", "unset"), [({"group_id.x": 1}, ()), ({}, ["group_id.x"])])
+def test_patch_refuses_server_owned_section(set_: dict[str, Any], unset: Any) -> None:
+    """A dotted key inside a server-owned section is refused like the whole key."""
+    with pytest.raises(PatchInvalid) as err:
+        patch_item({}, set_, unset)
+    assert err.value.key == "group_id.x"
+
+
+def test_patch_none_section_is_absent() -> None:
+    """A section stored as None takes a dotted key like an absent section."""
+    assert patch_item({"cap": None}, {"cap.x": 1}, ()) == {"cap": {"x": 1}}
+
+
+def test_patch_dotted_set_equal_to_stored_is_unchanged() -> None:
+    """A dotted set equal to the stored value changes nothing."""
+    stored = {"cap": {"max_power_w": 1000}}
+    result = patch_item(stored, {"cap.max_power_w": 1000}, ())
+    assert result == stored
+    assert changed_keys(stored, result) == set()
