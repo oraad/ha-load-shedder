@@ -15,7 +15,7 @@ from .config_flow import LoadShedderConfigFlowHandler
 from .site_save import REVISION_EXCLUDED
 from .staging import KINDS
 from .validators.edit_rule import changed_keys
-from .validators.site import SiteDraft
+from .validators.site import OPTIONS_ID, SiteDraft
 
 __all__ = ["Blocker", "ImportedSite", "import_diff", "read_document", "referenced_entities"]
 
@@ -68,6 +68,7 @@ def _read_items(raw: Any) -> tuple[dict[str, Any], dict[str, str], dict[str, str
     types: dict[str, str] = {}
     unique_ids: dict[str, str | None] = {}
     bad_ids: set[str] = set()
+    first_with_unique_id: dict[str, str] = {}
     anonymous = False
     for item in raw:
         item_id = item.get("subentry_id") if isinstance(item, Mapping) else None
@@ -76,7 +77,8 @@ def _read_items(raw: Any) -> tuple[dict[str, Any], dict[str, str], dict[str, str
             continue
         unique_id = item.get("unique_id")
         if (
-            item_id in data
+            item_id == OPTIONS_ID
+            or item_id in data
             or item_id in bad_ids
             or not isinstance(item.get("subentry_type"), str)
             or item["subentry_type"] not in KINDS
@@ -84,6 +86,9 @@ def _read_items(raw: Any) -> tuple[dict[str, Any], dict[str, str], dict[str, str
             or not (unique_id is None or isinstance(unique_id, str))
         ):
             bad_ids.add(item_id)
+            continue
+        if isinstance(unique_id, str) and (first := first_with_unique_id.setdefault(unique_id, item_id)) != item_id:
+            bad_ids.update((first, item_id))
             continue
         data[item_id] = item["data"]
         types[item_id] = item["subentry_type"]

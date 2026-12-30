@@ -215,7 +215,7 @@ def stage_changes(
         used.add(item_id)
         kind = op["op"]
         if kind == "add":
-            if kind_of(item_id) is not None or item_id in taken_ids:
+            if item_id == OPTIONS_ID or kind_of(item_id) is not None or item_id in taken_ids:
                 errors[item_id] = {"base": INVALID_ITEM}
             elif "group_id" in op["data"]:
                 errors[item_id] = {"group_id": INVALID_ITEM}

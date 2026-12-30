@@ -250,3 +250,15 @@ def test_referenced_entities_ignores_odd_values() -> None:
         loads={},
     )
     assert referenced_entities(site) == {"sensor.ok"}
+
+
+def test_item_with_the_options_id_is_a_blocker() -> None:
+    _, blockers = read_document(_items([_item("options", "tier", {})]), current_options={})
+    assert blockers == [{"code": "invalid_format", "ids": ["options"]}]
+
+
+def test_repeated_unique_id_names_both_ids() -> None:
+    items = [_item("t1", "tier", {}, "same"), _item("t2", "tier", {}, "same"), _item("t3", "tier", {}, "other")]
+    imported, blockers = read_document(_items(items), current_options={})
+    assert imported is None
+    assert blockers == [{"code": "invalid_format", "ids": ["t1", "t2"]}]

@@ -430,3 +430,11 @@ def test_stage_empty_changes_is_identity() -> None:
     """No changes stage nothing."""
     site = _stage_site()
     assert stage_changes(site, {"items": []}, taken_ids=()) == (site, {})
+
+
+def test_stage_refuses_an_add_with_the_options_id() -> None:
+    """An added item may not use the id the options errors are reported under."""
+    changes = {"items": [{"op": "add", "type": "tier", "id": "options", "data": {"name": "T", "level": 3}}]}
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert errors == {"options": {"base": "invalid_format"}}
+    assert "options" not in staged.tiers

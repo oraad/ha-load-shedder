@@ -731,3 +731,25 @@ async def test_live_values_limits(hass: HomeAssistant, hass_ws_client: WebSocket
 
     assert not reply["success"]
     assert reply["error"]["code"] == "invalid_format"
+
+
+async def test_import_repeated_unique_id_is_a_blocker(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Two file items with one unique id are an invalid_format blocker; nothing is attempted or written."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    for item in document["subentries"]:
+        item["unique_id"] = "same" if item["subentry_id"] in {"t1", "l1"} else item["unique_id"]
+    client = await hass_ws_client(hass)
+    before = snapshot_entry(config_entry)
+    revision = revision_of(config_entry)
+
+    dry = await _import(client, document, dry_run=True)
+    real = await _import(client, document, dry_run=False, revision=revision)
+
+    blocker = {"code": "invalid_format", "ids": ["l1", "t1"]}
+    assert dry["result"]["blockers"] == [blocker]
+    assert real["success"], real
+    assert real["result"]["saved"] is False
+    assert real["result"]["blockers"] == [blocker]
+    assert snapshot_entry(config_entry) == before
