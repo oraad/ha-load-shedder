@@ -123,7 +123,8 @@ async def test_config_get_has_context(hass: HomeAssistant, hass_ws_client: WebSo
 
 
 @pytest.mark.parametrize(
-    ("battery_extra", "unit"), [({"soc_entity": "sensor.soc"}, "%"), ({"voltage_entity": "sensor.bat_v"}, "V")]
+    ("battery_extra", "unit"),
+    [({"battery": {"soc_entity": "sensor.soc"}}, "%"), ({"battery": {"voltage_entity": "sensor.bat_v"}}, "V")],
 )
 async def test_context_with_battery_and_solar(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, battery_extra: dict[str, Any], unit: str
@@ -155,7 +156,7 @@ async def test_validate_returns_staged_context(hass: HomeAssistant, hass_ws_clie
     config_entry = entry(
         [
             capped_grid(),
-            source("battery", "bat", "House battery", soc_entity="sensor.soc"),
+            source("battery", "bat", "House battery", battery={"soc_entity": "sensor.soc"}),
             tier_at("t1", 1, ("grid",)),
             load("l1", tier_id="t1"),
         ]

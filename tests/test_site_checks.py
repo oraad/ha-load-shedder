@@ -109,7 +109,7 @@ def _group(members: list[str], **extra: Any) -> dict[str, Any]:
         "name": "G",
         "members": members,
         "mode": "manual",
-        "input_present": {"entity_id": "binary_sensor.in"},
+        "input_present": {"entity_id": "binary_sensor.in", "role": "line_live"},
     } | extra
 
 
@@ -250,7 +250,7 @@ def test_blank_names_refused() -> None:
 
 def test_unknown_input_sensor_not_flagged() -> None:
     """A group input sensor without a state raises no threshold error."""
-    groups = {"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in_v"})}
+    groups = {"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in_v", "role": "line_live"})}
     assert check_site(_with(groups=groups), is_numeric=lambda _entity: None) == {}
 
 
@@ -563,7 +563,11 @@ async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
             _subentry(
                 "input_group",
                 "g1",
-                {"name": "G", "members": ["grid1", "gen1"], "input_present": {"entity_id": "binary_sensor.in"}},
+                {
+                    "name": "G",
+                    "members": ["grid1", "gen1"],
+                    "input_present": {"entity_id": "binary_sensor.in", "role": "line_live"},
+                },
             ),
             _subentry("tier", "t1", {"name": "T1", "level": 1, "allowed_sources": ["grid1", "gen1"]}),
             _subentry(
@@ -642,7 +646,11 @@ def test_site_options_errors_under_options_id() -> None:
 
 
 def _group_site(present: dict[str, Any]) -> SiteDraft:
-    return _with(groups={"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in"} | present)})
+    return _with(
+        groups={
+            "g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in", "role": "line_live"} | present)
+        }
+    )
 
 
 def test_group_with_stored_on_states_passes_whatever_the_sensor_reads() -> None:

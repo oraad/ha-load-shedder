@@ -100,6 +100,7 @@ def site_context(hass: HomeAssistant, site: SiteDraft) -> dict[str, Any]:
     """
     batteries = battery_ids(site.sources)
     battery = site.sources[batteries[0]] if batteries else None
+    battery_section = battery.get("battery") if battery is not None else None
     external = existing_members(site.sources, site.sources)
     tier_sources = [{"id": source_id, "name": site.sources[source_id].get("name")} for source_id in external]
     if battery is not None:
@@ -110,7 +111,9 @@ def site_context(hass: HomeAssistant, site: SiteDraft) -> dict[str, Any]:
         "has_solar": any(
             isinstance(source, Mapping) and source.get("kind") == "solar" for source in site.sources.values()
         ),
-        "band_unit": band_unit(battery) if battery is not None else None,
+        "band_unit": band_unit(battery_section if isinstance(battery_section, Mapping) else {})
+        if battery is not None
+        else None,
         "presets": {name: list(preset_band(name) or ()) for name in TIER_PRESETS[1:]},
         "status_values": list(STATUS_VALUES),
         "tier_sources": tier_sources,
