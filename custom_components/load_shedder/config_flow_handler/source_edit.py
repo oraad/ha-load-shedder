@@ -31,13 +31,15 @@ from .schemas.source import (
     generator_current,
     generator_schema,
 )
-from .site import EXTERNAL_KINDS, external_options, subentry_data
-from .source_base import BATTERY_SENSORS, SourceFlowBase, has_evidence
+from .site import external_options, subentry_data
+from .source_base import BATTERY_SENSORS, SourceFlowBase
 from .validators.edit_rule import apply_page, put_section
 from .validators.roles import infer_battery, infer_external, infer_solar
-from .validators.site import live_group_id
+from .validators.site import live_group_id, taken_members
 from .validators.source import (
+    EXTERNAL_KINDS,
     GENERATOR_TIMING_DEFAULTS_S,
+    LINE_LIVE_DEFAULTS,
     SourceInvalid,
     build_cap,
     build_generator,
@@ -47,13 +49,13 @@ from .validators.source import (
     edit_battery,
     edit_flow,
     edit_hint,
+    has_evidence,
 )
 
 _NONE = "none"
 _CAP_DEFAULTS = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": DEFAULT_CAP_PROFILE, "inverter_enforced": False}
 _GENERATOR_DEFAULTS = {**GENERATOR_TIMING_DEFAULTS_S, "household_may_start": False}
 _FLOW_DEFAULTS = {"sign": 1, "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
-_LINE_DEFAULTS = {"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
 
 
@@ -400,7 +402,7 @@ class SourceEditMixin(SourceFlowBase):
                 fields=set(shown_line) | set(built_line),
                 shown=shown_line,
                 submitted=built_line,
-                absent_defaults=_LINE_DEFAULTS,
+                absent_defaults=LINE_LIVE_DEFAULTS,
             )
         built_hint, shown_hint = _first_item(built, "hint"), _first_item(shown, "hint")
         if built_hint.get("entity_id") != shown_hint.get("entity_id"):
@@ -531,16 +533,22 @@ class SourceEditMixin(SourceFlowBase):
 
         """
         items = {item["role"]: item for item in self._draft.get("evidence", ()) if item["role"] in ("status", "hint")}
+        stored = {item["role"]: item for item in self._stored.get("evidence", ()) if item["role"] in items}
         states = {role: self._states_of(item) for role, item in items.items()}
         if user_input is not None:
             for role, names in states.items():
                 if not names:
                     continue
                 chosen = {state: value for state, value in (user_input.get(role) or {}).items() if value}
-                if chosen:
-                    items[role]["state_map"] = chosen
-                else:
-                    items[role].pop("state_map", None)
+                new = apply_page(
+                    stored.get(role, {}),
+                    items[role],
+                    fields=("state_map",),
+                    shown=items[role],
+                    submitted={"state_map": chosen or None},
+                )
+                items[role].clear()
+                items[role].update(new)
             return await self.async_step_reconfigure()
         if not any(states.values()):
             return await self.async_step_reconfigure()
@@ -570,7 +578,7 @@ class SourceEditMixin(SourceFlowBase):
         entry = self._get_entry()
         own_id = self._get_reconfigure_subentry().subentry_id
         groups = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-        grouped = {member for group in groups for member in group.data.get("members", ())}
+        grouped = taken_members(subentry_data(entry, SUBENTRY_INPUT_GROUP))
         options = [SelectOptionDict(value=_NONE, label=_NONE)]
         options += [SelectOptionDict(value=group.subentry_id, label=group.title) for group in groups]
         others = [option for option in external_options(entry, exclude=own_id) if option["value"] not in grouped]

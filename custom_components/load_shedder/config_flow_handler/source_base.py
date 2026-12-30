@@ -11,11 +11,11 @@ from homeassistant.const import CONF_NAME
 from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
-from .site import BATTERY, site_nominal_v, source_of_kind, subentry_data
+from .site import site_nominal_v, source_of_kind, subentry_data
 from .validators.edit_rule import apply_page
 from .validators.roles import SharedSplit
 from .validators.site import battery_ids, voltage_only
-from .validators.source import has_evidence
+from .validators.source import BATTERY, has_evidence
 
 BATTERY_SENSORS = ("soc_entity", "voltage_entity", "power_entity")
 

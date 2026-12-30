@@ -12,10 +12,10 @@ from homeassistant.helpers.selector import SelectOptionDict
 
 from .live import NO_VALUE, format_number
 from .schemas.tier import tier_advanced_schema, tier_schema
-from .site import BATTERY, external_options, source_of_kind
+from .site import external_options, source_of_kind
 from .validators.edit_rule import apply_page, is_blank
-from .validators.site import band_unit as battery_band_unit
-from .validators.source import SourceInvalid
+from .validators.site import band_unit
+from .validators.source import BATTERY, SourceInvalid
 from .validators.tier import (
     BAND_INPUT,
     PRESET_CUSTOM,
@@ -74,8 +74,8 @@ class TierSubentryFlow(ConfigSubentryFlow):
             return self.async_abort(reason="no_sources")
         choices = {option["value"] for option in options}
         battery = source_of_kind(entry, BATTERY)
-        band_unit = None if battery is None else self._band_unit(battery)
-        presets: list[str] | None = list(TIER_PRESETS) if band_unit == "%" else None
+        unit = None if battery is None else self._band_unit(battery)
+        presets: list[str] | None = list(TIER_PRESETS) if unit == "%" else None
         default = [option["value"] for option in external_options(entry)]
         levels = [level for _sid, level in self._levels(entry)]
         errors: dict[str, str] = {}
@@ -99,7 +99,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
                         allowed_choices=choices,
                         has_battery=battery is not None,
                         has_solar=False,
-                        band_unit=band_unit or "%",
+                        band_unit=unit or "%",
                     )
                 except SourceInvalid as err:
                     errors[err.field] = err.key
@@ -433,7 +433,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
             "%" when the battery reports a state of charge, otherwise "V".
 
         """
-        return battery_band_unit(battery.data.get("battery") or {})
+        return band_unit(battery.data.get("battery") or {})
 
     @staticmethod
     def _source_options(entry: ConfigEntry) -> list[SelectOptionDict]:

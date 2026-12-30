@@ -23,11 +23,10 @@ from .schemas.input_group import (
 )
 from .schemas.source import position_map_schema
 from .site import external_options, site_nominal_v, subentry_data
-from .source_base import has_evidence
 from .validators.edit_rule import apply_page, changed_keys, is_blank
 from .validators.roles import line_live_threshold, position_hits
 from .validators.site import existing_members, taken_members
-from .validators.source import SourceInvalid, build_line_live, validate_group
+from .validators.source import LINE_LIVE_DEFAULTS, SourceInvalid, build_line_live, has_evidence, validate_group
 
 TITLE_SEPARATOR = " / "
 _PRESENT_KEYS = ("entity_id", "threshold", "on_states", "max_age_s")
@@ -316,7 +315,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                 fields=("on_states", "max_age_s"),
                 shown=present,
                 submitted=present,
-                absent_defaults={"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S},
+                absent_defaults=LINE_LIVE_DEFAULTS,
             )
             self._draft = {**self._draft, "input_present": present}
         return await self.async_step_reconfigure()

@@ -392,6 +392,9 @@ def has_evidence(data: Mapping[str, Any]) -> bool:
     )
 
 
+LINE_LIVE_DEFAULTS = {"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
+
+
 def stores_line_rule(item: Mapping[str, Any]) -> bool:
     """Tell whether a stored line-live item already holds its rule: a threshold or on-states."""
     return item.get("threshold") is not None or bool(item.get("on_states"))

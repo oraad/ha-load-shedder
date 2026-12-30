@@ -16,11 +16,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.selector import SelectOptionDict
 
 from .validators.site import SiteDraft, load_entities
-from .validators.source import BATTERY, EXTERNAL_KINDS
+from .validators.source import EXTERNAL_KINDS
 
 __all__ = [
-    "BATTERY",
-    "EXTERNAL_KINDS",
     "external_options",
     "other_sites_load_entities",
     "site_draft_of",
@@ -121,7 +119,5 @@ def other_sites_load_entities(hass: HomeAssistant, entry_id: str) -> set[str]:
         entity_id
         for other in hass.config_entries.async_entries(DOMAIN)
         if other.entry_id != entry_id
-        for entity_id in load_entities(
-            {sid: sub.data for sid, sub in other.subentries.items() if sub.subentry_type == SUBENTRY_LOAD}
-        )
+        for entity_id in load_entities(subentry_data(other, SUBENTRY_LOAD))
     }

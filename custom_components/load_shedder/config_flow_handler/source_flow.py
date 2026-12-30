@@ -19,7 +19,7 @@ from .schemas.source import (
     shared_input_schema,
     states_schema,
 )
-from .site import EXTERNAL_KINDS, external_options
+from .site import external_options
 from .source_edit import SourceEditMixin
 from .validators.roles import (
     drop_line_live,
@@ -32,7 +32,7 @@ from .validators.roles import (
     restore_status,
     split_shared,
 )
-from .validators.source import HOLD_DOMAINS, SourceInvalid, build_generator, check_name, validate_group
+from .validators.source import EXTERNAL_KINDS, HOLD_DOMAINS, SourceInvalid, build_generator, check_name, validate_group
 
 _BREAKER_TARGET = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": "strict", "inverter_enforced": False}
 

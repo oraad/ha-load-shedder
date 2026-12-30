@@ -5,11 +5,7 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.validators.options import (
-    ADVANCED_KEYS,
-    SECTION_ADVANCED,
-    SECTION_HOUSE_LOAD,
-)
+from custom_components.load_shedder.config_flow_handler.validators.options import SECTION_ADVANCED, SECTION_HOUSE_LOAD
 from custom_components.load_shedder.const import (
     DEFAULT_BATTERY_FLOOR_PCT,
     DEFAULT_MARGIN_W,
@@ -21,7 +17,7 @@ from custom_components.load_shedder.const import (
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-__all__ = ["ADVANCED_KEYS", "SECTION_ADVANCED", "SECTION_HOUSE_LOAD", "options_schema"]
+__all__ = ["options_schema"]
 
 DURATION_CHOICES = ("15", "30", "60", "120", "240")
 HOUSE_LOAD_MODES = ("none", "measured", "derived", "sum_of_loads")
