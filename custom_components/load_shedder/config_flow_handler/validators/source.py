@@ -392,6 +392,11 @@ def has_evidence(data: Mapping[str, Any]) -> bool:
     )
 
 
+def stores_line_rule(item: Mapping[str, Any]) -> bool:
+    """Tell whether a stored line-live item already holds its rule: a threshold or on-states."""
+    return item.get("threshold") is not None or bool(item.get("on_states"))
+
+
 def check_source(data: Mapping[str, Any], *, grouped: bool, is_numeric: IsNumeric) -> None:
     """
     Check a stored source on its own.
@@ -413,8 +418,7 @@ def check_source(data: Mapping[str, Any], *, grouped: bool, is_numeric: IsNumeri
     for item in data.get("evidence", ()):
         role = item["role"]
         if role == "line_live":
-            stores_rule = item.get("threshold") is not None or bool(item.get("on_states"))
-            if not stores_rule and (numeric := is_numeric(item["entity_id"])) is not None:
+            if not stores_line_rule(item) and (numeric := is_numeric(item["entity_id"])) is not None:
                 build_line_live(item, lambda _entity_id, numeric=numeric: numeric)
         elif role in ("status", "hint"):
             _checked_map(item.get("state_map"), STATUS_VALUES, "invalid_state_map", role)

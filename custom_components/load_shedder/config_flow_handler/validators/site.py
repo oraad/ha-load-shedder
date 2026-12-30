@@ -6,7 +6,16 @@ from typing import Any
 
 from .load import check_load
 from .options import check_options
-from .source import BATTERY, EXTERNAL_KINDS, IsNumeric, SourceInvalid, check_name, check_source, validate_group
+from .source import (
+    BATTERY,
+    EXTERNAL_KINDS,
+    IsNumeric,
+    SourceInvalid,
+    check_name,
+    check_source,
+    stores_line_rule,
+    validate_group,
+)
 from .tier import build_tier, tier_form
 
 OPTIONS_ID = "options"
@@ -239,7 +248,9 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
                 check_name(g.get("name")),
                 validate_group(
                     {**g, "members": existing_members(_member_ids(g), sources)},
-                    is_numeric=lambda entity_id: is_numeric(entity_id) is True,
+                    is_numeric=lambda entity_id, g=g: (
+                        not stores_line_rule(g.get("input_present") or {}) and is_numeric(entity_id) is True
+                    ),
                     taken=taken_members(site.groups, skip=i),
                 ),
             ),

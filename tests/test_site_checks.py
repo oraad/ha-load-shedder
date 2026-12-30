@@ -637,3 +637,20 @@ def test_site_options_errors_under_options_id() -> None:
     assert check_site(_with(options={"house_load": "x"}), is_numeric=_numeric) == {
         "options": {"base": "invalid_format"}
     }
+
+
+def _group_site(present: dict[str, Any]) -> SiteDraft:
+    return _with(groups={"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in"} | present)})
+
+
+def test_group_with_stored_on_states_passes_whatever_the_sensor_reads() -> None:
+    """A group that stores on-states is not judged by the live state of its input sensor."""
+    staged = _group_site({"role": "line_live", "on_states": ["on"]})
+    assert check_site(staged, is_numeric=_numeric) == {}
+
+
+def test_group_with_no_stored_rule_follows_the_live_state() -> None:
+    """Without a stored rule a numeric sensor needs a threshold; an unreadable one is not checked."""
+    staged = _group_site({})
+    assert check_site(staged, is_numeric=_numeric) == {"g1": {"input_present": "threshold_required"}}
+    assert check_site(staged, is_numeric=lambda _entity_id: None) == {}
