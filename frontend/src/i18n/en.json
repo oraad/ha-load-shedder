@@ -165,5 +165,7 @@
   "admin.field.not_a_number": "Enter a number.",
   "admin.field.remove_value": "Remove {value}",
   "admin.field.add_value": "Add",
-  "admin.field.none": "Not set"
+  "admin.field.none": "Not set",
+  "admin.field.on": "On",
+  "admin.field.off": "Off"
 }

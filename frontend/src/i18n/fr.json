@@ -165,5 +165,7 @@
   "admin.field.not_a_number": "Saisissez un nombre.",
   "admin.field.remove_value": "Retirer {value}",
   "admin.field.add_value": "Ajouter",
-  "admin.field.none": "Non défini"
+  "admin.field.none": "Non défini",
+  "admin.field.on": "Activé",
+  "admin.field.off": "Désactivé"
 }

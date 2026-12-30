@@ -10,14 +10,20 @@ function asciiDigits(text: string): string {
   });
 }
 
+const EN_GROUPED = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
+
 /** Parse typed text as a number in the user's language: `null` when blank, `"invalid"` when it is not a number. */
 export function parseNumber(text: string, lang: Lang): number | null | "invalid" {
-  let s = asciiDigits(text).replace(/[\s  ]/g, "");
+  let s = asciiDigits(text).replace(/[\s\u00a0\u202f\u061c\u200e\u200f]/g, "");
   if (s === "") return null;
-  s = s.replace(/−/g, "-");
-  if (lang === "en") s = s.replace(/,/g, "");
-  else s = s.replace(/[٫,]/g, ".").replace(/٬/g, "");
-  if (lang === "en") s = s.replace(/٫/g, ".");
+  s = s.replace(/\u2212/g, "-");
+  if (lang === "en") {
+    if (s.includes(",")) {
+      if (!EN_GROUPED.test(s)) return "invalid";
+      s = s.replace(/,/g, "");
+    }
+    s = s.replace(/\u066b/g, ".").replace(/\u066c/g, "");
+  } else s = s.replace(/\u066c/g, "").replace(/[\u066b,]/g, ".");
   if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return "invalid";
   const n = Number(s);
   return Number.isFinite(n) ? n : "invalid";

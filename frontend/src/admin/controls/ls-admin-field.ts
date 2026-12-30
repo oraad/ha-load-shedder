@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import { adminStyles } from "../admin-styles";
@@ -107,6 +107,14 @@ export class LsAdminField extends LitElement {
         gap: 8px;
         min-block-size: 48px;
       }
+      .ls-switch-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-block-size: 48px;
+        cursor: pointer;
+      }
       .ls-check input,
       .ls-switch {
         inline-size: 24px;
@@ -135,6 +143,7 @@ export class LsAdminField extends LitElement {
   declare addInvalid: boolean;
   private readonly uid = `ls-field-${nextId++}`;
   private pending = false;
+  private lastEmitted: unknown = undefined;
 
   constructor() {
     super();
@@ -157,6 +166,22 @@ export class LsAdminField extends LitElement {
     this.addInvalid = false;
   }
 
+  protected override willUpdate(changed: PropertyValues): void {
+    if (!changed.has("value") || !this.hasUpdated) return;
+    if (JSON.stringify(this.value) === JSON.stringify(this.lastEmitted)) return;
+    // The parent replaced the value (discard, revert, reload): drop whatever was typed.
+    this.held = null;
+    this.addText = "";
+    this.addInvalid = false;
+    this.lastEmitted = undefined;
+    this.setPending(false);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.setPending(false);
+  }
+
   private setPending(pending: boolean): void {
     if (pending === this.pending) return;
     this.pending = pending;
@@ -164,6 +189,7 @@ export class LsAdminField extends LitElement {
   }
 
   private emit(value: unknown): void {
+    this.lastEmitted = value;
     fire<FieldChangeDetail>(this, "ls-field-change", { value });
   }
 
@@ -180,7 +206,7 @@ export class LsAdminField extends LitElement {
   /** Parse text and scale it back to the stored unit. */
   private read(text: string): number | null | "invalid" {
     const n = parseNumber(text, this.lang);
-    return typeof n === "number" ? n * this.scale : n;
+    return typeof n === "number" ? Number((n * this.scale).toFixed(9)) : n;
   }
 
   private onNumberInput(event: Event): void {
@@ -401,7 +427,7 @@ export class LsAdminField extends LitElement {
   private renderToggle(message: string): TemplateResult {
     const a = this.aria(message);
     const on = (this.value === null || this.value === undefined ? this.shownDefault : this.value) === true;
-    return html`<div class="ls-row">
+    return html`<label class="ls-switch-row">
       <input
         id=${this.uid}
         class="ls-switch"
@@ -415,8 +441,17 @@ export class LsAdminField extends LitElement {
         @change=${(e: Event) => this.emit((e.target as HTMLInputElement).checked)}
         @blur=${this.onBlur}
       />
-      <span>${on ? this.t("admin.toolbar.on") : this.t("admin.toolbar.off")}</span>${this.defaultNote()}
-    </div>`;
+      <span class="ls-field-label ls-grow">${this.label}</span>
+      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>${this.defaultNote()}
+    </label>`;
+  }
+
+  private renderLabel() {
+    if (this.control === "toggle") return nothing;
+    // A multiple choice is a group of checkboxes: its caption labels the group, not one input.
+    if (this.control === "choice" && this.multiple)
+      return html`<span id="${this.uid}-label" class="ls-field-label">${this.label}</span>`;
+    return html`<label id="${this.uid}-label" class="ls-field-label" for=${this.uid}>${this.label}</label>`;
   }
 
   protected override render() {
@@ -427,8 +462,7 @@ export class LsAdminField extends LitElement {
     else if (this.multiple) body = this.renderChips(message);
     else body = this.renderSingleNumberOrText(message);
     return html`<div class="ls-field">
-      <label id="${this.uid}-label" class="ls-field-label" for=${this.uid}>${this.label}</label>
-      ${body}
+      ${this.renderLabel()} ${body}
       ${
         message === ""
           ? nothing

@@ -157,6 +157,74 @@ describe("ls-admin-field", () => {
     blur.stop();
   });
 
+  it("a new value from the parent clears held text and the pending state", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const pending = listen("ls-field-pending");
+    await type(el, "12a");
+    el.value = 5;
+    await el.updateComplete;
+    expect(input(el).value).toBe("5");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("a new value from the parent clears the add input", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60] }));
+    const pending = listen("ls-field-pending");
+    await type(el, "9x");
+    input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }]);
+    el.value = [70];
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("removing a pending field fires pending false on the element itself", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const seen: unknown[] = [];
+    el.addEventListener("ls-field-pending", (e) => seen.push((e as CustomEvent).detail));
+    await type(el, "12a");
+    el.remove();
+    expect(seen).toEqual([{ pending: true }, { pending: false }]);
+  });
+
+  it("keeps the held text when the parent echoes back what it last got", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    await type(el, "12");
+    el.value = 12;
+    await el.updateComplete;
+    expect(input(el).value).toBe("12");
+  });
+
+  it("rounds a scaled value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ scale: 0.1 }));
+    const change = listen("ls-field-change");
+    await type(el, "3");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([0.3]);
+    change.stop();
+  });
+
+  it("toggle row is the click target and shows its own words", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
+    expect(el.shadowRoot!.textContent).toContain("Off");
+    expect(el.shadowRoot!.querySelector("label.ls-switch-row input[role=switch]")).not.toBeNull();
+    const css = LsAdminField.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
+    expect(css).toMatch(/\.ls-switch-row\s*{[^}]*min-block-size:\s*48px/);
+  });
+
+  it("the group label of a multiple choice has no dangling for", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "choice", multiple: true, choices: [] }));
+    expect(el.shadowRoot!.querySelector(".ls-field-label")?.hasAttribute("for")).toBe(false);
+  });
+
   it("uses logical CSS only", () => {
     const css = LsAdminField.styles
       .flat()

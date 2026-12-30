@@ -165,5 +165,7 @@
   "admin.field.not_a_number": "أدخل رقمًا.",
   "admin.field.remove_value": "إزالة {value}",
   "admin.field.add_value": "إضافة",
-  "admin.field.none": "غير محدد"
+  "admin.field.none": "غير محدد",
+  "admin.field.on": "مفعّل",
+  "admin.field.off": "معطّل"
 }
