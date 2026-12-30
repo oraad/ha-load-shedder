@@ -1,0 +1,336 @@
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { define, fire } from "../../components/events";
+import type { Lang, Translate } from "../../i18n";
+import type { HassEntity, HomeAssistant } from "../../types/hass";
+import { adminStyles } from "../admin-styles";
+import { candidates, friendlyName, search, type EntityFilter } from "./entity-search";
+import type { FieldChangeDetail } from "./ls-admin-field";
+
+let nextId = 0;
+
+/**
+ * Searchable entity picker built from `hass.states` (combobox pattern). Typed search text is not a value: it never
+ * fires `ls-field-pending`, never blocks Save, and Escape or blur discards it.
+ */
+export class LsAdminEntityPicker extends LitElement {
+  static override properties = {
+    hass: { attribute: false },
+    filter: { attribute: false },
+    multiple: { type: Boolean },
+    value: { attribute: false },
+    usedBy: { attribute: false },
+    label: { type: String },
+    error: { type: String },
+    t: { attribute: false },
+    lang: { type: String },
+    disabled: { type: Boolean },
+    open: { state: true },
+    query: { state: true },
+    active: { state: true },
+  };
+  static override styles = [
+    ...adminStyles,
+    css`
+      .ls-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-inline-size: 0;
+        padding-block: 4px;
+      }
+      .ls-field-label {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .ls-combo {
+        position: relative;
+      }
+      input {
+        box-sizing: border-box;
+        min-block-size: 48px;
+        min-inline-size: 0;
+        inline-size: 100%;
+        padding-inline: 8px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      input[aria-invalid="true"] {
+        border: 2px solid var(--ls-error);
+      }
+      input:focus-visible,
+      .ls-chip button:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-listbox {
+        position: absolute;
+        inset-inline: 0;
+        z-index: 2;
+        max-block-size: 320px;
+        overflow-y: auto;
+        margin-block-start: 2px;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      .ls-option {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 8px;
+        min-block-size: 48px;
+        padding-block: 4px;
+        padding-inline: 12px;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+      }
+      .ls-option[aria-selected="true"] {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: -2px;
+      }
+      .ls-option .ls-chosen {
+        font-weight: 700;
+      }
+      .ls-note {
+        padding-block: 8px;
+        padding-inline: 12px;
+        color: var(--ls-text-secondary);
+      }
+      .ls-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .ls-chip {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        min-block-size: 48px;
+        padding-inline-start: 12px;
+        border: 1px solid var(--ls-divider);
+        border-radius: 24px;
+        overflow-wrap: anywhere;
+      }
+      .ls-chip button {
+        min-inline-size: 48px;
+        min-block-size: 48px;
+        border: none;
+      }
+      .ls-missing {
+        color: var(--ls-error);
+        font-weight: 600;
+      }
+      .ls-error {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--ls-error);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+    `,
+  ];
+
+  declare hass: HomeAssistant;
+  declare filter: EntityFilter;
+  declare multiple: boolean;
+  declare value: string | string[] | null;
+  declare usedBy: Record<string, string>;
+  declare label: string;
+  declare error: string;
+  declare t: Translate;
+  declare lang: Lang;
+  declare disabled: boolean;
+  declare open: boolean;
+  declare query: string;
+  declare active: number;
+  private readonly uid = `ls-picker-${nextId++}`;
+
+  constructor() {
+    super();
+    this.filter = {};
+    this.multiple = false;
+    this.value = null;
+    this.usedBy = {};
+    this.label = "";
+    this.error = "";
+    this.t = (key) => key;
+    this.lang = "en";
+    this.disabled = false;
+    this.open = false;
+    this.query = "";
+    this.active = -1;
+  }
+
+  private chosen(): string[] {
+    if (Array.isArray(this.value)) return this.value;
+    return typeof this.value === "string" && this.value !== "" ? [this.value] : [];
+  }
+
+  private shown(): { matches: HassEntity[]; more: boolean } {
+    if (!this.open) return { matches: [], more: false };
+    return search(candidates(this.hass, this.filter), this.query);
+  }
+
+  private emit(value: string | string[] | null): void {
+    fire<FieldChangeDetail>(this, "ls-field-change", { value });
+  }
+
+  private close(): void {
+    this.open = false;
+    this.query = "";
+    this.active = -1;
+  }
+
+  private pick(id: string): void {
+    if (this.multiple) {
+      const current = this.chosen();
+      this.emit(current.includes(id) ? current.filter((v) => v !== id) : [...current, id]);
+    } else {
+      this.emit(id);
+    }
+    this.close();
+  }
+
+  private removeId(id: string): void {
+    this.emit(this.multiple ? this.chosen().filter((v) => v !== id) : null);
+  }
+
+  private onInput(event: Event): void {
+    this.query = (event.target as HTMLInputElement).value;
+    this.open = true;
+    this.active = -1;
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    const count = this.shown().matches.length;
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        event.preventDefault();
+        if (!this.open) {
+          this.open = true;
+          return;
+        }
+        if (count === 0) return;
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        this.active =
+          this.active < 0 ? (step === 1 ? 0 : count - 1) : Math.min(count - 1, Math.max(0, this.active + step));
+        return;
+      }
+      case "Home":
+      case "End":
+        if (!this.open || count === 0) return;
+        event.preventDefault();
+        this.active = event.key === "Home" ? 0 : count - 1;
+        return;
+      case "Enter": {
+        if (!this.open) return;
+        event.preventDefault();
+        const match = this.shown().matches[this.active];
+        if (match !== undefined) this.pick(match.entity_id);
+        return;
+      }
+      case "Escape":
+        if (!this.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+        return;
+      default:
+    }
+  }
+
+  private onBlur(): void {
+    this.close();
+    fire(this, "ls-field-blur", undefined);
+  }
+
+  private renderChip(id: string): TemplateResult {
+    const exists = this.hass.states[id] !== undefined;
+    const name = friendlyName(this.hass, id);
+    return html`<span class="ls-chip"
+      >${
+        exists
+          ? html`<span>${name}</span> <bdi class="ls-secondary">${id}</bdi>`
+          : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>`
+      }<button
+        type="button"
+        aria-label=${this.t("admin.picker.remove", { name: exists ? name : id })}
+        ?disabled=${this.disabled}
+        @click=${() => this.removeId(id)}
+      >
+        ✕
+      </button></span
+    >`;
+  }
+
+  private renderOption(entity: HassEntity, index: number, chosen: string[]): TemplateResult {
+    const id = entity.entity_id;
+    const user = this.usedBy[id];
+    const unit = entity.attributes.unit_of_measurement;
+    const reading = `${entity.state}${typeof unit === "string" && unit !== "" ? ` ${unit}` : ""}`;
+    return html`<div
+      id="${this.uid}-opt-${index}"
+      class="ls-option"
+      role="option"
+      aria-selected=${index === this.active ? "true" : "false"}
+      @mousedown=${(e: Event) => e.preventDefault()}
+      @click=${() => this.pick(id)}
+    >
+      <span class=${chosen.includes(id) ? "ls-chosen" : ""}>${friendlyName(this.hass, id)}</span>
+      <bdi class="ls-secondary">${id}</bdi>
+      <span class="ls-secondary" dir="ltr">${reading}</span>
+      ${user === undefined ? nothing : html`<span class="ls-secondary">${this.t("admin.picker.used_by", { name: user })}</span>`}
+    </div>`;
+  }
+
+  protected override render() {
+    const chosen = this.chosen();
+    const { matches, more } = this.shown();
+    const listId = `${this.uid}-list`;
+    const errId = `${this.uid}-error`;
+    return html`<div class="ls-field">
+      <label class="ls-field-label" for=${this.uid}>${this.label}</label>
+      ${chosen.length === 0 ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
+      <div class="ls-combo">
+        <input
+          id=${this.uid}
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          aria-autocomplete="list"
+          aria-expanded=${this.open ? "true" : "false"}
+          aria-controls=${listId}
+          aria-activedescendant=${this.open && this.active >= 0 ? `${this.uid}-opt-${this.active}` : nothing}
+          aria-invalid=${this.error === "" ? nothing : "true"}
+          aria-describedby=${this.error === "" ? nothing : errId}
+          placeholder=${this.t("admin.picker.search")}
+          .value=${this.query}
+          ?disabled=${this.disabled}
+          @input=${this.onInput}
+          @keydown=${this.onKey}
+          @click=${() => (this.open = true)}
+          @blur=${this.onBlur}
+        />
+        <div id=${listId} class="ls-listbox" role="listbox" aria-label=${this.label} ?hidden=${!this.open}>
+          ${matches.map((e, i) => this.renderOption(e, i, chosen))}
+          ${this.open && matches.length === 0 ? html`<div class="ls-note">${this.t("admin.picker.no_match")}</div>` : nothing}
+          ${more ? html`<div class="ls-note">${this.t("admin.picker.narrow")}</div>` : nothing}
+        </div>
+      </div>
+      ${
+        this.error === ""
+          ? nothing
+          : html`<div id=${errId} class="ls-error" role="alert">
+              <span aria-hidden="true">⚠</span><span>${this.error}</span>
+            </div>`
+      }
+    </div>`;
+  }
+}
+define("ls-admin-entity-picker", LsAdminEntityPicker);

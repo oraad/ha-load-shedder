@@ -167,5 +167,12 @@
   "admin.field.add_value": "Add",
   "admin.field.none": "Not set",
   "admin.field.on": "On",
-  "admin.field.off": "Off"
+  "admin.field.off": "Off",
+  "admin.picker.search": "Search sensors",
+  "admin.picker.no_match": "No sensor matches.",
+  "admin.picker.narrow": "Type to narrow the list",
+  "admin.picker.used_by": "Used by {name}",
+  "admin.picker.missing": "Missing",
+  "admin.picker.remove": "Remove {name}",
+  "admin.live.unavailable": "Unavailable"
 }

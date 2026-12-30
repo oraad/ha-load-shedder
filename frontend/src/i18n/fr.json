@@ -167,5 +167,12 @@
   "admin.field.add_value": "Ajouter",
   "admin.field.none": "Non défini",
   "admin.field.on": "Activé",
-  "admin.field.off": "Désactivé"
+  "admin.field.off": "Désactivé",
+  "admin.picker.search": "Rechercher un capteur",
+  "admin.picker.no_match": "Aucun capteur ne correspond.",
+  "admin.picker.narrow": "Saisissez pour affiner la liste",
+  "admin.picker.used_by": "Utilisé par {name}",
+  "admin.picker.missing": "Introuvable",
+  "admin.picker.remove": "Retirer {name}",
+  "admin.live.unavailable": "Indisponible"
 }

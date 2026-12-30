@@ -167,5 +167,12 @@
   "admin.field.add_value": "إضافة",
   "admin.field.none": "غير محدد",
   "admin.field.on": "مفعّل",
-  "admin.field.off": "معطّل"
+  "admin.field.off": "معطّل",
+  "admin.picker.search": "ابحث عن مستشعر",
+  "admin.picker.no_match": "لا يوجد مستشعر مطابق.",
+  "admin.picker.narrow": "اكتب لتضييق القائمة",
+  "admin.picker.used_by": "مستخدم في {name}",
+  "admin.picker.missing": "مفقود",
+  "admin.picker.remove": "إزالة {name}",
+  "admin.live.unavailable": "غير متاح"
 }

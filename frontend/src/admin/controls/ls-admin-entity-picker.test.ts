@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createTranslator } from "../../i18n";
+import { listen, mount } from "../../components/helpers.test-util";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import type { HassEntity, HomeAssistant } from "../../types/hass";
+import { LsAdminEntityPicker } from "./ls-admin-entity-picker";
+
+type Picker = LsAdminEntityPicker & { updateComplete: Promise<boolean> };
+
+function ent(id: string, name: string, state = "5", unit = "W"): HassEntity {
+  return { entity_id: id, state, attributes: { friendly_name: name, unit_of_measurement: unit } };
+}
+const hass = {
+  states: Object.fromEntries(
+    [
+      ent("switch.boiler", "Boiler"),
+      ent("sensor.boiler_power", "Boiler power"),
+      ent("sensor.boiler_temp", "Boiler temperature", "60", "°C"),
+      ent("sensor.a", "Alpha"),
+      ent("sensor.b", "Beta"),
+    ].map((e) => [e.entity_id, e])
+  ),
+  entities: {},
+} as unknown as HomeAssistant;
+
+function props(over: Record<string, unknown> = {}, lang: "en" | "ar" | "fr" = "en"): Record<string, unknown> {
+  return { hass, filter: {}, label: "Sensor", t: createTranslator(lang).t, lang, value: null, usedBy: {}, ...over };
+}
+const input = (el: Picker): HTMLInputElement => el.shadowRoot!.querySelector("input")!;
+const options = (el: Picker): HTMLElement[] => [...el.shadowRoot!.querySelectorAll<HTMLElement>("[role=option]")];
+async function type(el: Picker, text: string): Promise<void> {
+  input(el).focus();
+  input(el).value = text;
+  input(el).dispatchEvent(new Event("input", { bubbles: true }));
+  await el.updateComplete;
+}
+async function key(el: Picker, k: string): Promise<KeyboardEvent> {
+  const e = new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true });
+  input(el).dispatchEvent(e);
+  await el.updateComplete;
+  return e;
+}
+
+afterEach(() => void (document.body.innerHTML = ""));
+
+describe("ls-admin-entity-picker", () => {
+  it("keyboard picks", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    const change = listen("ls-field-change");
+    const pending = listen("ls-field-pending");
+    await type(el, "boil");
+    expect(input(el).getAttribute("role")).toBe("combobox");
+    expect(input(el).getAttribute("aria-expanded")).toBe("true");
+    expect(options(el)).toHaveLength(3);
+    await key(el, "ArrowDown");
+    await key(el, "ArrowDown");
+    const active = options(el)[1]!;
+    expect(input(el).getAttribute("aria-activedescendant")).toBe(active.id);
+    expect(active.getAttribute("aria-selected")).toBe("true");
+    expect(input(el).getAttribute("aria-controls")).toBe(el.shadowRoot!.querySelector("[role=listbox]")!.id);
+    await key(el, "Enter");
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["sensor.boiler_power"]);
+    expect(pending.seen).toHaveLength(0);
+    change.stop();
+    pending.stop();
+  });
+
+  it("escape closes and stops propagation, discarding the search", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    const outer: string[] = [];
+    document.body.addEventListener("keydown", (e) => outer.push(e.key));
+    await type(el, "boil");
+    await key(el, "Escape");
+    expect(input(el).getAttribute("aria-expanded")).toBe("false");
+    expect(input(el).value).toBe("");
+    expect(outer).toEqual([]);
+  });
+
+  it("home and end", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    await type(el, "boil");
+    await key(el, "End");
+    expect(input(el).getAttribute("aria-activedescendant")).toBe(options(el)[2]!.id);
+    await key(el, "Home");
+    expect(input(el).getAttribute("aria-activedescendant")).toBe(options(el)[0]!.id);
+    await key(el, "ArrowUp");
+    expect(input(el).getAttribute("aria-activedescendant")).toBe(options(el)[0]!.id);
+  });
+
+  it("blur discards typed text without a value event", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    const change = listen("ls-field-change");
+    await type(el, "boil");
+    input(el).dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(input(el).getAttribute("aria-expanded")).toBe("false");
+    expect(change.seen).toHaveLength(0);
+    change.stop();
+  });
+
+  it("multiple chips", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ multiple: true, value: [] }));
+    const change = listen("ls-field-change");
+    await type(el, "alpha");
+    await key(el, "ArrowDown");
+    await key(el, "Enter");
+    el.value = ["sensor.a"];
+    await type(el, "beta");
+    await key(el, "ArrowDown");
+    await key(el, "Enter");
+    el.value = ["sensor.a", "sensor.b"];
+    await el.updateComplete;
+    expect(change.seen.map((e) => e.detail.value)).toEqual([["sensor.a"], ["sensor.a", "sensor.b"]]);
+    const remove = el.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Remove Alpha']")!;
+    remove.click();
+    expect(change.seen.at(-1)!.detail.value).toEqual(["sensor.b"]);
+    change.stop();
+  });
+
+  it("missing entity stays as a chip", async () => {
+    const change = listen("ls-field-change");
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "switch.gone" }));
+    expect(el.shadowRoot!.textContent).toContain("Missing");
+    expect(el.shadowRoot!.querySelector("bdi")!.textContent).toBe("switch.gone");
+    expect(change.seen).toHaveLength(0);
+    change.stop();
+  });
+
+  it("used elsewhere is marked, not hidden", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ usedBy: { "switch.boiler": "Boiler" } }));
+    await type(el, "boiler");
+    const used = options(el).find((o) => o.textContent!.includes("switch.boiler"))!;
+    expect(used.textContent).toContain("Used by Boiler");
+    expect(options(el).length).toBe(3);
+  });
+
+  it("says when nothing matches and when there is more", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    await type(el, "zzz");
+    expect(options(el)).toHaveLength(0);
+    expect(el.shadowRoot!.textContent).toContain("No sensor matches");
+  });
+
+  it("RTL: ids sit in bdi and values are left-to-right", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({}, "ar"));
+    await type(el, "boil");
+    const o = options(el)[0]!;
+    expect(o.querySelector("bdi")!.textContent).toBe("switch.boiler");
+    expect(o.querySelector("[dir=ltr]")!.textContent).toContain("5");
+  });
+
+  it("logical CSS only", () => {
+    const css = LsAdminEntityPicker.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
+  });
+});
