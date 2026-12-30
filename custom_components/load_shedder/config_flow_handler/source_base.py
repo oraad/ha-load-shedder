@@ -246,9 +246,13 @@ class SourceFlowBase(ConfigSubentryFlow):
         return await self._show(step_id, schema, errors, check=True)
 
     def _apply_signs(self, user_input: Mapping[str, Any]) -> None:
-        """Take the direction the user chose on the check screen."""
+        """Take the direction the user chose on the check screen; a direction left as it was stays unwritten."""
         if (flow := self._data.get("flow")) is not None and "reverse_flow" in user_input:
-            self._data["flow"] = {**flow, "sign": -1 if user_input["reverse_flow"] else 1}
+            sign = -1 if user_input["reverse_flow"] else 1
+            if sign != flow.get("sign", 1):
+                self._data["flow"] = {**flow, "sign": sign}
         battery = self._data.get("battery")
         if battery and battery.get("power_entity") and "reverse_battery_power" in user_input:
-            self._data["battery"] = {**battery, "power_sign": -1 if user_input["reverse_battery_power"] else 1}
+            sign = -1 if user_input["reverse_battery_power"] else 1
+            if sign != battery.get("power_sign", 1):
+                self._data["battery"] = {**battery, "power_sign": sign}

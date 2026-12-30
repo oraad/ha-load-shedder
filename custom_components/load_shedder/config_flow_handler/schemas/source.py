@@ -229,41 +229,36 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
                 suggested("inverter_output_entity", battery.get("inverter_output_entity")): entity("sensor", "power"),
             }
         )
-    evidence: dict[str, Any] = {}
-    for item in current.get("evidence", ()):
-        evidence.setdefault(item["role"], item)
-    voltage = current.get("voltage") or {}
-    nominal = voltage.get("nominal_v", nominal_v)
+    values = advanced_current(current, line_numeric=line_numeric, nominal_v=nominal_v)
     sections: dict[Any, Any] = {}
-    if flow := current.get("flow"):
+    if flow := values.get("flow"):
         sections[probatio.Required("flow")] = _section(
             {
                 suggested("threshold", flow.get("threshold")): number(0, 1000000, step="any"),
-                defaulted("sign", _sign_name(flow.get("sign", 1)), "normal"): choice(list(SIGNS), "sign"),
+                defaulted("sign", flow["sign"], "normal"): choice(list(SIGNS), "sign"),
                 _max_age(flow)[0]: _max_age(flow)[1],
             }
         )
-    if line := evidence.get("line_live"):
+    if line := values.get("line_live"):
         threshold = (
             {suggested("threshold", line.get("threshold")): number(0, 1000000, step="any")}
             if line_numeric
             else {
-                defaulted("on_states", line.get("on_states"), ["on"]): selector.TextSelector(
+                defaulted("on_states", line["on_states"], ["on"]): selector.TextSelector(
                     selector.TextSelectorConfig(multiple=True)
                 )
             }
         )
         sections[probatio.Required("line_live")] = _section({**threshold, _max_age(line)[0]: _max_age(line)[1]})
     sections[probatio.Required("hint")] = _section(
-        {suggested("entity_id", (evidence.get("hint") or {}).get("entity_id")): entity(STATUS_DOMAINS)}, collapsed=True
+        {suggested("entity_id", values["hint"].get("entity_id")): entity(STATUS_DOMAINS)}, collapsed=True
     )
+    voltage = values["voltage"]
     sections[probatio.Required("voltage")] = _section(
         {
-            defaulted("nominal_v", voltage.get("nominal_v"), nominal_v): number(50, 500, "V", step="any"),
-            defaulted("min_v", voltage.get("min_v"), round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)): number(
-                10, 500, "V", step="any"
-            ),
-            defaulted("pf_estimate", voltage.get("pf_estimate"), DEFAULT_PF_AMPS_FROM_WATTS): number(0.1, 1, step=0.01),
+            defaulted("nominal_v", voltage["nominal_v"], nominal_v): number(50, 500, "V", step="any"),
+            defaulted("min_v", voltage["min_v"], voltage["min_v"]): number(10, 500, "V", step="any"),
+            defaulted("pf_estimate", voltage["pf_estimate"], DEFAULT_PF_AMPS_FROM_WATTS): number(0.1, 1, step=0.01),
         },
         collapsed=True,
     )
@@ -469,3 +464,37 @@ def battery_current(data: Mapping[str, Any]) -> dict[str, Any]:
     if "power_sign" in battery:
         battery["power_sign"] = _sign_name(battery["power_sign"])
     return battery
+
+
+def advanced_current(data: Mapping[str, Any], *, line_numeric: bool, nominal_v: float) -> dict[str, Any]:
+    """
+    Turn a stored grid or generator into the values of the Advanced form, by section, as the page shows them.
+
+    ``line_numeric`` says whether the line-live sensor is compared with a threshold; ``nominal_v`` is the site default.
+
+    Returns:
+        The form values: ``flow`` (when stored), ``line_live`` (for the first such item), ``hint`` and ``voltage``.
+
+    """
+    values: dict[str, Any] = {}
+    if flow := data.get("flow"):
+        values["flow"] = {
+            **_picked(flow, ("threshold",)),
+            "sign": _sign_name(flow.get("sign", 1)),
+            "max_age_s": flow.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S),
+        }
+    evidence: dict[str, Any] = {}
+    for item in data.get("evidence", ()):
+        evidence.setdefault(item["role"], item)
+    if line := evidence.get("line_live"):
+        shown = _picked(line, ("threshold",)) if line_numeric else {"on_states": list(line.get("on_states") or ["on"])}
+        values["line_live"] = {**shown, "max_age_s": line.get("max_age_s", DEFAULT_EVIDENCE_MAX_AGE_S)}
+    values["hint"] = _picked(evidence.get("hint") or {}, ("entity_id",))
+    voltage = data.get("voltage") or {}
+    nominal = voltage.get("nominal_v", nominal_v)
+    values["voltage"] = {
+        "nominal_v": nominal,
+        "min_v": voltage.get("min_v", round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1)),
+        "pf_estimate": voltage.get("pf_estimate", DEFAULT_PF_AMPS_FROM_WATTS),
+    }
+    return values

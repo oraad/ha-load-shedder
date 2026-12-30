@@ -17,6 +17,7 @@ from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_chang
 from .live import default_flow_threshold, describe_entity, is_numeric_entity, states_of
 from .schemas.source import (
     SENSORS,
+    advanced_current,
     advanced_schema,
     battery_current,
     cap_current,
@@ -76,6 +77,16 @@ def _changed_section(
     except SourceInvalid:
         return dict(submitted)
     return apply_page(section, section, fields=set(shown) | set(submitted), shown=shown, submitted=submitted)
+
+
+def _first_index(items: list[dict[str, Any]], role: str) -> int | None:
+    """Find the position of the first evidence item with ``role``, or None."""
+    return next((index for index, item in enumerate(items) if item["role"] == role), None)
+
+
+def _first_item(data: Mapping[str, Any], role: str) -> dict[str, Any]:
+    """Pick the first evidence item with ``role`` from built data; empty when there is none."""
+    return next((item for item in data.get("evidence", ()) if item["role"] == role), {})
 
 
 class SourceEditMixin(SourceFlowBase):
@@ -282,7 +293,7 @@ class SourceEditMixin(SourceFlowBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                new = self._advanced(user_input)
+                new = self._changed_advanced(user_input)
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
@@ -291,10 +302,75 @@ class SourceEditMixin(SourceFlowBase):
                     return await self.async_step_edit_states()
                 return await self.async_step_reconfigure()
         draft = self._overlay(user_input) if user_input is not None else self._draft
-        line = next((item for item in draft.get("evidence", ()) if item["role"] == "line_live"), None)
-        numeric = line is not None and is_numeric_entity(self.hass, line["entity_id"])
+        numeric = self._line_numeric(draft)
         schema = advanced_schema(self._kind, draft, line_numeric=numeric, nominal_v=self._site_nominal_v())
         return await self._show("edit_advanced", schema, errors)
+
+    def _line_numeric(self, data: Mapping[str, Any]) -> bool:
+        """
+        Tell whether the first line-live sensor of ``data`` is compared with a threshold.
+
+        Returns:
+            True for a numeric line sensor; False for none or an on/off one.
+
+        """
+        line = next((item for item in data.get("evidence", ()) if item["role"] == "line_live"), None)
+        return line is not None and is_numeric_entity(self.hass, line["entity_id"])
+
+    def _changed_advanced(self, user_input: dict[str, Any]) -> dict[str, Any]:
+        """
+        Build the draft with only what the advanced page changed against what it showed.
+
+        A stored source the form cannot represent (its shown build is refused) takes the whole built page, as before.
+
+        Returns:
+            The new draft.
+
+        Raises:
+            SourceInvalid: The submitted values are invalid.
+
+        """
+        built = self._advanced(user_input)
+        draft = self._draft
+        if self._kind == "battery":
+            return built
+        current = advanced_current(draft, line_numeric=self._line_numeric(draft), nominal_v=self._site_nominal_v())
+        try:
+            shown = self._advanced(current)
+        except SourceInvalid:
+            return built
+        new = copy.deepcopy(draft)
+        if flow := draft.get("flow"):
+            section = apply_page(
+                flow, flow, fields=set(shown["flow"]) | set(built["flow"]), shown=shown["flow"], submitted=built["flow"]
+            )
+            new = put_section(new, "flow", section)
+        evidence = list(new.get("evidence", ()))
+        if (position := _first_index(evidence, "line_live")) is not None:
+            item = evidence[position]
+            shown_line, built_line = _first_item(shown, "line_live"), _first_item(built, "line_live")
+            evidence[position] = apply_page(
+                item, item, fields=set(shown_line) | set(built_line), shown=shown_line, submitted=built_line
+            )
+        built_hint, shown_hint = _first_item(built, "hint"), _first_item(shown, "hint")
+        if built_hint.get("entity_id") != shown_hint.get("entity_id"):
+            evidence = [item for item in evidence if item["role"] != "hint"]
+            if built_hint:
+                evidence.append(built_hint)
+        if evidence:
+            new["evidence"] = evidence
+        else:
+            new.pop("evidence", None)
+        stored_voltage = draft.get("voltage") or {}
+        shown_voltage, built_voltage = shown.get("voltage") or {}, built.get("voltage") or {}
+        voltage = apply_page(
+            stored_voltage,
+            stored_voltage,
+            fields=set(shown_voltage) | set(built_voltage),
+            shown=shown_voltage,
+            submitted=built_voltage,
+        )
+        return put_section(new, "voltage", voltage)
 
     def _overlay(self, user_input: dict[str, Any]) -> dict[str, Any]:
         """

@@ -9,7 +9,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler import live
-from custom_components.load_shedder.config_flow_handler.schemas.source import generator_current
+from custom_components.load_shedder.config_flow_handler.schemas.source import advanced_current, generator_current
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, build_mapped
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.data import parse_entry
@@ -1379,3 +1379,96 @@ async def test_edit_advanced_battery_unchanged_old_shape_identical(hass: HomeAss
     menu = await _next(hass, form, {"power_sign": "normal", "capacity_kwh": 12})
     await _save(hass, menu)
     assert _stored(entry, "bat1")["battery"] == {"soc_entity": "sensor.soc", "capacity_kwh": 12}
+
+
+_OLD_FLOW: dict[str, Any] = {"entity_id": GRID_POWER, "role": "flow", "threshold": 5}
+_OLD_LINE: dict[str, Any] = {"entity_id": MAINS, "role": "line_live", "on_states": ["on"]}
+
+
+def _old_advanced(kind: str) -> ConfigSubentryData:
+    return _sub(
+        "grid1" if kind == "grid" else "gen1",
+        kind,
+        kind.title(),
+        flow=dict(_OLD_FLOW),
+        evidence=[dict(_OLD_LINE)],
+    )
+
+
+def test_advanced_current() -> None:
+    """The Advanced form values of a grid or generator, by section, as the page shows them."""
+    data = {"flow": dict(_OLD_FLOW), "evidence": [dict(_OLD_LINE)]}
+
+    assert advanced_current(data, line_numeric=False, nominal_v=230) == {
+        "flow": {"threshold": 5, "sign": "normal", "max_age_s": 120},
+        "line_live": {"on_states": ["on"], "max_age_s": 120},
+        "hint": {},
+        "voltage": {"nominal_v": 230, "min_v": 195.5, "pf_estimate": 0.85},
+    }
+    inverted = {**data, "flow": {**_OLD_FLOW, "sign": -1, "max_age_s": 90}}
+    assert advanced_current(inverted, line_numeric=False, nominal_v=230)["flow"] == {
+        "threshold": 5,
+        "sign": "inverted",
+        "max_age_s": 90,
+    }
+    numeric = {"evidence": [{"entity_id": LINE_V, "role": "line_live", "threshold": 115}]}
+    assert advanced_current(numeric, line_numeric=True, nominal_v=230)["line_live"] == {
+        "threshold": 115,
+        "max_age_s": 120,
+    }
+
+
+@pytest.mark.parametrize(("kind", "sid"), [("grid", "grid1"), ("generator", "gen1")])
+async def test_edit_advanced_unchanged_old_shape_identical(hass: HomeAssistant, kind: str, sid: str) -> None:
+    """Saving the Advanced page as shown adds no sign, no ages and no voltage to a source stored without them."""
+    entry = _site(hass, _old_advanced(kind))
+    stored = _stored(entry, sid)
+    form = await _form(hass, entry, "edit_advanced", sid)
+
+    menu = await _next(hass, form, advanced_current(stored, line_numeric=False, nominal_v=230))
+    await _save(hass, menu)
+
+    assert _stored(entry, sid) == stored
+
+
+async def test_edit_advanced_one_change_writes_only_it(hass: HomeAssistant) -> None:
+    """Changing the flow threshold writes the threshold and nothing else."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    form = await _form(hass, entry, "edit_advanced")
+
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    menu = await _next(hass, form, {**values, "flow": {**values["flow"], "threshold": 7}})
+    await _save(hass, menu)
+
+    assert _stored(entry)["flow"] == {"entity_id": GRID_POWER, "role": "flow", "threshold": 7}
+    assert _stored(entry)["evidence"] == [_OLD_LINE]
+    assert "voltage" not in _stored(entry)
+
+
+async def test_edit_advanced_line_age_change_writes_only_it(hass: HomeAssistant) -> None:
+    """Changing the line sensor's age writes that item's age and leaves the flow as it was."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    form = await _form(hass, entry, "edit_advanced")
+
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    menu = await _next(hass, form, {**values, "line_live": {**values["line_live"], "max_age_s": 60}})
+    await _save(hass, menu)
+
+    assert _stored(entry)["evidence"] == [
+        {"entity_id": MAINS, "role": "line_live", "on_states": ["on"], "max_age_s": 60}
+    ]
+    assert _stored(entry)["flow"] == _OLD_FLOW
+
+
+async def test_edit_advanced_unrepresentable_keeps_todays_write(hass: HomeAssistant) -> None:
+    """A numeric line sensor stored with no threshold cannot be shown; the page writes its whole built item."""
+    old = {"entity_id": LINE_V, "role": "line_live", "max_age_s": 60}
+    entry = _site(hass, _sub("grid1", "grid", "Grid", flow=dict(_OLD_FLOW), evidence=[old]))
+    form = await _form(hass, entry, "edit_advanced")
+
+    menu = await _next(hass, form, {"flow": {}, "line_live": {"threshold": 100}, "hint": {}, "voltage": {}})
+    await _save(hass, menu)
+
+    assert _stored(entry)["evidence"] == [{**old, "threshold": 100}]
