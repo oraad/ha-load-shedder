@@ -967,3 +967,29 @@ async def test_suggest_load_unknown_entry_not_found(hass: HomeAssistant, hass_ws
     reply = await client.receive_json()
 
     assert reply["error"]["code"] == "not_found"
+
+
+async def test_suggest_load_without_state(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A target with no state is named by its id and still gets its kinds."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="switch.x")
+
+    assert (result["name"], result["kinds"], result["values"]) == ("switch.x", ["turn_off"], {})
+
+
+async def test_suggest_load_odd_attributes(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Attributes of the wrong type give an answer, not an error."""
+    await _site(hass)
+    hass.states.async_set(
+        "climate.office", "cool", {"hvac_modes": None, "preset_modes": "eco", "min_temp": "cold", "max_temp": True}
+    )
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="climate.office", tier_id="t1")
+
+    assert result["values"]["set_hvac_mode"] == {"options": []}
+    assert result["values"]["set_preset"] == {"options": []}
+    assert result["values"]["set_temperature"] == {"min": -1000000, "max": 1000000, "step": "any"}
+    assert result["next_order"] == 2

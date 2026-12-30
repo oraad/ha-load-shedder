@@ -89,11 +89,18 @@ def next_order_in(loads: Mapping[str, Mapping[str, Any]], tier_id: str, *, skip:
     Find the next free order in a tier.
 
     Returns:
-        The highest order among the tier's loads other than ``skip``, plus one; 1 when there are none.
+        The highest order among the tier's loads other than ``skip``, plus one; 1 when there are none. A load that is
+        not a mapping, or has no numeric order, is skipped.
 
     """
     orders = [
-        int(load["order"]) for load_id, load in loads.items() if load_id != skip and load.get("tier_id") == tier_id
+        int(load["order"])
+        for load_id, load in loads.items()
+        if load_id != skip
+        and isinstance(load, Mapping)
+        and load.get("tier_id") == tier_id
+        and isinstance(load.get("order"), int | float)
+        and not isinstance(load["order"], bool)
     ]
     return max(orders, default=0) + 1
 

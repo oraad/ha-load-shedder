@@ -940,3 +940,20 @@ def test_value_spec_matches_selector() -> None:
     config = action_schema(["set_number"], attributes, {}).schema["set_number"].config  # type: ignore[union-attr]
     assert spec == {"min": 0, "max": 10, "step": 0.5}
     assert (config["min"], config["max"], config["step"]) == (spec["min"], spec["max"], spec["step"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "attributes", "expected"),
+    [
+        ("set_hvac_mode", {"hvac_modes": None}, {"options": []}),
+        ("set_preset", {"preset_modes": 5}, {"options": []}),
+        ("set_option", {"options": "eco"}, {"options": []}),
+        ("set_hvac_mode", {"hvac_modes": ("off", "cool")}, {"options": ["off", "cool"]}),
+        ("set_temperature", {"min_temp": "cold", "max_temp": True}, {"min": -1000000, "max": 1000000, "step": "any"}),
+        ("set_number", {"min": None, "max": 5, "step": True}, {"min": -1000000, "max": 5, "step": "any"}),
+        ("set_number", {"step": "x"}, {"min": -1000000, "max": 1000000, "step": "any"}),
+    ],
+)
+def test_value_spec_ignores_odd_attributes(kind: str, attributes: dict[str, Any], expected: dict[str, Any]) -> None:
+    """An attribute of the wrong type counts as absent."""
+    assert value_spec(kind, attributes) == expected

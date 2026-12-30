@@ -1,7 +1,7 @@
 """Schemas of the load subentry flow. ``current`` is form-shaped (the stored load, flat)."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 import probatio
 
@@ -22,6 +22,10 @@ TEMPERATURE_KINDS = ("set_temperature", "set_water_temperature")
 WIDE = 1000000
 
 
+def _is_number(value: Any) -> TypeGuard[float]:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def value_spec(kind: str, attributes: Mapping[str, Any]) -> dict[str, Any]:
     """
     Describe the input of an action's value from what the target entity reports.
@@ -39,11 +43,12 @@ def value_spec(kind: str, attributes: Mapping[str, Any]) -> dict[str, Any]:
         )
         step = attributes.get("step") if kind not in TEMPERATURE_KINDS else None
         return {
-            "min": -WIDE if low is None else low,
-            "max": WIDE if high is None else high,
-            "step": step if isinstance(step, int | float) and step > 0 else "any",
+            "min": low if _is_number(low) else -WIDE,
+            "max": high if _is_number(high) else WIDE,
+            "step": step if _is_number(step) and step > 0 else "any",
         }
-    return {"options": [str(option) for option in attributes.get(OPTION_ATTRIBUTES[kind], ())]}
+    options = attributes.get(OPTION_ATTRIBUTES[kind])
+    return {"options": [str(option) for option in options] if isinstance(options, list | tuple) else []}
 
 
 def _value_selector(kind: str, attributes: Mapping[str, Any]) -> selector.Selector:
