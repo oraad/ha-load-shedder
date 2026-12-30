@@ -197,6 +197,26 @@ async def test_supply_state_options_are_the_source_types(hass: HomeAssistant) ->
     assert "candidates" in state.attributes
 
 
+async def test_supply_state_skips_a_removed_source_before_the_reload(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A state write between a source's removal and the debounced reload names only the sources left."""
+    entry = _entry([_grid(), _gen(), _tier(), _load()])
+    await _setup(hass, entry)
+    entity_id = _entity(hass, "sensor", None, "supply_state")
+    coordinator = entry.runtime_data.coordinator
+
+    hass.config_entries.async_remove_subentry(entry, "gen")
+    assert "gen" in coordinator.site.sources
+    coordinator.async_update_listeners()
+    await asyncio.sleep(0)
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["source_names"] == {"grid": "Mains"}
+    assert "KeyError" not in caplog.text
+
+
 async def test_supply_state_options_skip_types_the_site_lacks(hass: HomeAssistant) -> None:
     """A site without a generator offers no generator option."""
     await _setup(hass, _entry([_grid(), _tier(), _load()]))

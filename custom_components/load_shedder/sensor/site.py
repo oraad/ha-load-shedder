@@ -19,18 +19,20 @@ from .entity import LoadShedderSensorEntityDescription
 
 def _supply_attributes(coordinator: LoadShedderCoordinator, _target: str | None) -> dict[str, Any]:
     supply = coordinator.data.supply
-    entry = coordinator.config_entry
+    subentries = coordinator.config_entry.subentries
     source = coordinator.site.sources.get(supply.state)
     active = source is not None and source.kind in ("grid", "generator")
+    # The parsed config outlives a removed subentry until the debounced reload, so look titles up defensively.
+    active_subentry = subentries.get(supply.state) if active else None
     return {
-        "source": entry.subentries[supply.state].title if active and supply.state in entry.subentries else None,
+        "source": None if active_subentry is None else active_subentry.title,
         "source_id": supply.state if active else None,
         "evidence": supply.evidence,
         "candidates": sorted(supply.candidates),
         "source_names": {
-            sid: entry.subentries[sid].title
+            sid: subentries[sid].title
             for sid, source in coordinator.site.sources.items()
-            if source.kind in ("grid", "generator")
+            if source.kind in ("grid", "generator") and sid in subentries
         },
     }
 
