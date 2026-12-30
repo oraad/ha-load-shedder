@@ -5,7 +5,7 @@ Pure staging helpers for the admin configuration commands.
 leaves the stored item byte-identical. No Home Assistant import of its own and no ``hass`` argument here.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from typing import Any, TypeGuard
 
@@ -13,9 +13,13 @@ from custom_components.load_shedder.utils.group_members import left_member
 
 from .groups import joined_member, plan_leaving_in
 from .validators.edit_rule import apply_page, put_section
-from .validators.site import SiteDraft, member_ids
+from .validators.site import INVALID_ITEM, OPTIONS_ID, SiteDraft, SiteErrors, member_ids
+from .validators.source import check_name
 
-__all__ = ["SERVER_OWNED", "PatchInvalid", "apply_memberships", "patch_item"]
+__all__ = ["KINDS", "SERVER_OWNED", "PatchInvalid", "apply_memberships", "patch_item", "stage_changes"]
+
+# Subentry type -> the SiteDraft field that holds its items.
+KINDS: Mapping[str, str] = {"source": "sources", "input_group": "groups", "tier": "tiers", "load": "loads"}
 
 # Keys the server writes itself; a patch never names them.
 SERVER_OWNED = ("group_id",)
@@ -167,3 +171,81 @@ def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
                 sources[member] = joined_member(source, new_group, group_id)
 
     return replace(staged, sources=sources, groups=groups)
+
+
+def _trim_name(item: dict[str, Any]) -> dict[str, Any]:
+    """Store a non-blank string name as ``check_name`` returns it; anything else is left for the site checks."""
+    name = item.get("name")
+    if isinstance(name, str) and name.strip():
+        item["name"] = check_name(name)
+    return item
+
+
+def _first_part(key: str) -> str:
+    """Name the field of a patch key: its first dotted part."""
+    return key.split(".", maxsplit=1)[0]
+
+
+def stage_changes(
+    stored: SiteDraft, changes: Mapping[str, Any], *, taken_ids: Collection[str]
+) -> tuple[SiteDraft, SiteErrors]:
+    """
+    Apply a change set to a stored site without writing anything.
+
+    Items apply in list order, then the options patch. A refused change becomes an error entry and is not applied; an
+    id named by a second op gets ``{"base": INVALID_ITEM}``. Group membership writes follow from the result. Nothing
+    here raises for malformed input.
+
+    Returns:
+        The staged draft and the errors of the changes themselves.
+
+    """
+    fields: dict[str, dict[str, Any]] = {field: dict(getattr(stored, field)) for field in KINDS.values()}
+    errors: SiteErrors = {}
+    used: set[str] = set()
+
+    def kind_of(item_id: str) -> str | None:
+        return next((field for field, items in fields.items() if item_id in items), None)
+
+    for op in changes.get("items", ()):
+        item_id = op["id"]
+        if item_id in used:
+            errors[item_id] = {"base": INVALID_ITEM}
+            continue
+        used.add(item_id)
+        kind = op["op"]
+        if kind == "add":
+            if kind_of(item_id) is not None or item_id in taken_ids:
+                errors[item_id] = {"base": INVALID_ITEM}
+            elif "group_id" in op["data"]:
+                errors[item_id] = {"group_id": INVALID_ITEM}
+            else:
+                fields[KINDS[op["type"]]][item_id] = _trim_name(dict(op["data"]))
+            continue
+        field = kind_of(item_id)
+        if field is None:
+            errors[item_id] = {"base": INVALID_ITEM}
+        elif kind == "remove":
+            del fields[field][item_id]
+        elif not isinstance(current := fields[field][item_id], Mapping):
+            errors[item_id] = {"base": INVALID_ITEM}
+        else:
+            try:
+                patched = patch_item(current, op.get("set", {}), op.get("unset", ()))
+            except PatchInvalid as err:
+                errors[item_id] = {_first_part(err.key): INVALID_ITEM}
+            else:
+                fields[field][item_id] = _trim_name(patched) if "name" in op.get("set", {}) else patched
+
+    options: Mapping[str, Any] = stored.options
+    if patch := changes.get("options"):
+        if not isinstance(options, Mapping):
+            errors[OPTIONS_ID] = {"base": INVALID_ITEM}
+        else:
+            try:
+                options = patch_item(options, patch.get("set", {}), patch.get("unset", ()))
+            except PatchInvalid as err:
+                errors[OPTIONS_ID] = {_first_part(err.key): INVALID_ITEM}
+
+    staged = replace(stored, options=options, **fields)
+    return apply_memberships(stored, staged), errors

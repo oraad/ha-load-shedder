@@ -6,7 +6,12 @@ from typing import Any
 
 import pytest
 
-from custom_components.load_shedder.config_flow_handler.staging import PatchInvalid, apply_memberships, patch_item
+from custom_components.load_shedder.config_flow_handler.staging import (
+    PatchInvalid,
+    apply_memberships,
+    patch_item,
+    stage_changes,
+)
 from custom_components.load_shedder.config_flow_handler.validators.edit_rule import changed_keys
 from custom_components.load_shedder.config_flow_handler.validators.site import SiteDraft
 
@@ -299,3 +304,129 @@ def test_group_with_malformed_input_present_is_skipped(present: Any) -> None:
         replace(stored, groups={"g1": bad}, sources={**stored.sources, "gen1": _src("gen1"), "grid1": _src("grid1")}),
     )
     assert "group_id" not in joined.sources["gen1"]
+
+
+# --- staging a whole change set ------------------------------------------------------------------------------------------
+
+
+def _stage_site() -> SiteDraft:
+    return SiteDraft(
+        options={"margin_w": 100, "settle_s": 20, "monitor_only": True},
+        sources={},
+        groups={},
+        tiers={"t1": {"name": "T1", "level": 1}, "t2": {"name": "T2", "level": 2}},
+        loads={"l1": {"name": "L1", "tier_id": "t1"}, "l2": {"name": "L2", "tier_id": "t2"}},
+    )
+
+
+def test_stage_add_update_remove() -> None:
+    """Adds go last, updates patch in place, removes drop the item."""
+    changes = {
+        "items": [
+            {"op": "add", "type": "tier", "id": "t3", "data": {"name": "T3", "level": 3}},
+            {"op": "add", "type": "load", "id": "l9", "data": {"name": "L9", "tier_id": "t3"}},
+            {"op": "update", "id": "t1", "set": {"level": 5}, "unset": []},
+            {"op": "remove", "id": "l1"},
+        ]
+    }
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert errors == {}
+    assert list(staged.tiers) == ["t1", "t2", "t3"]
+    assert list(staged.loads) == ["l2", "l9"]
+    assert staged.tiers["t1"]["level"] == 5
+
+
+@pytest.mark.parametrize(
+    ("ops", "taken", "expected"),
+    [
+        ([{"op": "update", "id": "gone", "set": {"a": 1}, "unset": []}], (), {"gone": {"base": "invalid_format"}}),
+        ([{"op": "remove", "id": "gone"}], (), {"gone": {"base": "invalid_format"}}),
+        ([{"op": "add", "type": "tier", "id": "t1", "data": {}}], (), {"t1": {"base": "invalid_format"}}),
+        ([{"op": "add", "type": "tier", "id": "x", "data": {}}], ("x",), {"x": {"base": "invalid_format"}}),
+        (
+            [{"op": "add", "type": "load", "id": "x", "data": {"group_id": "g"}}],
+            (),
+            {"x": {"group_id": "invalid_format"}},
+        ),
+        (
+            [
+                {"op": "update", "id": "l1", "set": {"name": "A"}, "unset": []},
+                {"op": "remove", "id": "l1"},
+            ],
+            (),
+            {"l1": {"base": "invalid_format"}},
+        ),
+        (
+            [{"op": "update", "id": "t1", "set": {"cap.a.b": 1}, "unset": []}],
+            (),
+            {"t1": {"cap": "invalid_format"}},
+        ),
+    ],
+)
+def test_stage_refuses_bad_ops(ops: list[dict[str, Any]], taken: tuple[str, ...], expected: dict[str, Any]) -> None:
+    """A bad op becomes an error entry and the other ops still apply."""
+    changes = {"items": [*ops, {"op": "update", "id": "t2", "set": {"level": 9}, "unset": []}]}
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=taken)
+    assert errors == expected
+    assert staged.tiers["t2"]["level"] == 9
+
+
+def test_stage_options_patch() -> None:
+    """Options are patched through the same rule."""
+    changes = {"options": {"set": {"margin_w": 50}, "unset": ["settle_s"]}}
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert errors == {}
+    assert staged.options == {"margin_w": 50, "monitor_only": True}
+
+
+def test_stage_bad_options_patch() -> None:
+    """A refused options patch is reported under the options id and not applied."""
+    changes = {"options": {"set": {"group_id": "g"}, "unset": []}}
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert errors == {"options": {"group_id": "invalid_format"}}
+    assert staged.options == _stage_site().options
+
+
+def test_stage_refused_ops_are_not_applied() -> None:
+    """A refused add is not staged and a refused update leaves the item as stored."""
+    changes = {
+        "items": [
+            {"op": "add", "type": "load", "id": "x", "data": {"name": "X", "group_id": "g"}},
+            {"op": "update", "id": "t1", "set": {"group_id": "g", "name": "X"}, "unset": []},
+        ]
+    }
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert "x" not in staged.loads
+    assert staged.tiers["t1"] == _stage_site().tiers["t1"]
+    assert set(errors) == {"x", "t1"}
+
+
+def test_stage_trims_a_patched_name() -> None:
+    """A non-blank name is stored trimmed; a blank one is left for the site checks."""
+    changes = {
+        "items": [
+            {"op": "update", "id": "l1", "set": {"name": "  Pump  "}, "unset": []},
+            {"op": "add", "type": "tier", "id": "t3", "data": {"name": " New "}},
+            {"op": "update", "id": "l2", "set": {"name": " "}, "unset": []},
+        ]
+    }
+    staged, errors = stage_changes(_stage_site(), changes, taken_ids=())
+    assert errors == {}
+    assert staged.loads["l1"]["name"] == "Pump"
+    assert staged.tiers["t3"]["name"] == "New"
+    assert staged.loads["l2"]["name"] == " "
+
+
+def test_stage_malformed_stored_item_never_raises() -> None:
+    """Updating a stored item that is not a mapping is an invalid item."""
+    site = replace(_stage_site(), loads={"l1": None})
+    changes = {"items": [{"op": "update", "id": "l1", "set": {"name": "A"}, "unset": []}]}
+    staged, errors = stage_changes(site, changes, taken_ids=())
+    assert errors == {"l1": {"base": "invalid_format"}}
+    assert staged.loads == {"l1": None}
+
+
+def test_stage_empty_changes_is_identity() -> None:
+    """No changes stage nothing."""
+    site = _stage_site()
+    assert stage_changes(site, {"items": []}, taken_ids=()) == (site, {})
