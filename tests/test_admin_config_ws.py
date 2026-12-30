@@ -1,21 +1,26 @@
 """Tests for the administrator configuration websocket commands."""
 
 from typing import Any
+from unittest.mock import patch
 
+from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant.common import MockConfigEntry, MockUser
+from pytest_homeassistant.common import MockConfigEntry, MockUser, async_fire_time_changed_exact
 from pytest_homeassistant.typing import WebSocketGenerator
 
-from custom_components.load_shedder.config_flow_handler.site_save import revision_of
+from custom_components.load_shedder import RELOAD_DEBOUNCE_S
+from custom_components.load_shedder.config_flow_handler.site_save import revision_of, snapshot_entry
 from custom_components.load_shedder.const import DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
-from .site_builders import ENTRY_ID, capped_grid, entry, load, setup, tier_at  # noqa: TID251 - shared test builders
+from .site_builders import ENTRY_ID, capped_grid, entry, group, load, setup, source, tier_at  # noqa: TID251 - shared test builders
 
 # Every configuration command: (name after load_shedder/admin/, a valid message body). Later tasks extend it.
 ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/get", {"entry_id": ENTRY_ID}),
     ("config/validate", {"entry_id": ENTRY_ID, "changes": {"items": []}}),
+    ("config/save", {"entry_id": ENTRY_ID, "changes": {"items": []}, "base_revision": "x"}),
 ]
 
 
@@ -182,3 +187,253 @@ async def test_validate_bad_schema(hass: HomeAssistant, hass_ws_client: WebSocke
 
     assert not reply["success"]
     assert reply["error"]["code"] == "invalid_format"
+
+
+async def _save(client: Any, changes: dict[str, Any], revision: str) -> dict[str, Any]:
+    await client.send_json_auto_id(
+        {"type": "load_shedder/admin/config/save", "entry_id": ENTRY_ID, "changes": changes, "base_revision": revision}
+    )
+    return await client.receive_json()
+
+
+async def _reloads(hass: HomeAssistant, freezer: FrozenDateTimeFactory, act: Any) -> int:
+    """Run ``act``, let the debounced reload fire and count the reloads."""
+    with patch.object(hass.config_entries, "async_reload", wraps=hass.config_entries.async_reload) as reload:
+        await act()
+        freezer.tick(RELOAD_DEBOUNCE_S + 1)
+        async_fire_time_changed_exact(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        return reload.call_count
+
+
+async def test_save_applies_and_reloads_once(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """A save writes every change, titles written items by name and reloads the entry once."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    revision = revision_of(config_entry)
+    tier = {"name": "Second", "level": 2, "allowed_sources": ["grid"]}
+    changes = {
+        "items": [
+            {"op": "update", "id": "l1", "set": {"name": "Freezer"}},
+            {"op": "add", "type": "tier", "id": "t2", "data": tier},
+        ],
+        "options": {"set": {"margin_w": 25}},
+    }
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _save(client, changes, revision))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["success"], replies[0]
+    assert replies[0]["result"] == {"saved": True, "revision": revision_of(config_entry)}
+    assert config_entry.subentries["l1"].data["name"] == "Freezer"
+    assert config_entry.subentries["l1"].title == "Freezer"
+    assert dict(config_entry.subentries["t2"].data) == tier
+    assert config_entry.subentries["t2"].title == "Second"
+    assert config_entry.subentries["t1"].title == "t1"
+    assert config_entry.options["margin_w"] == 25
+    assert calls == 1
+
+
+async def test_tier_reorder_reloads_once(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """Swapping the levels of five tiers is one save and one reload."""
+    tiers = [tier_at(f"t{n}", n, ("grid",)) for n in range(1, 6)]
+    config_entry = entry([capped_grid(), *tiers, load("l1", name="Fridge", tier_id="t1")])
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    changes = {
+        "items": [{"op": "update", "id": f"t{n}", "set": {"level": 6 - n}} for n in range(1, 6)],
+    }
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _save(client, changes, revision_of(config_entry)))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["result"]["saved"] is True, replies[0]
+    assert [config_entry.subentries[f"t{n}"].data["level"] for n in range(1, 6)] == [5, 4, 3, 2, 1]
+    assert calls == 1
+
+
+async def test_save_refuses_on_any_error(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """One invalid item means nothing is written and nothing reloads."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    revision = revision_of(config_entry)
+    changes = {
+        "items": [
+            {"op": "update", "id": "l1", "set": {"name": "Freezer"}},
+            {"op": "update", "id": "t1", "set": {"name": " "}},
+        ]
+    }
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _save(client, changes, revision))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["result"] == {"saved": False, "errors": {"t1": {"name": "name_required"}}}
+    assert config_entry.subentries["l1"].data["name"] == "Fridge"
+    assert revision_of(config_entry) == revision
+    assert calls == 0
+
+
+async def test_save_refuses_a_malformed_item_without_raising(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """An add whose data is not a mapping gets per-item errors; nothing is planned or written."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    before = snapshot_entry(config_entry)
+    changes = {"items": [{"op": "update", "id": "l1", "set": {"entity_id": ["x"], "tier_id": {"a": 1}}}]}
+    bad_add = {"items": [{"op": "add", "type": "tier", "id": "t9", "data": {"name": "T9", "level": "x"}}]}
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _save(client, changes, revision_of(config_entry)))
+        replies.append(await _save(client, bad_add, revision_of(config_entry)))
+
+    calls = await _reloads(hass, freezer, act)
+
+    for reply in replies:
+        assert reply["success"], reply
+        assert reply["result"]["saved"] is False
+        assert reply["result"]["errors"]
+    assert snapshot_entry(config_entry) == before
+    assert calls == 0
+
+
+async def test_save_conflict(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A write between get and save makes the save a conflict, and nothing is written."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": ENTRY_ID})
+    old = (await client.receive_json())["result"]["revision"]
+    sub = config_entry.subentries["t1"]
+    hass.config_entries.async_update_subentry(config_entry, sub, data={**sub.data, "name": "Other"})
+    before = snapshot_entry(config_entry)
+
+    reply = await _save(client, {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]}, old)
+
+    assert not reply["success"]
+    assert reply["error"]["code"] == "conflict"
+    assert snapshot_entry(config_entry) == before
+
+
+async def test_monitor_only_toggle_is_not_a_conflict(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Toggling monitor-only between get and save leaves the revision alone and the toggle stands."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": ENTRY_ID})
+    old = (await client.receive_json())["result"]["revision"]
+    await hass.services.async_call(
+        DOMAIN, "set_monitor_only", {"config_entry_id": ENTRY_ID, "enabled": False}, blocking=True
+    )
+
+    reply = await _save(client, {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]}, old)
+
+    assert reply["success"], reply
+    assert reply["result"]["saved"] is True
+    assert config_entry.options["monitor_only"] is False
+    assert config_entry.subentries["l1"].data["name"] == "Freezer"
+
+
+async def test_unchanged_save_writes_nothing(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """Updates that equal what is stored write nothing, keep the revision and do not reload."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    revision = revision_of(config_entry)
+    modified = config_entry.modified_at
+    changes = {
+        "items": [
+            {"op": "update", "id": "l1", "set": {"name": "Fridge", "permission_entity": None}, "unset": ["absent"]}
+        ]
+    }
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _save(client, changes, revision))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["result"] == {"saved": True, "revision": revision}
+    assert revision_of(config_entry) == revision
+    assert config_entry.modified_at == modified
+    assert calls == 0
+
+
+async def test_save_removed_group_member_edited(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A member renamed in the save that removes its group keeps the edit and gets the input sensor back once."""
+    parts = [
+        source("grid", "grid1", "Grid 1", evidence=[{"entity_id": "sensor.a", "role": "status"}], group_id="g1"),
+        source("grid", "s2", "S2", evidence=[{"entity_id": "sensor.b", "role": "status"}], group_id="g1"),
+        group("g1", ("grid1", "s2"), "binary_sensor.input"),
+        tier_at("t1", 1, ("grid1", "s2")),
+        load("l1", name="Fridge", tier_id="t1"),
+    ]
+    config_entry = entry(parts)
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    changes = {"items": [{"op": "remove", "id": "g1"}, {"op": "update", "id": "grid1", "set": {"name": "Main"}}]}
+
+    reply = await _save(client, changes, revision_of(config_entry))
+
+    assert reply["result"]["saved"] is True, reply
+    stored = config_entry.subentries["grid1"]
+    assert stored.title == "Main"
+    assert stored.data["name"] == "Main"
+    assert "group_id" not in stored.data
+    assert [item["role"] for item in stored.data["evidence"]].count("line_live") == 1
+    assert "g1" not in config_entry.subentries
+
+
+async def test_save_after_unload_not_found(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An unloaded entry is not_found; once loaded again the revision of what is stored still matches."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": ENTRY_ID})
+    old = (await client.receive_json())["result"]["revision"]
+    changes = {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]}
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+    reply = await _save(client, changes, old)
+    assert reply["error"]["code"] == "not_found"
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    reply = await _save(client, changes, old)
+    assert reply["result"]["saved"] is True, reply
+
+
+async def test_save_apply_failure_restores(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A write that fails is a home_assistant_error and puts everything back."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+    before = snapshot_entry(config_entry)
+    real = hass.config_entries.async_update_subentry
+    calls: list[int] = []
+
+    def failing(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+
+    changes = {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}], "options": {"set": {"margin_w": 5}}}
+    with patch.object(hass.config_entries, "async_update_subentry", failing):
+        reply = await _save(client, changes, revision_of(config_entry))
+
+    assert not reply["success"]
+    assert reply["error"]["code"] == "home_assistant_error"
+    assert snapshot_entry(config_entry) == before

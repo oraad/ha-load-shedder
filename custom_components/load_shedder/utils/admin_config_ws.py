@@ -7,10 +7,14 @@ import probatio
 
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
-from custom_components.load_shedder.config_flow_handler.site_save import revision_of
+from custom_components.load_shedder.config_flow_handler.site_save import (
+    apply_site_writes,
+    plan_site_writes,
+    revision_of,
+)
 from custom_components.load_shedder.config_flow_handler.staging import KINDS, stage_changes
 from custom_components.load_shedder.config_flow_handler.validators.site import SiteDraft, SiteErrors, check_site
-from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.const import DOMAIN, LOGGER
 from custom_components.load_shedder.utils.admin_ws import entry_or_error
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
@@ -20,17 +24,22 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHANGES_SCHEMA",
+    "ERR_CONFLICT",
     "async_register_admin_config_commands",
+    "commit_staged",
     "config_document",
     "staged_site",
     "ws_config_get",
+    "ws_config_save",
     "ws_config_validate",
 ]
+
+ERR_CONFLICT = "conflict"
 
 _ENTRY = {probatio.Required("entry_id"): str}
 
 _ID = probatio.All(str, probatio.Length(min=1))
-_PATCH = {probatio.Optional("set", default={}): dict, probatio.Optional("unset", default=[]): [str]}
+_PATCH = {probatio.Optional("set", default=dict): dict, probatio.Optional("unset", default=list): [str]}
 CHANGES_SCHEMA = {
     probatio.Required("items"): [
         {
@@ -113,7 +122,58 @@ def ws_config_validate(hass: HomeAssistant, connection: websocket_api.ActiveConn
 
 
 @callback
+def commit_staged(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg_id: int,
+    entry: ConfigEntry,
+    staged: SiteDraft,
+    errors: SiteErrors,
+    *,
+    unique_ids: Mapping[str, str | None] | None = None,
+) -> None:
+    """
+    Write a staged site, all or nothing, and answer the command.
+
+    Errors are answered first and nothing is planned, since a planned write needs well-formed items. A write that
+    fails is put back and answered as ``home_assistant_error``.
+    """
+    if errors:
+        connection.send_result(msg_id, {"saved": False, "errors": errors})
+        return
+    try:
+        apply_site_writes(hass, entry, plan_site_writes(entry, staged, unique_ids=unique_ids))
+    except Exception:  # noqa: BLE001 - any failed write is put back and answered, never raised into the socket
+        LOGGER.exception("Saving the configuration of %s failed", entry.title)
+        connection.send_error(msg_id, websocket_api.ERR_HOME_ASSISTANT_ERROR, "The configuration could not be saved")
+        return
+    connection.send_result(msg_id, {"saved": True, "revision": revision_of(entry)})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "load_shedder/admin/config/save",
+        **_ENTRY,
+        probatio.Required("changes"): CHANGES_SCHEMA,
+        probatio.Required("base_revision"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_config_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Save a change set on the stored site, unless the site changed since the client read it."""
+    if (entry := entry_or_error(hass, connection, msg)) is None:
+        return
+    if msg["base_revision"] != revision_of(entry):
+        connection.send_error(msg["id"], ERR_CONFLICT, "The configuration changed since it was read")
+        return
+    staged, errors = staged_site(hass, entry, msg["changes"])
+    commit_staged(hass, connection, msg["id"], entry, staged, errors)
+
+
+@callback
 def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     """Register the administrator configuration commands."""
     websocket_api.async_register_command(hass, ws_config_get)
     websocket_api.async_register_command(hass, ws_config_validate)
+    websocket_api.async_register_command(hass, ws_config_save)
