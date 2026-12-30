@@ -1,0 +1,186 @@
+import { html } from "lit";
+import { afterEach, describe, expect, it } from "vitest";
+import { listen, mount } from "../../components/helpers.test-util";
+import { createTranslator } from "../../i18n";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import type { HomeAssistant } from "../../types/hass";
+import type { SiteContext } from "../ws";
+import { startDraft } from "./working-copy";
+import { ctx, siteConfig } from "./config.test-util";
+import type { EditorEnv, ItemFields } from "./fields/types";
+import { LsAdminItemEditor } from "./ls-admin-item-editor";
+
+type Editor = LsAdminItemEditor & { updateComplete: Promise<boolean> };
+
+const translator = createTranslator("en");
+const fields: ItemFields = {
+  type: "tier",
+  topics: ["basics", "tuning"],
+  fields: [
+    { key: "name", control: "text", topic: "basics", label: "admin.test.name" },
+    { key: "limit", control: "number", topic: "tuning", advanced: true, default: 5, label: "admin.test.limit" },
+    {
+      key: "mode",
+      control: "choice",
+      topic: "basics",
+      label: "admin.test.mode",
+      choices: [{ value: "a", label: "admin.test.mode_a" }],
+    },
+  ],
+};
+
+function env(item: Record<string, unknown> = {}): EditorEnv {
+  return {
+    ctx: ctx(),
+    draft: startDraft(siteConfig()),
+    item,
+    id: "t1",
+    hass: { states: {} } as unknown as HomeAssistant,
+    t: translator.t,
+    lang: "en",
+  };
+}
+const props = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  fields,
+  env: env({ name: "Mains" }),
+  errors: {},
+  resetKey: 0,
+  ...over,
+});
+const root = (el: Editor): ShadowRoot => el.shadowRoot!;
+const fieldEls = (el: Editor): HTMLElement[] => [...root(el).querySelectorAll<HTMLElement>("ls-admin-field")];
+
+afterEach(() => void (document.body.innerHTML = ""));
+
+describe("ls-admin-item-editor", () => {
+  it("renders topics in order and keeps Advanced closed", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const sections = [...root(el).querySelectorAll("section")];
+    expect(sections.map((s) => s.getAttribute("data-topic"))).toEqual(["basics", "tuning"]);
+    expect(root(el).querySelector("details")!.open).toBe(false);
+    expect(root(el).querySelector("details")!.textContent).toContain("Advanced");
+  });
+
+  it("opens Advanced when one of its fields has an error", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props({ errors: { limit: "out_of_range" } }));
+    expect(root(el).querySelector("details")!.open).toBe(true);
+    const limit = fieldEls(el).find((f) => (f as unknown as { control: string }).control === "number")!;
+    expect((limit as unknown as { error: string }).error).toBe("Outside the allowed range.");
+  });
+
+  it("shows the default with its note", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const limit = fieldEls(el).find((f) => (f as unknown as { label: string }).label === "admin.test.limit")!;
+    await (limit as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    const input = limit.shadowRoot!.querySelector("input")!;
+    expect(input.value).toBe("5");
+    expect(limit.shadowRoot!.textContent).toContain("(default)");
+  });
+
+  it("hides a field that is not visible", async () => {
+    const hidden: ItemFields = {
+      ...fields,
+      fields: [{ key: "name", control: "text", topic: "basics", label: "x", visible: () => false }],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", props({ fields: hidden }));
+    expect(fieldEls(el)).toHaveLength(0);
+    expect(root(el).querySelector("section")).toBeNull();
+  });
+
+  it("fires ls-item-change for a field change", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const change = listen("ls-item-change");
+    const name = fieldEls(el)[0]!;
+    const input = name.shadowRoot!.querySelector("input")!;
+    input.value = "X";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(change.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "name", value: "X" }]);
+    change.stop();
+  });
+
+  it("forwards pending with the item id and key", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const pending = listen("ls-item-pending");
+    const limit = fieldEls(el).find((f) => (f as unknown as { control: string }).control === "number")!;
+    const input = limit.shadowRoot!.querySelector("input")!;
+    input.value = "12a";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "limit", pending: true }]);
+    pending.stop();
+  });
+
+  it("refills a blanked field that is not clearable", async () => {
+    const locked: ItemFields = {
+      ...fields,
+      fields: [{ key: "limit", control: "number", topic: "tuning", default: 5, clearable: false, label: "x" }],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", props({ fields: locked, env: env({ limit: 9 }) }));
+    const change = listen("ls-item-change");
+    const input = fieldEls(el)[0]!.shadowRoot!.querySelector("input")!;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(change.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "limit", value: 5 }]);
+    change.stop();
+  });
+
+  it("resolves a default that depends on the context and the item", async () => {
+    const dyn: ItemFields = {
+      ...fields,
+      fields: [
+        {
+          key: "nominal_v",
+          control: "number",
+          topic: "basics",
+          label: "x",
+          default: (c: SiteContext) => c.nominal_v_default,
+        },
+      ],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", props({ fields: dyn }));
+    expect(fieldEls(el)[0]!.shadowRoot!.querySelector("input")!.value).toBe("230");
+  });
+
+  it("renders top errors first in an alert list", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props({ errors: { base: "name_required", zzz: "nope" } }));
+    const list = root(el).querySelector("ul[role='alert']")!;
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Enter a name.", "Problem: nope"]);
+    expect(
+      list.compareDocumentPosition(root(el).querySelector("section")!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("renders a special piece that updates the item, and hides it when told to", async () => {
+    let hide = false;
+    const special: ItemFields = {
+      ...fields,
+      special: [
+        {
+          topic: "basics",
+          key: "preset",
+          errorKeys: ["preset"],
+          visible: () => !hide,
+          render: (_env, update) =>
+            html`<button id="piece" @click=${() => update("preset", "balanced")}>piece</button>`,
+        },
+      ],
+    };
+    const el = await mount<Editor>(
+      "ls-admin-item-editor",
+      props({ fields: special, errors: { preset: "value_required" } })
+    );
+    const change = listen("ls-item-change");
+    (root(el).querySelector("#piece") as HTMLButtonElement).click();
+    expect(change.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "preset", value: "balanced" }]);
+    expect(root(el).textContent).toContain("Choose a value.");
+    change.stop();
+    hide = true;
+    el.env = env({ name: "Mains" });
+    await el.updateComplete;
+    expect(root(el).querySelector("#piece")).toBeNull();
+  });
+
+  it("uses logical CSS only", () => {
+    const css = (LsAdminItemEditor.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
+  });
+});

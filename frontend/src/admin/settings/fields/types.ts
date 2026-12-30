@@ -1,0 +1,82 @@
+/** Field descriptors: what an item editor renders, and what the diff of `working-copy.ts` needs from the same list. */
+
+import type { TemplateResult } from "lit";
+import type { Lang, Translate } from "../../../i18n";
+import type { HomeAssistant } from "../../../types/hass";
+import type { EntityFilter } from "../../controls/entity-search";
+import type { Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
+import type { Draft, FieldRef } from "../working-copy";
+
+export interface EditorEnv {
+  ctx: SiteContext;
+  draft: Draft;
+  item: Item;
+  id: string;
+  hass: HomeAssistant;
+  t: Translate;
+  lang: Lang;
+  /** The latest `suggest_load` answer for a load's current target. */
+  suggestion?: LoadSuggestion;
+}
+
+export interface FieldChoiceSpec {
+  value: string;
+  /** An i18n key for a static list; already-translated text for the lists built at run time. */
+  label: string;
+}
+
+export interface FieldDescriptor extends FieldRef {
+  key: string;
+  control: "number" | "text" | "choice" | "toggle" | "sensor";
+  multiple?: boolean;
+  topic: string;
+  advanced?: boolean;
+  /** An i18n key. */
+  label: string;
+  unit?: string | ((env: EditorEnv) => string);
+  /** `min` and `max` feed the drift test only; they are never passed to the control. */
+  min?: number;
+  max?: number | ((env: EditorEnv) => number);
+  step?: number | "any";
+  scale?: number;
+  /** A function takes the context and the item, never the whole env, so `fieldRefs` can resolve it. */
+  default?: unknown;
+  clearable?: boolean;
+  /** Static labels are i18n keys; `"tiers"`, `"tier_sources"` and functions give ready text. */
+  choices?: FieldChoiceSpec[] | "tiers" | "tier_sources" | ((env: EditorEnv) => FieldChoiceSpec[]);
+  filter?: EntityFilter;
+  /** Reads only the context and the item's own values, so `fieldRefs` can decide it without the rest of the env. */
+  visible?: (ctx: SiteContext, item: Item) => boolean;
+  /** Defaults to the key and its first part. */
+  errorKeys?: string[];
+}
+
+/** A piece of an editor that is not one field: the tier preset and the load action (Task 10). */
+export interface SpecialPiece {
+  topic: string;
+  key: string;
+  render: (env: EditorEnv, update: (key: string, value: unknown) => void) => TemplateResult;
+  errorKeys: string[];
+  visible?: (env: EditorEnv) => boolean;
+}
+
+export interface ItemFields {
+  type: ItemType | "options";
+  topics: string[];
+  fields: FieldDescriptor[];
+  special?: SpecialPiece[];
+}
+
+export function resolve<T>(value: T | ((env: EditorEnv) => T) | undefined, env: EditorEnv): T | undefined {
+  return typeof value === "function" ? (value as (env: EditorEnv) => T)(env) : value;
+}
+
+/** A default that is a function of the context and the item is resolved here; a default is never itself a function. */
+export function resolveDefault(field: FieldDescriptor, ctx: SiteContext, item: Item): unknown {
+  const value = field.default;
+  return typeof value === "function" ? (value as (c: SiteContext, i: Item) => unknown)(ctx, item) : value;
+}
+
+export function isVisible(field: FieldDescriptor, ctx: SiteContext, item: Item): boolean {
+  return field.visible === undefined || field.visible(ctx, item);
+}
