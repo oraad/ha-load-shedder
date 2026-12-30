@@ -299,7 +299,6 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             submitted={
                 key: value for key, value in (user_input.get("input_present") or {}).items() if not is_blank(value)
             },
-            absent_defaults={"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S},
         )
         if present != draft_present:
             try:
@@ -310,9 +309,15 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                 return self._input_form(user_input, {err.field: err.key})
             if present is None:
                 return self._input_form(user_input, {"input_present": "evidence_required"})
-            # The builder always writes a maximum age; one the stored sensor lacked stays absent at its default.
-            if "max_age_s" not in original_present and present["max_age_s"] == DEFAULT_EVIDENCE_MAX_AGE_S:
-                del present["max_age_s"]
+            # The builder fills in the defaults; one the stored sensor lacked stays absent while it holds its default.
+            present = apply_page(
+                original_present,
+                present,
+                fields=("on_states", "max_age_s"),
+                shown=present,
+                submitted=present,
+                absent_defaults={"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S},
+            )
             self._draft = {**self._draft, "input_present": present}
         return await self.async_step_reconfigure()
 

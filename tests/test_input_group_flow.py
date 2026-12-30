@@ -1008,3 +1008,19 @@ async def test_group_edit_input_age_back_to_default_stays_absent(hass: HomeAssis
     await submit(hass, menu, {"next_step_id": "save"})
 
     assert await _data_of(entry) == before
+
+
+async def test_group_edit_input_on_states_back_to_default_stays_absent(hass: HomeAssistant) -> None:
+    """An input sensor stored without on-states stays so when a second visit sets them back to the default."""
+    present = {"entity_id": INPUT, "role": "line_live", "max_age_s": 120}
+    entry = _group_site(group=_grp(input_present=present))
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    menu = await reconfigure(hass, entry, "grp")
+    for states in (["off"], ["on"]):
+        page = await _menu_page(hass, menu, "edit_input")
+        menu = await submit(hass, page, {"input_present": {"entity_id": INPUT, "on_states": states, "max_age_s": 120}})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert await _data_of(entry) == before
