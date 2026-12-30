@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 import copy
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP
+from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import ConfigEntry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -13,7 +13,7 @@ from homeassistant.util.ulid import ulid_now
 
 from .groups import apply_writes, joined_member, plan_leaving
 from .handler import async_selector_label
-from .live import NO_VALUE, is_blank, is_numeric_entity, live_text, states_of
+from .live import NO_VALUE, is_numeric_entity, live_text, states_of
 from .schemas.input_group import (
     group_add_schema,
     group_input_schema,
@@ -22,10 +22,11 @@ from .schemas.input_group import (
     group_position_schema,
 )
 from .schemas.source import position_map_schema
-from .site import external_options, site_nominal_v
-from .source_base import has_evidence
+from .site import external_options, site_nominal_v, subentry_data
+from .validators.edit_rule import apply_page, changed_keys, is_blank
 from .validators.roles import line_live_threshold, position_hits
-from .validators.source import SourceInvalid, build_line_live, validate_group
+from .validators.site import existing_members, taken_members
+from .validators.source import LINE_LIVE_DEFAULTS, SourceInvalid, build_line_live, has_evidence, validate_group
 
 TITLE_SEPARATOR = " / "
 _PRESENT_KEYS = ("entity_id", "threshold", "on_states", "max_age_s")
@@ -45,6 +46,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         """Start with no draft."""
         super().__init__()
         self._draft: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
         self._position_entity: str | None = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -133,7 +135,8 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         """
         if not self._draft:
             await async_load_texts(self.hass)
-            self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._draft = copy.deepcopy(self._stored)
         draft = self._draft
         entry = self._get_entry()
         position = (draft.get("position") or {}).get("entity_id")
@@ -223,10 +226,19 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             self._check_page({**draft, "members": submitted}, "members")
         except SourceInvalid as err:
             return self._members_form(user_input, {err.field: err.key})
-        new = copy.deepcopy(draft)
+        members = submitted if submitted != shown else list(draft.get("members", ()))
+        title = str(user_input.get(CONF_NAME) or "").strip() or TITLE_SEPARATOR.join(self._titles(entry, members))
+        new = apply_page(
+            self._stored,
+            draft,
+            fields=(CONF_NAME, "members"),
+            shown={
+                CONF_NAME: draft.get(CONF_NAME) or self._get_reconfigure_subentry().title,
+                "members": shown,
+            },
+            submitted={CONF_NAME: title, "members": submitted},
+        )
         if submitted != shown:
-            members = submitted
-            new["members"] = members
             removed = [member for member in draft.get("members", ()) if member not in members]
             if removed:
                 # A leaving preferred source takes the mode with it, as when a source leaves in its own flow.
@@ -235,11 +247,6 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                 if raw is not None and "preferred" not in raw:
                     new.pop("preferred", None)
                     new["mode"] = raw["mode"]
-        title = str(user_input.get(CONF_NAME) or "").strip() or TITLE_SEPARATOR.join(
-            self._titles(entry, new["members"])
-        )
-        if title != (draft.get(CONF_NAME) or self._get_reconfigure_subentry().title):
-            new[CONF_NAME] = title
         self._draft = new
         return await self.async_step_reconfigure()
 
@@ -281,28 +288,35 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         """
         if user_input is None:
             return self._input_form()
-        stored = self._draft.get("input_present") or {}
-        shown = self._shown_present()
-        submitted = {
-            key: value for key, value in (user_input.get("input_present") or {}).items() if not is_blank(value)
-        }
-        merged = dict(stored)
-        for key in _PRESENT_KEYS:
-            if submitted.get(key) == shown.get(key):
-                continue
-            if key in submitted:
-                merged[key] = submitted[key]
-            else:
-                merged.pop(key, None)
-        if merged != stored:
+        draft_present = self._draft.get("input_present") or {}
+        original_present = self._stored.get("input_present") or {}
+        present = apply_page(
+            original_present,
+            draft_present,
+            fields=_PRESENT_KEYS,
+            shown=self._shown_present(),
+            submitted={
+                key: value for key, value in (user_input.get("input_present") or {}).items() if not is_blank(value)
+            },
+        )
+        if present != draft_present:
             try:
                 present = build_line_live(
-                    merged, lambda entity_id: is_numeric_entity(self.hass, entity_id), "input_present"
+                    present, lambda entity_id: is_numeric_entity(self.hass, entity_id), "input_present"
                 )
             except SourceInvalid as err:
                 return self._input_form(user_input, {err.field: err.key})
             if present is None:
                 return self._input_form(user_input, {"input_present": "evidence_required"})
+            # The builder fills in the defaults; one the stored sensor lacked stays absent while it holds its default.
+            present = apply_page(
+                original_present,
+                present,
+                fields=("on_states", "max_age_s"),
+                shown=present,
+                submitted=present,
+                absent_defaults=LINE_LIVE_DEFAULTS,
+            )
             self._draft = {**self._draft, "input_present": present}
         return await self.async_step_reconfigure()
 
@@ -353,17 +367,15 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             return self._mode_form()
         draft = self._draft
         mode = user_input.get("mode", "manual")
-        new = dict(draft)
-        if mode != draft.get("mode", "manual"):
-            new["mode"] = mode
-        if mode == "ats":
-            preferred = user_input.get("preferred")
-            if is_blank(preferred):
-                new.pop("preferred", None)
-            elif preferred != draft.get("preferred"):
-                new["preferred"] = preferred
-        elif mode != draft.get("mode", "manual"):
-            new.pop("preferred", None)
+        shown_mode = draft.get("mode", "manual")
+        new = apply_page(
+            self._stored,
+            draft,
+            fields=("mode", "preferred") if mode == "ats" or mode != shown_mode else ("mode",),
+            shown={"mode": shown_mode, "preferred": draft.get("preferred")},
+            submitted={"mode": mode, "preferred": user_input.get("preferred") if mode == "ats" else None},
+            absent_defaults={"mode": "manual"},
+        )
         if new != draft:
             try:
                 self._check_page(new, "preferred")
@@ -444,12 +456,13 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             return self._position_map_form(entity_id)
         _states, shown, same = self._position_page(entity_id)
         chosen = {state: member for state, member in user_input.items() if member}
-        position = same or {"entity_id": entity_id}
-        if not same or chosen != shown:
-            if chosen:
-                position["state_map"] = chosen
-            else:
-                position.pop("state_map", None)
+        position = apply_page(
+            same,
+            same or {"entity_id": entity_id},
+            fields=("state_map",),
+            shown={"state_map": shown} if same else {},
+            submitted={"state_map": chosen},
+        )
         self._draft = {**self._draft, "position": position}
         self._position_entity = None
         return await self.async_step_reconfigure()
@@ -467,7 +480,8 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
         group_id, stored, draft = subentry.subentry_id, subentry.data, self._draft
-        if dict(draft) == dict(stored):
+        changed = changed_keys(stored, draft)
+        if not changed:
             return self.async_abort(reason="reconfigure_successful")
         try:
             validated = self._validate(draft)
@@ -475,7 +489,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             return self._show_error(err.field, err.key)
         # The stored group with the keys the pages changed; validation only checks, it does not rewrite what was not edited.
         data = copy.deepcopy(dict(draft))
-        if "position" in draft and draft["position"] != stored.get("position"):
+        if "position" in changed and "position" in draft:
             data["position"] = validated["position"]
         stored_members = list(stored.get("members", ()))
         removed = [member for member in stored_members if member not in data["members"]]
@@ -529,8 +543,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             The ids, in their given order.
 
         """
-        valid = {option["value"] for option in external_options(entry)}
-        return [source_id for source_id in member_ids if source_id in valid]
+        return existing_members(member_ids, subentry_data(entry, SUBENTRY_SOURCE))
 
     @staticmethod
     def _taken(entry: ConfigEntry, own_id: str | None) -> set[str]:
@@ -541,9 +554,4 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             Their ids.
 
         """
-        return {
-            member
-            for subentry in entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-            if subentry.subentry_id != own_id
-            for member in subentry.data.get("members", ())
-        }
+        return taken_members(subentry_data(entry, SUBENTRY_INPUT_GROUP), skip=own_id)

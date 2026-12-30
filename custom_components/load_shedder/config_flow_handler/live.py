@@ -3,7 +3,6 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from custom_components.load_shedder.const import DEFAULT_FLOW_THRESHOLD_A, DEFAULT_FLOW_THRESHOLD_W
 from custom_components.load_shedder.utils.interval import UpdateIntervalTracker
@@ -84,6 +83,19 @@ def is_numeric_entity(hass: HomeAssistant, entity_id: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def numeric_or_unknown(hass: HomeAssistant, entity_id: str) -> bool | None:
+    """
+    Tell whether an entity reports a number, or None when a sensor has no state yet and so cannot be told.
+
+    Returns:
+        None for a ``sensor`` without a state, otherwise what ``is_numeric_entity`` says.
+
+    """
+    if entity_id.partition(".")[0] == "sensor" and hass.states.get(entity_id) is None:
+        return None
+    return is_numeric_entity(hass, entity_id)
 
 
 def default_flow_threshold(hass: HomeAssistant, entity_id: str) -> float:
@@ -195,8 +207,3 @@ async def async_update_interval_s(hass: HomeAssistant, entity_id: str) -> float 
     for timestamp in await async_recent_update_times(hass, entity_id):
         tracker.record(timestamp)
     return tracker.median_s
-
-
-def is_blank(value: Any) -> bool:
-    """Tell whether a submitted value means "not set": nothing, an empty text or an empty list (never 0)."""
-    return value is None or value in ("", [])

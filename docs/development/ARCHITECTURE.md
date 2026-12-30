@@ -100,7 +100,13 @@ is organized modularly to support complex flows without becoming monolithic.
 - `config_flow.py`: Main flow (user setup, reauth, reconfigure)
 - `options_flow.py`: Options flow for post-setup configuration
 - `schemas/`: probatio schemas for all forms
-- `validators/`: Validation logic separated from flow logic
+- `validators/`: Validation logic separated from flow logic. `site.py`, `options.py`, `edit_rule.py` and `source.py`
+  import nothing from Home Assistant (`roles.py` does), so the flows and the admin config API can run the same checks:
+  - `site.py`: whole-site checks on stored data, shared by the flows and what the admin config API will use
+  - `options.py`: the options checks
+  - `edit_rule.py`: the Edit write rule every Edit page uses (write a key only if the page shows it and the value
+    changed)
+  - `source.py`: the per-source and per-group builders and checks
 
 **Supported flows:**
 

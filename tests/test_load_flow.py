@@ -917,3 +917,17 @@ async def test_async_selector_label_fallback(hass: HomeAssistant) -> None:
     assert await async_selector_label(hass, "shed_action", "turn_off") == "Turn off"
     assert await async_selector_label(hass, "shed_action", "nope", "Fallback") == "Fallback"
     assert await async_selector_label(hass, "shed_action", "nope") == "nope"
+
+
+async def test_load_edit_advanced_cleared_related_removes_key(hass: HomeAssistant) -> None:
+    """Clearing a stored list of related entities removes the key; blank means not set, never an empty list."""
+    entry = load_site(load_sub("load1", HEATER, related_entities=["sensor.t"]))
+    entry.add_to_hass(hass)
+    base = {"surge_factor": 1.0, "min_on_s": 0, "min_off_s": 0, "override_allowed": True}
+
+    form = await _edit(hass, entry, "edit_advanced")
+    menu = await submit(hass, form, {**base, "related_entities": []})
+    await _page(hass, menu, "save")
+
+    assert "related_entities" not in entry.subentries["load1"].data
+    assert parse_entry(entry).loads["load1"].related_entities == ()

@@ -3,10 +3,9 @@
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from custom_components.load_shedder.config_flow_handler.site import BATTERY
 from custom_components.load_shedder.const import TIER_PRESET_BANDS_PCT
 
-from .source import SourceInvalid
+from .source import BATTERY, SourceInvalid, check_name
 
 # Key of the nested band in the form-shaped input of ``build_tier``; no form field has this name.
 BAND_INPUT = "battery_band"
@@ -143,9 +142,7 @@ def build_tier(
         SourceInvalid: The name is empty, the level is taken, no source is allowed, or the band is wrong.
 
     """
-    name = str(user_input["name"]).strip()
-    if not name:
-        raise SourceInvalid("name_required", "name")
+    name = check_name(user_input["name"])
     level = int(user_input["level"])
     if level in taken_levels:
         raise SourceInvalid("level_in_use", "level")

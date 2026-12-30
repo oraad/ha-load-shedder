@@ -19,7 +19,7 @@ from .schemas.source import (
     shared_input_schema,
     states_schema,
 )
-from .site import EXTERNAL_KINDS, external_options
+from .site import external_options
 from .source_edit import SourceEditMixin
 from .validators.roles import (
     drop_line_live,
@@ -32,7 +32,7 @@ from .validators.roles import (
     restore_status,
     split_shared,
 )
-from .validators.source import HOLD_DOMAINS, SourceInvalid, build_generator, validate_group
+from .validators.source import EXTERNAL_KINDS, HOLD_DOMAINS, SourceInvalid, build_generator, check_name, validate_group
 
 _BREAKER_TARGET = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": "strict", "inverter_enforced": False}
 
@@ -153,9 +153,7 @@ class SourceSubentryFlow(SourceEditMixin):
             SourceInvalid: The name is blank or the sensors cannot be used.
 
         """
-        name = str(user_input[CONF_NAME]).strip()
-        if not name:
-            raise SourceInvalid("name_required", CONF_NAME)
+        name = check_name(user_input[CONF_NAME], CONF_NAME)
         suggestion = self._suggestion or Suggestion((), {}, {})
         infos = [describe_entity(self.hass, entity_id) for entity_id in user_input.get(SENSORS, ())]
         if kind in EXTERNAL_KINDS:

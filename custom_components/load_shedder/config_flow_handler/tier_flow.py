@@ -10,10 +10,12 @@ from custom_components.load_shedder.utils.texts import async_load_texts, common_
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.helpers.selector import SelectOptionDict
 
-from .live import NO_VALUE, format_number, is_blank
+from .live import NO_VALUE, format_number
 from .schemas.tier import tier_advanced_schema, tier_schema
-from .site import BATTERY, external_options, source_of_kind
-from .validators.source import SourceInvalid
+from .site import external_options, source_of_kind
+from .validators.edit_rule import apply_page, is_blank
+from .validators.site import band_unit
+from .validators.source import BATTERY, SourceInvalid
 from .validators.tier import (
     BAND_INPUT,
     PRESET_CUSTOM,
@@ -56,6 +58,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
         """Start with no draft."""
         super().__init__()
         self._draft: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """
@@ -71,8 +74,8 @@ class TierSubentryFlow(ConfigSubentryFlow):
             return self.async_abort(reason="no_sources")
         choices = {option["value"] for option in options}
         battery = source_of_kind(entry, BATTERY)
-        band_unit = None if battery is None else self._band_unit(battery)
-        presets: list[str] | None = list(TIER_PRESETS) if band_unit == "%" else None
+        unit = None if battery is None else self._band_unit(battery)
+        presets: list[str] | None = list(TIER_PRESETS) if unit == "%" else None
         default = [option["value"] for option in external_options(entry)]
         levels = [level for _sid, level in self._levels(entry)]
         errors: dict[str, str] = {}
@@ -96,7 +99,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
                         allowed_choices=choices,
                         has_battery=battery is not None,
                         has_solar=False,
-                        band_unit=band_unit or "%",
+                        band_unit=unit or "%",
                     )
                 except SourceInvalid as err:
                     errors[err.field] = err.key
@@ -155,7 +158,8 @@ class TierSubentryFlow(ConfigSubentryFlow):
         """
         if not self._draft:
             await async_load_texts(self.hass)
-            self._draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._draft = copy.deepcopy(self._stored)
         return self.async_show_menu(
             step_id="reconfigure",
             menu_options=["edit_tier", "edit_advanced", "save"],
@@ -264,9 +268,15 @@ class TierSubentryFlow(ConfigSubentryFlow):
         except SourceInvalid as err:
             return self._tier_form(user_input, {err.field: err.key})
         # A page writes a key only when its submitted value differs from the one it showed.
-        for key, shown in (("name", draft["name"]), ("level", draft["level"]), ("allowed_sources", prefilled)):
-            if data[key] != shown:
-                draft[key] = data[key]
+        fields = ("name", "level", "allowed_sources")
+        draft = apply_page(
+            self._stored,
+            draft,
+            fields=fields,
+            shown={"name": draft["name"], "level": draft["level"], "allowed_sources": prefilled},
+            submitted={key: data[key] for key in fields},
+        )
+        self._draft = draft
         if preset not in (previous, PRESET_CUSTOM):
             if (pair := preset_band(preset)) is None:
                 draft.pop("shed_below", None)
@@ -367,13 +377,14 @@ class TierSubentryFlow(ConfigSubentryFlow):
             )
         except SourceInvalid as err:
             return self._advanced_form(user_input, {err.field: err.key})
-        for key in fields:
-            if submitted.get(key) == shown.get(key) or (key not in submitted and is_blank(shown.get(key))):
-                continue
-            if key in submitted:
-                self._draft[key] = submitted[key]
-            else:
-                self._draft.pop(key, None)
+        self._draft = apply_page(
+            self._stored,
+            self._draft,
+            fields=fields,
+            shown=shown,
+            submitted=submitted,
+            absent_defaults=_SHOWN_DEFAULTS,
+        )
         if site.band_unit is None:
             # No band field was shown, so a band left from a battery that is gone is cleared by this page.
             for key in _BAND_KEYS:
@@ -422,7 +433,7 @@ class TierSubentryFlow(ConfigSubentryFlow):
             "%" when the battery reports a state of charge, otherwise "V".
 
         """
-        return "%" if (battery.data.get("battery") or {}).get("soc_entity") else "V"
+        return band_unit(battery.data.get("battery") or {})
 
     @staticmethod
     def _source_options(entry: ConfigEntry) -> list[SelectOptionDict]:

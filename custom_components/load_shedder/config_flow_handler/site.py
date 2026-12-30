@@ -1,13 +1,31 @@
 """Questions the tier and group forms ask about the sources of the site."""
 
-from custom_components.load_shedder.const import SUBENTRY_SOURCE
+from copy import deepcopy
+from typing import Any
+
+from custom_components.load_shedder.const import (
+    DOMAIN,
+    SUBENTRY_INPUT_GROUP,
+    SUBENTRY_LOAD,
+    SUBENTRY_SOURCE,
+    SUBENTRY_TIER,
+)
 from custom_components.load_shedder.data import nominal_voltage_for_country
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.selector import SelectOptionDict
 
-EXTERNAL_KINDS = ("grid", "generator")
-BATTERY = "battery"
+from .validators.site import SiteDraft, load_entities
+from .validators.source import EXTERNAL_KINDS
+
+__all__ = [
+    "external_options",
+    "other_sites_load_entities",
+    "site_draft_of",
+    "site_nominal_v",
+    "source_of_kind",
+    "subentry_data",
+]
 
 
 def site_nominal_v(hass: HomeAssistant, entry: ConfigEntry) -> float:
@@ -50,3 +68,56 @@ def source_of_kind(entry: ConfigEntry, kind: str) -> ConfigSubentry | None:
         (sub for sub in entry.get_subentries_of_type(SUBENTRY_SOURCE) if sub.data.get("kind") == kind),
         None,
     )
+
+
+def subentry_data(entry: ConfigEntry, subentry_type: str) -> dict[str, dict[str, Any]]:
+    """
+    Read the data of the subentries of one type.
+
+    Returns:
+        A shallow copy of each subentry's data, by subentry id.
+
+    """
+    return {sub.subentry_id: dict(sub.data) for sub in entry.get_subentries_of_type(subentry_type)}
+
+
+def site_draft_of(entry: ConfigEntry) -> SiteDraft:
+    """
+    Copy the stored site of an entry.
+
+    Returns:
+        A draft holding deep copies of the options and of each subentry's data, by subentry type; changing it leaves
+        the entry as it was.
+
+    """
+
+    def of_type(subentry_type: str) -> dict[str, dict[str, Any]]:
+        return {
+            subentry_id: deepcopy(dict(subentry.data))
+            for subentry_id, subentry in entry.subentries.items()
+            if subentry.subentry_type == subentry_type
+        }
+
+    return SiteDraft(
+        options=deepcopy(dict(entry.options)),
+        sources=of_type(SUBENTRY_SOURCE),
+        groups=of_type(SUBENTRY_INPUT_GROUP),
+        tiers=of_type(SUBENTRY_TIER),
+        loads=of_type(SUBENTRY_LOAD),
+    )
+
+
+def other_sites_load_entities(hass: HomeAssistant, entry_id: str) -> set[str]:
+    """
+    Collect the entities that loads of the other Load Shedder entries manage.
+
+    Returns:
+        The entity ids.
+
+    """
+    return {
+        entity_id
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry_id
+        for entity_id in load_entities(subentry_data(other, SUBENTRY_LOAD))
+    }

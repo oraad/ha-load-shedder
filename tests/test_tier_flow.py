@@ -747,3 +747,21 @@ def test_level_help_says_one_is_shed_first() -> None:
             assert "1 is shed first" in step["data_description"]["level"]
             assert "shed last" not in step["data_description"]["level"]
     assert level_steps == ["user", "edit_tier"]
+
+
+async def test_tier_edit_advanced_back_to_default_stays_absent(hass: HomeAssistant) -> None:
+    """A key the stored tier lacks stays absent when a second visit sets it back to the default shown for it."""
+    entry = flow_site(_stored())
+    entry.add_to_hass(hass)
+    stored = dict(entry.subentries["tier1"].data)
+    assert not {"stale_policy", "band_applies_on"} & set(stored)
+
+    menu = await submit(
+        hass, await _edit(hass, entry, "edit_advanced"), {"stale_policy": "shed", "band_applies_on": ["grid1"]}
+    )
+    menu = await submit(
+        hass, await _page(hass, menu, "edit_advanced"), {"stale_policy": "hold", "band_applies_on": ["battery"]}
+    )
+    await _page(hass, menu, "save")
+
+    assert dict(entry.subentries["tier1"].data) == stored

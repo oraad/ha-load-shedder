@@ -1,9 +1,13 @@
 """The Edit menu of a power source: one page per topic, kept in a draft that only Save writes."""
 
+from collections.abc import Callable, Mapping
 import copy
 from typing import Any
 
 from custom_components.load_shedder.const import (
+    DEFAULT_CAP_PROFILE,
+    DEFAULT_CAP_TARGET_PCT,
+    DEFAULT_EVIDENCE_MAX_AGE_S,
     DEFAULT_MIN_VOLTAGE_PCT,
     DEFAULT_PF_AMPS_FROM_WATTS,
     SUBENTRY_INPUT_GROUP,
@@ -16,7 +20,10 @@ from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_chang
 from .live import default_flow_threshold, describe_entity, is_numeric_entity, states_of
 from .schemas.source import (
     SENSORS,
+    advanced_current,
     advanced_schema,
+    battery_current,
+    cap_current,
     cap_schema,
     edit_sensors_schema,
     edit_shared_schema,
@@ -24,22 +31,83 @@ from .schemas.source import (
     generator_current,
     generator_schema,
 )
-from .site import EXTERNAL_KINDS, external_options
-from .source_base import SourceFlowBase, has_evidence
+from .site import external_options, subentry_data
+from .source_base import BATTERY_SENSORS, SourceFlowBase
+from .validators.edit_rule import apply_page, put_section
 from .validators.roles import infer_battery, infer_external, infer_solar
+from .validators.site import live_group_id, taken_members
 from .validators.source import (
+    EXTERNAL_KINDS,
+    GENERATOR_TIMING_DEFAULTS_S,
+    LINE_LIVE_DEFAULTS,
     SourceInvalid,
     build_cap,
     build_generator,
     build_line_live,
     build_voltage,
+    check_name,
     edit_battery,
     edit_flow,
     edit_hint,
+    has_evidence,
 )
 
 _NONE = "none"
+_CAP_DEFAULTS = {"target_pct": DEFAULT_CAP_TARGET_PCT, "profile": DEFAULT_CAP_PROFILE, "inverter_enforced": False}
+_GENERATOR_DEFAULTS = {**GENERATOR_TIMING_DEFAULTS_S, "household_may_start": False}
+_FLOW_DEFAULTS = {"sign": 1, "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S}
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
+
+
+def _changed_section(
+    stored: Mapping[str, Any] | None,
+    user_input: Mapping[str, Any],
+    form_values: Mapping[str, Any],
+    build: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None],
+    *,
+    original: Mapping[str, Any],
+    absent_defaults: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """
+    Apply one page to a nested section: only the keys the user changed against what the page showed are written.
+
+    ``form_values`` is the section as the page pre-fills it. A stored section the form cannot represent (its shown
+    build is refused) takes the whole submitted build, as before. ``original`` is the section as stored before this
+    Edit: a key it lacks that ends at its default in ``absent_defaults`` stays absent.
+
+    Returns:
+        The new section, or None when the page removes it.
+
+    Raises:
+        SourceInvalid: The submitted values are invalid.
+
+    """
+    section = stored or {}
+    submitted = build(user_input, section)
+    if submitted is None:
+        return None
+    try:
+        shown = build(form_values, section) or {}
+    except SourceInvalid:
+        return dict(submitted)
+    return apply_page(
+        original,
+        section,
+        fields=set(shown) | set(submitted),
+        shown=shown,
+        submitted=submitted,
+        absent_defaults=absent_defaults if original else None,
+    )
+
+
+def _first_index(items: list[dict[str, Any]], role: str) -> int | None:
+    """Find the position of the first evidence item with ``role``, or None."""
+    return next((index for index, item in enumerate(items) if item["role"] == role), None)
+
+
+def _first_item(data: Mapping[str, Any], role: str) -> dict[str, Any]:
+    """Pick the first evidence item with ``role`` from built data; empty when there is none."""
+    return next((item for item in data.get("evidence", ()) if item["role"] == role), {})
 
 
 class SourceEditMixin(SourceFlowBase):
@@ -64,11 +132,8 @@ class SourceEditMixin(SourceFlowBase):
             The group id, or None.
 
         """
-        group_id = data.get("group_id")
-        group = None if group_id is None else self._get_entry().subentries.get(group_id)
-        if group is None or group.subentry_type != SUBENTRY_INPUT_GROUP:
-            return None
-        return group_id if self._get_reconfigure_subentry().subentry_id in group.data.get("members", ()) else None
+        groups = subentry_data(self._get_entry(), SUBENTRY_INPUT_GROUP)
+        return live_group_id(self._get_reconfigure_subentry().subentry_id, data, groups)
 
     # --- menu --------------------------------------------------------------------------------------------------------
 
@@ -81,7 +146,8 @@ class SourceEditMixin(SourceFlowBase):
 
         """
         if not self._draft:
-            draft = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            self._stored = copy.deepcopy(dict(self._get_reconfigure_subentry().data))
+            draft = copy.deepcopy(self._stored)
             if self._live_group_id(draft) is None:
                 draft.pop("group_id", None)
             self._commit(draft)
@@ -133,9 +199,7 @@ class SourceEditMixin(SourceFlowBase):
             SourceInvalid: The name is blank or the sensors cannot be used.
 
         """
-        name = str(user_input[CONF_NAME]).strip()
-        if not name:
-            raise SourceInvalid("name_required", CONF_NAME)
+        name = check_name(user_input[CONF_NAME], CONF_NAME)
         draft, kind = self._draft, self._kind
         infos = [describe_entity(self.hass, entity_id) for entity_id in user_input.get(SENSORS) or ()]
         if kind in EXTERNAL_KINDS:
@@ -200,18 +264,23 @@ class SourceEditMixin(SourceFlowBase):
         if user_input is not None:
             try:
                 cap = build_cap(user_input, stored)
+                section = _changed_section(
+                    stored,
+                    user_input,
+                    cap_current(stored),
+                    build_cap,
+                    original=self._stored.get("cap") or {},
+                    absent_defaults=_CAP_DEFAULTS,
+                )
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
                 if await self._is_slow_sensor(cap):
                     errors["base"] = "slow_sensor"
                 else:
-                    if cap is None:
-                        self._draft.pop("cap", None)
-                    else:
-                        self._draft["cap"] = cap
+                    self._commit(put_section(self._draft, "cap", section))
                     return await self.async_step_reconfigure()
-        current = user_input if user_input is not None else dict(stored or {})
+        current = user_input if user_input is not None else cap_current(stored)
         return await self._show("edit_limit", cap_schema(current), errors)
 
     # --- generator control -------------------------------------------------------------------------------------------
@@ -227,7 +296,15 @@ class SourceEditMixin(SourceFlowBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                self._draft["generator"] = build_generator(user_input, self._draft.get("generator") or {})
+                section = _changed_section(
+                    self._draft.get("generator"),
+                    user_input,
+                    generator_current(self._draft),
+                    build_generator,
+                    original=self._stored.get("generator") or {},
+                    absent_defaults=_GENERATOR_DEFAULTS,
+                )
+                self._commit(put_section(self._draft, "generator", section))
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
@@ -250,7 +327,7 @@ class SourceEditMixin(SourceFlowBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                new = self._advanced(user_input)
+                new = self._changed_advanced(user_input)
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
@@ -259,10 +336,93 @@ class SourceEditMixin(SourceFlowBase):
                     return await self.async_step_edit_states()
                 return await self.async_step_reconfigure()
         draft = self._overlay(user_input) if user_input is not None else self._draft
-        line = next((item for item in draft.get("evidence", ()) if item["role"] == "line_live"), None)
-        numeric = line is not None and is_numeric_entity(self.hass, line["entity_id"])
+        numeric = self._line_numeric(draft)
         schema = advanced_schema(self._kind, draft, line_numeric=numeric, nominal_v=self._site_nominal_v())
         return await self._show("edit_advanced", schema, errors)
+
+    def _line_numeric(self, data: Mapping[str, Any]) -> bool:
+        """
+        Tell whether the first line-live sensor of ``data`` is compared with a threshold.
+
+        Returns:
+            True for a numeric line sensor; False for none or an on/off one.
+
+        """
+        line = next((item for item in data.get("evidence", ()) if item["role"] == "line_live"), None)
+        return line is not None and is_numeric_entity(self.hass, line["entity_id"])
+
+    def _changed_advanced(self, user_input: dict[str, Any]) -> dict[str, Any]:
+        """
+        Build the draft with only what the advanced page changed against what it showed.
+
+        A stored source the form cannot represent (its shown build is refused) takes the whole built page, as before.
+
+        Returns:
+            The new draft.
+
+        Raises:
+            SourceInvalid: The submitted values are invalid.
+
+        """
+        built = self._advanced(user_input)
+        draft = self._draft
+        if self._kind == "battery":
+            return built
+        current = advanced_current(draft, line_numeric=self._line_numeric(draft), nominal_v=self._site_nominal_v())
+        try:
+            shown = self._advanced(current)
+        except SourceInvalid:
+            return built
+        new = copy.deepcopy(draft)
+        if flow := draft.get("flow"):
+            section = apply_page(
+                self._original("flow", ("entity_id",)),
+                flow,
+                fields=set(shown["flow"]) | set(built["flow"]),
+                shown=shown["flow"],
+                submitted=built["flow"],
+                absent_defaults=_FLOW_DEFAULTS,
+            )
+            new = put_section(new, "flow", section)
+        evidence = list(new.get("evidence", ()))
+        if (position := _first_index(evidence, "line_live")) is not None:
+            item = evidence[position]
+            shown_line, built_line = _first_item(shown, "line_live"), _first_item(built, "line_live")
+            original = next(
+                (
+                    stored
+                    for stored in self._stored.get("evidence", ())
+                    if stored["role"] == "line_live" and stored["entity_id"] == item["entity_id"]
+                ),
+                item,
+            )
+            evidence[position] = apply_page(
+                original,
+                item,
+                fields=set(shown_line) | set(built_line),
+                shown=shown_line,
+                submitted=built_line,
+                absent_defaults=LINE_LIVE_DEFAULTS,
+            )
+        built_hint, shown_hint = _first_item(built, "hint"), _first_item(shown, "hint")
+        if built_hint.get("entity_id") != shown_hint.get("entity_id"):
+            evidence = [item for item in evidence if item["role"] != "hint"]
+            if built_hint:
+                evidence.append(built_hint)
+        if evidence:
+            new["evidence"] = evidence
+        else:
+            new.pop("evidence", None)
+        stored_voltage = draft.get("voltage") or {}
+        shown_voltage, built_voltage = shown.get("voltage") or {}, built.get("voltage") or {}
+        voltage = apply_page(
+            stored_voltage,
+            stored_voltage,
+            fields=set(shown_voltage) | set(built_voltage),
+            shown=shown_voltage,
+            submitted=built_voltage,
+        )
+        return put_section(new, "voltage", voltage)
 
     def _overlay(self, user_input: dict[str, Any]) -> dict[str, Any]:
         """
@@ -321,7 +481,15 @@ class SourceEditMixin(SourceFlowBase):
         """
         draft = self._draft
         if self._kind == "battery":
-            return {**draft, "battery": edit_battery(user_input, draft.get("battery") or {})}
+            section = _changed_section(
+                draft.get("battery"),
+                user_input,
+                battery_current(draft),
+                edit_battery,
+                original=self._original("battery", BATTERY_SENSORS),
+                absent_defaults={"power_sign": 1},
+            )
+            return put_section(draft, "battery", section)
         new = {key: value for key, value in draft.items() if key not in ("flow", "evidence", "voltage")}
         if flow := draft.get("flow"):
             new["flow"] = edit_flow(
@@ -365,16 +533,22 @@ class SourceEditMixin(SourceFlowBase):
 
         """
         items = {item["role"]: item for item in self._draft.get("evidence", ()) if item["role"] in ("status", "hint")}
+        stored = {item["role"]: item for item in self._stored.get("evidence", ()) if item["role"] in items}
         states = {role: self._states_of(item) for role, item in items.items()}
         if user_input is not None:
             for role, names in states.items():
                 if not names:
                     continue
                 chosen = {state: value for state, value in (user_input.get(role) or {}).items() if value}
-                if chosen:
-                    items[role]["state_map"] = chosen
-                else:
-                    items[role].pop("state_map", None)
+                new = apply_page(
+                    stored.get(role, {}),
+                    items[role],
+                    fields=("state_map",),
+                    shown=items[role],
+                    submitted={"state_map": chosen or None},
+                )
+                items[role].clear()
+                items[role].update(new)
             return await self.async_step_reconfigure()
         if not any(states.values()):
             return await self.async_step_reconfigure()
@@ -404,7 +578,7 @@ class SourceEditMixin(SourceFlowBase):
         entry = self._get_entry()
         own_id = self._get_reconfigure_subentry().subentry_id
         groups = entry.get_subentries_of_type(SUBENTRY_INPUT_GROUP)
-        grouped = {member for group in groups for member in group.data.get("members", ())}
+        grouped = taken_members(subentry_data(entry, SUBENTRY_INPUT_GROUP))
         options = [SelectOptionDict(value=_NONE, label=_NONE)]
         options += [SelectOptionDict(value=group.subentry_id, label=group.title) for group in groups]
         others = [option for option in external_options(entry, exclude=own_id) if option["value"] not in grouped]

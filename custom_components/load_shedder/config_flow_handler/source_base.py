@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
+from custom_components.load_shedder.const import DEFAULT_CAP_PROFILE, DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -11,8 +11,13 @@ from homeassistant.const import CONF_NAME
 from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
-from .site import BATTERY, site_nominal_v, source_of_kind
+from .site import site_nominal_v, source_of_kind, subentry_data
+from .validators.edit_rule import apply_page
 from .validators.roles import SharedSplit
+from .validators.site import battery_ids, voltage_only
+from .validators.source import BATTERY, has_evidence
+
+BATTERY_SENSORS = ("soc_entity", "voltage_entity", "power_entity")
 
 
 class SourceFlowBase(ConfigSubentryFlow):
@@ -21,6 +26,7 @@ class SourceFlowBase(ConfigSubentryFlow):
     def __init__(self) -> None:
         """Start with no answers."""
         self._data: dict[str, Any] = {}
+        self._stored: dict[str, Any] = {}
         self._slow_warned = False
         self._suggestion: Suggestion | None = None
         self._default_name = ""
@@ -58,11 +64,11 @@ class SourceFlowBase(ConfigSubentryFlow):
         state = self.hass.states.get(entity_id)
         return entity_id if state is None else state.name
 
+    def _sources(self) -> dict[str, dict[str, Any]]:
+        return subentry_data(self._get_entry(), SUBENTRY_SOURCE)
+
     def _battery_exists(self) -> bool:
-        return any(
-            subentry.data.get("kind") == "battery"
-            for subentry in self._get_entry().get_subentries_of_type(SUBENTRY_SOURCE)
-        )
+        return bool(battery_ids(self._sources()))
 
     def _battery_unit(self) -> str:
         """
@@ -73,8 +79,8 @@ class SourceFlowBase(ConfigSubentryFlow):
 
         """
         battery = source_of_kind(self._get_entry(), BATTERY)
-        data = {} if battery is None else battery.data.get("battery") or {}
-        return "V" if data.get("voltage_entity") and not data.get("soc_entity") else "%"
+        data = (battery.data.get("battery") or {}) if battery is not None else {}
+        return "V" if voltage_only(data) else "%"
 
     def _check_data(self) -> Mapping[str, Any]:
         """
@@ -224,7 +230,9 @@ class SourceFlowBase(ConfigSubentryFlow):
 
         """
         flow = self._data.get("flow")
-        if self._slow_warned or cap is None or cap["profile"] != "strict" or cap["inverter_enforced"] or flow is None:
+        if self._slow_warned or cap is None or flow is None:
+            return False
+        if cap.get("profile", DEFAULT_CAP_PROFILE) != "strict" or cap.get("inverter_enforced", False):
             return False
         interval = await async_update_interval_s(self.hass, flow["entity_id"])
         warn_s = self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)
@@ -242,16 +250,42 @@ class SourceFlowBase(ConfigSubentryFlow):
         return await self._show(step_id, schema, errors, check=True)
 
     def _apply_signs(self, user_input: Mapping[str, Any]) -> None:
-        """Take the direction the user chose on the check screen."""
+        """Take the direction the user chose on the check screen; one the stored source lacks stays unwritten at 1."""
         if (flow := self._data.get("flow")) is not None and "reverse_flow" in user_input:
-            self._data["flow"] = {**flow, "sign": -1 if user_input["reverse_flow"] else 1}
+            self._data["flow"] = self._with_sign(flow, "flow", "sign", user_input["reverse_flow"], ("entity_id",))
         battery = self._data.get("battery")
         if battery and battery.get("power_entity") and "reverse_battery_power" in user_input:
-            self._data["battery"] = {**battery, "power_sign": -1 if user_input["reverse_battery_power"] else 1}
+            self._data["battery"] = self._with_sign(
+                battery, "battery", "power_sign", user_input["reverse_battery_power"], BATTERY_SENSORS
+            )
 
+    def _original(self, key: str, identity: tuple[str, ...]) -> dict[str, Any]:
+        """
+        Find the section as stored before this Edit, when the sensors it describes are still the same.
 
-def has_evidence(data: Mapping[str, Any]) -> bool:
-    """Tell whether a source can tell by itself that it is connected: a flow with a threshold, a line or a status."""
-    return (data.get("flow") or {}).get("threshold") is not None or any(
-        item["role"] in ("line_live", "status") for item in data.get("evidence", ())
-    )
+        Returns:
+            The stored section; the section as edited so far when a sensor was replaced (inference then wrote it).
+
+        """
+        stored, draft = self._stored.get(key) or {}, self._data.get(key) or {}
+        return stored if all(stored.get(name) == draft.get(name) for name in identity) else draft
+
+    def _with_sign(
+        self, section: Mapping[str, Any], key: str, field: str, reverse: bool, identity: tuple[str, ...]
+    ) -> dict[str, Any]:
+        """
+        Set a direction on a section of the source, by the Edit write rule when editing a stored source.
+
+        Returns:
+            The section; the add flow writes the direction as inference does.
+
+        """
+        stored = self._original(key, identity) if self._reconfiguring else {}
+        return apply_page(
+            stored,
+            section,
+            fields=(field,),
+            shown={field: section.get(field, 1)},
+            submitted={field: -1 if reverse else 1},
+            absent_defaults={field: 1} if self._reconfiguring else None,
+        )

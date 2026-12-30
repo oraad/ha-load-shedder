@@ -12,6 +12,7 @@ from .handler import EnergyProposal, async_propose_sources
 from .options_flow import LoadShedderOptionsFlow
 from .schemas.config import CONF_FOUND, found_schema, user_schema
 from .subentry_flow import supported_subentry_types
+from .validators.source import SourceInvalid, check_name
 
 
 class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -61,9 +62,11 @@ class LoadShedderConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._name = str(user_input[CONF_NAME]).strip()
-            if not self._name:
-                errors[CONF_NAME] = "name_required"
+            try:
+                self._name = check_name(user_input[CONF_NAME], CONF_NAME)
+            except SourceInvalid as err:
+                self._name = ""
+                errors[err.field] = err.key
             else:
                 self._proposal = await async_propose_sources(self.hass)
                 if self._proposal.sources:

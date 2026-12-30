@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 import copy
 from typing import Any
 
-from custom_components.load_shedder.const import DOMAIN, RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
+from custom_components.load_shedder.const import RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.helpers import entity_registry as er
@@ -13,6 +13,8 @@ from homeassistant.helpers.selector import SelectOptionDict
 from .handler import async_selector_label
 from .live import NO_VALUE, format_number, live_text
 from .schemas.load import action_form, action_schema, power_schema, target_schema, tuning_schema
+from .site import other_sites_load_entities, subentry_data
+from .validators.edit_rule import apply_page
 from .validators.load import (
     LOAD_PAGE_OF,
     ON_OFF_KINDS,
@@ -24,10 +26,13 @@ from .validators.load import (
     check_load,
     load_defaults,
 )
+from .validators.site import load_entities
 from .validators.source import SourceInvalid
 
 _POWER_KEYS = ("power_entity", "current_entity")
+_POWER_FIELDS = (*_POWER_KEYS, "rated_w")
 # Keys older loads may lack, with the value a missing key means; the Advanced page writes one only when it differs.
+_TUNING_FIELDS = ("surge_factor", "min_on_s", "min_off_s", "related_entities", "override_allowed")
 _ABSENT_DEFAULTS: dict[str, Any] = {"related_entities": [], "override_allowed": True}
 
 
@@ -75,13 +80,9 @@ class LoadEditMixin(ConfigSubentryFlow):
             The entity ids.
 
         """
-        own_id = self._own_id()
-        return {
-            sub.data["entity_id"]
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-            for sub in entry.get_subentries_of_type(SUBENTRY_LOAD)
-            if sub.subentry_id != own_id
-        }
+        entry = self._get_entry()
+        own = subentry_data(entry, SUBENTRY_LOAD)
+        return other_sites_load_entities(self.hass, entry.entry_id) | load_entities(own, skip=self._own_id())
 
     def _next_order(self, tier_id: str) -> int:
         own_id = self._own_id()
@@ -342,9 +343,13 @@ class LoadEditMixin(ConfigSubentryFlow):
             power = build_power(user_input)
         except SourceInvalid as err:
             return self._power_form(user_input, {err.field: err.key})
-        for key in _POWER_KEYS:
-            self._draft.pop(key, None)
-        self._draft.update(power)
+        self._draft = apply_page(
+            self._stored,
+            self._draft,
+            fields=_POWER_FIELDS,
+            shown={key: self._draft[key] for key in _POWER_FIELDS if key in self._draft},
+            submitted=power,
+        )
         return await self.async_step_reconfigure()
 
     # --- advanced ----------------------------------------------------------------------------------------------------
@@ -358,12 +363,14 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         if user_input is not None:
-            tuning = build_tuning(user_input)
-            for key, default in _ABSENT_DEFAULTS.items():
-                if key not in self._stored and tuning[key] == default:
-                    del tuning[key]
-                    self._draft.pop(key, None)
-            self._draft.update(tuning)
+            self._draft = apply_page(
+                self._stored,
+                self._draft,
+                fields=_TUNING_FIELDS,
+                shown=load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft,
+                submitted=build_tuning(user_input),
+                absent_defaults=_ABSENT_DEFAULTS,
+            )
             return await self.async_step_reconfigure()
         shown = load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft
         return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown))
