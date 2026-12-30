@@ -1566,3 +1566,37 @@ async def test_edit_advanced_ages_and_voltage_set_back_identical(hass: HomeAssis
     await _save(hass, menu)
 
     assert _stored(entry) == stored
+
+
+_DEFAULT_VOLTAGE: dict[str, Any] = {"nominal_v": 230, "min_v": 195.5, "pf_estimate": 0.85}
+
+
+@pytest.mark.parametrize("sensor", [False, True])
+async def test_edit_advanced_stored_default_voltage_kept(hass: HomeAssistant, sensor: bool) -> None:
+    """A voltage section stored at the defaults, as the add flow writes it, survives an unchanged Advanced Save."""
+    voltage = {**({"voltage_entity": LINE_V} if sensor else {}), **_DEFAULT_VOLTAGE}
+    entry = _site(
+        hass, _sub("grid1", "grid", "Grid", flow=dict(_OLD_FLOW), evidence=[dict(_OLD_LINE)], voltage=voltage)
+    )
+    stored = _stored(entry)
+    form = await _form(hass, entry, "edit_advanced")
+
+    menu = await _next(hass, form, advanced_current(stored, line_numeric=False, nominal_v=230))
+    await _save(hass, menu)
+
+    assert _stored(entry) == stored
+
+
+async def test_edit_advanced_voltage_changed_and_set_back_absent(hass: HomeAssistant) -> None:
+    """A source stored without voltage settings gets none again once the nominal voltage is set back."""
+    entry = _site(hass, _old_advanced("grid"))
+    stored = _stored(entry)
+    values = advanced_current(stored, line_numeric=False, nominal_v=230)
+    form = await _form(hass, entry, "edit_advanced")
+    menu = await _next(hass, form, {**values, "voltage": {**values["voltage"], "nominal_v": 240}})
+
+    form = await _page(hass, menu, "edit_advanced")
+    menu = await _next(hass, form, values)
+    await _save(hass, menu)
+
+    assert _stored(entry) == stored
