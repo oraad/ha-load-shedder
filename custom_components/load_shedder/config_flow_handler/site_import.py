@@ -7,7 +7,7 @@ Read an exported configuration document for import.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 from custom_components.load_shedder.utils.admin_feed import EXPORT_FORMAT, EXPORT_VERSION
 
@@ -49,6 +49,11 @@ def _unsupported_version(entry: Mapping[str, Any], document: Mapping[str, Any]) 
     )
 
 
+def _text_keyed(value: Any) -> TypeGuard[Mapping[str, Any]]:
+    """Tell whether a value is a mapping with only string keys, which later sorting and diffing rely on."""
+    return isinstance(value, Mapping) and all(isinstance(key, str) for key in value)
+
+
 def _read_items(raw: Any) -> tuple[dict[str, Any], dict[str, str], dict[str, str | None], list[Blocker]]:
     """
     Read the ``subentries`` list.
@@ -73,8 +78,9 @@ def _read_items(raw: Any) -> tuple[dict[str, Any], dict[str, str], dict[str, str
         if (
             item_id in data
             or item_id in bad_ids
-            or item.get("subentry_type") not in KINDS
-            or not isinstance(item.get("data"), Mapping)
+            or not isinstance(item.get("subentry_type"), str)
+            or item["subentry_type"] not in KINDS
+            or not _text_keyed(item.get("data"))
             or not (unique_id is None or isinstance(unique_id, str))
         ):
             bad_ids.add(item_id)
@@ -110,7 +116,7 @@ def read_document(document: Any, *, current_options: Mapping[str, Any]) -> tuple
 
     blockers: list[Blocker] = []
     file_options = entry.get("options")
-    if not isinstance(file_options, Mapping):
+    if not _text_keyed(file_options):
         blockers.append(_invalid())
     data, types, unique_ids, item_blockers = _read_items(document.get("subentries"))
     blockers.extend(item_blockers)

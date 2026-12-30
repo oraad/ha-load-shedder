@@ -216,3 +216,37 @@ def test_import_diff_same_site_is_empty() -> None:
         "removed": [],
         "options": [],
     }
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"subentry_type": ["tier"]}, id="type-list"),
+        pytest.param({"subentry_type": {"a": 1}}, id="type-dict"),
+        pytest.param({"subentry_id": ["grid"]}, id="id-list"),
+        pytest.param({"subentry_id": 3}, id="id-int"),
+        pytest.param({"unique_id": ["x"]}, id="unique-id-list"),
+        pytest.param({"data": {1: "x"}}, id="data-key-int"),
+    ],
+)
+def test_wrong_typed_item_values_are_blockers(changes: dict[str, Any]) -> None:
+    imported, blockers = read_document(_first_item(**changes), current_options={})
+    assert imported is None
+    assert [blocker["code"] for blocker in blockers] == ["invalid_format"]
+
+
+def test_wrong_typed_option_key_is_a_blocker() -> None:
+    imported, blockers = read_document(_entry(options={1: "x", "margin_w": 1}), current_options={})
+    assert imported is None
+    assert [blocker["code"] for blocker in blockers] == ["invalid_format"]
+
+
+def test_referenced_entities_ignores_odd_values() -> None:
+    site = SiteDraft(
+        options={"a_entities": [["x"], {"y": 1}, "sensor.ok"], "entity_id": ["sensor.no"], "b_entity": {"c": []}},
+        sources={},
+        groups={},
+        tiers={},
+        loads={},
+    )
+    assert referenced_entities(site) == {"sensor.ok"}
