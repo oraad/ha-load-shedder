@@ -179,6 +179,72 @@ describe("ls-admin-item-editor", () => {
     expect(root(el).querySelector("#piece")).toBeNull();
   });
 
+  it("names topic headings by item type and topic", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const titles = [...root(el).querySelectorAll(".ls-topic-title")].map((n) => n.textContent);
+    expect(titles).toEqual(["admin.settings.topic.tier.basics", "admin.settings.topic.tier.tuning"]);
+  });
+
+  it("renders a sensor control as a picker whose change becomes an item change", async () => {
+    const sensor: ItemFields = {
+      ...fields,
+      fields: [{ key: "entity_id", control: "sensor", topic: "basics", label: "admin.test.sensor" }],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", props({ fields: sensor }));
+    const picker = root(el).querySelector("ls-admin-entity-picker")!;
+    expect(picker).not.toBeNull();
+    expect(root(el).querySelector("ls-admin-field")).toBeNull();
+    const change = listen("ls-item-change");
+    picker.dispatchEvent(
+      new CustomEvent("ls-field-change", { detail: { value: "sensor.a" }, bubbles: true, composed: true })
+    );
+    expect(change.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "entity_id", value: "sensor.a" }]);
+    change.stop();
+  });
+
+  it("forwards resetKey to a field", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props({ resetKey: 3 }));
+    expect((fieldEls(el)[0] as unknown as { resetKey: unknown }).resetKey).toBe(3);
+    el.resetKey = 4;
+    await el.updateComplete;
+    expect((fieldEls(el)[0] as unknown as { resetKey: unknown }).resetKey).toBe(4);
+  });
+
+  it("shows the error of a hidden field at the top", async () => {
+    const hidden: ItemFields = {
+      ...fields,
+      fields: [
+        { key: "name", control: "text", topic: "basics", label: "x", visible: () => false },
+        { key: "mode", control: "text", topic: "basics", label: "y" },
+      ],
+    };
+    const el = await mount<Editor>(
+      "ls-admin-item-editor",
+      props({ fields: hidden, errors: { name: "name_required" } })
+    );
+    const items = [...root(el).querySelectorAll("ul[role='alert'] li")].map((li) => li.textContent);
+    expect(items).toEqual(["Enter a name."]);
+  });
+
+  it("translates the label of a static choice", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    const mode = fieldEls(el).find((f) => (f as unknown as { control: string }).control === "choice")!;
+    expect((mode as unknown as { choices: { value: string; label: string }[] }).choices).toEqual([
+      { value: "a", label: "admin.test.mode_a" },
+    ]);
+    const t = (key: string): string => (key === "admin.test.mode_a" ? "Mode A" : key);
+    el.env = { ...env({ name: "Mains" }), t };
+    await el.updateComplete;
+    const again = fieldEls(el).find((f) => (f as unknown as { control: string }).control === "choice")!;
+    expect((again as unknown as { choices: { label: string }[] }).choices[0]!.label).toBe("Mode A");
+  });
+
+  it("renders nothing while env or fields are unset", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", {});
+    expect(root(el).querySelector("section")).toBeNull();
+    expect(root(el).textContent!.trim()).toBe("");
+  });
+
   it("uses logical CSS only", () => {
     const css = (LsAdminItemEditor.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
     expect(physicalDeclarations(css)).toEqual([]);

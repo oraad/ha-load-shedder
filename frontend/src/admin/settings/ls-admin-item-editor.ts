@@ -34,7 +34,9 @@ type Entry = { kind: "field"; field: FieldDescriptor } | { kind: "piece"; piece:
  * Renders any item (a tier, a load, the site options) from its field list. It holds no rule: the diff is the
  * working copy's, the errors come from the server, and the editor only decides which fields to show.
  *
- * `resetKey` is the draft generation; it is forwarded to every field so Discard drops text a field is holding.
+ * `resetKey` is the draft generation; it is forwarded to every field so Discard drops text a field is holding. The
+ * entity picker gets neither `resetKey` nor a pending listener: it never fires `ls-field-pending`, because the search
+ * text it holds is not a value (blur and Escape discard it).
  */
 export class LsAdminItemEditor extends LitElement {
   static override properties = {
@@ -100,7 +102,7 @@ export class LsAdminItemEditor extends LitElement {
     this.disabled = false;
   }
 
-  private update_(key: string, value: unknown): void {
+  private emitChange(key: string, value: unknown): void {
     fire<ItemChangeDetail>(this, "ls-item-change", { id: this.env.id, key, value });
   }
 
@@ -110,7 +112,7 @@ export class LsAdminItemEditor extends LitElement {
     let value = event.detail.value;
     // A field that may not be cleared goes back to what it showed instead of being emptied.
     if (isBlank(value) && field.clearable === false) value = resolveDefault(field, ctx, item) ?? null;
-    this.update_(field.key, value);
+    this.emitChange(field.key, value);
   }
 
   private onFieldPending(field: FieldDescriptor, event: CustomEvent<FieldPendingDetail>): void {
@@ -202,12 +204,13 @@ export class LsAdminItemEditor extends LitElement {
         const code = byField.get(index);
         const error = code === undefined ? "" : errorText(t, code);
         if (entry.kind === "field") return this.renderField(entry.field, error);
-        return html`${entry.piece.render(this.env, (key, value) => this.update_(key, value))}${
+        return html`${entry.piece.render(this.env, (key, value) => this.emitChange(key, value))}${
           error === "" ? nothing : html`<div class="ls-error" role="alert">${error}</div>`
         }`;
       }
     );
-    const title = t(`admin.topic.${topic}`);
+    const title = t(`admin.settings.topic.${this.fields.type}.${topic}`);
+    // A topic collapses into Advanced only when every entry in it is an `advanced` field.
     const advanced = entries.every(({ entry }) => entry.kind === "field" && entry.field.advanced === true);
     if (!advanced) {
       return html`<section data-topic=${topic}>
@@ -228,6 +231,7 @@ export class LsAdminItemEditor extends LitElement {
   }
 
   protected override render() {
+    if (this.env === undefined || this.fields === undefined) return nothing;
     const { ctx, item, t } = this.env;
     const entries: Entry[] = [
       ...this.fields.fields.map((field): Entry => ({ kind: "field", field })),

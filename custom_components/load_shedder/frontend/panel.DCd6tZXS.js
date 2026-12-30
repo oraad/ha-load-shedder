@@ -336,7 +336,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${W(`mdi:cog`)}<span>${t(`panel.admin`)}</span>
             </a>`:F}
     </div>`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return N`
-      ${this._build!==``&&this._build!==`585aa4ff8cc9`?N`<ls-banner
+      ${this._build!==``&&this._build!==`3abb77fe0410`?N`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
