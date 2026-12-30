@@ -443,11 +443,11 @@ def apply_writes(
         for group_id in removed:
             manager.async_remove_subentry(entry, group_id)
     except Exception:
-        _restore(hass, entry, before)
+        restore_subentries(hass, entry, before)
         raise
 
 
-def _restore(
+def restore_subentries(
     hass: HomeAssistant, entry: ConfigEntry, before: Mapping[str, tuple[str, str, dict[str, Any], str | None]]
 ) -> None:
     """Put the entry's subentries back as they were: remove new ones, re-add deleted ones, reset changed ones."""
