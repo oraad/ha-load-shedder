@@ -24,7 +24,7 @@ _ENTRY = {probatio.Required("entry_id"): str}
 _Producer = Callable[["LoadShedderConfigEntry"], dict[str, Any] | None]
 
 
-def _entry_or_error(
+def entry_or_error(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> LoadShedderConfigEntry | None:
     """
@@ -58,7 +58,7 @@ def ws_sites(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
 @websocket_api.async_response
 async def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the export document of a site."""
-    if (entry := _entry_or_error(hass, connection, msg)) is not None:
+    if (entry := entry_or_error(hass, connection, msg)) is not None:
         connection.send_result(msg["id"], await build_export(hass, entry))
 
 
@@ -129,7 +129,7 @@ def _follow(
 @callback
 def ws_subscribe_overview(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the overview of a site now, then again after each update of it."""
-    if _entry_or_error(hass, connection, msg) is None:
+    if entry_or_error(hass, connection, msg) is None:
         return
     _follow(hass, connection, msg, lambda entry, _: build_overview(hass, entry), {"removed": True})
 
@@ -145,7 +145,7 @@ def ws_subscribe_trace(hass: HomeAssistant, connection: websocket_api.ActiveConn
     sequence number can also go back after a reload when the stored log was unreadable and restarted at 1; then the
     whole log is sent again, likewise marked ``reset``.
     """
-    if _entry_or_error(hass, connection, msg) is None:
+    if entry_or_error(hass, connection, msg) is None:
         return
     cursor: int | None = None
     last: LoadShedderCoordinator | None = None
