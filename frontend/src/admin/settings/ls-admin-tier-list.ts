@@ -139,6 +139,11 @@ export class LsAdminTierList extends LitElement {
     fire<{ draft: Draft }>(this, "ls-draft-change", { draft: reorderTiers(this.draft, order) });
   }
 
+  private cancel(): void {
+    this.drag = undefined;
+    this.dragOrder = undefined;
+  }
+
   protected override updated(changed: PropertyValues): void {
     if (this.refocus !== undefined && changed.has("draft")) {
       const { id, dir } = this.refocus;
@@ -173,7 +178,7 @@ export class LsAdminTierList extends LitElement {
                         @pointerdown=${(e: PointerEvent) => this.down(id, e)}
                         @pointermove=${(e: PointerEvent) => this.moveTo(e)}
                         @pointerup=${() => this.up()}
-                        @pointercancel=${() => this.up()}
+                        @pointercancel=${() => this.cancel()}
                         >⋮⋮</span
                       >
                       <button

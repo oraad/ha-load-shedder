@@ -274,7 +274,7 @@
   "admin.settings.allow_battery": "السماح بالبطارية",
   "admin.settings.action_value": "القيمة",
   "admin.tab.settings": "الإعدادات",
-  "admin.settings.section.options": "خيارات الموقع",
+  "admin.settings.section.options": "إعدادات الموقع",
   "admin.settings.section.sources": "المصادر",
   "admin.settings.section.input_groups": "مجموعات المدخل",
   "admin.settings.section.tiers": "مستويات الأولوية",
@@ -302,5 +302,6 @@
   "admin.settings.new_tier": "مستوى أولوية جديد",
   "admin.settings.new_load": "حمل جديد",
   "admin.settings.sensors": "المستشعرات: {count}",
-  "admin.settings.members": "الأعضاء: {count}"
+  "admin.settings.members": "الأعضاء: {count}",
+  "admin.settings.suggest_failed": "تعذّر البحث عن هذا الهدف. اخترْه مجددًا بعد أن يصبح الكيان موجودًا."
 }

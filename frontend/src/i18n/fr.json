@@ -273,8 +273,8 @@
   "admin.settings.allow_battery_hint": "La plage ne compte que si ce palier peut fonctionner sur batterie, et la batterie n'est pas encore autorisée.",
   "admin.settings.allow_battery": "Autoriser la batterie",
   "admin.settings.action_value": "Valeur",
-  "admin.tab.settings": "Réglages",
-  "admin.settings.section.options": "Options du site",
+  "admin.tab.settings": "Paramètres",
+  "admin.settings.section.options": "Paramètres du site",
   "admin.settings.section.sources": "Sources",
   "admin.settings.section.input_groups": "Groupes d'entrée",
   "admin.settings.section.tiers": "Paliers",
@@ -287,7 +287,7 @@
   "admin.settings.will_be_removed": "sera supprimé",
   "admin.settings.undo": "Annuler la suppression",
   "admin.settings.remove": "Supprimer",
-  "admin.settings.revert": "Rétablir cet élément",
+  "admin.settings.revert": "Annuler les modifications de cet élément",
   "admin.settings.open_in_ha": "Ouvrir dans Home Assistant",
   "admin.settings.move_up": "Monter {name}",
   "admin.settings.move_down": "Descendre {name}",
@@ -302,5 +302,6 @@
   "admin.settings.new_tier": "Nouveau palier",
   "admin.settings.new_load": "Nouvelle charge",
   "admin.settings.sensors": "Capteurs : {count}",
-  "admin.settings.members": "Membres : {count}"
+  "admin.settings.members": "Membres : {count}",
+  "admin.settings.suggest_failed": "Impossible de rechercher cette cible. Choisissez-la à nouveau quand l'entité existera."
 }

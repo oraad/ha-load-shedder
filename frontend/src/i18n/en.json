@@ -302,5 +302,6 @@
   "admin.settings.new_tier": "New tier",
   "admin.settings.new_load": "New load",
   "admin.settings.sensors": "Sensors: {count}",
-  "admin.settings.members": "Members: {count}"
+  "admin.settings.members": "Members: {count}",
+  "admin.settings.suggest_failed": "Could not look up this target. Pick it again once the entity exists."
 }

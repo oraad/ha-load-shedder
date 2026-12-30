@@ -95,6 +95,30 @@ describe("ls-admin-tier-list", () => {
     changes.stop();
   });
 
+  it("pointercancel restores the order and fires nothing", async () => {
+    const el = await mountList();
+    stubRows(el);
+    const changes = listen("ls-draft-change");
+    const handle = root(el).querySelector<HTMLElement>("[data-handle='t1']")!;
+    handle.dispatchEvent(pointer("pointerdown", 40));
+    handle.dispatchEvent(pointer("pointermove", 260));
+    await el.updateComplete;
+    expect([...root(el).querySelectorAll("li[data-id]")].map((li) => li.getAttribute("data-id"))).toEqual([
+      "t2",
+      "t3",
+      "t1",
+    ]);
+    handle.dispatchEvent(pointer("pointercancel", 260));
+    await el.updateComplete;
+    expect(changes.seen).toHaveLength(0);
+    expect([...root(el).querySelectorAll("li[data-id]")].map((li) => li.getAttribute("data-id"))).toEqual([
+      "t1",
+      "t2",
+      "t3",
+    ]);
+    changes.stop();
+  });
+
   it("logical CSS only", () => {
     const css = (LsAdminTierList.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
