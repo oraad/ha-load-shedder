@@ -1338,7 +1338,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${t.map(e=>x`<option value=${e.entry_id} ?selected=${e.entry_id===this._selected}>${e.name}</option>`)}
             </select>`:C}
     </div>`}_banners(){let{t:e}=this._translator;return x`
-      ${this._build!==``&&this._build!==`f53e3845d658`?x`<ls-banner
+      ${this._build!==``&&this._build!==`8026ca68bfcc`?x`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
