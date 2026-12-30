@@ -7,7 +7,7 @@ leaves the stored item byte-identical. No Home Assistant import of its own and n
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, TypeGuard
 
 from custom_components.load_shedder.utils.group_members import left_member
 
@@ -94,6 +94,27 @@ def patch_item(stored: Mapping[str, Any], set_: Mapping[str, Any], unset: Iterab
     return result
 
 
+def _sound_source(source: Any) -> TypeGuard[Mapping[str, Any]]:
+    """Tell whether a staged source is a mapping whose evidence the leave and join rules can read."""
+    if not isinstance(source, Mapping):
+        return False
+    evidence = source.get("evidence")
+    if evidence is None:
+        return True
+    return isinstance(evidence, list | tuple) and all(
+        isinstance(item, Mapping) and "role" in item and "entity_id" in item for item in evidence
+    )
+
+
+def _sound_group(group: Any) -> bool:
+    """Tell whether a group is a mapping whose input and position sensors the leave and join rules can read."""
+    return (
+        isinstance(group, Mapping)
+        and isinstance(group.get("input_present"), Mapping)
+        and isinstance(group.get("position") or {}, Mapping)
+    )
+
+
 def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
     """
     Derive the group membership writes of a staged site from the stored one.
@@ -101,7 +122,7 @@ def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
     Members of a removed group get the input sensor back; members that leave a group that stays lose the group link
     (and a leaving preferred source resets the group to manual); members new to a group, or in an added group, move
     their evidence on the group's sensors to the group. A group staged with fewer than two members is left alone for
-    the site checks to refuse.
+    the site checks to refuse. A malformed source or group is skipped for the same reason, so nothing here raises.
 
     Returns:
         A new draft; no input is changed.
@@ -111,10 +132,10 @@ def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
     groups: dict[str, Any] = dict(staged.groups)
 
     for group_id, old_group in stored.groups.items():
-        if group_id in staged.groups or not isinstance(old_group, Mapping):
+        if group_id in staged.groups or not _sound_group(old_group):
             continue
         for member in member_ids(old_group):
-            if isinstance(source := sources.get(member), Mapping):
+            if _sound_source(source := sources.get(member)):
                 sources[member] = left_member(source, old_group, group_dissolves=True)
 
     for group_id, new_group in staged.groups.items():
@@ -125,7 +146,8 @@ def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
         leaving = [member for member in member_ids(old_group) if member not in new]
         if not leaving or len(new) < 2:
             continue
-        changed, raw = plan_leaving_in(sources, group={**new_group, "members": [*new, *leaving]}, leaving=leaving)
+        sound = {key: value for key, value in sources.items() if _sound_source(value)}
+        changed, raw = plan_leaving_in(sound, group={**new_group, "members": [*new, *leaving]}, leaving=leaving)
         if raw is None:
             continue
         sources.update(changed)
@@ -136,12 +158,12 @@ def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
         groups[group_id] = patched
 
     for group_id, new_group in staged.groups.items():
-        if not isinstance(new_group, Mapping):
+        if not _sound_group(new_group):
             continue
         old_group = stored.groups.get(group_id)
         before = set(member_ids(old_group)) if isinstance(old_group, Mapping) else set()
         for member in member_ids(new_group):
-            if member not in before and isinstance(source := sources.get(member), Mapping):
+            if member not in before and _sound_source(source := sources.get(member)):
                 sources[member] = joined_member(source, new_group, group_id)
 
     return replace(staged, sources=sources, groups=groups)

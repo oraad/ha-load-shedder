@@ -257,3 +257,45 @@ def test_apply_memberships_does_not_mutate() -> None:
     before = copy.deepcopy((stored, staged))
     apply_memberships(stored, staged)
     assert (stored, staged) == before
+
+
+@pytest.mark.parametrize("bad", ["x", None, ["a"]])
+def test_leaving_member_staged_as_non_mapping_is_skipped(bad: Any) -> None:
+    """A leaving member whose staged source is not a mapping is left alone; the others are handled as usual."""
+    stored = _site(("grid1", "gen1", "gen2"))
+    staged = replace(stored, sources={**stored.sources, "gen1": bad}, groups={"g1": _group(["grid1", "gen2"])})
+    result = apply_memberships(stored, staged)
+    assert result.sources["gen1"] == bad
+    assert result.groups["g1"]["mode"] == "manual"
+
+
+@pytest.mark.parametrize("evidence", ["x", [None], [{"entity_id": IN}], 5])
+def test_member_with_malformed_evidence_is_skipped(evidence: Any) -> None:
+    """A member whose evidence is malformed is not touched, joining or in a removed group; the others are."""
+    stored = _site(("grid1", "gen1"))
+    sources = {**stored.sources, "gen2": {**_src("gen2"), "evidence": evidence}}
+    removed = apply_memberships(
+        stored, replace(stored, sources={**sources, "gen1": {**sources["gen1"], "evidence": evidence}}, groups={})
+    )
+    assert removed.sources["gen1"]["evidence"] == evidence
+    assert "group_id" not in removed.sources["grid1"]
+    assert _lines(removed.sources["grid1"]) == [IN]
+    joined = apply_memberships(
+        replace(stored, sources=sources),
+        replace(stored, sources=sources, groups={"g1": _group(["grid1", "gen1", "gen2"])}),
+    )
+    assert joined.sources["gen2"] == sources["gen2"]
+
+
+@pytest.mark.parametrize("present", ["x", None, 5])
+def test_group_with_malformed_input_present_is_skipped(present: Any) -> None:
+    """A group whose input_present is not a mapping gives and takes no evidence; nothing raises."""
+    stored = _site()
+    bad = {**_group(["grid1", "gen1"]), "input_present": present}
+    removed = apply_memberships(replace(stored, groups={"g1": bad}), replace(stored, groups={}))
+    assert removed.sources == stored.sources
+    joined = apply_memberships(
+        replace(stored, groups={}, sources={**stored.sources, "gen1": _src("gen1"), "grid1": _src("grid1")}),
+        replace(stored, groups={"g1": bad}, sources={**stored.sources, "gen1": _src("gen1"), "grid1": _src("grid1")}),
+    )
+    assert "group_id" not in joined.sources["gen1"]
