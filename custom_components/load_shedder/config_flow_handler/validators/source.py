@@ -17,6 +17,8 @@ from custom_components.load_shedder.const import (
 )
 from custom_components.load_shedder.utils.duration import duration_to_s
 
+from .edit_rule import is_blank
+
 type IsNumeric = Callable[[str], bool | None]
 
 BATTERY = "battery"
@@ -56,7 +58,7 @@ def _domain(entity_id: str) -> str:
 
 def _clean(values: Mapping[str, Any]) -> dict[str, Any]:
     """Drop empty values (None, empty strings and lists); keep 0 and False."""
-    return {key: value for key, value in values.items() if value is not None and value not in ("", [])}
+    return {key: value for key, value in values.items() if not is_blank(value)}
 
 
 def _checked_map(raw: Any, allowed: Collection[str], key: str, field: str) -> dict[str, str] | None:

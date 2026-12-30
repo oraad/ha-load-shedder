@@ -13,7 +13,7 @@ from homeassistant.util.ulid import ulid_now
 
 from .groups import apply_writes, joined_member, plan_leaving
 from .handler import async_selector_label
-from .live import NO_VALUE, is_blank, is_numeric_entity, live_text, states_of
+from .live import NO_VALUE, is_numeric_entity, live_text, states_of
 from .schemas.input_group import (
     group_add_schema,
     group_input_schema,
@@ -24,6 +24,7 @@ from .schemas.input_group import (
 from .schemas.source import position_map_schema
 from .site import external_options, site_nominal_v, subentry_data
 from .source_base import has_evidence
+from .validators.edit_rule import is_blank
 from .validators.roles import line_live_threshold, position_hits
 from .validators.site import existing_members, taken_members
 from .validators.source import SourceInvalid, build_line_live, validate_group

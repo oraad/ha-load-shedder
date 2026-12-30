@@ -14,6 +14,7 @@ from .handler import async_selector_label
 from .live import NO_VALUE, format_number, live_text
 from .schemas.load import action_form, action_schema, power_schema, target_schema, tuning_schema
 from .site import other_sites_load_entities, subentry_data
+from .validators.edit_rule import apply_page
 from .validators.load import (
     LOAD_PAGE_OF,
     ON_OFF_KINDS,
@@ -29,6 +30,7 @@ from .validators.site import load_entities
 from .validators.source import SourceInvalid
 
 _POWER_KEYS = ("power_entity", "current_entity")
+_POWER_FIELDS = (*_POWER_KEYS, "rated_w")
 # Keys older loads may lack, with the value a missing key means; the Advanced page writes one only when it differs.
 _ABSENT_DEFAULTS: dict[str, Any] = {"related_entities": [], "override_allowed": True}
 
@@ -340,9 +342,13 @@ class LoadEditMixin(ConfigSubentryFlow):
             power = build_power(user_input)
         except SourceInvalid as err:
             return self._power_form(user_input, {err.field: err.key})
-        for key in _POWER_KEYS:
-            self._draft.pop(key, None)
-        self._draft.update(power)
+        self._draft = apply_page(
+            self._stored,
+            self._draft,
+            fields=_POWER_FIELDS,
+            shown={key: self._draft[key] for key in _POWER_FIELDS if key in self._draft},
+            submitted=power,
+        )
         return await self.async_step_reconfigure()
 
     # --- advanced ----------------------------------------------------------------------------------------------------
