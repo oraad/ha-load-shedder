@@ -9,6 +9,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
+from custom_components.load_shedder.config_flow_handler.validators.options import build_options, check_options
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
     band_unit,
@@ -579,3 +580,60 @@ async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     assert check_site(site_draft_of(entry), is_numeric=lambda e: numeric_or_unknown(hass, e)) == {}
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, {}),
+        ({"pause_durations_min": [15, 30]}, {}),
+        ({"pause_durations_min": []}, {"pause_durations_min": "invalid_duration"}),
+        ({"pause_durations_min": [0]}, {"pause_durations_min": "invalid_duration"}),
+        ({"house_load": {"mode": "measured"}}, {"house_load": "house_load_entity_required"}),
+    ],
+)
+def test_check_options(options: dict[str, Any], expected: dict[str, str]) -> None:
+    """The stored options are checked for durations and the measured house load's entity."""
+    assert check_options(options) == expected
+
+
+def test_build_options() -> None:
+    """The options form input is flattened into the stored options, with its form errors."""
+    form = {
+        "monitor_only": False,
+        "margin_w": 100,
+        "override_durations_min": ["30", "60"],
+        "pause_durations_min": ["15"],
+        "house_load": {"mode": "measured", "entity_id": "sensor.house"},
+        "advanced": {"settle_s": 20, "other": 1},
+    }
+    assert build_options(form) == (
+        {
+            "monitor_only": False,
+            "margin_w": 100,
+            "override_durations_min": [30, 60],
+            "pause_durations_min": [15],
+            "house_load": {"mode": "measured", "entity_id": "sensor.house"},
+            "settle_s": 20,
+        },
+        {},
+    )
+    bad = {
+        "override_durations_min": ["x"],
+        "pause_durations_min": ["15"],
+        "house_load": {"mode": "measured"},
+    }
+    assert build_options(bad)[1] == {
+        "override_durations_min": "invalid_duration",
+        "house_load": "house_load_entity_required",
+    }
+
+
+def test_site_options_errors_under_options_id() -> None:
+    """The options are one item of the site; a malformed one is an invalid item."""
+    assert check_site(_with(options={"pause_durations_min": [0]}), is_numeric=_numeric) == {
+        "options": {"pause_durations_min": "invalid_duration"}
+    }
+    assert check_site(_with(options={"house_load": "x"}), is_numeric=_numeric) == {
+        "options": {"base": "invalid_format"}
+    }

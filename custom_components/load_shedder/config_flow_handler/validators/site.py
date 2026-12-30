@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .load import check_load
+from .options import check_options
 from .source import BATTERY, EXTERNAL_KINDS, IsNumeric, SourceInvalid, check_name, check_source, validate_group
 from .tier import build_tier, tier_form
 
@@ -179,6 +180,17 @@ def _check(errors: SiteErrors, item_id: str, check: Callable[[], object]) -> Non
         errors[item_id] = {"base": INVALID_ITEM}
 
 
+def _check_options(errors: SiteErrors, options: Mapping[str, Any]) -> None:
+    """Record the options' errors under ``OPTIONS_ID``; options that cannot be read are an invalid item."""
+    try:
+        found = check_options(options)
+    except _MALFORMED:
+        errors[OPTIONS_ID] = {"base": INVALID_ITEM}
+        return
+    if found:
+        errors[OPTIONS_ID] = found
+
+
 def _shaped(items: Items, errors: SiteErrors, **fields: str) -> Iterable[tuple[str, Mapping[str, Any]]]:
     """Yield the items that can be read; the others get ``INVALID_ITEM`` in ``errors``."""
     for item_id, item in items.items():
@@ -208,6 +220,7 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
     choices = [*existing_members(sources, sources), *([BATTERY] if battery is not None else [])]
     has_solar = any(source.get("kind") == "solar" for _, source in _items(sources))
 
+    _check_options(errors, site.options)
     for source_id, source in _shaped(sources, errors, mappings="evidence"):
         _check(
             errors,
