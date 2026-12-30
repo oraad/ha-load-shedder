@@ -9,6 +9,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler import live
+from custom_components.load_shedder.config_flow_handler.schemas.source import generator_current
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, build_mapped
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
 from custom_components.load_shedder.data import parse_entry
@@ -1304,3 +1305,77 @@ async def test_edit_form_group_leaves_an_unmappable_status_on_the_members(hass: 
         stored = _stored(entry, sid)
         assert [item["role"] for item in stored["evidence"]] == ["status"]
         assert "threshold" not in stored["flow"]
+
+
+# --- the limit, generator and battery pages write only what changed ----------------------------------------------------
+
+_OLD_CAP = {"max_current_a": 32, "target_pct": 80, "profile": "strict"}
+
+
+async def test_edit_limit_unchanged_old_cap_identical(hass: HomeAssistant) -> None:
+    """Saving the limit page as shown leaves a cap stored without ``inverter_enforced`` as it was."""
+    entry = _site(hass, _grid(cap=dict(_OLD_CAP)))
+    form = await _form(hass, entry, "edit_limit")
+
+    menu = await _next(hass, form, {**_OLD_CAP, "inverter_enforced": False})
+    await _save(hass, menu)
+
+    assert _stored(entry)["cap"] == _OLD_CAP
+
+
+async def test_edit_limit_changed_limit_writes_only_it(hass: HomeAssistant) -> None:
+    """Changing the limit writes the limit and nothing the page did not change."""
+    entry = _site(hass, _grid(cap=dict(_OLD_CAP)))
+    form = await _form(hass, entry, "edit_limit")
+
+    menu = await _next(hass, form, {**_OLD_CAP, "max_current_a": 40, "inverter_enforced": False})
+    await _save(hass, menu)
+
+    assert _stored(entry)["cap"] == {"max_current_a": 40, "target_pct": 80, "profile": "strict"}
+
+
+async def test_edit_limit_unrepresentable_cap_keeps_todays_write(hass: HomeAssistant) -> None:
+    """A tolerant cap stored with no allowance cannot be shown; the page writes its whole built cap."""
+    old = {"max_current_a": 30, "target_pct": 80, "profile": "tolerant"}
+    entry = _site(hass, _grid(cap=old))
+    form = await _form(hass, entry, "edit_limit")
+
+    menu = await _next(hass, form, {**old, "tolerant_over_pct": 10, "tolerant_duration_s": 60})
+    await _save(hass, menu)
+
+    assert _stored(entry)["cap"] == {
+        "max_current_a": 30,
+        "target_pct": 80,
+        "profile": "tolerant",
+        "inverter_enforced": False,
+        "tolerant_over_pct": 10,
+        "tolerant_duration_s": 60,
+    }
+
+
+async def test_edit_generator_unchanged_old_shape_identical(hass: HomeAssistant) -> None:
+    """Saving the generator page as shown leaves a generator stored without ``household_may_start`` as it was."""
+    old = {"output_entity": "switch.gen", "output_mode": "hold", "min_run_s": 600}
+    entry = _site(hass, _generator(generator=dict(old)))
+    form = await _form(hass, entry, "edit_generator", "gen1")
+
+    menu = await _next(hass, form, generator_current({"generator": old}))
+    await _save(hass, menu)
+
+    assert _stored(entry, "gen1")["generator"] == old
+
+
+async def test_edit_advanced_battery_unchanged_old_shape_identical(hass: HomeAssistant) -> None:
+    """Saving the battery page as shown adds no ``power_sign``; changing the capacity writes only that."""
+    old = {"soc_entity": "sensor.soc", "capacity_kwh": 10}
+    entry = _site(hass, _sub("bat1", "battery", "Battery", battery=dict(old)))
+    form = await _form(hass, entry, "edit_advanced", "bat1")
+
+    menu = await _next(hass, form, {"power_sign": "normal", "capacity_kwh": 10})
+    await _save(hass, menu)
+    assert _stored(entry, "bat1")["battery"] == old
+
+    form = await _form(hass, entry, "edit_advanced", "bat1")
+    menu = await _next(hass, form, {"power_sign": "normal", "capacity_kwh": 12})
+    await _save(hass, menu)
+    assert _stored(entry, "bat1")["battery"] == {"soc_entity": "sensor.soc", "capacity_kwh": 12}

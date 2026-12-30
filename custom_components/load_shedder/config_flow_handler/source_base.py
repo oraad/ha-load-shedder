@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
+from custom_components.load_shedder.const import DEFAULT_CAP_PROFILE, DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -226,7 +226,9 @@ class SourceFlowBase(ConfigSubentryFlow):
 
         """
         flow = self._data.get("flow")
-        if self._slow_warned or cap is None or cap["profile"] != "strict" or cap["inverter_enforced"] or flow is None:
+        if self._slow_warned or cap is None or flow is None:
+            return False
+        if cap.get("profile", DEFAULT_CAP_PROFILE) != "strict" or cap.get("inverter_enforced", False):
             return False
         interval = await async_update_interval_s(self.hass, flow["entity_id"])
         warn_s = self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)

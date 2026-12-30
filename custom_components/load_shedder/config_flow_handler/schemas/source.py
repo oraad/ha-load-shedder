@@ -423,6 +423,17 @@ def _picked(data: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
     return {key: data[key] for key in keys if data.get(key) is not None}
 
 
+def cap_current(cap: Mapping[str, Any] | None) -> dict[str, Any]:
+    """
+    Turn the stored breaker cap into the values of the Breaker limit form.
+
+    Returns:
+        The form values; empty when no cap is stored.
+
+    """
+    return dict(cap or {})
+
+
 def generator_current(data: Mapping[str, Any]) -> dict[str, Any]:
     """
     Turn the stored generator settings back into the shape of the generator form (seconds become durations).

@@ -1,5 +1,6 @@
 """The Edit menu of a power source: one page per topic, kept in a draft that only Save writes."""
 
+from collections.abc import Callable, Mapping
 import copy
 from typing import Any
 
@@ -17,6 +18,8 @@ from .live import default_flow_threshold, describe_entity, is_numeric_entity, st
 from .schemas.source import (
     SENSORS,
     advanced_schema,
+    battery_current,
+    cap_current,
     cap_schema,
     edit_sensors_schema,
     edit_shared_schema,
@@ -26,6 +29,7 @@ from .schemas.source import (
 )
 from .site import EXTERNAL_KINDS, external_options, subentry_data
 from .source_base import SourceFlowBase, has_evidence
+from .validators.edit_rule import apply_page, put_section
 from .validators.roles import infer_battery, infer_external, infer_solar
 from .validators.site import live_group_id
 from .validators.source import (
@@ -42,6 +46,36 @@ from .validators.source import (
 
 _NONE = "none"
 _FIELD_OF = {"members": "group", "position": "group", "input_present": "input_entity"}
+
+
+def _changed_section(
+    stored: Mapping[str, Any] | None,
+    user_input: Mapping[str, Any],
+    form_values: Mapping[str, Any],
+    build: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None],
+) -> dict[str, Any] | None:
+    """
+    Apply one page to a nested section: only the keys the user changed against what the page showed are written.
+
+    ``form_values`` is the section as the page pre-fills it. A stored section the form cannot represent (its shown
+    build is refused) takes the whole submitted build, as before.
+
+    Returns:
+        The new section, or None when the page removes it.
+
+    Raises:
+        SourceInvalid: The submitted values are invalid.
+
+    """
+    section = stored or {}
+    submitted = build(user_input, section)
+    if submitted is None:
+        return None
+    try:
+        shown = build(form_values, section) or {}
+    except SourceInvalid:
+        return dict(submitted)
+    return apply_page(section, section, fields=set(shown) | set(submitted), shown=shown, submitted=submitted)
 
 
 class SourceEditMixin(SourceFlowBase):
@@ -197,18 +231,16 @@ class SourceEditMixin(SourceFlowBase):
         if user_input is not None:
             try:
                 cap = build_cap(user_input, stored)
+                section = _changed_section(stored, user_input, cap_current(stored), build_cap)
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
                 if await self._is_slow_sensor(cap):
                     errors["base"] = "slow_sensor"
                 else:
-                    if cap is None:
-                        self._draft.pop("cap", None)
-                    else:
-                        self._draft["cap"] = cap
+                    self._commit(put_section(self._draft, "cap", section))
                     return await self.async_step_reconfigure()
-        current = user_input if user_input is not None else dict(stored or {})
+        current = user_input if user_input is not None else cap_current(stored)
         return await self._show("edit_limit", cap_schema(current), errors)
 
     # --- generator control -------------------------------------------------------------------------------------------
@@ -224,7 +256,10 @@ class SourceEditMixin(SourceFlowBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                self._draft["generator"] = build_generator(user_input, self._draft.get("generator") or {})
+                section = _changed_section(
+                    self._draft.get("generator"), user_input, generator_current(self._draft), build_generator
+                )
+                self._commit(put_section(self._draft, "generator", section))
             except SourceInvalid as err:
                 errors[err.field] = err.key
             else:
@@ -318,7 +353,8 @@ class SourceEditMixin(SourceFlowBase):
         """
         draft = self._draft
         if self._kind == "battery":
-            return {**draft, "battery": edit_battery(user_input, draft.get("battery") or {})}
+            section = _changed_section(draft.get("battery"), user_input, battery_current(draft), edit_battery)
+            return put_section(draft, "battery", section)
         new = {key: value for key, value in draft.items() if key not in ("flow", "evidence", "voltage")}
         if flow := draft.get("flow"):
             new["flow"] = edit_flow(
