@@ -678,3 +678,55 @@ def test_check_load_value_kind_needs_value(action: dict[str, Any]) -> None:
     load = _load("select.mode", "t1", 500, action)
     staged = _with(site, loads={**site.loads, "l1": load})
     assert check_site(staged, is_numeric=_numeric) == {"l1": {"action": "value_required"}}
+
+
+def test_out_of_range_per_item() -> None:
+    """A number outside the form limits is refused on its field, for the options, a tier and a load."""
+    assert check_site(_with(options={"margin_w": -5}), is_numeric=_numeric) == {"options": {"margin_w": "out_of_range"}}
+    tiers = {**_base().tiers, "t1": {**_base().tiers["t1"], "level": 1000}}
+    assert check_site(_with(tiers=tiers), is_numeric=_numeric) == {"t1": {"level": "out_of_range"}}
+    loads = {**_base().loads, "l1": _load("switch.a", "t1", 500, {"kind": "turn_off"}, surge=25)}
+    assert check_site(_with(loads=loads), is_numeric=_numeric) == {"l1": {"surge_factor": "out_of_range"}}
+
+
+def test_band_range_follows_the_battery_unit() -> None:
+    """A percent band stops at 100; a voltage band at 1000."""
+    tiers = {**_base().tiers, "t2": {**_base().tiers["t2"], "shed_below": 35, "restore_above": 120}}
+    assert check_site(_with(tiers=tiers), is_numeric=_numeric) == {"t2": {"restore_above": "out_of_range"}}
+    volts = {"bat1": {"kind": "battery", "name": "Battery", "battery": {"voltage_entity": "sensor.v"}}}
+    sources = {**_base().sources, **volts}
+    assert check_site(_with(sources=sources, tiers=tiers), is_numeric=_numeric) == {}
+    tiers["t2"]["restore_above"] = 1200
+    assert check_site(_with(sources=sources, tiers=tiers), is_numeric=_numeric) == {
+        "t2": {"restore_above": "out_of_range"}
+    }
+
+
+@pytest.mark.parametrize(("value", "expected"), [(35, {"l1": {"action": "out_of_range"}}), (30, {})])
+def test_action_value_range(value: int, expected: dict[str, Any]) -> None:
+    """A numeric action's value must lie within what its target reports."""
+    loads = {**_base().loads, "l1": _load("climate.a", "t1", 500, {"kind": "set_temperature", "value": value})}
+    attributes = {"min_temp": 16, "max_temp": 30}
+    assert check_site(_with(loads=loads), is_numeric=_numeric, attributes_of=lambda _id: attributes) == expected
+
+
+@pytest.mark.parametrize("odd", ["5", True, [1], {"a": 1}])
+def test_odd_numbers_are_invalid_format_not_errors(odd: Any) -> None:
+    """A string, a bool or a list where a number belongs is answered on its field."""
+    options = check_site(_with(options={"margin_w": odd}), is_numeric=_numeric)
+    assert options in ({"options": {"margin_w": "invalid_format"}}, {"options": {"base": "invalid_format"}})
+    tiers = {**_base().tiers, "t1": {**_base().tiers["t1"], "level": odd}}
+    assert check_site(_with(tiers=tiers), is_numeric=_numeric)["t1"] in (
+        {"level": "invalid_format"},
+        {"base": "invalid_format"},
+    )
+    loads = {**_base().loads, "l1": _load("switch.a", "t1", 500, {"kind": "turn_off"}, surge=odd)}
+    assert check_site(_with(loads=loads), is_numeric=_numeric)["l1"] in (
+        {"surge_factor": "invalid_format"},
+        {"base": "invalid_format"},
+    )
+
+
+def test_stored_sites_still_pass(hass: HomeAssistant) -> None:
+    """The stored fixtures of this file raise no range error."""
+    assert check_site(_base(), is_numeric=_numeric) == {}

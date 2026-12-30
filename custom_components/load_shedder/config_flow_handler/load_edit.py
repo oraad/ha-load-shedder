@@ -210,6 +210,8 @@ class LoadEditMixin(ConfigSubentryFlow):
                 return self._action_form(None, errors)
             case "edit_power":
                 return self._power_form(None, errors)
+            case "edit_advanced":
+                return self._tuning_form(errors)
             case _:
                 msg = f"No page {page} to show again"
                 raise ValueError(msg)
@@ -372,8 +374,11 @@ class LoadEditMixin(ConfigSubentryFlow):
                 absent_defaults=_ABSENT_DEFAULTS,
             )
             return await self.async_step_reconfigure()
+        return self._tuning_form(None)
+
+    def _tuning_form(self, errors: dict[str, str] | None) -> SubentryFlowResult:
         shown = load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft
-        return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown))
+        return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown), errors=errors or {})
 
     # --- save --------------------------------------------------------------------------------------------------------
 
@@ -386,11 +391,13 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         draft = self._draft
+        state = self.hass.states.get(str(draft.get("entity_id")))
         try:
             check_load(
                 draft,
                 tier_ids={option["value"] for option in self._tier_options()},
                 used_entities=self._used_entities(),
+                attributes={} if state is None else state.attributes,
             )
         except SourceInvalid as err:
             return self._show_page(LOAD_PAGE_OF[err.field], {err.field: err.key})

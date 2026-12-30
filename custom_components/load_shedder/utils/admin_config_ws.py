@@ -141,6 +141,12 @@ def config_document(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     }
 
 
+def _attributes_of(hass: HomeAssistant, entity_id: Any) -> Mapping[str, Any]:
+    """Read an entity's attributes; none for an entity without a state or an id that is not text."""
+    state = hass.states.get(entity_id) if isinstance(entity_id, str) else None
+    return {} if state is None else state.attributes
+
+
 @websocket_api.websocket_command({"type": "load_shedder/admin/config/get", **_ENTRY})
 @websocket_api.require_admin
 @callback
@@ -170,6 +176,7 @@ def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, A
         staged,
         is_numeric=lambda entity_id: numeric_or_unknown(hass, entity_id),
         foreign_load_entities=other_sites_load_entities(hass, entry.entry_id),
+        attributes_of=lambda entity_id: _attributes_of(hass, entity_id),
     )
     for item_id, change in change_errors.items():
         errors[item_id] = change if "base" in change else {**errors.get(item_id, {}), **change}
@@ -299,6 +306,7 @@ def ws_config_import(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             imported.site,
             is_numeric=lambda entity_id: numeric_or_unknown(hass, entity_id),
             foreign_load_entities=other_sites_load_entities(hass, entry.entry_id),
+            attributes_of=lambda entity_id: _attributes_of(hass, entity_id),
         )
         stored_types = {item_id: item.subentry_type for item_id, item in entry.subentries.items()}
         titles = {item_id: item.title for item_id, item in entry.subentries.items()}

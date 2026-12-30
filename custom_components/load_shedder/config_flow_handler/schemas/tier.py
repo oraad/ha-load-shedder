@@ -5,14 +5,14 @@ from typing import Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.limits import TIER_LIMITS, band_limit
 from custom_components.load_shedder.config_flow_handler.validators.tier import STALE_POLICIES
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
-from .fields import choice, defaulted, entity, members, number, suggested
+from .fields import choice, defaulted, entity, members, number_of, suggested
 
 PERMISSION_DOMAINS = ["binary_sensor", "input_boolean", "schedule"]
-BAND_MAX = {"%": 100, "V": 1000}
 
 
 def tier_schema(
@@ -35,7 +35,7 @@ def tier_schema(
         probatio.Required(
             CONF_NAME, description={"suggested_value": current[CONF_NAME]} if current.get(CONF_NAME) else None
         ): selector.TextSelector(),
-        defaulted("level", current.get("level"), level_default): number(1, 999),
+        defaulted("level", current.get("level"), level_default): number_of(TIER_LIMITS["level"]),
         probatio.Required(
             "allowed_sources",
             description={"suggested_value": current["allowed_sources"]} if current.get("allowed_sources") else None,
@@ -65,15 +65,15 @@ def tier_advanced_schema(
     """
     fields: dict[Any, Any] = {}
     if band_unit is not None:
-        maximum = BAND_MAX[band_unit]
-        fields[suggested("shed_below", current.get("shed_below"))] = number(0, maximum, band_unit, step="any")
-        fields[suggested("restore_above", current.get("restore_above"))] = number(0, maximum, band_unit, step="any")
+        band = number_of(band_limit(band_unit))
+        fields[suggested("shed_below", current.get("shed_below"))] = band
+        fields[suggested("restore_above", current.get("restore_above"))] = band
         fields[defaulted("band_applies_on", current.get("band_applies_on"), ["battery"])] = members(
             source_options, multiple=True
         )
     fields[suggested("permission_entity", current.get("permission_entity"))] = entity(PERMISSION_DOMAINS)
     if has_solar:
-        fields[suggested("surplus_min_w", current.get("surplus_min_w"))] = number(0, 1000000, "W", step="any")
+        fields[suggested("surplus_min_w", current.get("surplus_min_w"))] = number_of(TIER_LIMITS["surplus_min_w"])
     fields[defaulted("stale_policy", current.get("stale_policy"), "hold")] = choice(
         list(STALE_POLICIES), "stale_policy"
     )

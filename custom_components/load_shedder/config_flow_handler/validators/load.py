@@ -1,7 +1,7 @@
 """Pure validation of the load forms: form input in, stored data out, or ``SourceInvalid``."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 from custom_components.load_shedder.const import (
     DEFAULT_MIN_OFF_CLIMATE_S,
@@ -11,6 +11,7 @@ from custom_components.load_shedder.const import (
 )
 
 from .edit_rule import is_blank
+from .limits import LOAD_LIMITS, WIDE, Limit, check_limits
 from .source import SourceInvalid
 
 SURGE_DOMAINS = ("climate", "humidifier")
@@ -34,6 +35,7 @@ KINDS_BY_DOMAIN: dict[str, tuple[str, ...]] = {
 }
 LOAD_DOMAINS = list(KINDS_BY_DOMAIN)
 NUMERIC_KINDS = ("set_number", "set_temperature", "set_water_temperature")
+TEMPERATURE_KINDS = ("set_temperature", "set_water_temperature")
 LOAD_PAGE_OF: Mapping[str, str] = {
     "name": "edit_target",
     "entity_id": "edit_target",
@@ -43,7 +45,34 @@ LOAD_PAGE_OF: Mapping[str, str] = {
     "action": "edit_action",
     **{kind: "edit_action" for kinds in KINDS_BY_DOMAIN.values() for kind in kinds},
     "rated_w": "edit_power",
+    "surge_factor": "edit_advanced",
+    "min_on_s": "edit_advanced",
+    "min_off_s": "edit_advanced",
 }
+
+
+def _is_number(value: Any) -> TypeGuard[float]:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def value_limits(kind: str, attributes: Mapping[str, Any]) -> Limit:
+    """
+    Give the range of a numeric action's value from what the target entity reports.
+
+    Returns:
+        The limit: ``min_temp``/``max_temp`` for a temperature kind, ``min``/``max``/``step`` for the rest, and
+        ``±WIDE`` and ``"any"`` where the entity reports none (or something that is not a number).
+
+    """
+    if kind in TEMPERATURE_KINDS:
+        low, high, step = attributes.get("min_temp"), attributes.get("max_temp"), None
+    else:
+        low, high, step = attributes.get("min"), attributes.get("max"), attributes.get("step")
+    return Limit(
+        low if _is_number(low) else -WIDE,
+        high if _is_number(high) else WIDE,
+        step if _is_number(step) and step > 0 else "any",
+    )
 
 
 def load_defaults(domain: str) -> dict[str, Any]:
@@ -195,13 +224,20 @@ def build_tuning(user_input: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def check_load(data: Mapping[str, Any], *, tier_ids: Collection[str], used_entities: Collection[str]) -> None:
+def check_load(
+    data: Mapping[str, Any],
+    *,
+    tier_ids: Collection[str],
+    used_entities: Collection[str],
+    attributes: Mapping[str, Any] = {},
+) -> None:
     """
     Check a whole load before it is saved.
 
     Raises:
         SourceInvalid: The entity is managed by another load, the tier is gone, the action is missing or does not
-            suit the entity's domain, the action needs a value and has none, or the rated power is missing.
+            suit the entity's domain, the action needs a value and has none, the rated power is missing, a number is
+            outside its limit, or a numeric action's value is outside what the entity (``attributes``) accepts.
         KeyError: A tuning key is missing; ``check_site`` reports it as ``invalid_format``.
 
     """
@@ -220,3 +256,6 @@ def check_load(data: Mapping[str, Any], *, tier_ids: Collection[str], used_entit
         raise SourceInvalid("rated_required", "rated_w")
     if missing := {"surge_factor", "min_on_s", "min_off_s"} - data.keys():
         raise KeyError(sorted(missing))
+    check_limits(data, LOAD_LIMITS)
+    if action["kind"] in NUMERIC_KINDS:
+        check_limits({"action": action["value"]}, {"action": value_limits(action["kind"], attributes)})

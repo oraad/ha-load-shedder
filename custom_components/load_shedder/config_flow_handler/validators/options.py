@@ -3,6 +3,9 @@
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .limits import OPTION_LIMITS, check_limits
+from .source import SourceInvalid
+
 SECTION_HOUSE_LOAD = "house_load"
 SECTION_ADVANCED = "advanced"
 ADVANCED_KEYS = ("restore_gap_s", "settle_s", "slow_sensor_warn_s", "notify_rate_limit_s")
@@ -65,4 +68,8 @@ def check_options(options: Mapping[str, Any]) -> dict[str, str]:
     house = options.get(SECTION_HOUSE_LOAD)
     if house is not None and house.get("mode") == "measured" and not house.get("entity_id"):
         errors[SECTION_HOUSE_LOAD] = "house_load_entity_required"
+    try:
+        check_limits(options, OPTION_LIMITS)
+    except SourceInvalid as err:
+        errors.setdefault(err.field, err.key)
     return errors
