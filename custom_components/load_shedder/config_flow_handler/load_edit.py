@@ -32,6 +32,7 @@ from .validators.source import SourceInvalid
 _POWER_KEYS = ("power_entity", "current_entity")
 _POWER_FIELDS = (*_POWER_KEYS, "rated_w")
 # Keys older loads may lack, with the value a missing key means; the Advanced page writes one only when it differs.
+_TUNING_FIELDS = ("surge_factor", "min_on_s", "min_off_s", "related_entities", "override_allowed")
 _ABSENT_DEFAULTS: dict[str, Any] = {"related_entities": [], "override_allowed": True}
 
 
@@ -362,12 +363,14 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         if user_input is not None:
-            tuning = build_tuning(user_input)
-            for key, default in _ABSENT_DEFAULTS.items():
-                if key not in self._stored and tuning[key] == default:
-                    del tuning[key]
-                    self._draft.pop(key, None)
-            self._draft.update(tuning)
+            self._draft = apply_page(
+                self._stored,
+                self._draft,
+                fields=_TUNING_FIELDS,
+                shown=load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft,
+                submitted=build_tuning(user_input),
+                absent_defaults=_ABSENT_DEFAULTS,
+            )
             return await self.async_step_reconfigure()
         shown = load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft
         return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown))

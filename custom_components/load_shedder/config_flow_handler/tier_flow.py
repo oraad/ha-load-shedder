@@ -377,7 +377,14 @@ class TierSubentryFlow(ConfigSubentryFlow):
             )
         except SourceInvalid as err:
             return self._advanced_form(user_input, {err.field: err.key})
-        self._draft = apply_page(self._stored, self._draft, fields=fields, shown=shown, submitted=submitted)
+        self._draft = apply_page(
+            self._stored,
+            self._draft,
+            fields=fields,
+            shown=shown,
+            submitted=submitted,
+            absent_defaults=_SHOWN_DEFAULTS,
+        )
         if site.band_unit is None:
             # No band field was shown, so a band left from a battery that is gone is cleared by this page.
             for key in _BAND_KEYS:

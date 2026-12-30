@@ -967,3 +967,44 @@ async def test_group_edit_ghost_map_option_is_named(hass: HomeAssistant) -> None
     assert {option["value"]: option["label"] for option in options}["gone"] == "Removed source"
     menu = await submit(hass, page, {"U": "grid1", "V": "gone"})
     assert menu["type"] is FlowResultType.MENU
+
+
+async def test_group_edit_mode_back_to_default_stays_absent(hass: HomeAssistant) -> None:
+    """A group stored without a mode stays so when a second visit sets the mode back to manual."""
+    group = subentry_data(
+        "grp", SUBENTRY_INPUT_GROUP, "Input", {"members": MEMBERS, "input_present": dict(_STORED_PRESENT)}
+    )
+    entry = _group_site(group=group)
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+    assert "mode" not in before["grp"]
+
+    menu = await reconfigure(hass, entry, "grp")
+    menu = await submit(hass, await _menu_page(hass, menu, "edit_mode"), {"mode": "ats", "preferred": "grid1"})
+    menu = await submit(hass, await _menu_page(hass, menu, "edit_mode"), {"mode": "manual"})
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert await _data_of(entry) == before
+
+
+async def test_group_edit_input_age_back_to_default_stays_absent(hass: HomeAssistant) -> None:
+    """An input sensor stored without a maximum age stays so when a second visit sets the age back to the default."""
+    present = {"entity_id": INPUT, "role": "line_live", "on_states": ["on"]}
+    entry = _group_site(group=_grp(input_present=present))
+    entry.add_to_hass(hass)
+    before = await _data_of(entry)
+
+    menu = await reconfigure(hass, entry, "grp")
+    menu = await submit(
+        hass,
+        await _menu_page(hass, menu, "edit_input"),
+        {"input_present": {"entity_id": INPUT, "on_states": ["on"], "max_age_s": 60}},
+    )
+    menu = await submit(
+        hass,
+        await _menu_page(hass, menu, "edit_input"),
+        {"input_present": {"entity_id": INPUT, "on_states": ["on"], "max_age_s": 120}},
+    )
+    await submit(hass, menu, {"next_step_id": "save"})
+
+    assert await _data_of(entry) == before

@@ -290,14 +290,16 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
         if user_input is None:
             return self._input_form()
         draft_present = self._draft.get("input_present") or {}
+        original_present = self._stored.get("input_present") or {}
         present = apply_page(
-            self._stored.get("input_present") or {},
+            original_present,
             draft_present,
             fields=_PRESENT_KEYS,
             shown=self._shown_present(),
             submitted={
                 key: value for key, value in (user_input.get("input_present") or {}).items() if not is_blank(value)
             },
+            absent_defaults={"on_states": ["on"], "max_age_s": DEFAULT_EVIDENCE_MAX_AGE_S},
         )
         if present != draft_present:
             try:
@@ -308,6 +310,9 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
                 return self._input_form(user_input, {err.field: err.key})
             if present is None:
                 return self._input_form(user_input, {"input_present": "evidence_required"})
+            # The builder always writes a maximum age; one the stored sensor lacked stays absent at its default.
+            if "max_age_s" not in original_present and present["max_age_s"] == DEFAULT_EVIDENCE_MAX_AGE_S:
+                del present["max_age_s"]
             self._draft = {**self._draft, "input_present": present}
         return await self.async_step_reconfigure()
 
@@ -365,6 +370,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
             fields=("mode", "preferred") if mode == "ats" or mode != shown_mode else ("mode",),
             shown={"mode": shown_mode, "preferred": draft.get("preferred")},
             submitted={"mode": mode, "preferred": user_input.get("preferred") if mode == "ats" else None},
+            absent_defaults={"mode": "manual"},
         )
         if new != draft:
             try:
