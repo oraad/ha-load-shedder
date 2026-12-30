@@ -11,7 +11,9 @@ from pytest_homeassistant.typing import WebSocketGenerator
 from custom_components.load_shedder import RELOAD_DEBOUNCE_S
 from custom_components.load_shedder.config_flow_handler.site_save import revision_of, snapshot_entry
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.utils.admin_feed import build_export
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
 from .site_builders import ENTRY_ID, capped_grid, entry, group, load, setup, source, tier_at  # noqa: TID251 - shared test builders
@@ -21,6 +23,7 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/get", {"entry_id": ENTRY_ID}),
     ("config/validate", {"entry_id": ENTRY_ID, "changes": {"items": []}}),
     ("config/save", {"entry_id": ENTRY_ID, "changes": {"items": []}, "base_revision": "x"}),
+    ("config/import", {"entry_id": ENTRY_ID, "document": {}, "dry_run": True}),
 ]
 
 
@@ -447,3 +450,233 @@ async def test_validate_cleared_name_is_name_required(hass: HomeAssistant, hass_
     for item_id in ("t1", "grid", "l1"):
         reply = await _validate(client, {"items": [{"op": "update", "id": item_id, "set": {"name": ""}}]})
         assert reply["result"]["errors"] == {item_id: {"name": "name_required"}}, item_id
+
+
+OTHER_ID = "02OTHER"
+_EMPTY_DIFF = {"added": [], "changed": [], "removed": [], "options": []}
+
+
+def _set_states(hass: HomeAssistant, *entity_ids: str) -> None:
+    for entity_id in entity_ids or ("sensor.grid_status", "sensor.grid_w", "switch.l1"):
+        hass.states.async_set(entity_id, "0" if entity_id == "sensor.grid_w" else "on")
+
+
+async def _other(hass: HomeAssistant) -> MockConfigEntry:
+    """A second site with its own items on its own entities."""
+    subentries = [
+        source("grid", "bgrid", "Other grid", flow={"entity_id": "sensor.b_w", "role": "flow"}),
+        tier_at("bt1", 1, ("bgrid",)),
+        load("bl1", name="Heater", tier_id="bt1"),
+    ]
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id=OTHER_ID,
+        title="Other",
+        data={"name": "Other", "monitor_only": True},
+        options={"monitor_only": True},
+        subentries_data=subentries,
+    )
+    _set_states(hass, "sensor.b_w", "switch.bl1")
+    await setup(hass, other)
+    return other
+
+
+async def _import(
+    client: Any, document: dict[str, Any], *, dry_run: bool, revision: str | None = None
+) -> dict[str, Any]:
+    message: dict[str, Any] = {
+        "type": "load_shedder/admin/config/import",
+        "entry_id": ENTRY_ID,
+        "document": document,
+        "dry_run": dry_run,
+    }
+    if revision is not None:
+        message["base_revision"] = revision
+    await client.send_json_auto_id(message)
+    return await client.receive_json()
+
+
+async def test_export_round_trips_on_the_same_site(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """Importing a site's own export changes nothing: an empty diff, no write, no reload."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    client = await hass_ws_client(hass)
+    document = await build_export(hass, config_entry)
+    revision = revision_of(config_entry)
+
+    dry = await _import(client, document, dry_run=True)
+    assert dry["success"], dry
+    assert dry["result"] == {"revision": revision, "blockers": [], "errors": {}, "diff": _EMPTY_DIFF}
+
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _import(client, document, dry_run=False, revision=revision))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["result"] == {"saved": True, "revision": revision}
+    assert revision_of(config_entry) == revision
+    assert calls == 0
+
+
+async def test_import_restores_a_deleted_site_with_its_ids(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """An export of a removed site imports into another one with the same ids, types and data, keeping its name."""
+    site_a = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, site_a)
+    expected = {sid: (sub.subentry_type, dict(sub.data), sub.unique_id) for sid, sub in site_a.subentries.items()}
+    assert await hass.config_entries.async_remove(ENTRY_ID) is not None
+    site_b = await _other(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": OTHER_ID})
+    revision = (await client.receive_json())["result"]["revision"]
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        await client.send_json_auto_id(
+            {
+                "type": "load_shedder/admin/config/import",
+                "entry_id": OTHER_ID,
+                "document": document,
+                "dry_run": False,
+                "base_revision": revision,
+            }
+        )
+        replies.append(await client.receive_json())
+
+    await _reloads(hass, freezer, act)
+    reply = replies[0]
+
+    assert reply["result"]["saved"] is True, reply
+    assert {
+        sid: (sub.subentry_type, dict(sub.data), sub.unique_id) for sid, sub in site_b.subentries.items()
+    } == expected
+    assert site_b.title == "Other"
+    assert site_b.data["name"] == "Other"
+    registry = dr.async_get(hass)
+    for subentry_id, subentry in site_b.subentries.items():
+        if subentry.subentry_type not in {"source", "load"}:
+            continue
+        assert registry.async_get_device_by_identifier((DOMAIN, subentry_id), OTHER_ID) is not None
+
+
+async def test_import_refused_on_id_clash(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Another site that holds one of the file's ids blocks the import."""
+    site_a = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, site_a)
+    site_b = await _other(hass)
+    client = await hass_ws_client(hass)
+    before = snapshot_entry(site_b)
+    revision = revision_of(site_b)
+
+    await client.send_json_auto_id(
+        {
+            "type": "load_shedder/admin/config/import",
+            "entry_id": OTHER_ID,
+            "document": document,
+            "dry_run": False,
+            "base_revision": revision,
+        }
+    )
+    reply = await client.receive_json()
+
+    clash = {"code": "id_clash", "site": "Home", "ids": ["grid", "l1", "t1"]}
+    assert reply["result"]["saved"] is False
+    assert clash in reply["result"]["blockers"]
+    assert snapshot_entry(site_b) == before
+
+
+async def test_import_lists_unknown_entities(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An entity that has no state and is not in the registry is listed as a blocker."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    next(item for item in document["subentries"] if item["subentry_id"] == "l1")["data"]["entity_id"] = "switch.nowhere"
+    client = await hass_ws_client(hass)
+
+    reply = await _import(client, document, dry_run=True)
+
+    assert reply["result"]["blockers"] == [{"code": "unknown_entities", "entity_ids": ["switch.nowhere"]}]
+
+
+async def test_import_refuses_an_id_stored_as_another_type(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A file item whose id is stored here under another type is an invalid_format blocker."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    next(item for item in document["subentries"] if item["subentry_id"] == "t1")["subentry_type"] = "load"
+    client = await hass_ws_client(hass)
+
+    reply = await _import(client, document, dry_run=True)
+
+    assert {"code": "invalid_format", "ids": ["t1"]} in reply["result"]["blockers"]
+
+
+async def test_import_item_errors(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """A malformed item gets a per-item error; a real run refuses before planning, writes and reloads nothing."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    next(item for item in document["subentries"] if item["subentry_id"] == "t1")["data"]["level"] = "x"
+    client = await hass_ws_client(hass)
+    before = snapshot_entry(config_entry)
+    revision = revision_of(config_entry)
+
+    dry = await _import(client, document, dry_run=True)
+    assert dry["result"]["errors"] == {"t1": {"base": "invalid_format"}}
+
+    replies: list[dict[str, Any]] = []
+
+    async def act() -> None:
+        replies.append(await _import(client, document, dry_run=False, revision=revision))
+
+    calls = await _reloads(hass, freezer, act)
+
+    assert replies[0]["success"], replies[0]
+    assert replies[0]["result"]["saved"] is False
+    assert replies[0]["result"]["errors"] == {"t1": {"base": "invalid_format"}}
+    assert snapshot_entry(config_entry) == before
+    assert calls == 0
+
+
+async def test_import_real_run_needs_the_revision(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A real run without the revision, or with a stale one, is a conflict."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    missing = await _import(client, document, dry_run=False)
+    stale = await _import(client, document, dry_run=False, revision="stale")
+
+    assert missing["error"]["code"] == "conflict"
+    assert stale["error"]["code"] == "conflict"
+
+
+async def test_import_keeps_monitor_only(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The site's own monitor_only survives an import whose file says otherwise."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    await hass.services.async_call(
+        DOMAIN, "set_monitor_only", {"config_entry_id": ENTRY_ID, "enabled": True}, blocking=True
+    )
+    document = await build_export(hass, config_entry)
+    document["entry"]["options"]["monitor_only"] = False
+    document["entry"]["options"]["margin_w"] = 25
+    client = await hass_ws_client(hass)
+
+    reply = await _import(client, document, dry_run=False, revision=revision_of(config_entry))
+
+    assert reply["result"]["saved"] is True, reply
+    assert config_entry.options["monitor_only"] is True
+    assert config_entry.options["margin_w"] == 25

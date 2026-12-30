@@ -7,6 +7,13 @@ import probatio
 
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
+from custom_components.load_shedder.config_flow_handler.site_import import (
+    Blocker,
+    ImportedSite,
+    import_diff,
+    read_document,
+    referenced_entities,
+)
 from custom_components.load_shedder.config_flow_handler.site_save import (
     apply_site_writes,
     plan_site_writes,
@@ -18,6 +25,7 @@ from custom_components.load_shedder.const import DOMAIN, LOGGER
 from custom_components.load_shedder.utils.admin_ws import entry_or_error
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -28,8 +36,10 @@ __all__ = [
     "async_register_admin_config_commands",
     "commit_staged",
     "config_document",
+    "import_blockers",
     "staged_site",
     "ws_config_get",
+    "ws_config_import",
     "ws_config_save",
     "ws_config_validate",
 ]
@@ -172,8 +182,84 @@ def ws_config_save(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 
 
 @callback
+def import_blockers(hass: HomeAssistant, entry: ConfigEntry, imported: ImportedSite) -> list[Blocker]:
+    """
+    Find what stops a read document from being imported into a site.
+
+    Returns:
+        An ``id_clash`` per other site that holds an id of the file, ``unknown_entities`` for the entities the file
+        refers to that have neither a state nor a registry entry, and ``invalid_format`` for ids that are stored here
+        as another type.
+
+    """
+    blockers: list[Blocker] = []
+    for other in hass.config_entries.async_entries(DOMAIN):
+        if other.entry_id == entry.entry_id:
+            continue
+        if clashing := sorted(imported.types.keys() & other.subentries.keys()):
+            blockers.append({"code": "id_clash", "site": other.title, "ids": clashing})
+    registry = er.async_get(hass)
+    if unknown := sorted(
+        entity_id
+        for entity_id in referenced_entities(imported.site)
+        if hass.states.get(entity_id) is None and registry.async_get(entity_id) is None
+    ):
+        blockers.append({"code": "unknown_entities", "entity_ids": unknown})
+    if retyped := sorted(
+        item_id
+        for item_id, kind in imported.types.items()
+        if (stored := entry.subentries.get(item_id)) is not None and stored.subentry_type != kind
+    ):
+        blockers.append({"code": "invalid_format", "ids": retyped})
+    return blockers
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "load_shedder/admin/config/import",
+        **_ENTRY,
+        probatio.Required("document"): dict,
+        probatio.Required("dry_run"): bool,
+        probatio.Optional("base_revision"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_config_import(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Preview, or write, the import of an exported site, keeping the ids of the file."""
+    if (entry := entry_or_error(hass, connection, msg)) is None:
+        return
+    dry_run = msg["dry_run"]
+    if not dry_run and msg.get("base_revision") != revision_of(entry):
+        connection.send_error(msg["id"], ERR_CONFLICT, "The configuration changed since it was read")
+        return
+    imported, blockers = read_document(msg["document"], current_options=entry.options)
+    errors: SiteErrors = {}
+    diff: dict[str, Any] = {"added": [], "changed": [], "removed": [], "options": []}
+    if imported is not None:
+        blockers = import_blockers(hass, entry, imported)
+        errors = check_site(
+            imported.site,
+            is_numeric=lambda entity_id: numeric_or_unknown(hass, entity_id),
+            foreign_load_entities=other_sites_load_entities(hass, entry.entry_id),
+        )
+        stored_types = {item_id: item.subentry_type for item_id, item in entry.subentries.items()}
+        titles = {item_id: item.title for item_id, item in entry.subentries.items()}
+        diff = import_diff(site_draft_of(entry), stored_types, titles, imported)
+    if dry_run:
+        connection.send_result(
+            msg["id"], {"revision": revision_of(entry), "blockers": blockers, "errors": errors, "diff": diff}
+        )
+    elif imported is None or blockers or errors:
+        connection.send_result(msg["id"], {"saved": False, "blockers": blockers, "errors": errors})
+    else:
+        commit_staged(hass, connection, msg["id"], entry, imported.site, errors, unique_ids=imported.unique_ids)
+
+
+@callback
 def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     """Register the administrator configuration commands."""
     websocket_api.async_register_command(hass, ws_config_get)
     websocket_api.async_register_command(hass, ws_config_validate)
     websocket_api.async_register_command(hass, ws_config_save)
+    websocket_api.async_register_command(hass, ws_config_import)
