@@ -1,12 +1,14 @@
 """Tests for per-item patches through the shared Edit write rule (pure, no Home Assistant)."""
 
 import copy
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from custom_components.load_shedder.config_flow_handler.staging import PatchInvalid, patch_item
+from custom_components.load_shedder.config_flow_handler.staging import PatchInvalid, apply_memberships, patch_item
 from custom_components.load_shedder.config_flow_handler.validators.edit_rule import changed_keys
+from custom_components.load_shedder.config_flow_handler.validators.site import SiteDraft
 
 STORED: dict[str, Any] = {"name": "T", "allowed_sources": ["grid", "gone"], "x": 1}
 
@@ -105,3 +107,153 @@ def test_patch_dotted_set_equal_to_stored_is_unchanged() -> None:
     result = patch_item(stored, {"cap.max_power_w": 1000}, ())
     assert result == stored
     assert changed_keys(stored, result) == set()
+
+
+# --- group membership side effects of a staged site ---------------------------------------------------------------------
+
+IN = "binary_sensor.in"
+PRESENT = {"entity_id": IN, "role": "line_live", "on_states": ["on"]}
+
+
+def _own(entity_id: str) -> dict[str, Any]:
+    return {"entity_id": entity_id, "role": "line_live", "on_states": ["on"]}
+
+
+def _src(name: str, *, group: str | None = None, own: str | None = None, line_live_in: bool = False) -> dict[str, Any]:
+    evidence: list[dict[str, Any]] = [{"entity_id": f"sensor.{name}_p", "role": "flow", "threshold": 50}]
+    if own:
+        evidence.append(_own(own))
+    if line_live_in:
+        evidence.append(dict(PRESENT))
+    data: dict[str, Any] = {"kind": "grid" if name.startswith("grid") else "generator", "name": name}
+    if evidence:
+        data["evidence"] = evidence
+    if group:
+        data["group_id"] = group
+    return data
+
+
+def _group(members: list[str], **extra: Any) -> dict[str, Any]:
+    return {
+        "name": "G",
+        "members": members,
+        "mode": "ats",
+        "preferred": "gen1",
+        "input_present": dict(PRESENT),
+        **extra,
+    }
+
+
+def _site(members: tuple[str, ...] = ("grid1", "gen1")) -> SiteDraft:
+    sources = {
+        sid: _src(
+            sid, group="g1" if sid in members else None, own=None if sid in members else f"binary_sensor.{sid}_own"
+        )
+        for sid in ("grid1", "gen1", "gen2", "gen3")
+    }
+    return SiteDraft(options={}, sources=sources, groups={"g1": _group(list(members))}, tiers={}, loads={})
+
+
+def _lines(source: dict[str, Any]) -> list[str]:
+    return [i["entity_id"] for i in source.get("evidence", ()) if i["role"] == "line_live"]
+
+
+def test_removed_group_gives_the_input_back() -> None:
+    """A group staged away gives the input sensor back to each member exactly once, edits kept."""
+    stored = _site()
+    staged = replace(stored, sources={**stored.sources, "grid1": {**stored.sources["grid1"], "name": "new"}}, groups={})
+    result = apply_memberships(stored, staged)
+    for sid in ("grid1", "gen1"):
+        assert "group_id" not in result.sources[sid]
+        assert _lines(result.sources[sid]).count(IN) == 1
+    assert result.sources["grid1"]["name"] == "new"
+
+
+def test_leaving_preferred_resets_mode() -> None:
+    """The preferred member leaving takes the group to manual; the leaver gets no input back."""
+    stored = _site(("grid1", "gen1", "gen2"))
+    staged = replace(stored, groups={"g1": _group(["grid1", "gen2"])})
+    result = apply_memberships(stored, staged)
+    assert "group_id" not in result.sources["gen1"]
+    assert IN not in _lines(result.sources["gen1"])
+    assert result.groups["g1"]["mode"] == "manual"
+    assert "preferred" not in result.groups["g1"]
+
+
+def test_joining_moves_the_input_sensor() -> None:
+    """A source that joins loses its own line-live on the group's input sensor."""
+    stored = _site()
+    sources = {**stored.sources, "gen2": _src("gen2", line_live_in=True)}
+    stored = replace(stored, sources=sources)
+    staged = replace(stored, groups={"g1": _group(["grid1", "gen1", "gen2"])})
+    result = apply_memberships(stored, staged)
+    assert result.sources["gen2"]["group_id"] == "g1"
+    assert IN not in _lines(result.sources["gen2"])
+
+
+def test_added_group_joins_all_members() -> None:
+    """A new group takes every member in and removes its own line-live on the input sensor."""
+    base = _site()
+    sources = {
+        **base.sources,
+        "grid1": _src("grid1", line_live_in=True),
+        "gen1": _src("gen1", line_live_in=True),
+    }
+    stored = replace(base, sources=sources, groups={})
+    staged = replace(stored, groups={"g1": _group(["grid1", "gen1"])})
+    result = apply_memberships(stored, staged)
+    for sid in ("grid1", "gen1"):
+        assert result.sources[sid]["group_id"] == "g1"
+        assert IN not in _lines(result.sources[sid])
+
+
+def test_moving_between_groups() -> None:
+    """A member can move from one group to a new one while another takes a different member in."""
+    stored = _site(("grid1", "gen1", "gen3"))
+    staged = replace(
+        stored,
+        groups={
+            "g1": _group(["grid1", "gen3"]),
+            "g2": _group(["gen1", "gen2"], name="H"),
+        },
+    )
+    result = apply_memberships(stored, staged)
+    assert result.sources["gen1"]["group_id"] == "g2"
+    assert result.sources["gen3"]["group_id"] == "g1"
+    assert result.sources["grid1"]["group_id"] == "g1"
+
+
+def test_member_swap_is_not_a_dissolve() -> None:
+    """Swapping one member for another keeps the group: no give-back, and a leaving preferred resets the mode."""
+    stored = _site()
+    staged = replace(stored, groups={"g1": _group(["grid1", "gen2"])})
+    result = apply_memberships(stored, staged)
+    assert "group_id" not in result.sources["gen1"]
+    assert IN not in _lines(result.sources["gen1"])
+    assert result.sources["gen2"]["group_id"] == "g1"
+    assert result.groups["g1"]["mode"] == "manual"
+    assert "preferred" not in result.groups["g1"]
+
+
+def test_dissolving_by_members_is_left_to_the_checks() -> None:
+    """A group staged with fewer than two members changes no source; the checks refuse it."""
+    stored = _site()
+    staged = replace(stored, groups={"g1": _group(["grid1"])})
+    result = apply_memberships(stored, staged)
+    assert result.sources == staged.sources
+    assert result.groups == staged.groups
+
+
+def test_unchanged_groups_change_nothing() -> None:
+    """A site staged as stored comes back equal."""
+    site = _site()
+    assert apply_memberships(site, site) == site
+
+
+def test_apply_memberships_does_not_mutate() -> None:
+    """The inputs are left as they were."""
+    stored = _site(("grid1", "gen1", "gen2"))
+    staged = replace(stored, groups={"g1": _group(["grid1", "gen2"])})
+    before = copy.deepcopy((stored, staged))
+    apply_memberships(stored, staged)
+    assert (stored, staged) == before

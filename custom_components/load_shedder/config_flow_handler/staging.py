@@ -2,15 +2,20 @@
 Pure staging helpers for the admin configuration commands.
 
 ``patch_item`` applies a per-item set/unset patch through the shared Edit write rule, so a patch that changes nothing
-leaves the stored item byte-identical. No Home Assistant import and no ``hass`` argument here.
+leaves the stored item byte-identical. No Home Assistant import of its own and no ``hass`` argument here.
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
-from .validators.edit_rule import apply_page, put_section
+from custom_components.load_shedder.utils.group_members import left_member
 
-__all__ = ["SERVER_OWNED", "PatchInvalid", "patch_item"]
+from .groups import joined_member, plan_leaving_in
+from .validators.edit_rule import apply_page, put_section
+from .validators.site import SiteDraft, member_ids
+
+__all__ = ["SERVER_OWNED", "PatchInvalid", "apply_memberships", "patch_item"]
 
 # Keys the server writes itself; a patch never names them.
 SERVER_OWNED = ("group_id",)
@@ -87,3 +92,56 @@ def patch_item(stored: Mapping[str, Any], set_: Mapping[str, Any], unset: Iterab
         if patched != current:
             result = put_section(result, name, patched)
     return result
+
+
+def apply_memberships(stored: SiteDraft, staged: SiteDraft) -> SiteDraft:
+    """
+    Derive the group membership writes of a staged site from the stored one.
+
+    Members of a removed group get the input sensor back; members that leave a group that stays lose the group link
+    (and a leaving preferred source resets the group to manual); members new to a group, or in an added group, move
+    their evidence on the group's sensors to the group. A group staged with fewer than two members is left alone for
+    the site checks to refuse.
+
+    Returns:
+        A new draft; no input is changed.
+
+    """
+    sources: dict[str, Any] = dict(staged.sources)
+    groups: dict[str, Any] = dict(staged.groups)
+
+    for group_id, old_group in stored.groups.items():
+        if group_id in staged.groups or not isinstance(old_group, Mapping):
+            continue
+        for member in member_ids(old_group):
+            if isinstance(source := sources.get(member), Mapping):
+                sources[member] = left_member(source, old_group, group_dissolves=True)
+
+    for group_id, new_group in staged.groups.items():
+        old_group = stored.groups.get(group_id)
+        if not isinstance(new_group, Mapping) or not isinstance(old_group, Mapping):
+            continue
+        new = member_ids(new_group)
+        leaving = [member for member in member_ids(old_group) if member not in new]
+        if not leaving or len(new) < 2:
+            continue
+        changed, raw = plan_leaving_in(sources, group={**new_group, "members": [*new, *leaving]}, leaving=leaving)
+        if raw is None:
+            continue
+        sources.update(changed)
+        patched = {key: value for key, value in new_group.items() if key != "preferred"}
+        patched["mode"] = raw["mode"]
+        if "preferred" in raw:
+            patched["preferred"] = raw["preferred"]
+        groups[group_id] = patched
+
+    for group_id, new_group in staged.groups.items():
+        if not isinstance(new_group, Mapping):
+            continue
+        old_group = stored.groups.get(group_id)
+        before = set(member_ids(old_group)) if isinstance(old_group, Mapping) else set()
+        for member in member_ids(new_group):
+            if member not in before and isinstance(source := sources.get(member), Mapping):
+                sources[member] = joined_member(source, new_group, group_id)
+
+    return replace(staged, sources=sources, groups=groups)
