@@ -171,6 +171,14 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     .ls-result-blocks {
       font-weight: 700;
     }
+    a {
+      display: inline-flex;
+      align-items: center;
+      box-sizing: border-box;
+      min-block-size: 48px;
+      min-inline-size: 48px;
+      padding-inline: 8px;
+    }
     select {
       box-sizing: border-box;
       min-block-size: 48px;
@@ -1338,7 +1346,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${t.map(e=>x`<option value=${e.entry_id} ?selected=${e.entry_id===this._selected}>${e.name}</option>`)}
             </select>`:C}
     </div>`}_banners(){let{t:e}=this._translator;return x`
-      ${this._build!==``&&this._build!==`8026ca68bfcc`?x`<ls-banner
+      ${this._build!==``&&this._build!==`a8bc9dc28e4c`?x`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
