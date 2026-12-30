@@ -59,5 +59,12 @@ the loads still shed, their release/restore trace records); after the click it r
 (50/51 W, as a real meter would) because restores are paced by a fresh reading; then Release all + confirmation closes the confirmation and within 100 s a shed load restores, changes its
 reason from the one recorded before, or a new release/restore record of a still-shed load shows in the Trace tab. Screenshots: `*-admin.png`, `admin-*.png`.
 
+Settings tab: in every matrix cell the Settings tab opens, has no horizontal overflow at 360 px, and every touch target is >= 48 px (`*-settings.png`).
+Once, at the very end of the admin flow (en, light, 1280, after Release all because it changes the site): the script notes the count of
+"Reloading ... after its configuration changed" lines in the scratch `home-assistant.log`, adds two tiers ("E2E A", "E2E B"), sets Garden pump's rated power to 750, reverses the
+five tiers with the Move up buttons, waits for the change bar to offer Save and presses it. Within 30 s the bar is gone; `config/get` (through `hass.callWS` in the page) shows five tiers with reversed levels
+and a rated power of 750; and the reload count rose by exactly one (one Save, one reload). Screenshots: `admin-settings-edited.png`, `admin-settings-saved.png`.
+The scratch configuration sets `logger` to debug for `custom_components.load_shedder`, which the reload count reads.
+
 For the non-admin user: the household panel shows no Admin link, `/load-shedder-admin` does not render `load-shedder-admin-panel`, the panel opens at `/load-shedder`, is in the sidebar, Home Assistant rendered (`home-assistant` element present), and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
 The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.
