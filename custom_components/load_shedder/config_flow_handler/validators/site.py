@@ -156,7 +156,7 @@ def band_unit(battery: Mapping[str, Any]) -> str:
     return "%" if battery.get("soc_entity") else "V"
 
 
-_MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
+_MALFORMED = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
 
 
 def _strings(value: Any) -> bool:

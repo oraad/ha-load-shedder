@@ -1,6 +1,7 @@
 """Pure validation of the load forms: form input in, stored data out, or ``SourceInvalid``."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+import math
 from typing import Any, TypeGuard
 
 from custom_components.load_shedder.const import (
@@ -61,7 +62,8 @@ def value_limits(kind: str, attributes: Mapping[str, Any]) -> Limit:
 
     Returns:
         The limit: ``min_temp``/``max_temp`` for a temperature kind, ``min``/``max``/``step`` for the rest, and
-        ``±WIDE`` and ``"any"`` where the entity reports none (or something that is not a number).
+        ``±WIDE`` and ``"any"`` where the entity reports none (or something that is not a number). The limit is
+        scalar: a list is not a value.
 
     """
     if kind in TEMPERATURE_KINDS:
@@ -72,6 +74,7 @@ def value_limits(kind: str, attributes: Mapping[str, Any]) -> Limit:
         low if _is_number(low) else -WIDE,
         high if _is_number(high) else WIDE,
         step if _is_number(step) and step > 0 else "any",
+        scalar=True,
     )
 
 
@@ -128,8 +131,8 @@ def next_order_in(loads: Mapping[str, Mapping[str, Any]], tier_id: str, *, skip:
         if load_id != skip
         and isinstance(load, Mapping)
         and load.get("tier_id") == tier_id
-        and isinstance(load.get("order"), int | float)
-        and not isinstance(load["order"], bool)
+        and _is_number(load.get("order"))
+        and math.isfinite(load["order"])
     ]
     return max(orders, default=0) + 1
 

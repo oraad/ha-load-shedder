@@ -998,6 +998,7 @@ async def test_suggest_load_odd_attributes(hass: HomeAssistant, hass_ws_client: 
 async def test_validate_out_of_range(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
     """A number outside the form limits is refused by validate and by save."""
     config_entry = await _site(hass)
+    options_before = dict(config_entry.options)
     client = await hass_ws_client(hass)
     changes = {"items": [], "options": {"set": {"margin_w": -5}}}
 
@@ -1014,4 +1015,4 @@ async def test_validate_out_of_range(hass: HomeAssistant, hass_ws_client: WebSoc
     )
     saved = await client.receive_json()
     assert saved["result"]["saved"] is False
-    assert "margin_w" not in config_entry.options or config_entry.options["margin_w"] != -5
+    assert dict(config_entry.options) == options_before
