@@ -98,6 +98,85 @@ describe("ls-admin-live-value", () => {
     expect(callWS).toHaveBeenCalledTimes(3);
   });
 
+  it("an entities change goes through the same gate and keeps unchanged values", async () => {
+    const callWS = vi.fn(async (m: { entities: { entity_id: string }[] }) => answer(m.entities));
+    const states = [state("sensor.a"), state("sensor.b"), state("sensor.c")];
+    const hass = makeHass(states, callWS);
+    const el = await mount<Live>("ls-admin-live-value", {
+      hass,
+      entities: [{ entity_id: "sensor.a" }, { entity_id: "sensor.b" }],
+    });
+    await flush(el);
+    el.entities = [{ entity_id: "sensor.a" }, { entity_id: "sensor.c" }];
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(2);
+    expect((callWS.mock.calls[1]![0] as { entities: unknown[] }).entities).toEqual([{ entity_id: "sensor.c" }]);
+    expect(lines(el)).toEqual(["sensor.a · v:sensor.a", "sensor.c · v:sensor.c"]);
+    // b comes back within a second of its last call: held back, not asked at once.
+    el.entities = [{ entity_id: "sensor.a" }, { entity_id: "sensor.b" }];
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(2);
+    expect(lines(el)[0]).toBe("sensor.a · v:sensor.a");
+    vi.advanceTimersByTime(1000);
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(3);
+    expect(lines(el)).toEqual(["sensor.a · v:sensor.a", "sensor.b · v:sensor.b"]);
+  });
+
+  it("a changed sign asks again for that id", async () => {
+    const callWS = vi.fn(async (m: { entities: { entity_id: string }[] }) => answer(m.entities));
+    const el = await mount<Live>("ls-admin-live-value", {
+      hass: makeHass([state("sensor.a")], callWS),
+      entities: [{ entity_id: "sensor.a", sign: 1 }],
+    });
+    await flush(el);
+    vi.advanceTimersByTime(1000);
+    el.entities = [{ entity_id: "sensor.a", sign: -1 }];
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it("an older answer never overwrites a newer one", async () => {
+    const resolvers: ((v: unknown) => void)[] = [];
+    const callWS = vi.fn(() => new Promise((resolve) => resolvers.push(resolve)));
+    const reply = (text: string) => ({ values: [{ entity_id: "sensor.a", text, numeric: true, states: [] }] });
+    const el = await mount<Live>("ls-admin-live-value", {
+      hass: makeHass([state("sensor.a")], callWS),
+      entities: [{ entity_id: "sensor.a" }],
+    });
+    await flush(el);
+    vi.advanceTimersByTime(1000);
+    el.hass = makeHass([state("sensor.a", "2")], callWS);
+    await flush(el);
+    expect(resolvers).toHaveLength(2);
+    resolvers[1]!(reply("new"));
+    await flush(el);
+    resolvers[0]!(reply("old"));
+    await flush(el);
+    expect(lines(el)).toEqual(["sensor.a · new"]);
+  });
+
+  it("an id the answer omits is marked unavailable", async () => {
+    const callWS = vi.fn(async () => ({ values: [] }));
+    const el = await mount<Live>("ls-admin-live-value", {
+      hass: makeHass([state("sensor.a")], callWS),
+      t: createTranslator("en").t,
+      entities: [{ entity_id: "sensor.a" }],
+    });
+    await flush(el);
+    expect(lines(el)[0]).toContain("Unavailable");
+  });
+
+  it("asks once for a duplicated id", async () => {
+    const callWS = vi.fn(async (m: { entities: { entity_id: string }[] }) => answer(m.entities));
+    const el = await mount<Live>("ls-admin-live-value", {
+      hass: makeHass([state("sensor.a")], callWS),
+      entities: [{ entity_id: "sensor.a" }, { entity_id: "sensor.a" }],
+    });
+    await flush(el);
+    expect((callWS.mock.calls[0]![0] as { entities: unknown[] }).entities).toEqual([{ entity_id: "sensor.a" }]);
+  });
+
   it("shows unavailable when the call fails, without retrying", async () => {
     const callWS = vi.fn(async () => {
       throw new Error("boom");

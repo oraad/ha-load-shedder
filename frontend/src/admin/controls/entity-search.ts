@@ -43,24 +43,29 @@ export function candidates(hass: HomeAssistant, filter: EntityFilter): HassEntit
   });
 }
 
-/** Substring match on friendly name and id; at most `limit` matches, with `more` when there were others. */
+function sortName(entity: HassEntity): string {
+  const name = entity.attributes.friendly_name;
+  if (typeof name === "string" && name.trim() !== "") return name;
+  return entity.entity_id.split(".").slice(1).join(".").replaceAll("_", " ");
+}
+
+/**
+ * Substring match on friendly name and id, sorted by friendly name (`locale` order) before the cap; at most `limit`
+ * matches, with `more` when there were others.
+ */
 export function search(
   entities: HassEntity[],
   query: string,
-  limit = DEFAULT_LIMIT
+  limit = DEFAULT_LIMIT,
+  locale?: string
 ): { matches: HassEntity[]; more: boolean } {
   const needle = normalise(query.trim());
-  const matches: HassEntity[] = [];
-  let more = false;
-  for (const entity of entities) {
+  const found = entities.filter((entity) => {
+    if (needle === "") return true;
     const name = entity.attributes.friendly_name;
-    const haystack = normalise(`${typeof name === "string" ? name : ""} ${entity.entity_id}`);
-    if (needle !== "" && !haystack.includes(needle)) continue;
-    if (matches.length >= limit) {
-      more = true;
-      break;
-    }
-    matches.push(entity);
-  }
-  return { matches, more };
+    return normalise(`${typeof name === "string" ? name : ""} ${entity.entity_id}`).includes(needle);
+  });
+  const collator = new Intl.Collator(locale);
+  found.sort((a, b) => collator.compare(sortName(a), sortName(b)) || a.entity_id.localeCompare(b.entity_id));
+  return { matches: found.slice(0, limit), more: found.length > limit };
 }

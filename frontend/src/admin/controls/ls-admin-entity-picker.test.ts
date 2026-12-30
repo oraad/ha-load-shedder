@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../../i18n";
 import { listen, mount } from "../../components/helpers.test-util";
 import { physicalDeclarations } from "../../lib/css-guard.test-util";
@@ -76,6 +76,54 @@ describe("ls-admin-entity-picker", () => {
     expect(outer).toEqual([]);
   });
 
+  it("scrolls the active option into view", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const el = await mount<Picker>("ls-admin-entity-picker", props());
+      await type(el, "boil");
+      await key(el, "ArrowDown");
+      await key(el, "ArrowDown");
+      expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts.at(-1)).toBe(options(el)[1]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("mousedown on the list does not blur the input", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    await type(el, "boil");
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    el.shadowRoot!.querySelector("[role=listbox]")!.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
+  it("lists matches by friendly name", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    await type(el, "boiler");
+    expect(options(el).map((o) => o.querySelector("bdi")!.textContent)).toEqual([
+      "switch.boiler",
+      "sensor.boiler_power",
+      "sensor.boiler_temp",
+    ]);
+  });
+
+  it("multiple: marks chosen options and toggles them off", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ multiple: true, value: ["sensor.a"] }));
+    const change = listen("ls-field-change");
+    await type(el, "alpha");
+    expect(el.shadowRoot!.querySelector("[role=listbox]")!.getAttribute("aria-multiselectable")).toBe("true");
+    const chosen = options(el)[0]!;
+    expect(chosen.getAttribute("aria-selected")).toBe("true");
+    expect(chosen.textContent).toContain("✓");
+    await key(el, "ArrowDown");
+    await key(el, "Enter");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([[]]);
+    change.stop();
+  });
+
   it("home and end", async () => {
     const el = await mount<Picker>("ls-admin-entity-picker", props());
     await type(el, "boil");
@@ -139,7 +187,7 @@ describe("ls-admin-entity-picker", () => {
     const el = await mount<Picker>("ls-admin-entity-picker", props());
     await type(el, "zzz");
     expect(options(el)).toHaveLength(0);
-    expect(el.shadowRoot!.textContent).toContain("No sensor matches");
+    expect(el.shadowRoot!.textContent).toContain("No matching entity");
   });
 
   it("RTL: ids sit in bdi and values are left-to-right", async () => {

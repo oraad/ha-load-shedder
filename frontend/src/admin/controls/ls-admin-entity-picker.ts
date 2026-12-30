@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HassEntity, HomeAssistant } from "../../types/hass";
@@ -87,12 +87,9 @@ export class LsAdminEntityPicker extends LitElement {
         cursor: pointer;
         overflow-wrap: anywhere;
       }
-      .ls-option[aria-selected="true"] {
+      .ls-option.ls-active {
         outline: 2px solid var(--ls-accent);
         outline-offset: -2px;
-      }
-      .ls-option .ls-chosen {
-        font-weight: 700;
       }
       .ls-note {
         padding-block: 8px;
@@ -166,6 +163,11 @@ export class LsAdminEntityPicker extends LitElement {
     this.active = -1;
   }
 
+  protected override updated(changed: PropertyValues): void {
+    if (!changed.has("active") || !this.open || this.active < 0) return;
+    this.renderRoot.querySelector(`#${this.uid}-opt-${this.active}`)?.scrollIntoView({ block: "nearest" });
+  }
+
   private chosen(): string[] {
     if (Array.isArray(this.value)) return this.value;
     return typeof this.value === "string" && this.value !== "" ? [this.value] : [];
@@ -173,7 +175,7 @@ export class LsAdminEntityPicker extends LitElement {
 
   private shown(): { matches: HassEntity[]; more: boolean } {
     if (!this.open) return { matches: [], more: false };
-    return search(candidates(this.hass, this.filter), this.query);
+    return search(candidates(this.hass, this.filter), this.query, undefined, this.lang);
   }
 
   private emit(value: string | string[] | null): void {
@@ -274,15 +276,18 @@ export class LsAdminEntityPicker extends LitElement {
     const user = this.usedBy[id];
     const unit = entity.attributes.unit_of_measurement;
     const reading = `${entity.state}${typeof unit === "string" && unit !== "" ? ` ${unit}` : ""}`;
+    const isChosen = chosen.includes(id);
+    // Multiple: aria-selected is "chosen" (the active option is named by aria-activedescendant); single: it follows the cursor.
+    const selected = this.multiple ? isChosen : index === this.active;
     return html`<div
       id="${this.uid}-opt-${index}"
-      class="ls-option"
+      class="ls-option ${index === this.active ? "ls-active" : ""}"
       role="option"
-      aria-selected=${index === this.active ? "true" : "false"}
-      @mousedown=${(e: Event) => e.preventDefault()}
+      aria-selected=${selected ? "true" : "false"}
       @click=${() => this.pick(id)}
     >
-      <span class=${chosen.includes(id) ? "ls-chosen" : ""}>${friendlyName(this.hass, id)}</span>
+      ${isChosen ? html`<span aria-hidden="true">✓</span>` : nothing}
+      <span>${friendlyName(this.hass, id)}</span>
       <bdi class="ls-secondary">${id}</bdi>
       <span class="ls-secondary" dir="ltr">${reading}</span>
       ${user === undefined ? nothing : html`<span class="ls-secondary">${this.t("admin.picker.used_by", { name: user })}</span>`}
@@ -317,7 +322,15 @@ export class LsAdminEntityPicker extends LitElement {
           @click=${() => (this.open = true)}
           @blur=${this.onBlur}
         />
-        <div id=${listId} class="ls-listbox" role="listbox" aria-label=${this.label} ?hidden=${!this.open}>
+        <div
+          id=${listId}
+          class="ls-listbox"
+          role="listbox"
+          aria-label=${this.label}
+          aria-multiselectable=${this.multiple ? "true" : nothing}
+          ?hidden=${!this.open}
+          @mousedown=${(e: Event) => e.preventDefault()}
+        >
           ${matches.map((e, i) => this.renderOption(e, i, chosen))}
           ${this.open && matches.length === 0 ? html`<div class="ls-note">${this.t("admin.picker.no_match")}</div>` : nothing}
           ${more ? html`<div class="ls-note">${this.t("admin.picker.narrow")}</div>` : nothing}

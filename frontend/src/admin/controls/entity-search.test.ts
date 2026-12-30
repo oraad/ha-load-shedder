@@ -46,12 +46,26 @@ describe("candidates", () => {
 describe("search", () => {
   it("matches name and id, case-insensitively", () => {
     const list = [ent("sensor.a", { friendly_name: "Boiler Power" }), ent("sensor.boil_two"), ent("sensor.c")];
-    expect(ids(search(list, "BOIL").matches)).toEqual(["sensor.a", "sensor.boil_two"]);
+    expect(ids(search(list, "BOIL").matches)).toEqual(["sensor.boil_two", "sensor.a"]);
   });
   it("strips Arabic diacritics and tatweel", () => {
     const list = [ent("sensor.w", { friendly_name: "سَخّان الماء" }), ent("sensor.x", { friendly_name: "مكيف" })];
     expect(ids(search(list, "سخان").matches)).toEqual(["sensor.w"]);
     expect(ids(search(list, "سخـان").matches)).toEqual(["sensor.w"]);
+  });
+  it("sorts matches by friendly name before the cap", () => {
+    const list = [
+      ent("sensor.z", { friendly_name: "Zeta" }),
+      ent("sensor.a", { friendly_name: "Alpha" }),
+      ent("sensor.m", {}),
+    ];
+    expect(ids(search(list, "", 50, "en").matches)).toEqual(["sensor.a", "sensor.m", "sensor.z"]);
+    const many = Array.from({ length: 60 }, (_, i) =>
+      ent(`sensor.s${i}`, { friendly_name: `N${String(60 - i).padStart(2, "0")}` })
+    );
+    const top = search(many, "n", 50, "en").matches;
+    expect(top[0]!.attributes.friendly_name).toBe("N01");
+    expect(top[49]!.attributes.friendly_name).toBe("N50");
   });
   it("caps at 50 and says there is more", () => {
     const list = Array.from({ length: 120 }, (_, i) => ent(`sensor.s${i}`));

@@ -8,7 +8,6 @@ import { liveValues, type LiveValue } from "../ws";
 export interface LiveEntity {
   entity_id: string;
   sign?: 1 | -1;
-  role?: string;
 }
 
 const BATCH = 50;
@@ -38,12 +37,11 @@ export class LsAdminLiveValue extends LitElement {
   declare t: Translate;
   declare values: Record<string, LiveValue>;
   declare failed: Record<string, boolean>;
-  private key = "";
   private seen: Record<string, HassEntity | undefined> = {};
   private lastCall: Record<string, number> = {};
+  private seq: Record<string, number> = {};
   private waiting = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private generation = 0;
 
   constructor() {
     super();
@@ -61,22 +59,22 @@ export class LsAdminLiveValue extends LitElement {
 
   protected override willUpdate(changed: PropertyValues): void {
     if (changed.has("entities")) {
-      const key = JSON.stringify(this.entities.map((e) => [e.entity_id, e.sign ?? 1]));
-      if (key !== this.key) {
-        this.key = key;
-        this.generation += 1;
-        this.waiting.clear();
-        this.values = {};
-        this.failed = {};
-        this.request(this.entities.map((e) => e.entity_id));
-        return;
-      }
+      const before = new Map(
+        ((changed.get("entities") as LiveEntity[] | undefined) ?? []).map((e) => [e.entity_id, e.sign ?? 1])
+      );
+      const now = new Map(this.entities.map((e) => [e.entity_id, e.sign ?? 1]));
+      const kept = (id: string): boolean => before.has(id) && before.get(id) === now.get(id);
+      // Keep the readings of ids whose id and sign did not change; everything else is asked for again.
+      this.values = Object.fromEntries(Object.entries(this.values).filter(([id]) => kept(id)));
+      this.failed = Object.fromEntries(Object.entries(this.failed).filter(([id]) => kept(id)));
+      for (const id of [...this.waiting]) if (!now.has(id)) this.waiting.delete(id);
+      for (const id of Object.keys(this.seq)) if (!kept(id)) this.seq[id] = (this.seq[id] ?? 0) + 1;
+      for (const id of now.keys()) if (!kept(id)) this.waiting.add(id);
     }
     if (changed.has("hass") && this.hass !== undefined) {
-      const changedIds = this.entities.map((e) => e.entity_id).filter((id) => this.hass.states[id] !== this.seen[id]);
-      for (const id of changedIds) this.waiting.add(id);
-      this.flushWaiting();
+      for (const { entity_id: id } of this.entities) if (this.hass.states[id] !== this.seen[id]) this.waiting.add(id);
     }
+    if (changed.has("entities") || changed.has("hass")) this.flushWaiting();
   }
 
   /** Ask for every waiting id that has not been asked within the last second; schedule the rest. */
@@ -101,36 +99,46 @@ export class LsAdminLiveValue extends LitElement {
     }
   }
 
-  private request(ids: string[]): void {
+  private request(wanted: string[]): void {
+    if (this.hass === undefined) return;
     const now = Date.now();
-    const generation = this.generation;
+    const ids = [...new Set(wanted)];
     const signs = new Map(this.entities.map((e) => [e.entity_id, e.sign]));
     for (let i = 0; i < ids.length; i += BATCH) {
       const batch = ids.slice(i, i + BATCH);
+      const mine = new Map<string, number>();
       for (const id of batch) {
         this.lastCall[id] = now;
-        this.seen[id] = this.hass?.states[id];
+        this.seen[id] = this.hass.states[id];
+        this.seq[id] = (this.seq[id] ?? 0) + 1;
+        mine.set(id, this.seq[id]);
       }
       const payload = batch.map((id) => {
         const sign = signs.get(id);
         return sign === undefined ? { entity_id: id } : { entity_id: id, sign };
       });
+      const current = (id: string): boolean => this.seq[id] === mine.get(id);
       liveValues(this.hass, payload).then(
         (result) => {
-          if (generation !== this.generation) return;
           const values = { ...this.values };
           const failed = { ...this.failed };
-          for (const v of result) {
-            values[v.entity_id] = v;
-            delete failed[v.entity_id];
+          const answered = new Map(result.map((v) => [v.entity_id, v]));
+          for (const id of batch) {
+            if (!current(id)) continue;
+            const v = answered.get(id);
+            if (v === undefined) {
+              failed[id] = true;
+            } else {
+              values[id] = v;
+              delete failed[id];
+            }
           }
           this.values = values;
           this.failed = failed;
         },
         () => {
-          if (generation !== this.generation) return;
           const failed = { ...this.failed };
-          for (const id of batch) failed[id] = true;
+          for (const id of batch) if (current(id)) failed[id] = true;
           this.failed = failed;
         }
       );
