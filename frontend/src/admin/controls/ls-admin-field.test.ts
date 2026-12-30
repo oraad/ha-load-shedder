@@ -193,6 +193,42 @@ describe("ls-admin-field", () => {
     expect(seen).toEqual([{ pending: true }, { pending: false }]);
   });
 
+  it("resetKey drops held text while value stays the same", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 5, resetKey: 0 }));
+    const pending = listen("ls-field-pending");
+    await type(el, "12a");
+    el.resetKey = 1;
+    await el.updateComplete;
+    expect(input(el).value).toBe("5");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("resetKey drops a held add input", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60], resetKey: 0 }));
+    const pending = listen("ls-field-pending");
+    await type(el, "9x");
+    input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    el.resetKey = 1;
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("a pending field that is detached and re-attached reports pending again", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const seen: unknown[] = [];
+    el.addEventListener("ls-field-pending", (e) => seen.push((e as CustomEvent).detail));
+    await type(el, "12a");
+    el.remove();
+    document.body.append(el);
+    expect(seen).toEqual([{ pending: true }, { pending: false }, { pending: true }]);
+  });
+
   it("keeps the held text when the parent echoes back what it last got", async () => {
     const el = await mount<Field>("ls-admin-field", props());
     await type(el, "12");

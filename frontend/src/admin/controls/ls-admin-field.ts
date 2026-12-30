@@ -20,6 +20,8 @@ let nextId = 0;
 /**
  * One form control: number, text, choice or toggle, single or `multiple`. It checks nothing but whether typed text
  * parses as a number; limits and every other rule stay on the server and arrive through `error`.
+ *
+ * Listen on the field itself: a removed field fires `ls-field-pending {false}` but, being detached, cannot bubble.
  */
 export class LsAdminField extends LitElement {
   static override properties = {
@@ -37,6 +39,7 @@ export class LsAdminField extends LitElement {
     t: { attribute: false },
     lang: { type: String },
     disabled: { type: Boolean },
+    resetKey: { attribute: false },
     held: { state: true },
     addText: { state: true },
     addInvalid: { state: true },
@@ -138,6 +141,8 @@ export class LsAdminField extends LitElement {
   declare t: Translate;
   declare lang: Lang;
   declare disabled: boolean;
+  /** Change it to drop typed text the field is holding (Discard, Revert, reload with an unchanged value). */
+  declare resetKey: unknown;
   declare held: string | null;
   declare addText: string;
   declare addInvalid: boolean;
@@ -167,14 +172,20 @@ export class LsAdminField extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues): void {
-    if (!changed.has("value") || !this.hasUpdated) return;
-    if (JSON.stringify(this.value) === JSON.stringify(this.lastEmitted)) return;
+    if (!this.hasUpdated) return;
+    const valueChanged = changed.has("value") && JSON.stringify(this.value) !== JSON.stringify(this.lastEmitted);
+    if (!valueChanged && !changed.has("resetKey")) return;
     // The parent replaced the value (discard, revert, reload): drop whatever was typed.
     this.held = null;
     this.addText = "";
     this.addInvalid = false;
     this.lastEmitted = undefined;
     this.setPending(false);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.held !== null || this.addInvalid) this.setPending(true);
   }
 
   override disconnectedCallback(): void {
