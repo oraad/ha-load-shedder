@@ -654,3 +654,10 @@ def test_group_with_no_stored_rule_follows_the_live_state() -> None:
     staged = _group_site({})
     assert check_site(staged, is_numeric=_numeric) == {"g1": {"input_present": "threshold_required"}}
     assert check_site(staged, is_numeric=lambda _entity_id: None) == {}
+
+
+def test_tier_without_a_name_is_name_required() -> None:
+    """A stored tier with no name is a missing name, not a malformed item."""
+    site = _base()
+    tiers = {**site.tiers, "t1": {key: value for key, value in site.tiers["t1"].items() if key != "name"}}
+    assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {"t1": {"name": "name_required"}}

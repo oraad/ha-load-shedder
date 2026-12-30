@@ -41,7 +41,14 @@ def _items(mapping: Mapping[str, Any]) -> Iterable[tuple[str, Mapping[str, Any]]
     return ((key, item) for key, item in mapping.items() if isinstance(item, Mapping))
 
 
-def _member_ids(group: Mapping[str, Any]) -> list[str]:
+def member_ids(group: Mapping[str, Any]) -> list[str]:
+    """
+    Read the source ids a group lists, ignoring anything that is not a list of strings.
+
+    Returns:
+        The member ids, in order.
+
+    """
     members = group.get("members", ())
     if not isinstance(members, list | tuple):
         return []
@@ -58,7 +65,7 @@ def membership(groups: Items) -> dict[str, str]:
     """
     result: dict[str, str] = {}
     for group_id, group in _items(groups):
-        for source_id in _member_ids(group):
+        for source_id in member_ids(group):
             result.setdefault(source_id, group_id)
     return result
 
@@ -73,7 +80,7 @@ def live_group_id(source_id: str, data: Mapping[str, Any], groups: Items) -> str
     """
     group_id = data.get("group_id")
     group = groups.get(group_id) if isinstance(group_id, str) else None
-    if isinstance(group, Mapping) and source_id in _member_ids(group):
+    if isinstance(group, Mapping) and source_id in member_ids(group):
         return group_id
     return None
 
@@ -86,7 +93,7 @@ def taken_members(groups: Items, *, skip: str | None = None) -> set[str]:
         The source ids.
 
     """
-    return {member for group_id, group in _items(groups) if group_id != skip for member in _member_ids(group)}
+    return {member for group_id, group in _items(groups) if group_id != skip for member in member_ids(group)}
 
 
 def existing_members(member_ids: Iterable[Any], sources: Items) -> list[str]:
@@ -247,7 +254,7 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
             lambda g=group, i=group_id: (
                 check_name(g.get("name")),
                 validate_group(
-                    {**g, "members": existing_members(_member_ids(g), sources)},
+                    {**g, "members": existing_members(member_ids(g), sources)},
                     is_numeric=lambda entity_id, g=g: (
                         not stores_line_rule(g.get("input_present") or {}) and is_numeric(entity_id) is True
                     ),
@@ -265,13 +272,16 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
         _check(
             errors,
             tier_id,
-            lambda t=tier, levels=taken_levels: build_tier(
-                tier_form(t),
-                taken_levels=levels,
-                allowed_choices=choices,
-                has_battery=battery is not None,
-                has_solar=has_solar,
-                band_unit=unit,
+            lambda t=tier, levels=taken_levels: (
+                check_name(t.get("name")),
+                build_tier(
+                    tier_form(t),
+                    taken_levels=levels,
+                    allowed_choices=choices,
+                    has_battery=battery is not None,
+                    has_solar=has_solar,
+                    band_unit=unit,
+                ),
             ),
         )
 

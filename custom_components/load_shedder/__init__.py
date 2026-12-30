@@ -24,6 +24,7 @@ from .coordinator.store import DecisionStore, RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
 from .entity_utils.setup import register_site_device
 from .service_actions import async_setup_services
+from .utils.admin_config_ws import async_register_admin_config_commands
 from .utils.admin_ws import async_register_admin_commands
 from .utils.frontend import async_register_frontend, async_unregister_frontend
 from .utils.group_members import give_back_group_sensors
@@ -57,6 +58,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async_setup_services(hass)
     async_register_commands(hass)
     async_register_admin_commands(hass)
+    async_register_admin_config_commands(hass)
     return True
 
 

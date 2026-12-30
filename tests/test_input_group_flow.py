@@ -8,7 +8,12 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.load_shedder.config_flow_handler.groups import joined_member, left_member, plan_leaving
+from custom_components.load_shedder.config_flow_handler.groups import (
+    joined_member,
+    left_member,
+    plan_leaving,
+    plan_leaving_in,
+)
 from custom_components.load_shedder.config_flow_handler.input_group_flow import InputGroupSubentryFlow
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid, validate_group
 from custom_components.load_shedder.const import SUBENTRY_INPUT_GROUP, SUBENTRY_SOURCE
@@ -357,6 +362,19 @@ def test_plan_leaving_preferred_falls_back_to_manual() -> None:
     assert after is not None
     assert after["mode"] == "manual"
     assert "preferred" not in after
+
+
+@pytest.mark.parametrize("leaving", [["gen"], ["gen", "gen2"]])
+def test_plan_leaving_in_matches_plan_leaving(leaving: list[str]) -> None:
+    """The entry-free planner gives the result ``plan_leaving`` gives for the entry's sources."""
+    entry = _group_entry(members=["grid", "gen", "gen2"])
+    group = {**_GROUP, "members": ["grid", "gen", "gen2"]}
+    sources = {sub.subentry_id: sub.data for sub in entry.subentries.values() if sub.subentry_type == SUBENTRY_SOURCE}
+
+    expected = plan_leaving(entry, group_id="grp", group=group, leaving=leaving)
+
+    assert plan_leaving_in(sources, group=group, leaving=leaving) == expected
+    assert (expected[1] is None) is (len(leaving) == 2)
 
 
 @pytest.mark.parametrize(

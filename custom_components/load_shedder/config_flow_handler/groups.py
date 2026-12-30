@@ -199,10 +199,29 @@ def plan_leaving(
     entry: ConfigEntry, *, group_id: str, group: Mapping[str, Any], leaving: Collection[str]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
     """
+    Work out members leaving a group of a stored entry, without writing anything.
+
+    Returns:
+        What ``plan_leaving_in`` returns for the entry's sources.
+
+    """
+    sources = {
+        source.subentry_id: source.data
+        for source in entry.subentries.values()
+        if source.subentry_type == SUBENTRY_SOURCE
+    }
+    return plan_leaving_in(sources, group=group, leaving=leaving)
+
+
+def plan_leaving_in(
+    sources: Mapping[str, Mapping[str, Any]], *, group: Mapping[str, Any], leaving: Collection[str]
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+    """
     Work out members leaving a group, without writing anything.
 
     A leaving ``preferred`` source is removed and the mode becomes manual. A group left with fewer than two members is
     deleted and every former member, leaving or staying, gets the input sensor back as its own line-live evidence.
+    Ids that are not in ``sources`` are skipped.
 
     Returns:
         The new data of the sources by id, and the raw data of the group after, or None when the group is deleted.
@@ -210,18 +229,17 @@ def plan_leaving(
     """
     members = [member for member in group["members"] if member not in leaving]
     dissolves = len(members) < 2
-    sources: dict[str, dict[str, Any]] = {}
+    changed: dict[str, dict[str, Any]] = {}
     for source_id in (*leaving, *(members if dissolves else ())):
-        source = entry.subentries.get(source_id)
-        if source is not None and source.subentry_type == SUBENTRY_SOURCE:
-            sources[source_id] = left_member(source.data, group, group_dissolves=dissolves)
+        if (source := sources.get(source_id)) is not None:
+            changed[source_id] = left_member(source, group, group_dissolves=dissolves)
     if dissolves:
-        return sources, None
+        return changed, None
     raw = {**group, "members": members}
     if raw.get("preferred") in leaving:
         raw.pop("preferred")
         raw["mode"] = "manual"
-    return sources, raw
+    return changed, raw
 
 
 def plan_group_change(
@@ -425,11 +443,11 @@ def apply_writes(
         for group_id in removed:
             manager.async_remove_subentry(entry, group_id)
     except Exception:
-        _restore(hass, entry, before)
+        restore_subentries(hass, entry, before)
         raise
 
 
-def _restore(
+def restore_subentries(
     hass: HomeAssistant, entry: ConfigEntry, before: Mapping[str, tuple[str, str, dict[str, Any], str | None]]
 ) -> None:
     """Put the entry's subentries back as they were: remove new ones, re-add deleted ones, reset changed ones."""
