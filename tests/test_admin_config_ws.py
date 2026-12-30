@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .site_builders import ENTRY_ID, capped_grid, entry, group, load, setup, source, tier_at  # noqa: TID251 - shared test builders
 
-# Every configuration command: (name after load_shedder/admin/, a valid message body). Later tasks extend it.
+# Every configuration command: (name after load_shedder/admin/, a valid message body).
 ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/get", {"entry_id": ENTRY_ID}),
     ("config/validate", {"entry_id": ENTRY_ID, "changes": {"items": []}}),

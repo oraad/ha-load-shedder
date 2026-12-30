@@ -12,7 +12,7 @@ from typing import Any, TypeGuard
 from custom_components.load_shedder.utils.admin_feed import EXPORT_FORMAT, EXPORT_VERSION
 
 from .config_flow import LoadShedderConfigFlowHandler
-from .site_save import REVISION_EXCLUDED
+from .site_save import REVISION_EXCLUDED, title_of
 from .staging import KINDS
 from .validators.edit_rule import changed_keys
 from .validators.site import OPTIONS_ID, SiteDraft
@@ -172,12 +172,6 @@ def referenced_entities(site: SiteDraft) -> set[str]:
     return found
 
 
-def _title(data: Any, fallback: str) -> str:
-    """Name an item by its ``name``, or by ``fallback`` when it has none."""
-    name = data.get("name") if isinstance(data, Mapping) else None
-    return name if isinstance(name, str) and name else fallback
-
-
 def import_diff(
     stored: SiteDraft, stored_types: Mapping[str, str], titles: Mapping[str, str], imported: ImportedSite
 ) -> dict[str, Any]:
@@ -205,7 +199,7 @@ def import_diff(
     changed: list[dict[str, Any]] = []
     for item_id in sorted(imported_items):
         item = imported_items[item_id]
-        title = _title(item, item_id)
+        title = title_of(item_id, item)
         if item_id not in stored_items:
             added.append({"id": item_id, "type": imported.types[item_id], "title": title})
         elif keys := changed_keys(stored_items[item_id], item):

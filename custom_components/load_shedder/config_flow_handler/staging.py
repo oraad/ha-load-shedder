@@ -2,13 +2,16 @@
 Pure staging helpers for the admin configuration commands.
 
 ``patch_item`` applies a per-item set/unset patch through the shared Edit write rule, so a patch that changes nothing
-leaves the stored item byte-identical. No Home Assistant import of its own and no ``hass`` argument here.
+leaves the stored item byte-identical. ``stage_changes`` applies a whole change set to a stored site without writing
+anything, and ``apply_memberships`` derives the input group membership writes that follow from it. No Home Assistant
+import of its own and no ``hass`` argument here.
 """
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from typing import Any, TypeGuard
 
+from custom_components.load_shedder.const import SUBENTRY_INPUT_GROUP, SUBENTRY_LOAD, SUBENTRY_SOURCE, SUBENTRY_TIER
 from custom_components.load_shedder.utils.group_members import left_member
 
 from .groups import joined_member, plan_leaving_in
@@ -19,7 +22,12 @@ from .validators.source import check_name
 __all__ = ["KINDS", "SERVER_OWNED", "PatchInvalid", "apply_memberships", "patch_item", "stage_changes"]
 
 # Subentry type -> the SiteDraft field that holds its items.
-KINDS: Mapping[str, str] = {"source": "sources", "input_group": "groups", "tier": "tiers", "load": "loads"}
+KINDS: Mapping[str, str] = {
+    SUBENTRY_SOURCE: "sources",
+    SUBENTRY_INPUT_GROUP: "groups",
+    SUBENTRY_TIER: "tiers",
+    SUBENTRY_LOAD: "loads",
+}
 
 # Keys the server writes itself; a patch never names them.
 SERVER_OWNED = ("group_id",)

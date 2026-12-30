@@ -24,6 +24,7 @@ __all__ = [
     "restore_entry",
     "revision_of",
     "snapshot_entry",
+    "title_of",
 ]
 
 type SubentryRecord = tuple[str, str, dict[str, Any], str | None]
@@ -70,7 +71,7 @@ class SiteWrites:
         return not (self.added or self.updated or self.removed or self.options is not None)
 
 
-def _title_of(item_id: str, data: Mapping[str, Any]) -> str:
+def title_of(item_id: str, data: Mapping[str, Any]) -> str:
     """Title a written item by its name; an item without a usable name (the site checks refuse it) by its id."""
     name = data.get("name")
     return name if isinstance(name, str) and name else item_id
@@ -97,12 +98,12 @@ def plan_site_writes(
             if stored is None:
                 added[item_id] = (
                     subentry_type,
-                    _title_of(item_id, data),
+                    title_of(item_id, data),
                     dict(data),
                     (unique_ids or {}).get(item_id),
                 )
             elif changed_keys(stored.data, data):
-                updated[item_id] = (_title_of(item_id, data), dict(data))
+                updated[item_id] = (title_of(item_id, data), dict(data))
     removed = [
         subentry_id
         for field in _REMOVAL_ORDER
