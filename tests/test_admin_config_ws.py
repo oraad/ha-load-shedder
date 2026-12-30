@@ -24,6 +24,7 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/validate", {"entry_id": ENTRY_ID, "changes": {"items": []}}),
     ("config/save", {"entry_id": ENTRY_ID, "changes": {"items": []}, "base_revision": "x"}),
     ("config/import", {"entry_id": ENTRY_ID, "document": {}, "dry_run": True}),
+    ("live_values", {"entities": [{"entity_id": "sensor.grid_w"}]}),
 ]
 
 
@@ -680,3 +681,53 @@ async def test_import_keeps_monitor_only(hass: HomeAssistant, hass_ws_client: We
     assert reply["result"]["saved"] is True, reply
     assert config_entry.options["monitor_only"] is True
     assert config_entry.options["margin_w"] == 25
+
+
+async def test_live_values(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Each entity answers with its text, whether it is numeric and its states, in request order."""
+    await _site(hass)
+    hass.states.async_set("sensor.grid_w", "820", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.mode", "grid", {"options": ["grid", "gen"]})
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {
+            "type": "load_shedder/admin/live_values",
+            "entities": [
+                {"entity_id": "sensor.grid_w"},
+                {"entity_id": "sensor.grid_w", "sign": -1},
+                {"entity_id": "sensor.none"},
+                {"entity_id": "sensor.mode"},
+            ],
+        }
+    )
+    reply = await client.receive_json()
+
+    assert reply["success"], reply
+    plain, negated, missing, mode = reply["result"]["values"]
+    assert plain["entity_id"] == "sensor.grid_w"
+    assert plain["text"] == "820 W"
+    assert plain["numeric"] is True
+    assert negated["text"] == "-820 W"
+    assert missing["text"] == "-"
+    assert missing["numeric"] is None
+    assert mode["numeric"] is False
+    assert mode["states"] == ["grid", "gen"]
+
+
+@pytest.mark.parametrize("count", [0, 51])
+async def test_live_values_limits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator, count: int) -> None:
+    """An empty batch and one over fifty are refused as invalid_format."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {
+            "type": "load_shedder/admin/live_values",
+            "entities": [{"entity_id": f"sensor.s{index}"} for index in range(count)],
+        }
+    )
+    reply = await client.receive_json()
+
+    assert not reply["success"]
+    assert reply["error"]["code"] == "invalid_format"

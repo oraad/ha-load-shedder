@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
+from custom_components.load_shedder.config_flow_handler.live import live_text, numeric_or_unknown, states_of
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
 from custom_components.load_shedder.config_flow_handler.site_import import (
     Blocker,
@@ -42,6 +42,7 @@ __all__ = [
     "ws_config_import",
     "ws_config_save",
     "ws_config_validate",
+    "ws_live_values",
 ]
 
 ERR_CONFLICT = "conflict"
@@ -256,9 +257,39 @@ def ws_config_import(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         commit_staged(hass, connection, msg["id"], entry, imported.site, errors, unique_ids=imported.unique_ids)
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "load_shedder/admin/live_values",
+        probatio.Required("entities"): probatio.All(
+            [{probatio.Required("entity_id"): str, probatio.Optional("sign", default=1): probatio.In((1, -1))}],
+            probatio.Length(min=1, max=50),
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_live_values(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Send what the integration reads from each of the given sensors, in request order."""
+    connection.send_result(
+        msg["id"],
+        {
+            "values": [
+                {
+                    "entity_id": item["entity_id"],
+                    "text": live_text(hass, item["entity_id"], item["sign"]),
+                    "numeric": numeric_or_unknown(hass, item["entity_id"]),
+                    "states": states_of(hass, item["entity_id"]),
+                }
+                for item in msg["entities"]
+            ]
+        },
+    )
+
+
 @callback
 def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     """Register the administrator configuration commands."""
+    websocket_api.async_register_command(hass, ws_live_values)
     websocket_api.async_register_command(hass, ws_config_get)
     websocket_api.async_register_command(hass, ws_config_validate)
     websocket_api.async_register_command(hass, ws_config_save)
