@@ -50,7 +50,7 @@ export function siteConfig(over: Partial<SiteConfig> = {}): SiteConfig {
     },
     input_groups: { g1: { name: "Inverter", members: ["grid", "gen"], input_present: "binary_sensor.input" } },
     tiers: {
-      t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], band_low: 35, band_high: 50 },
+      t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 35, restore_above: 50 },
       t2: { name: "Kitchen", level: 3, allowed_sources: ["grid"] },
     },
     loads: {

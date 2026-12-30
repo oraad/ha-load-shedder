@@ -268,4 +268,14 @@ describe("ls-admin-field", () => {
       .join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
   });
+
+  it("a multiple number shows its default as chips until it holds a value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: null, shownDefault: [60, 120] }));
+    const chips = [...el.shadowRoot!.querySelectorAll(".ls-chip bdi")].map((c) => c.textContent);
+    expect(chips).toEqual(["60", "120"]);
+    const change = listen("ls-field-change");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".ls-chip button")!.click();
+    expect(change.seen.map((e) => e.detail.value)).toEqual([[120]]);
+    change.stop();
+  });
 });

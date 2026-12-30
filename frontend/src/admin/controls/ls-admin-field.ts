@@ -238,8 +238,10 @@ export class LsAdminField extends LitElement {
     this.emit(text === "" ? null : text);
   }
 
+  /** The list a multiple field shows: its value, or its default while it holds none. */
   private list(): unknown[] {
-    return Array.isArray(this.value) ? (this.value as unknown[]) : [];
+    if (Array.isArray(this.value) && this.value.length > 0) return this.value as unknown[];
+    return Array.isArray(this.shownDefault) ? (this.shownDefault as unknown[]) : [];
   }
 
   private removeAt(index: number): void {
