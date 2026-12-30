@@ -527,3 +527,251 @@ describe("generation and pending", () => {
     expect(controller.pending.size).toBe(0);
   });
 });
+
+describe("edits during a save", () => {
+  it("ignores an edit while a save is pending and applies the result to the saved draft only", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const errors: SiteErrors = { l1: { name: "name_taken" } };
+    const { controller, storage } = setup(scripted({ save: () => new Promise((resolve) => (release = resolve)) }));
+    await controller.open("e1");
+    const saved = rename(controller.draft as Draft, "l1", "A");
+    controller.update(saved);
+    const stored = storage.getItem(KEY);
+    const saving = controller.save();
+    expect(controller.busy).toBe(true);
+    controller.update(rename(saved, "l1", "B"));
+    expect(controller.draft).toBe(saved);
+    expect(storage.getItem(KEY)).toBe(stored);
+    release({ saved: false, errors });
+    await saving;
+    expect(controller.busy).toBe(false);
+    expect(controller.draft).toBe(saved);
+    expect(controller.errors).toEqual(errors);
+  });
+
+  it("is busy through the refetch and takes no edit until the site is back", async () => {
+    let back = false;
+    let gets = 0;
+    const { controller } = setup(
+      scripted({ get: () => (++gets === 1 || back ? siteConfig({ revision: "rev2" }) : reject("not_found")) })
+    );
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await controller.save();
+    expect(controller.busy).toBe(true);
+    controller.update(rename(startDraft(siteConfig()), "l1", "B"));
+    expect(controller.draft).toBeUndefined();
+    back = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.busy).toBe(false);
+    expect(controller.dirty).toBe(false);
+  });
+
+  it("refuses a second save while the first runs", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const { controller, count } = setup(scripted({ save: () => new Promise((resolve) => (release = resolve)) }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    const first = controller.save();
+    await controller.save();
+    controller.requestSave();
+    expect(count("config/save")).toBe(1);
+    release({ saved: false, errors: {} });
+    await first;
+  });
+});
+
+describe("a session that ends mid-flight", () => {
+  it("open during a pending save frees the controller", async () => {
+    let first = true;
+    const { controller, count } = setup(
+      scripted({
+        save: () => {
+          if (first) {
+            first = false;
+            return new Promise(() => undefined);
+          }
+          return { saved: false, errors: {} };
+        },
+      })
+    );
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    void controller.save();
+    expect(controller.canSave).toBe(false);
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.canSave).toBe(true);
+    await controller.save();
+    expect(count("config/save")).toBe(2);
+  });
+
+  it("close frees a save and a refetch", async () => {
+    const { controller } = setup(scripted({ save: () => new Promise(() => undefined) }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    void controller.save();
+    expect(controller.busy).toBe(true);
+    controller.close();
+    expect(controller.busy).toBe(false);
+  });
+
+  it("drops the answer of a validate that was in flight when reload ran", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const { controller } = setup(
+      scripted({
+        validate: (msg) =>
+          msg.changes?.items.length
+            ? new Promise((resolve) => (release = resolve))
+            : { errors: {}, context: siteConfig().context },
+      })
+    );
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    await controller.reload();
+    release({ errors: { l1: { name: "name_taken" } }, context: siteConfig().context });
+    await flush();
+    expect(controller.errors).toEqual({});
+    expect(controller.validating).toBe(false);
+  });
+});
+
+describe("load failures", () => {
+  it("shows load_failed on the retry timer and keeps asking every 5 s", async () => {
+    let gets = 0;
+    const { controller, count } = setup(
+      scripted({
+        get: () => {
+          gets++;
+          if (gets === 1) return reject("not_found");
+          if (gets <= 3) return reject("home_assistant_error");
+          return siteConfig();
+        },
+      })
+    );
+    await controller.open("e1");
+    expect(controller.notice).toBe("not_loaded");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.notice).toBe("load_failed");
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(count("config/get")).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(count("config/get")).toBe(3);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(controller.config).toBeDefined();
+    expect(controller.notice).toBe("none");
+  });
+
+  it("the first direct open rethrows an error other than not_found", async () => {
+    const { controller } = setup(scripted({ get: () => reject("home_assistant_error") }));
+    await expect(controller.open("e1")).rejects.toMatchObject({ code: "home_assistant_error" });
+  });
+
+  it("reload never throws: it shows load_failed and recovers", async () => {
+    let fail = false;
+    const { controller } = setup(scripted({ get: () => (fail ? reject("home_assistant_error") : siteConfig()) }));
+    await controller.open("e1");
+    fail = true;
+    await expect(controller.reload()).resolves.toBeUndefined();
+    expect(controller.notice).toBe("load_failed");
+    expect(controller.draft).toBeUndefined();
+    fail = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(controller.notice).toBe("none");
+    expect(controller.draft).toBeDefined();
+  });
+
+  it("discardAll during a conflict reloads without an unhandled rejection", async () => {
+    let fail = false;
+    const { controller } = setup(scripted({ get: () => (fail ? reject("home_assistant_error") : siteConfig()) }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    controller.onOverviewRevision("rev2");
+    fail = true;
+    controller.discardAll();
+    await flush();
+    expect(controller.notice).toBe("load_failed");
+  });
+});
+
+describe("notices and guards", () => {
+  it("releases a latched conflict when every edit is undone", async () => {
+    const { controller, count } = setup(scripted());
+    await controller.open("e1");
+    const original = controller.draft as Draft;
+    controller.update(rename(original, "l1", "A"));
+    controller.onOverviewRevision("rev2");
+    expect(controller.canSave).toBe(false);
+    const gets = count("config/get");
+    controller.update(original);
+    await flush();
+    expect(count("config/get")).toBe(gets + 1);
+    expect(controller.notice).toBe("none");
+  });
+
+  it("keeps a restore offer through a silent refetch of the same revision", async () => {
+    const { controller, storage } = setup(scripted());
+    const draft = rename(startDraft(siteConfig()), "l1", "Kept");
+    storage.setItem(
+      KEY,
+      JSON.stringify({ v: 1, base_revision: "rev1", working: draft.working, added: {}, removed: [], removalSets: {} })
+    );
+    await controller.open("e1");
+    expect(controller.notice).toBe("restore");
+    controller.onOverviewRevision("rev9");
+    await flush();
+    expect(controller.notice).toBe("restore");
+    controller.acceptRestore();
+    expect(controller.draft?.working.loads["l1"]?.["name"]).toBe("Kept");
+  });
+
+  it("keeps save_failed through a silent refetch of the same revision", async () => {
+    const { controller } = setup(scripted({ save: () => reject("home_assistant_error") }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await controller.save();
+    controller.discardAll();
+    expect(controller.notice).toBe("none");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await controller.save();
+    expect(controller.notice).toBe("save_failed");
+    controller.update(controller.draft as Draft);
+    controller.discardAll();
+    controller.onOverviewRevision("rev9");
+    await flush();
+    expect(controller.notice).toBe("none");
+  });
+
+  it("a stale debounced validate with no changes sends nothing", async () => {
+    const { controller, count } = setup(scripted());
+    await controller.open("e1");
+    const original = controller.draft as Draft;
+    controller.update(rename(original, "l1", "A"));
+    controller.draft = original;
+    const before = count("config/validate");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(count("config/validate")).toBe(before);
+    expect(controller.validating).toBe(false);
+  });
+
+  it("save and requestSave do nothing unless Save is allowed", async () => {
+    const { controller, count } = setup(
+      scripted({
+        validate: (msg) => ({
+          errors: msg.changes?.items.length ? { l1: { name: "name_taken" } } : {},
+          context: siteConfig().context,
+        }),
+      })
+    );
+    await controller.open("e1");
+    controller.requestSave();
+    await controller.save();
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    controller.requestSave();
+    await controller.save();
+    expect(count("config/save")).toBe(0);
+  });
+});

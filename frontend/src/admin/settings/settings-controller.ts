@@ -21,7 +21,8 @@ import { fieldRefs } from "./fields/index";
 import { discard, restore, serialise } from "./operations";
 import { buildChanges, startDraft, type Draft } from "./working-copy";
 
-export type Notice = "none" | "conflict" | "save_failed" | "not_loaded" | "not_back" | "restore" | "restore_stale";
+export type Notice =
+  "none" | "conflict" | "save_failed" | "not_loaded" | "load_failed" | "not_back" | "restore" | "restore_stale";
 
 export interface ControllerDeps {
   hass: () => HomeAssistant;
@@ -35,6 +36,8 @@ export const VALIDATE_DEBOUNCE_MS = 500;
 export const RETRY_MS = 1000;
 export const RETRY_WINDOW_MS = 10_000;
 export const SLOW_RETRY_MS = 5000;
+/** The pause before asking again after an error other than "not loaded". */
+export const FAILED_RETRY_MS = 5000;
 
 const NO_CHANGES: Changes = { items: [] };
 
@@ -94,22 +97,37 @@ export class SettingsController {
     return this.count > 0;
   }
 
+  /** A save or the refetch after it is running: edits are not accepted, and the page makes its body `inert`. */
+  get busy(): boolean {
+    return this.saving || this.refetching;
+  }
+
   get canSave(): boolean {
-    return this.dirty && !hasErrors(this.errors) && this.pending.size === 0 && !this.conflicted && !this.saving;
+    return this.dirty && !hasErrors(this.errors) && this.pending.size === 0 && !this.conflicted && !this.busy;
   }
 
   // --- opening --------------------------------------------------------------------------------------------------
 
+  /**
+   * Fetch the site and start a clean draft on it. The first direct call rethrows an error other than `not_found`;
+   * the retries and `reload()` never throw, they show `load_failed` and ask again.
+   */
   async open(entryId: string): Promise<void> {
+    await this.start(entryId, true);
+  }
+
+  private async start(entryId: string, first: boolean): Promise<void> {
     this.entryId = entryId;
     this.session++;
     this.stopTimers();
     this.invalidate();
     this.conflicted = false;
+    this.saving = false;
     this.refetching = false;
     this.offered = undefined;
     this.confirmRemovals = [];
-    await this.load(this.session);
+    this.notice = "none";
+    await this.load(this.session, first);
   }
 
   /** Stop every timer; the host calls it when the tab goes away. */
@@ -117,18 +135,21 @@ export class SettingsController {
     this.session++;
     this.stopTimers();
     this.invalidate();
+    this.saving = false;
+    this.refetching = false;
   }
 
-  private async load(session: number): Promise<void> {
+  private async load(session: number, first: boolean): Promise<void> {
     let config: SiteConfig;
     try {
       config = await getConfig(this.deps.hass(), this.entryId);
     } catch (error) {
       if (session !== this.session) return;
-      if (errorCode(error) !== "not_found") throw error;
-      this.notice = "not_loaded";
+      const gone = errorCode(error) === "not_found";
+      if (!gone && first) throw error;
+      this.notice = gone ? "not_loaded" : "load_failed";
       this.host.requestUpdate();
-      this.retry = this.deps.setTimeout(() => void this.load(session), RETRY_MS);
+      this.retry = this.deps.setTimeout(() => void this.load(session, false), gone ? RETRY_MS : FAILED_RETRY_MS);
       return;
     }
     if (session !== this.session) return;
@@ -160,6 +181,10 @@ export class SettingsController {
 
   /** Take a fetched config as the stored one and start a clean draft on it. */
   private adopt(config: SiteConfig): void {
+    // A refetch that finds the same revision keeps what the admin is looking at.
+    const same = this.config?.revision === config.revision;
+    const keep = same && (this.notice === "restore" || this.notice === "save_failed") ? this.notice : "none";
+    if (keep !== "restore") this.offered = undefined;
     this.config = config;
     this.latestContext = undefined;
     this.replaceDraft(startDraft(config));
@@ -169,7 +194,7 @@ export class SettingsController {
     this.conflicted = false;
     this.conflictNames = [];
     this.entryState = null;
-    this.notice = "none";
+    this.notice = keep;
   }
 
   private replaceDraft(draft: Draft): void {
@@ -199,7 +224,12 @@ export class SettingsController {
     this.host.requestUpdate();
   }
 
+  /**
+   * The admin edited. Ignored while `busy`. An edit while the restore offer is showing withdraws the offer and
+   * replaces the stored draft: the banner is on screen, and editing is the admin's choice.
+   */
   update(draft: Draft): void {
+    if (this.busy) return;
     this.draft = draft;
     if (this.notice === "restore") {
       this.offered = undefined;
@@ -208,6 +238,8 @@ export class SettingsController {
     this.persist(draft);
     this.scheduleValidate();
     this.host.requestUpdate();
+    // Every edit undone: the conflict has nothing left to protect, so start again from the stored site.
+    if (this.conflicted && this.count === 0) void this.reload();
   }
 
   private scheduleValidate(): void {
@@ -226,6 +258,12 @@ export class SettingsController {
     const draft = this.draft;
     if (draft === undefined) return;
     const changes = this.changesOf(draft);
+    if (changes.items.length === 0 && changes.options === undefined) {
+      this.validating = false;
+      this.errors = this.baseErrors;
+      this.host.requestUpdate();
+      return;
+    }
     const seq = ++this.seq;
     const session = this.session;
     this.validating = true;
@@ -318,7 +356,7 @@ export class SettingsController {
 
   requestSave(): void {
     const draft = this.draft;
-    if (draft === undefined) return;
+    if (draft === undefined || !this.canSave) return;
     const changes = this.changesOf(draft);
     const removing = changes.items.filter((change) => change.op === "remove");
     if (removing.length === 0) {
@@ -337,7 +375,7 @@ export class SettingsController {
   async save(): Promise<void> {
     const draft = this.draft;
     const config = this.config;
-    if (draft === undefined || config === undefined || this.saving || this.conflicted) return;
+    if (draft === undefined || config === undefined || !this.canSave) return;
     this.confirmRemovals = [];
     const changes = this.changesOf(draft);
     this.invalidate();
@@ -413,10 +451,11 @@ export class SettingsController {
     this.host.requestUpdate();
   }
 
+  /** Discard the draft and fetch the site again. Never throws: a failure shows `load_failed` and is retried. */
   async reload(): Promise<void> {
     this.forgetStored();
     this.draft = undefined;
-    await this.open(this.entryId);
+    await this.start(this.entryId, false);
   }
 
   discardAll(): void {
