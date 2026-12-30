@@ -38,3 +38,9 @@ export function renderIcon(icon: string): TemplateResult {
 export function haCardAvailable(): boolean {
   return customElements.get("ha-card") !== undefined;
 }
+
+/** Go to another Home Assistant page without reloading: push the path and tell the router, as HA's own `navigate` does. */
+export function navigate(path: string): void {
+  window.history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+}

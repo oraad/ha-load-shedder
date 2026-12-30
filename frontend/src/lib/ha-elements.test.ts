@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoadShedderHouseholdCard } from "../card/load-shedder-household-card";
 import { LoadShedderHouseholdPanel } from "../panel/load-shedder-household-panel";
 import { physicalDeclarations } from "./css-guard.test-util";
-import { haCardAvailable, renderIcon } from "./ha-elements";
+import { haCardAvailable, navigate, renderIcon } from "./ha-elements";
 import { sharedStyles } from "./styles";
 
 const STATES = ["on", "shed", "restoring", "override", "locked_out", "unmanaged", "undetermined", "unavailable"];
@@ -197,5 +197,18 @@ describe("sharedStyles", () => {
     for (const v of ["--primary-text-color", "--secondary-text-color", "--divider-color", "--primary-color"]) {
       expect(css).toMatch(new RegExp(`--ls-[\\w-]+:\\s*var\\(${v},`));
     }
+  });
+});
+
+describe("navigate", () => {
+  it("pushes the path and fires location-changed on window", () => {
+    const seen = vi.fn();
+    window.addEventListener("location-changed", seen);
+    navigate("/config/integrations/integration/load_shedder");
+    window.removeEventListener("location-changed", seen);
+    expect(window.location.pathname).toBe("/config/integrations/integration/load_shedder");
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect((seen.mock.calls[0]![0] as CustomEvent).detail).toEqual({ replace: false });
+    window.history.replaceState(null, "", "/");
   });
 });

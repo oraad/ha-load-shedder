@@ -102,6 +102,11 @@ export class SettingsController {
     return this.saving || this.refetching;
   }
 
+  /** A conflict is latched: Save stays refused until `reload()`, even after the notice was closed. */
+  get inConflict(): boolean {
+    return this.conflicted;
+  }
+
   get canSave(): boolean {
     return this.dirty && !hasErrors(this.errors) && this.pending.size === 0 && !this.conflicted && !this.busy;
   }

@@ -402,6 +402,19 @@ export class LsAdminSettings extends LitElement {
     this.commit(draft);
   }
 
+  /** Open the first row (in page order) that has a problem and put focus on it. */
+  async showFirstProblem(): Promise<void> {
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")];
+    const row = rows.find((el) => Object.keys(this.errors[el.dataset["row"] ?? ""] ?? {}).length > 0);
+    const id = row?.dataset["row"];
+    if (id === undefined) return;
+    if (!this.openRows.has(id) && !this.draft.removed.has(id)) this.openRows = new Set(this.openRows).add(id);
+    await this.updateComplete;
+    const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`);
+    target?.scrollIntoView?.({ block: "center" });
+    target?.focus();
+  }
+
   private leave(event: Event): void {
     event.preventDefault();
     this.menuFor = undefined;
