@@ -2,23 +2,20 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { repeat } from "lit/directives/repeat.js";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
-import { renderIcon } from "../../lib/ha-elements";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
 import "../controls/ls-admin-live-value";
-import { suggestLoad, type Item, type ItemType, type LoadSuggestion, type SiteContext, type SiteErrors } from "../ws";
-import { fieldRefs, fieldsOf } from "./fields/index";
-import type { EditorEnv, ItemFields } from "./fields/types";
+import { suggestLoad, type Item, type LoadSuggestion, type SiteContext, type SiteErrors } from "../ws";
+import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
 import type { ItemChangeDetail, ItemPendingDetail } from "./ls-admin-item-editor";
 import "./ls-admin-remove-prompt";
 import type { RemovalPlan } from "./ls-admin-remove-prompt";
 import "./ls-admin-tier-list";
 import { addLoad, addTier, applySuggestion, removeItem, revertItem, tierDependants, undoRemoval } from "./operations";
-import { rowSummary, sourceSensors } from "./summaries";
+import { HA_PATH, renderReadOnly, renderRow, type RowHost } from "./rows";
 import { buildChanges, isBlank, sameValue, setPath, type Draft } from "./working-copy";
 
-const HA_PATH = "/config/integrations/integration/load_shedder";
 type Kind = "options" | "tiers" | "loads";
 
 const levelOf = (item: Item | undefined): number => (typeof item?.["level"] === "number" ? item["level"] : 0);
@@ -364,6 +361,30 @@ export class LsAdminSettings extends LitElement {
     this.focusRow(id);
   }
 
+  private rowHost(): RowHost {
+    return {
+      hass: this.hass,
+      draft: this.draft,
+      ctx: this.ctx,
+      errors: this.errors,
+      resetKey: this.resetKey,
+      t: this.t,
+      lang: this.lang,
+      openRows: this.openRows,
+      menuFor: this.menuFor,
+      resetNotices: this.resetNotices,
+      failedRows: this.failedRows,
+      suggestions: this.suggestions,
+      toggle: (id) => this.toggle(id),
+      openMenu: (id) => (this.menuFor = id),
+      closeMenu: (id) => this.closeMenu(id),
+      onRemove: (id) => this.onRemove(id),
+      onRevert: (id) => this.onRevert(id),
+      onUndo: (id) => this.onUndo(id),
+      leave: (e) => this.leave(e),
+    };
+  }
+
   private onUndo(id: string): void {
     this.commit(undoRemoval(this.draft, id));
   }
@@ -395,169 +416,6 @@ export class LsAdminSettings extends LitElement {
     );
   }
 
-  private env(id: string, item: Item): EditorEnv {
-    const usedBy: Record<string, string> = {};
-    for (const [other, load] of Object.entries(this.draft.working.loads)) {
-      if (other !== id && !this.draft.removed.has(other) && str(load["entity_id"]) !== "") {
-        usedBy[str(load["entity_id"])] = str(load["name"]) || str(load["entity_id"]);
-      }
-    }
-    const env: EditorEnv = {
-      ctx: this.ctx,
-      draft: this.draft,
-      item,
-      id,
-      hass: this.hass,
-      t: this.t,
-      lang: this.lang,
-      usedBy,
-    };
-    const suggestion = this.suggestions[id];
-    if (suggestion !== undefined) env.suggestion = suggestion;
-    return env;
-  }
-
-  private fieldsFor(type: ItemType | "options", id: string, item: Item): ItemFields {
-    const fields = fieldsOf(type, item);
-    if (type !== "load" || id in this.draft.stored.loads || !isBlank(item["entity_id"])) return fields;
-    return {
-      ...fields,
-      fields: fields.fields.filter((f) => f.key === "entity_id" || f.key === "tier_id"),
-      special: [],
-    };
-  }
-
-  private badge(icon: string, text: string, problem = false): TemplateResult {
-    return html`<span class="ls-badge ${problem ? "ls-problem" : ""}">${renderIcon(icon)}${text}</span>`;
-  }
-
-  private renderMenu(id: string, added: boolean): TemplateResult {
-    const { t } = this;
-    const open = this.menuFor === id;
-    return html`<button
-        type="button"
-        class="ls-menu-trigger"
-        aria-haspopup="true"
-        aria-expanded=${open ? "true" : "false"}
-        aria-label=${t("admin.settings.row_menu")}
-        @click=${() => (open ? this.closeMenu(id) : (this.menuFor = id))}
-      >
-        ⋮
-      </button>
-      ${
-        open
-          ? html`<div
-              class="ls-menu"
-              @keydown=${(e: KeyboardEvent) => {
-                if (e.key !== "Escape") return;
-                e.stopPropagation();
-                this.closeMenu(id);
-              }}
-            >
-              <button type="button" data-action="remove" @click=${() => this.onRemove(id)}>
-                ${t("admin.settings.remove")}
-              </button>
-              <button type="button" data-action="revert" @click=${() => this.onRevert(id)}>
-                ${t("admin.settings.revert")}
-              </button>
-              ${added ? nothing : this.renderHaLink()}
-            </div>`
-          : nothing
-      }`;
-  }
-
-  private renderHaLink(): TemplateResult {
-    return html`<a data-action="open-in-ha" href=${HA_PATH} @click=${this.leave}
-      >${this.t("admin.settings.open_in_ha")}</a
-    >`;
-  }
-
-  /** One editable row: title, state words, menu and, when open, the item editor. */
-  private renderRow(type: ItemType | "options", id: string, item: Item, changed: Set<string>): TemplateResult {
-    const { t, draft } = this;
-    const added = id in draft.added;
-    const removed = draft.removed.has(id);
-    const open = this.openRows.has(id) && !removed;
-    const problems = Object.keys(this.errors[id] ?? {}).length;
-    const title =
-      str(item["name"]) ||
-      (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
-      t(type === "tier" ? "admin.settings.new_tier" : "admin.settings.new_load");
-    return html`<div class="ls-item ${removed ? "ls-removed" : ""}" data-row=${id}>
-      <div class="ls-row">
-        <button
-          type="button"
-          class="ls-row-toggle"
-          aria-expanded=${open ? "true" : "false"}
-          @click=${() => this.toggle(id)}
-        >
-          <strong><bdi>${title}</bdi></strong>
-          <span class="ls-secondary"><bdi>${rowSummary(type, item, this.ctx, t, this.lang)}</bdi></span>
-        </button>
-        ${changed.has(id) && !removed ? this.badge("mdi:pencil", t("admin.settings.changed")) : nothing}
-        ${
-          problems === 0
-            ? nothing
-            : this.badge(
-                "mdi:alert-circle-outline",
-                t(problems === 1 ? "admin.settings.problem" : "admin.settings.problems", { count: problems }),
-                true
-              )
-        }
-        ${removed ? this.badge("mdi:close-circle", t("admin.settings.will_be_removed")) : nothing}
-        ${
-          removed && id in draft.removalSets
-            ? html`<button type="button" data-action="undo" @click=${() => this.onUndo(id)}>
-                ${t("admin.settings.undo")}
-              </button>`
-            : nothing
-        }
-        ${type === "options" || removed ? nothing : this.renderMenu(id, added)}
-      </div>
-      ${this.resetNotices.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.action_reset")}</div>` : nothing}
-      ${this.failedRows.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.suggest_failed")}</div>` : nothing}
-      ${
-        open
-          ? html`<ls-admin-item-editor
-              .fields=${this.fieldsFor(type, id, item)}
-              .env=${this.env(id, item)}
-              .errors=${this.errors[id] ?? {}}
-              .resetKey=${this.resetKey}
-            ></ls-admin-item-editor>`
-          : nothing
-      }
-    </div>`;
-  }
-
-  /** A read-only row: Sources and input groups are edited in Home Assistant for now. */
-  private renderReadOnly(type: "source" | "input_group", id: string, item: Item): TemplateResult {
-    const { t } = this;
-    const sensors =
-      type === "source"
-        ? sourceSensors(item)
-        : [{ entity_id: str(item["input_present"]), role: "input" }].filter((s) => s.entity_id !== "");
-    const problems = Object.keys(this.errors[id] ?? {}).length;
-    return html`<div class="ls-item" data-row=${id}>
-      <div class="ls-row">
-        <div class="ls-grow">
-          <strong><bdi>${str(item["name"]) || id}</bdi></strong>
-          <div class="ls-secondary"><bdi>${rowSummary(type, item, this.ctx, t, this.lang)}</bdi></div>
-        </div>
-        ${
-          problems === 0
-            ? nothing
-            : this.badge(
-                "mdi:alert-circle-outline",
-                t(problems === 1 ? "admin.settings.problem" : "admin.settings.problems", { count: problems }),
-                true
-              )
-        }
-        ${this.renderHaLink()}
-      </div>
-      <ls-admin-live-value .hass=${this.hass} .entities=${sensors} .t=${t}></ls-admin-live-value>
-    </div>`;
-  }
-
   /** Headings and rows in one keyed list, so a load that changes tier keeps its DOM node (and its editor). */
   private renderLoads(changed: Set<string>): TemplateResult {
     const { loads, tiers } = this.draft.working;
@@ -586,7 +444,7 @@ export class LsAdminSettings extends LitElement {
       (entry) =>
         entry.id === undefined
           ? html`<h4>${entry.heading}</h4>`
-          : this.renderRow("load", entry.id, loads[entry.id] as Item, changed)
+          : renderRow(this.rowHost(), "load", entry.id, loads[entry.id] as Item, changed)
     )}`;
   }
 
@@ -614,7 +472,7 @@ export class LsAdminSettings extends LitElement {
     >
       <section class="ls-section" data-section="options">
         <h3>${t("admin.settings.section.options")}</h3>
-        ${this.renderRow("options", "options", draft.working.options, changed)}
+        ${renderRow(this.rowHost(), "options", "options", draft.working.options, changed)}
       </section>
       <section class="ls-section" data-section="sources">
         <h3>${t("admin.settings.section.sources")}</h3>
@@ -623,7 +481,7 @@ export class LsAdminSettings extends LitElement {
           ${repeat(
             Object.entries(draft.stored.sources),
             ([id]) => id,
-            ([id, item]) => this.renderReadOnly("source", id, item)
+            ([id, item]) => renderReadOnly(this.rowHost(), "source", id, item)
           )}
         </div>
       </section>
@@ -633,7 +491,7 @@ export class LsAdminSettings extends LitElement {
           ${repeat(
             Object.entries(draft.stored.input_groups),
             ([id]) => id,
-            ([id, item]) => this.renderReadOnly("input_group", id, item)
+            ([id, item]) => renderReadOnly(this.rowHost(), "input_group", id, item)
           )}
         </div>
       </section>
@@ -656,7 +514,10 @@ export class LsAdminSettings extends LitElement {
           ${repeat(
             this.tierIds(),
             (id) => id,
-            (id) => html`<div slot=${id}>${this.renderRow("tier", id, draft.working.tiers[id] as Item, changed)}</div>`
+            (id) =>
+              html`<div slot=${id}>
+                ${renderRow(this.rowHost(), "tier", id, draft.working.tiers[id] as Item, changed)}
+              </div>`
           )}
         </ls-admin-tier-list>
         <button type="button" data-action="add-tier" @click=${() => this.add("tier")}>
