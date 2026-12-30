@@ -10,7 +10,9 @@ from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.load_shedder import RELOAD_DEBOUNCE_S
 from custom_components.load_shedder.config_flow_handler.site_save import revision_of, snapshot_entry
+from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.admin_feed import build_export
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -90,6 +92,86 @@ async def test_config_get_name_falls_back_to_title(hass: HomeAssistant, hass_ws_
     assert reply["result"]["name"] == config_entry.title
 
 
+async def _get(client: Any) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": ENTRY_ID})
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def test_config_get_has_context(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The document carries the server facts the editors need, and the country sets the default voltage."""
+    hass.config.country = None
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    assert (await _get(client))["context"] == {
+        "nominal_v_default": 230,
+        "has_battery": False,
+        "has_solar": False,
+        "band_unit": None,
+        "presets": {"conservative": [25, 40], "balanced": [35, 50], "aggressive": [45, 60]},
+        "status_values": ["connected", "running", "starting", "off"],
+        "tier_sources": [{"id": "grid", "name": "Grid"}],
+        "tier_default_sources": ["grid"],
+        "load_domains": [*LOAD_DOMAINS],
+    }
+
+    hass.config.country = "US"
+    assert (await _get(client))["context"]["nominal_v_default"] == nominal_voltage_for_country("US")
+
+
+@pytest.mark.parametrize(
+    ("battery_extra", "unit"), [({"soc_entity": "sensor.soc"}, "%"), ({"voltage_entity": "sensor.bat_v"}, "V")]
+)
+async def test_context_with_battery_and_solar(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, battery_extra: dict[str, Any], unit: str
+) -> None:
+    """A battery sets the band unit and joins the tier sources, but not the defaults; solar sets its flag."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            source("battery", "bat", "House battery", **battery_extra),
+            source("solar", "pv", "Roof"),
+            tier_at("t1", 1, ("grid",)),
+            load("l1", tier_id="t1"),
+        ]
+    )
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    context = (await _get(client))["context"]
+
+    assert context["has_battery"] is True
+    assert context["has_solar"] is True
+    assert context["band_unit"] == unit
+    assert context["tier_sources"][-1] == {"id": "battery", "name": "House battery"}
+    assert "battery" not in context["tier_default_sources"]
+
+
+async def test_validate_returns_staged_context(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The context of a validation describes the staged site, not the stored one."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            source("battery", "bat", "House battery", soc_entity="sensor.soc"),
+            tier_at("t1", 1, ("grid",)),
+            load("l1", tier_id="t1"),
+        ]
+    )
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    stored = (await _get(client))["context"]
+    assert stored["has_battery"] is True
+
+    same = await _validate(client, {"items": []})
+    removed = await _validate(client, {"items": [{"op": "remove", "id": "bat"}]})
+
+    assert same["result"]["context"] == stored
+    assert removed["result"]["context"]["has_battery"] is False
+    assert removed["result"]["context"]["band_unit"] is None
+
+
 async def test_config_get_unknown_entry_not_found(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
     """An unknown entry id is not_found."""
     await _site(hass)
@@ -130,7 +212,8 @@ async def test_validate_valid_changes(hass: HomeAssistant, hass_ws_client: WebSo
     reply = await _validate(client, {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]})
 
     assert reply["success"], reply
-    assert reply["result"] == {"errors": {}}
+    assert reply["result"]["errors"] == {}
+    assert "context" in reply["result"]
     assert dict(config_entry.subentries["l1"].data) == before
     assert revision_of(config_entry) == revision
 

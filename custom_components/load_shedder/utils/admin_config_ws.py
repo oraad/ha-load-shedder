@@ -20,8 +20,19 @@ from custom_components.load_shedder.config_flow_handler.site_save import (
     revision_of,
 )
 from custom_components.load_shedder.config_flow_handler.staging import KINDS, stage_changes
-from custom_components.load_shedder.config_flow_handler.validators.site import SiteDraft, SiteErrors, check_site
+from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS
+from custom_components.load_shedder.config_flow_handler.validators.site import (
+    SiteDraft,
+    SiteErrors,
+    band_unit,
+    battery_ids,
+    check_site,
+    existing_members,
+)
+from custom_components.load_shedder.config_flow_handler.validators.source import BATTERY, STATUS_VALUES
+from custom_components.load_shedder.config_flow_handler.validators.tier import TIER_PRESETS, preset_band
 from custom_components.load_shedder.const import DOMAIN, LOGGER
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.admin_ws import entry_or_error
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
@@ -37,6 +48,7 @@ __all__ = [
     "commit_staged",
     "config_document",
     "import_blockers",
+    "site_context",
     "staged_site",
     "ws_config_get",
     "ws_config_import",
@@ -66,12 +78,44 @@ CHANGES_SCHEMA = {
 }
 
 
-def config_document(entry: ConfigEntry) -> dict[str, Any]:
+def site_context(hass: HomeAssistant, site: SiteDraft) -> dict[str, Any]:
+    """
+    Gather what the editors need to know about a site and the server, so the page keeps no rule of its own.
+
+    Returns:
+        The default mains voltage, whether the site has a battery or a solar source, the unit of the battery band, the
+        band presets, the status words, the sources a tier can allow with the ones it allows by default, and the
+        domains a load can manage.
+
+    """
+    batteries = battery_ids(site.sources)
+    battery = site.sources[batteries[0]] if batteries else None
+    external = existing_members(site.sources, site.sources)
+    tier_sources = [{"id": source_id, "name": site.sources[source_id].get("name")} for source_id in external]
+    if battery is not None:
+        tier_sources.append({"id": BATTERY, "name": battery.get("name")})
+    return {
+        "nominal_v_default": nominal_voltage_for_country(hass.config.country),
+        "has_battery": battery is not None,
+        "has_solar": any(
+            isinstance(source, Mapping) and source.get("kind") == "solar" for source in site.sources.values()
+        ),
+        "band_unit": band_unit(battery) if battery is not None else None,
+        "presets": {name: list(preset_band(name) or ()) for name in TIER_PRESETS[1:]},
+        "status_values": list(STATUS_VALUES),
+        "tier_sources": tier_sources,
+        "tier_default_sources": external,
+        "load_domains": LOAD_DOMAINS,
+    }
+
+
+def config_document(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """
     Build the stored configuration of a site.
 
     Returns:
-        The revision, the site name, the options, and the data of each source, input group, tier and load by id.
+        The revision, the site name, the options, the data of each source, input group, tier and load by id, and the
+        context of the stored site.
 
     """
     draft = site_draft_of(entry)
@@ -83,6 +127,7 @@ def config_document(entry: ConfigEntry) -> dict[str, Any]:
         "input_groups": draft.groups,
         "tiers": draft.tiers,
         "loads": draft.loads,
+        "context": site_context(hass, draft),
     }
 
 
@@ -92,7 +137,7 @@ def config_document(entry: ConfigEntry) -> dict[str, Any]:
 def ws_config_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Send the stored configuration of a site."""
     if (entry := entry_or_error(hass, connection, msg)) is not None:
-        connection.send_result(msg["id"], config_document(entry))
+        connection.send_result(msg["id"], config_document(hass, entry))
 
 
 def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, Any]) -> tuple[SiteDraft, SiteErrors]:
@@ -129,7 +174,8 @@ def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, A
 def ws_config_validate(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Check a change set against the stored site without writing it."""
     if (entry := entry_or_error(hass, connection, msg)) is not None:
-        connection.send_result(msg["id"], {"errors": staged_site(hass, entry, msg["changes"])[1]})
+        staged, errors = staged_site(hass, entry, msg["changes"])
+        connection.send_result(msg["id"], {"errors": errors, "context": site_context(hass, staged)})
 
 
 @callback
