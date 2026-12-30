@@ -272,13 +272,16 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
         _check(
             errors,
             tier_id,
-            lambda t=tier, levels=taken_levels: build_tier(
-                tier_form(t),
-                taken_levels=levels,
-                allowed_choices=choices,
-                has_battery=battery is not None,
-                has_solar=has_solar,
-                band_unit=unit,
+            lambda t=tier, levels=taken_levels: (
+                check_name(t.get("name")),
+                build_tier(
+                    tier_form(t),
+                    taken_levels=levels,
+                    allowed_choices=choices,
+                    has_battery=battery is not None,
+                    has_solar=has_solar,
+                    band_unit=unit,
+                ),
             ),
         )
 

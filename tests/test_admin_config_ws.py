@@ -437,3 +437,13 @@ async def test_save_apply_failure_restores(hass: HomeAssistant, hass_ws_client: 
     assert not reply["success"]
     assert reply["error"]["code"] == "home_assistant_error"
     assert snapshot_entry(config_entry) == before
+
+
+async def test_validate_cleared_name_is_name_required(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Clearing the name of a tier, a source or a load reports name_required on the name field."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    for item_id in ("t1", "grid", "l1"):
+        reply = await _validate(client, {"items": [{"op": "update", "id": item_id, "set": {"name": ""}}]})
+        assert reply["result"]["errors"] == {item_id: {"name": "name_required"}}, item_id
