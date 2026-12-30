@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 import probatio
 
 from custom_components.load_shedder.config_flow_handler.live import live_text, numeric_or_unknown, states_of
+from custom_components.load_shedder.config_flow_handler.load_edit import device_suggestions
+from custom_components.load_shedder.config_flow_handler.schemas.load import value_spec
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
 from custom_components.load_shedder.config_flow_handler.site_import import (
     Blocker,
@@ -20,7 +22,13 @@ from custom_components.load_shedder.config_flow_handler.site_save import (
     revision_of,
 )
 from custom_components.load_shedder.config_flow_handler.staging import KINDS, stage_changes
-from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS
+from custom_components.load_shedder.config_flow_handler.validators.load import (
+    LOAD_DOMAINS,
+    action_kinds,
+    load_defaults,
+    next_order_in,
+    value_kinds,
+)
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
     SiteErrors,
@@ -28,6 +36,7 @@ from custom_components.load_shedder.config_flow_handler.validators.site import (
     battery_ids,
     check_site,
     existing_members,
+    load_entities,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import BATTERY, STATUS_VALUES
 from custom_components.load_shedder.config_flow_handler.validators.tier import TIER_PRESETS, preset_band
@@ -53,6 +62,7 @@ __all__ = [
     "ws_config_get",
     "ws_config_import",
     "ws_config_save",
+    "ws_config_suggest_load",
     "ws_config_validate",
     "ws_live_values",
 ]
@@ -332,6 +342,52 @@ def ws_live_values(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     )
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "load_shedder/admin/config/suggest_load",
+        **_ENTRY,
+        probatio.Required("entity_id"): str,
+        probatio.Optional("tier_id"): str,
+        probatio.Optional("load_id"): str,
+        probatio.Optional("staged_entities", default=list): [str],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_config_suggest_load(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Suggest a load's name, actions, defaults, sensors and order from its target."""
+    if (entry := entry_or_error(hass, connection, msg)) is None:
+        return
+    entity_id = msg["entity_id"]
+    load_id = msg.get("load_id")
+    loads = site_draft_of(entry).loads
+    state = hass.states.get(entity_id)
+    kinds = action_kinds(entity_id)
+    attributes = {} if state is None else state.attributes
+    used = (
+        other_sites_load_entities(hass, entry.entry_id)
+        | load_entities(loads, skip=load_id)
+        | set(msg["staged_entities"])
+    )
+    power_entity, related = device_suggestions(hass, entity_id, used)
+    tier_id = msg.get("tier_id")
+    connection.send_result(
+        msg["id"],
+        {
+            "name": entity_id if state is None else state.name,
+            "kinds": kinds,
+            "values": {kind: value_spec(kind, attributes) for kind in value_kinds(kinds)},
+            "default_action": {"kind": "turn_off"} if kinds == ["turn_off"] else None,
+            "defaults": load_defaults(entity_id.partition(".")[0]),
+            "power_entity": power_entity,
+            "related_entities": related,
+            "next_order": None if tier_id is None else next_order_in(loads, tier_id, skip=load_id),
+        },
+    )
+
+
 @callback
 def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     """Register the administrator configuration commands."""
@@ -340,3 +396,4 @@ def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_config_validate)
     websocket_api.async_register_command(hass, ws_config_save)
     websocket_api.async_register_command(hass, ws_config_import)
+    websocket_api.async_register_command(hass, ws_config_suggest_load)

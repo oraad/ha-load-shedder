@@ -10,6 +10,7 @@ from custom_components.load_shedder.const import (
     DEFAULT_SURGE_FACTOR_RESISTIVE,
 )
 
+from .edit_rule import is_blank
 from .source import SourceInvalid
 
 SURGE_DOMAINS = ("climate", "humidifier")
@@ -39,6 +40,7 @@ LOAD_PAGE_OF: Mapping[str, str] = {
     "tier_id": "edit_target",
     "order": "edit_target",
     "base": "edit_action",
+    "action": "edit_action",
     **{kind: "edit_action" for kinds in KINDS_BY_DOMAIN.values() for kind in kinds},
     "rated_w": "edit_power",
 }
@@ -80,6 +82,20 @@ def action_kinds(entity_id: str) -> list[str]:
 
     """
     return list(KINDS_BY_DOMAIN.get(entity_id.partition(".")[0], ()))
+
+
+def next_order_in(loads: Mapping[str, Mapping[str, Any]], tier_id: str, *, skip: str | None = None) -> int:
+    """
+    Find the next free order in a tier.
+
+    Returns:
+        The highest order among the tier's loads other than ``skip``, plus one; 1 when there are none.
+
+    """
+    orders = [
+        int(load["order"]) for load_id, load in loads.items() if load_id != skip and load.get("tier_id") == tier_id
+    ]
+    return max(orders, default=0) + 1
 
 
 def build_basics(
@@ -178,7 +194,8 @@ def check_load(data: Mapping[str, Any], *, tier_ids: Collection[str], used_entit
 
     Raises:
         SourceInvalid: The entity is managed by another load, the tier is gone, the action is missing or does not
-            suit the entity's domain, or the rated power is missing.
+            suit the entity's domain, the action needs a value and has none, or the rated power is missing.
+        KeyError: A tuning key is missing; ``check_site`` reports it as ``invalid_format``.
 
     """
     entity_id = data["entity_id"]
@@ -189,6 +206,10 @@ def check_load(data: Mapping[str, Any], *, tier_ids: Collection[str], used_entit
     action = data.get("action")
     if not action or action.get("kind") not in action_kinds(entity_id):
         raise SourceInvalid("action_required", "base")
+    if action["kind"] != "turn_off" and is_blank(action.get("value")):
+        raise SourceInvalid("value_required", "action")
     rated = data.get("rated_w")
     if rated is None or rated <= 0:
         raise SourceInvalid("rated_required", "rated_w")
+    if missing := {"surge_factor", "min_on_s", "min_off_s"} - data.keys():
+        raise KeyError(sorted(missing))

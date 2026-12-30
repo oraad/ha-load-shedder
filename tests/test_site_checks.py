@@ -661,3 +661,20 @@ def test_tier_without_a_name_is_name_required() -> None:
     site = _base()
     tiers = {**site.tiers, "t1": {key: value for key, value in site.tiers["t1"].items() if key != "name"}}
     assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {"t1": {"name": "name_required"}}
+
+
+def test_check_load_needs_tuning_keys() -> None:
+    """A load without a tuning key is malformed."""
+    site = _base()
+    load = _without(site.loads["l1"], "min_off_s")
+    staged = _with(site, loads={**site.loads, "l1": load})
+    assert check_site(staged, is_numeric=_numeric) == {"l1": {"base": "invalid_format"}}
+
+
+@pytest.mark.parametrize("action", [{"kind": "set_option"}, {"kind": "set_option", "value": ""}])
+def test_check_load_value_kind_needs_value(action: dict[str, Any]) -> None:
+    """An action that takes a value is refused without one."""
+    site = _base()
+    load = _load("select.mode", "t1", 500, action)
+    staged = _with(site, loads={**site.loads, "l1": load})
+    assert check_site(staged, is_numeric=_numeric) == {"l1": {"action": "value_required"}}

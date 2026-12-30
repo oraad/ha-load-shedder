@@ -9,7 +9,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.load_shedder.config_flow_handler.handler import async_selector_label
 from custom_components.load_shedder.config_flow_handler.load_flow import LoadSubentryFlow
-from custom_components.load_shedder.config_flow_handler.schemas.load import action_form
+from custom_components.load_shedder.config_flow_handler.schemas.load import action_form, action_schema, value_spec
 from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_PAGE_OF
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD
 from custom_components.load_shedder.data import parse_entry
@@ -931,3 +931,12 @@ async def test_load_edit_advanced_cleared_related_removes_key(hass: HomeAssistan
 
     assert "related_entities" not in entry.subentries["load1"].data
     assert parse_entry(entry).loads["load1"].related_entities == ()
+
+
+def test_value_spec_matches_selector() -> None:
+    """The spec the server sends is the one the flow's selector is built from."""
+    attributes = {"min": 0, "max": 10, "step": 0.5}
+    spec = value_spec("set_number", attributes)
+    config = action_schema(["set_number"], attributes, {}).schema["set_number"].config  # type: ignore[union-attr]
+    assert spec == {"min": 0, "max": 10, "step": 0.5}
+    assert (config["min"], config["max"], config["step"]) == (spec["min"], spec["max"], spec["step"])

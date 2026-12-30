@@ -22,12 +22,13 @@ TEMPERATURE_KINDS = ("set_temperature", "set_water_temperature")
 WIDE = 1000000
 
 
-def _value_selector(kind: str, attributes: Mapping[str, Any]) -> selector.Selector:
+def value_spec(kind: str, attributes: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Build the input of an action's value from what the target entity reports.
+    Describe the input of an action's value from what the target entity reports.
 
     Returns:
-        A dropdown of the entity's own options that also takes a typed value, or a number within its limits.
+        ``{"options": [...]}`` for a kind that picks from the entity's own options, else ``{"min", "max", "step"}``
+        with ``step`` a positive number or ``"any"``.
 
     """
     if kind in NUMERIC_KINDS:
@@ -37,14 +38,29 @@ def _value_selector(kind: str, attributes: Mapping[str, Any]) -> selector.Select
             else (attributes.get("min"), attributes.get("max"))
         )
         step = attributes.get("step") if kind not in TEMPERATURE_KINDS else None
-        return number(
-            -WIDE if low is None else low,
-            WIDE if high is None else high,
-            step=step if isinstance(step, int | float) and step > 0 else "any",
-        )
-    options = [str(option) for option in attributes.get(OPTION_ATTRIBUTES[kind], ())]
+        return {
+            "min": -WIDE if low is None else low,
+            "max": WIDE if high is None else high,
+            "step": step if isinstance(step, int | float) and step > 0 else "any",
+        }
+    return {"options": [str(option) for option in attributes.get(OPTION_ATTRIBUTES[kind], ())]}
+
+
+def _value_selector(kind: str, attributes: Mapping[str, Any]) -> selector.Selector:
+    """
+    Build the input of an action's value from its spec.
+
+    Returns:
+        A dropdown of the entity's own options that also takes a typed value, or a number within its limits.
+
+    """
+    spec = value_spec(kind, attributes)
+    if "options" not in spec:
+        return number(spec["min"], spec["max"], step=spec["step"])
     return selector.SelectSelector(
-        selector.SelectSelectorConfig(options=options, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)
+        selector.SelectSelectorConfig(
+            options=spec["options"], custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN
+        )
     )
 
 

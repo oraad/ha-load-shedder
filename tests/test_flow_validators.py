@@ -52,6 +52,9 @@ def _load(entity_id: str = "switch.a", **overrides: Any) -> dict[str, Any]:
         "order": 1,
         "action": {"kind": "turn_off"},
         "rated_w": 900,
+        "surge_factor": 1.0,
+        "min_on_s": 0,
+        "min_off_s": 0,
         **overrides,
     }
 
