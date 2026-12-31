@@ -1180,6 +1180,24 @@ def test_battery_floor_turns_tier_switches_back_on() -> None:
     assert [r["action"] for r in engine.recent_decisions()].count("floor_reset") == 1
 
 
+def test_a_stored_tier_switch_never_covers_loads_while_the_floor_holds() -> None:
+    entry = {"user_id": "u1", "user_name": "Mia", "since": at(-10).isoformat()}
+    tiers = (tier("t1", 1, ("battery",), shed_below=25, restore_above=40),)
+    engine, world, _ = make(
+        sources=(grid(), battery()),
+        tiers=tiers,
+        loads=(load("l1"), load("l2", order=1)),
+        grid_status="off",
+        data=RuntimeData(floor_latched=True, tier_disabled={"t1": entry}),
+    )
+    world.put("sensor.soc", 30, "%")
+    snapshot, actions = run(engine, world)
+    assert snapshot.tiers_disabled == {}
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+    assert actions[0].reason.key == Reason.BATTERY_FLOOR
+    assert "floor_reset" not in _actions_logged(engine)
+
+
 def test_battery_floor_reset_counts_overrides_and_pause() -> None:
     engine, world, _ = _floor_engine()
     engine.set_override("l1", "keep_on", None, "user", at(0))

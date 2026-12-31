@@ -751,6 +751,15 @@ def test_unreadable_tier_disabled_keeps_other_sections(caplog: pytest.LogCapture
     assert RuntimeData.from_json({}).tier_disabled == {}
 
 
+def test_one_unreadable_tier_disabled_entry_keeps_the_others(caplog: pytest.LogCaptureFixture) -> None:
+    """A bad entry is skipped on its own; the readable ones survive."""
+    entry = {"user_id": "u1", "user_name": "Mia", "since": "2027-01-01T00:00:00+00:00"}
+    data = RuntimeData.from_json({"tier_disabled": {"t1": entry, "t2": "garbage", "t3": 5}, "pause_until": "open"}, "k")
+    assert data.tier_disabled == {"t1": entry}
+    assert data.pause_until == "open"
+    assert "Discarding unreadable tier switch t2" in caplog.text
+
+
 async def test_store_logs_non_dict_document(
     hass: HomeAssistant, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:

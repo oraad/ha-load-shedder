@@ -837,23 +837,24 @@ class Engine:
         floor_pct = self._config.site.battery_floor_pct if self._battery is not None else None
         lowest = self._config.tiers[0] if self._config.tiers else None
         active = battery_floor_active(ctx.supply, ctx.soc, floor_pct, lowest, self._floor_latched)
-        if active and not self._floor_latched:
+        if active:
             was_paused = self._overrides.pause_end(ctx.now) is not None or self._overrides.pause_open_ended(ctx.now)
-            ended = self._overrides.end_all()
             tiers_ended = len(self._tier_disabled)
-            self._tier_disabled.clear()
-            _LOGGER.info(
-                "Battery floor reached: ended overrides of %s, any pause and %d tier switches", ended, tiers_ended
-            )
-            ctx.paused = False
-            if ended or was_paused or tiers_ended:
-                self._record(
-                    "floor_reset",
-                    "site",
-                    Reason.BATTERY_FLOOR,
-                    ctx.now,
-                    params={"overrides": len(ended), "pause": was_paused, "tiers": tiers_ended},
+            self._tier_disabled.clear()  # a switch never covers a load while the floor holds, even one stored before it
+            if not self._floor_latched:
+                ended = self._overrides.end_all()
+                _LOGGER.info(
+                    "Battery floor reached: ended overrides of %s, any pause and %d tier switches", ended, tiers_ended
                 )
+                ctx.paused = False
+                if ended or was_paused or tiers_ended:
+                    self._record(
+                        "floor_reset",
+                        "site",
+                        Reason.BATTERY_FLOOR,
+                        ctx.now,
+                        params={"overrides": len(ended), "pause": was_paused, "tiers": tiers_ended},
+                    )
         self._floor_latched = active
         self._floor_active = active
 

@@ -49,6 +49,17 @@ class Snapshot:
         )
 
 
+def _readable_tier_switches(value: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Keep the tier switch entries that are mappings; an unreadable one is skipped alone."""
+    kept: dict[str, dict[str, Any]] = {}
+    for tid, entry in value.items():
+        if isinstance(entry, dict):
+            kept[str(tid)] = dict(entry)
+        else:
+            _LOGGER.warning("Discarding unreadable tier switch %s: not a mapping", tid)
+    return kept
+
+
 @dataclass(slots=True)
 class RuntimeData:
     """Everything the engine must remember across restarts."""
@@ -98,7 +109,7 @@ class RuntimeData:
             "restore_scheduler": dict,
             "generators": dict,
             "tier_allowed": lambda v: {tid: bool(flag) for tid, flag in v.items()},
-            "tier_disabled": lambda v: {str(tid): dict(entry) for tid, entry in v.items()},
+            "tier_disabled": _readable_tier_switches,
             "floor_latched": bool,
             "last_on_change": dict,
             "shed": lambda v: [str(load_id) for load_id in v],
