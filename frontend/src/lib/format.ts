@@ -101,6 +101,7 @@ export function overrideLabel(option: string, t: Translate): string {
 /** Label of a pause select option (`pause_60` → "Pause 1 h", `automatic` → "Resume"). */
 export function pauseLabel(option: string, t: Translate): string {
   if (option === "automatic") return t("pause.resume");
+  if (option === "pause_until_resumed") return t("pause.until_resumed");
   const minutes = minutesAfter(option, "pause_");
   return minutes === undefined ? option : t("pause.for", { duration: duration(minutes, t) });
 }

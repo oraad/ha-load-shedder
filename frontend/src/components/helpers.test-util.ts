@@ -49,6 +49,7 @@ export function site(over: Partial<SiteView> = {}): SiteView {
     monitorOnly: false,
     loads: [],
     generators: [],
+    tiers: [],
     ...over,
   };
 }

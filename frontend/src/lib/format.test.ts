@@ -100,6 +100,7 @@ describe("overrideLabel and pauseLabel", () => {
     expect(pauseLabel("pause_15", t)).toBe("Pause 15 min");
     expect(pauseLabel("automatic", t)).toBe("Resume");
     expect(pauseLabel("other", t)).toBe("other");
+    expect(pauseLabel("pause_until_resumed", t)).toBe("Off until turned back on");
   });
   it("is localised", () => {
     const ar = createTranslator("ar").t;

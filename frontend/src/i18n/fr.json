@@ -36,6 +36,7 @@
   "pause.title": "Mettre le délestage en pause",
   "pause.for": "Pause de {duration}",
   "pause.resume": "Reprendre",
+  "pause.until_resumed": "Arrêt jusqu'à la réactivation",
   "pause.active": "Le délestage est en pause",
   "generator.title": "Groupe électrogène",
   "generator.start": "Démarrer le groupe électrogène",

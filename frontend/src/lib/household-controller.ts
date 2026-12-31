@@ -1,7 +1,7 @@
 /** What the household card and panel share: service calls with error capture, site selection, a ticking clock. */
 
 import type { ReactiveController, ReactiveControllerHost } from "lit";
-import type { GeneratorRequestDetail, SelectOptionDetail } from "../components/events";
+import type { GeneratorRequestDetail, SelectOptionDetail, SwitchToggleDetail } from "../components/events";
 import type { SiteView } from "./hass-model";
 import type { HomeAssistant } from "../types/hass";
 
@@ -62,6 +62,11 @@ export class HouseholdController implements ReactiveController {
 
   onSelect(event: CustomEvent<SelectOptionDetail>): void {
     void this._call("select", "select_option", { option: event.detail.option }, { entity_id: event.detail.entityId });
+  }
+
+  onSwitch(event: CustomEvent<SwitchToggleDetail>): void {
+    const { entityId, on } = event.detail;
+    void this._call("switch", on ? "turn_on" : "turn_off", {}, { entity_id: entityId });
   }
 
   onGenerator(event: CustomEvent<GeneratorRequestDetail>): void {

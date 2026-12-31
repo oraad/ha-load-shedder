@@ -4,6 +4,10 @@ export interface SelectOptionDetail {
   entityId: string;
   option: string;
 }
+export interface SwitchToggleDetail {
+  entityId: string;
+  on: boolean;
+}
 export interface GeneratorRequestDetail {
   deviceId: string;
   kind: "start" | "stop";

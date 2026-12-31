@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./load-shedder-household-panel";
+import { normaliseSite } from "./load-shedder-household-panel";
 import { createTranslator } from "../i18n";
 import { fetchVersion, subscribeStatus, type StatusPayload } from "./ws";
 import type { HassEntity, HomeAssistant } from "../types/hass";
@@ -123,6 +124,10 @@ function feed(over: Partial<StatusPayload> = {}): StatusPayload {
           { id: "l1", name: "Boiler", tier: "Comfort", tier_level: 2, state: "shed" },
           { id: "l2", name: "Fan", tier: "Essential", tier_level: 1, state: "on" },
         ],
+        tiers: [],
+        limit_pct: null,
+        pause_open_ended: false,
+        paused_until: null,
         recent: [
           { time: "2026-12-19T10:30:00+00:00", text: "Boiler: newest action" },
           { time: "2026-12-19T09:30:00+00:00", text: "Fan: older action" },
@@ -879,5 +884,39 @@ describe("panel", () => {
       expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
       el.remove();
     });
+  });
+});
+
+describe("normaliseSite tiers", () => {
+  const tier = (over: Record<string, unknown> = {}) => ({
+    id: "t1",
+    name: "Essential",
+    level: 1,
+    state: "on",
+    enabled: true,
+    reason_text: "",
+    eta: null,
+    load_ids: ["l1"],
+    band_text: "",
+    ...over,
+  });
+  it("keeps well-formed tiers and drops ones without an id or with a non-array load_ids", () => {
+    const site = normaliseSite({
+      tiers: [tier(), tier({ id: undefined }), tier({ id: "t3", load_ids: "l1" }), "junk", tier({ id: "t4", level: "2" })],
+    });
+    expect(site.tiers.map((t) => [t.id, t.level])).toEqual([["t1", 1], ["t4", 0]]);
+  });
+  it("defaults the new fields when the feed lacks them", () => {
+    const site = normaliseSite({});
+    expect(site.tiers).toEqual([]);
+    expect(site.limit_pct).toBeNull();
+    expect(site.pause_open_ended).toBe(false);
+    expect(site.paused_until).toBeNull();
+  });
+  it("keeps typed values and drops mistyped ones", () => {
+    const ok = normaliseSite({ limit_pct: 85, pause_open_ended: true, paused_until: "2026-12-19T10:00:00+00:00" });
+    expect(ok).toMatchObject({ limit_pct: 85, pause_open_ended: true, paused_until: "2026-12-19T10:00:00+00:00" });
+    const bad = normaliseSite({ limit_pct: "85", pause_open_ended: "yes", paused_until: 5 });
+    expect(bad).toMatchObject({ limit_pct: null, pause_open_ended: false, paused_until: null });
   });
 });

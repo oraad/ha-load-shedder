@@ -11,6 +11,18 @@ export interface FeedLoad {
   state: string;
 }
 
+export interface FeedTier {
+  id: string;
+  name: string;
+  level: number;
+  state: string;
+  enabled: boolean;
+  reason_text: string;
+  eta: string | null;
+  load_ids: string[];
+  band_text: string;
+}
+
 export interface FeedRecent {
   time: string;
   text: string;
@@ -21,6 +33,14 @@ export interface FeedSite {
   name: string;
   monitor_only: boolean;
   loads: FeedLoad[];
+  /** The tiers in level order. */
+  tiers: FeedTier[];
+  /** How much of the supply limit is in use, in percent; null when it is not known. */
+  limit_pct: number | null;
+  /** Shedding is paused with no end time. */
+  pause_open_ended: boolean;
+  /** When the running pause ends (ISO); null when none runs or it has no end. */
+  paused_until: string | null;
   /** Today's actions, newest first. */
   recent: FeedRecent[];
 }

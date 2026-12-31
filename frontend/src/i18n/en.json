@@ -36,6 +36,7 @@
   "pause.title": "Pause shedding",
   "pause.for": "Pause {duration}",
   "pause.resume": "Resume",
+  "pause.until_resumed": "Off until turned back on",
   "pause.active": "Shedding is paused",
   "generator.title": "Generator",
   "generator.start": "Start generator",

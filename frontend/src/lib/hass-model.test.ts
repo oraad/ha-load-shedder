@@ -350,3 +350,64 @@ describe("device identifiers", () => {
     });
   });
 });
+
+describe("discoverSites tiers", () => {
+  function tiers(f: Fixture): void {
+    f.device("site1", "Home");
+    f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
+    f.device("t2", "Comfort", "site1", { identifiers: [["load_shedder", "sub_t2"]] });
+    f.entity("switch.comfort", "t2", "tier_shedding", "off", { tier_state: "switched_off", tier_level: 2 });
+    f.device("t1", "Essential", "site1", { identifiers: [["load_shedder", "sub_t1"]] });
+    f.entity("switch.essential", "t1", "tier_shedding", "on", { tier_state: "on", tier_level: 1 });
+  }
+  it("returns tier switches sorted by level", () => {
+    const f = fixture();
+    tiers(f);
+    const site = discoverSites(f.hass)[0];
+    expect(site?.loads).toEqual([]);
+    expect(site?.tiers).toEqual([
+      {
+        deviceId: "t1",
+        subentryId: "sub_t1",
+        name: "Essential",
+        level: 1,
+        switchEntityId: "switch.essential",
+        enabled: true,
+        available: true,
+        state: "on",
+      },
+      {
+        deviceId: "t2",
+        subentryId: "sub_t2",
+        name: "Comfort",
+        level: 2,
+        switchEntityId: "switch.comfort",
+        enabled: false,
+        available: true,
+        state: "switched_off",
+      },
+    ]);
+  });
+  it("maps an unknown tier_state to unknown and flags an unavailable switch", () => {
+    const f = fixture();
+    tiers(f);
+    f.hass.states["switch.essential"] = {
+      entity_id: "switch.essential",
+      state: "on",
+      attributes: { tier_state: "weird", tier_level: 1 },
+    };
+    f.hass.states["switch.comfort"] = {
+      entity_id: "switch.comfort",
+      state: "unavailable",
+      attributes: {},
+    };
+    const [second, first] = discoverSites(f.hass)[0]?.tiers ?? [];
+    expect(first).toMatchObject({ state: "unknown", enabled: true, available: true });
+    expect(second).toMatchObject({ state: "unknown", enabled: false, available: false, level: 0 });
+  });
+  it("has no tiers when the site has none", () => {
+    const f = fixture();
+    house(f);
+    expect(discoverSites(f.hass)[0]?.tiers).toEqual([]);
+  });
+});

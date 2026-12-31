@@ -41,6 +41,7 @@ describe("bundles", () => {
       "pause.title",
       "pause.for",
       "pause.resume",
+      "pause.until_resumed",
       "generator.start",
       "generator.stop",
       "load.back",

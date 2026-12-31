@@ -38,6 +38,22 @@ export interface GeneratorView {
   mayStart: boolean;
 }
 
+export type TierState = "on" | "switched_off" | "overload_only" | "unknown";
+
+export interface TierView {
+  deviceId: string;
+  /** The id of the tier's subentry (the `load_shedder` device identifier); matches the feed's tier id. */
+  subentryId?: string;
+  /** The tier's device name. */
+  name: string;
+  level: number;
+  switchEntityId: string;
+  /** The tier switch is on. */
+  enabled: boolean;
+  available: boolean;
+  state: TierState;
+}
+
 export interface SiteView {
   deviceId: string;
   /** The id of the site's config entry (the `load_shedder` device identifier); matches the feed's entry id. */
@@ -50,6 +66,7 @@ export interface SiteView {
   pause?: SelectView;
   loads: LoadView[];
   generators: GeneratorView[];
+  tiers: TierView[];
 }
 
 const PLATFORM = "load_shedder";
@@ -62,6 +79,7 @@ const LOAD_STATES: readonly string[] = [
   "unmanaged",
   "undetermined",
 ];
+const TIER_STATES: readonly string[] = ["on", "switched_off", "overload_only"];
 const NO_VALUE = new Set(["unavailable", "unknown"]);
 
 /** The registered Load Shedder entity ids by device id, then by translation key. */
@@ -168,6 +186,26 @@ function generatorView(hass: HomeAssistant, device: HassDeviceRegistryEntry, key
   };
 }
 
+function tierView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Map<string, string>): TierView {
+  const switchEntityId = keys.get("tier_shedding") ?? "";
+  const entity = stateOf(hass, switchEntityId);
+  const raw = usableState(entity);
+  const attributes = entity?.attributes ?? {};
+  const tierState = attributes["tier_state"];
+  const view: TierView = {
+    deviceId: device.id,
+    name: deviceName(device),
+    level: numberOrUndefined(attributes["tier_level"]) ?? 0,
+    switchEntityId,
+    enabled: raw === "on",
+    available: raw !== undefined,
+    state: raw !== undefined && typeof tierState === "string" && TIER_STATES.includes(tierState) ? (tierState as TierState) : "unknown",
+  };
+  const subentryId = integrationId(device);
+  if (subentryId !== undefined) view.subentryId = subentryId;
+  return view;
+}
+
 function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Map<string, string>): SiteView {
   const supplyEntityId = keys.get("supply_source");
   const supply = stateOf(hass, supplyEntityId);
@@ -178,6 +216,7 @@ function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     monitorOnly: supply?.attributes?.["monitor_only"] === true,
     loads: [],
     generators: [],
+    tiers: [],
   };
   const entryId = integrationId(device);
   if (entryId !== undefined) view.entryId = entryId;
@@ -204,12 +243,14 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
     if (device === undefined || site === undefined) continue;
     if (keys.has("status")) site.loads.push(loadView(hass, device, keys));
     if (keys.has("generator_state")) site.generators.push(generatorView(hass, device, keys));
+    if (keys.has("tier_shedding")) site.tiers.push(tierView(hass, device, keys));
   }
   const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
   for (const site of sites.values()) {
     // A load without a status value has no tier to go by: it must not jump to the top as level 0.
     site.loads.sort((a, b) => Number(!a.available) - Number(!b.available) || a.tierLevel - b.tierLevel || byName(a, b));
     site.generators.sort(byName);
+    site.tiers.sort((a, b) => a.level - b.level || byName(a, b));
   }
   return [...sites.values()].sort(byName);
 }

@@ -14,7 +14,7 @@ import { discoverSites, type LoadView, type SiteView } from "../lib/hass-model";
 import { HouseholdController } from "../lib/household-controller";
 import { sharedStyles } from "../lib/styles";
 import type { HassEntity, HomeAssistant } from "../types/hass";
-import { fetchVersion, subscribeStatus, type FeedSite, type StatusPayload } from "./ws";
+import { fetchVersion, subscribeStatus, type FeedSite, type FeedTier, type StatusPayload } from "./ws";
 
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30_000;
@@ -39,11 +39,42 @@ function normaliseLoad(load: Record<string, unknown>): Record<string, unknown> {
   return clean;
 }
 
+/** A feed tier, or undefined when it lacks an id or a list of load ids; other mistyped fields get a neutral value. */
+function normaliseTier(tier: Record<string, unknown>): FeedTier | undefined {
+  if (!isString(tier["id"]) || !Array.isArray(tier["load_ids"])) return undefined;
+  const level = tier["level"];
+  const eta = tier["eta"];
+  return {
+    id: tier["id"],
+    name: isString(tier["name"]) ? tier["name"] : "",
+    level: typeof level === "number" && Number.isFinite(level) ? level : 0,
+    state: isString(tier["state"]) ? tier["state"] : "unknown",
+    enabled: tier["enabled"] === true,
+    reason_text: isString(tier["reason_text"]) ? tier["reason_text"] : "",
+    eta: isString(eta) ? eta : null,
+    load_ids: tier["load_ids"].filter(isString),
+    band_text: isString(tier["band_text"]) ? tier["band_text"] : "",
+  };
+}
+
 /** A feed site with its lists present and typed: a malformed one must not break the render. */
-function normaliseSite(site: Record<string, unknown>): FeedSite {
+export function normaliseSite(site: Record<string, unknown>): FeedSite {
   const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : []);
   const recent = list(site["recent"]).filter((item) => isString(item["text"]) && isString(item["time"]));
-  return { ...site, loads: list(site["loads"]).map(normaliseLoad), recent } as unknown as FeedSite;
+  const tiers = list(site["tiers"])
+    .map(normaliseTier)
+    .filter((tier): tier is FeedTier => tier !== undefined);
+  const limit = site["limit_pct"];
+  const until = site["paused_until"];
+  return {
+    ...site,
+    loads: list(site["loads"]).map(normaliseLoad),
+    recent,
+    tiers,
+    limit_pct: typeof limit === "number" && Number.isFinite(limit) ? limit : null,
+    pause_open_ended: site["pause_open_ended"] === true,
+    paused_until: isString(until) ? until : null,
+  } as unknown as FeedSite;
 }
 
 export class LoadShedderHouseholdPanel extends LitElement {
