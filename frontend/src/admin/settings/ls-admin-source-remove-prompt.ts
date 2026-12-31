@@ -3,8 +3,7 @@ import { define, fire } from "../../components/events";
 import type { Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import { adminStyles } from "../admin-styles";
-
-const isolate = (names: string[]): string => names.map((name) => `⁨${name}⁩`).join(", ");
+import { isolate, isolateAll } from "./isolate";
 
 /**
  * Says what a source is still used by before it is removed, and which of the input groups it would leave with a
@@ -114,19 +113,19 @@ export class LsAdminSourceRemovePrompt extends LitElement {
       <div class="ls-row">
         ${renderIcon("mdi:alert-circle-outline")}
         <strong id="ls-source-remove-title" class="ls-grow"
-          >${t("admin.settings.remove_source_title", { name: `⁨${this.sourceName}⁩` })}</strong
+          >${t("admin.settings.remove_source_title", { name: isolate(this.sourceName) })}</strong
         >
       </div>
       <div id="ls-source-remove-body" class="ls-text">
         ${
           this.tierNames.length === 0
             ? nothing
-            : html`<p>${t("admin.settings.used_by_tiers", { names: isolate(this.tierNames) })}</p>`
+            : html`<p>${t("admin.settings.used_by_tiers", { names: isolateAll(this.tierNames) })}</p>`
         }
         ${
           this.groupNames.length === 0
             ? nothing
-            : html`<p>${t("admin.settings.used_by_groups", { names: isolate(this.groupNames) })}</p>`
+            : html`<p>${t("admin.settings.used_by_groups", { names: isolateAll(this.groupNames) })}</p>`
         }
       </div>
       ${this.dissolving.map(
@@ -137,7 +136,7 @@ export class LsAdminSourceRemovePrompt extends LitElement {
             .checked=${!this.unchecked.has(id)}
             @change=${(e: Event) => this.toggle(id, (e.target as HTMLInputElement).checked)}
           />
-          ${t("admin.settings.remove_group_too", { name: `⁨${name}⁩` })}
+          ${t("admin.settings.remove_group_too", { name: isolate(name) })}
         </label>`
       )}
       <div class="ls-row">

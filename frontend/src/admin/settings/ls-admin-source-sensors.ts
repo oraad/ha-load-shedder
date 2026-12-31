@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { define, fire } from "../../components/events";
 import { adminStyles } from "../admin-styles";
 import "../controls/ls-admin-entity-picker";
+import "../controls/ls-admin-live-value";
 import { inferSource, isInferErrors, type InferSourceAnswer, type Item } from "../ws";
 import defaults from "./defaults.json";
 import { errorText } from "./errors";
@@ -295,6 +296,14 @@ export class LsAdminSourceSensors extends LitElement {
         .lang=${lang}
         @ls-field-change=${this.onPick}
       ></ls-admin-entity-picker>
+      <ls-admin-live-value
+        .hass=${hass}
+        .entities=${sourceSensors(this.env.item).map(({ entity_id, sign }) => ({
+          entity_id,
+          ...(sign === undefined ? {} : { sign }),
+        }))}
+        .t=${t}
+      ></ls-admin-live-value>
       ${
         this.stale
           ? html`<div class="ls-stale">

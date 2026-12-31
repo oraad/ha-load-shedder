@@ -22,6 +22,12 @@ async function setup(handler: (msg: Msg) => unknown) {
 }
 
 describe("ls-admin-group-input", () => {
+  it("shows the live value of the picked input sensor", async () => {
+    const { el } = await setup(() => answer());
+    const live = el.shadowRoot!.querySelector("ls-admin-live-value") as unknown as { entities: unknown[] };
+    expect(live.entities).toEqual([{ entity_id: "binary_sensor.input" }]);
+  });
+
   it("a pick asks the server and stages the answer's input_present whole", async () => {
     const present = { entity_id: "sensor.volts", role: "line_live", threshold: 115, max_age_s: 60 };
     const { el, callWS } = await setup(() => answer({ input_present: present }));

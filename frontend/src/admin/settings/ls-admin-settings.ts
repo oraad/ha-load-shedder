@@ -5,7 +5,6 @@ import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
 import { friendlyName } from "../controls/entity-search";
-import "../controls/ls-admin-live-value";
 import { suggestLoad, type Item, type LoadSuggestion, type SiteContext, type SiteErrors } from "../ws";
 import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
@@ -237,7 +236,10 @@ export class LsAdminSettings extends LitElement {
     const group = this.draft.working.input_groups[id];
     if (group === undefined || !onGroupName || !isBlank(group["name"]) || !Array.isArray(group["members"])) return;
     if (group["members"].length === 0) return;
-    const names = group["members"].map((member) => str(this.draft.working.sources[String(member)]?.["name"]) || String(member));
+    const names = group["members"]
+      .map((member) => str(this.draft.working.sources[String(member)]?.["name"]))
+      .filter((name) => name !== "");
+    if (names.length === 0) return;
     const next = this.withValue(id, "name", names.join(" / "));
     if (next !== undefined) this.commit(next);
   }

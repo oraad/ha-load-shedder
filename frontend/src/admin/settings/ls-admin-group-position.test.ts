@@ -31,6 +31,14 @@ async function setup(handler: (msg: Msg) => unknown, item?: Record<string, unkno
 }
 
 describe("ls-admin-group-position", () => {
+  it("shows the live value of the position sensor, and none without one", async () => {
+    const live = (el: El) => el.shadowRoot!.querySelector("ls-admin-live-value") as unknown as { entities: unknown[] };
+    const none = await setup(() => answer());
+    expect(live(none.el).entities).toEqual([]);
+    const set = await setup(() => answer(), { name: "G", members: ["a", "b"], position: { entity_id: "select.pos" } });
+    expect(live(set.el).entities).toEqual([{ entity_id: "select.pos" }]);
+  });
+
   it("offers sensors, selects and binary sensors", async () => {
     const { el } = await setup(() => answer());
     expect((picker(el) as unknown as { filter: { domains: string[] } }).filter.domains).toEqual([

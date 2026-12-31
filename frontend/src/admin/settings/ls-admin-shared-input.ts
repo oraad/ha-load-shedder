@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { define, fire } from "../../components/events";
 import { adminStyles } from "../admin-styles";
+import { isolate } from "./isolate";
 import "../controls/ls-admin-entity-picker";
 import { inferGroup } from "../ws";
 import { errorText } from "./errors";
@@ -10,7 +11,6 @@ import { formGroup, joinGroup, leaveGroup, removeItem } from "./operations";
 import { newId, type Draft } from "./working-copy";
 
 const NONE = "none";
-const isolate = (name: string): string => `\u2068${name}\u2069`;
 const INPUT_DOMAINS = ["sensor", "binary_sensor"];
 const EXTERNAL = ["grid", "generator"];
 

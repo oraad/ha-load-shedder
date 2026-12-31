@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { define, fire } from "../../components/events";
 import { adminStyles } from "../admin-styles";
 import "../controls/ls-admin-entity-picker";
+import "../controls/ls-admin-live-value";
 import { inferGroup } from "../ws";
 import { errorText } from "./errors";
 import type { EditorEnv } from "./fields/types";
@@ -113,6 +114,11 @@ export class LsAdminGroupInput extends LitElement {
         .lang=${env.lang}
         @ls-field-change=${this.onPick}
       ></ls-admin-entity-picker>
+      <ls-admin-live-value
+        .hass=${env.hass}
+        .entities=${this.current === null ? [] : [{ entity_id: this.current }]}
+        .t=${env.t}
+      ></ls-admin-live-value>
       ${this.busy ? html`<div class="ls-status" role="status">${env.t("admin.settings.working")}</div>` : nothing}
       ${this.failed ? html`<div class="ls-error" role="alert">${errorText(env.t, "infer_failed")}</div>` : nothing}`;
   }

@@ -1,7 +1,9 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { define, fire } from "../../components/events";
 import { adminStyles } from "../admin-styles";
+import { isolate } from "./isolate";
 import "../controls/ls-admin-entity-picker";
+import "../controls/ls-admin-live-value";
 import { inferGroup, type Item } from "../ws";
 import { errorText } from "./errors";
 import type { EditorEnv } from "./fields/types";
@@ -9,7 +11,6 @@ import { externalMembers, memberIds, nameOf } from "./group-members";
 import "./ls-admin-state-map";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
 
-const isolate = (name: string): string => `\u2068${name}\u2069`;
 const POSITION_DOMAINS = ["sensor", "select", "binary_sensor"];
 
 const isRecord = (value: unknown): value is Item =>
@@ -175,6 +176,11 @@ export class LsAdminGroupPosition extends LitElement {
         .lang=${env.lang}
         @ls-field-change=${this.onPick}
       ></ls-admin-entity-picker>
+      <ls-admin-live-value
+        .hass=${env.hass}
+        .entities=${entity === null ? [] : [{ entity_id: entity }]}
+        .t=${env.t}
+      ></ls-admin-live-value>
       ${this.busy ? html`<div class="ls-status" role="status">${env.t("admin.settings.working")}</div>` : nothing}
       ${this.failed ? html`<div class="ls-error" role="alert">${errorText(env.t, "infer_failed")}</div>` : nothing}
       ${

@@ -9,7 +9,7 @@ import { LsAdminSettings } from "./ls-admin-settings";
 import type { InferSourceAnswer } from "../ws";
 import { changeCount } from "./working-copy";
 import { fieldRefs } from "./fields/index";
-import { addLoad, addTier, removeItem } from "./operations";
+import { addLoad, addSource, addTier, removeItem } from "./operations";
 import { startDraft, type Draft } from "./working-copy";
 
 type Settings = LsAdminSettings & { updateComplete: Promise<boolean>; draft: Draft };
@@ -211,6 +211,43 @@ describe("ls-admin-settings", () => {
       expect(el.draft.working.input_groups["g1"]!["members"]).toEqual(["grid"]);
     });
 
+    it("Open in Home Assistant is in a stored source's menu and not in an added one's", async () => {
+      const added = addSource(startDraft(siteConfig()), "fresh", {
+        data: { kind: "generator", name: "Fresh", evidence: [] },
+        items: [],
+      } as unknown as InferSourceAnswer);
+      const { el } = await mountSettings({}, added);
+      row(el, "grid").querySelector<HTMLElement>(".ls-menu-trigger")!.click();
+      await el.updateComplete;
+      expect(act(el, "grid", "open-in-ha")).not.toBeNull();
+      row(el, "fresh").querySelector<HTMLElement>(".ls-menu-trigger")!.click();
+      await el.updateComplete;
+      expect(act(el, "fresh", "remove")).not.toBeNull();
+      expect(act(el, "fresh", "open-in-ha")).toBeNull();
+    });
+
+    it("an added source goes at once, with its bundle and every id of it", async () => {
+      const base = startDraft(siteConfig());
+      const staged = addSource(base, "fresh", {
+        data: { kind: "generator", name: "Fresh", evidence: [] },
+        items: [
+          { op: "add", type: "input_group", id: "gfresh", data: { name: "Pair", members: ["grid", "fresh"] } },
+          { op: "update", id: "t2", set: { allowed_sources: ["grid", "fresh"] }, unset: [] },
+        ],
+      } as unknown as InferSourceAnswer);
+      staged.working.tiers["t1"] = { ...staged.working.tiers["t1"]!, allowed_sources: ["grid", "gen", "fresh"] };
+      const { el } = await mountSettings({}, staged);
+      await removeSource(el, "fresh");
+      expect(promptOfSource(el)).toBeNull();
+      expect("fresh" in el.draft.working.sources).toBe(false);
+      expect("gfresh" in el.draft.working.input_groups).toBe(false);
+      expect(el.draft.added["fresh"]).toBeUndefined();
+      expect(el.draft.working.tiers["t2"]!["allowed_sources"]).toEqual(["grid"]);
+      expect(el.draft.working.tiers["t1"]!["allowed_sources"]).toEqual(["grid", "gen"]);
+      const everything = JSON.stringify([el.draft.working.tiers, el.draft.working.input_groups]);
+      expect(everything).not.toContain("fresh");
+    });
+
     it("Cancel stages nothing and puts focus back on the row's menu button", async () => {
       const { el } = await mountSettings();
       await removeSource(el, "gen");
@@ -222,7 +259,7 @@ describe("ls-admin-settings", () => {
       expect(root(el).activeElement).toBe(row(el, "gen").querySelector(".ls-menu-trigger"));
     });
 
-    it("Open in Home Assistant is hidden on a staged source", async () => {
+    it("a source removed at once has no menu and no link left", async () => {
       const { el } = await mountSettings();
       await removeSource(el, "solar");
       expect(row(el, "solar").querySelector("a[data-action=open-in-ha]")).toBeNull();

@@ -44,7 +44,10 @@ function setup(handler: (msg: Msg) => unknown, item: Item = GRID, usedBy: Record
     draft,
     item,
     id: "grid",
-    hass: { states: {}, callWS } as unknown as HomeAssistant,
+    hass: {
+      states: {},
+      callWS: async (msg: Msg) => (msg.type.endsWith("live_values") ? { values: [] } : callWS(msg)),
+    } as unknown as HomeAssistant,
     t: en.t,
     lang: "en",
     usedBy,
@@ -76,6 +79,18 @@ async function workOut(el: El): Promise<void> {
 afterEach(() => void (document.body.innerHTML = ""));
 
 describe("ls-admin-source-sensors", () => {
+  it("shows a live value for every sensor of the working item, with its sign", async () => {
+    const item = { ...GRID, flow: { ...(GRID["flow"] as Item), sign: -1 } };
+    const { env } = setup(() => answer(), item);
+    const el = await mountIt(env);
+    const live = el.shadowRoot!.querySelector("ls-admin-live-value") as unknown as { entities: unknown[] };
+    expect(live.entities).toEqual([
+      { entity_id: "sensor.grid_status" },
+      { entity_id: "sensor.grid_w", sign: -1 },
+      { entity_id: "sensor.v" },
+    ]);
+  });
+
   it("shows the picker with the source's sensors, the used-by map and the sensor domains", async () => {
     const { env } = setup(() => answer(), GRID, { "sensor.other": "Generator" });
     const el = await mountIt(env);

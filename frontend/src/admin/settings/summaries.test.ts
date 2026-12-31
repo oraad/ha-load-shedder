@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../../i18n";
 import { ctx, siteConfig } from "./config.test-util";
-import { groupSensors, rowSummary, sourceSensors } from "./summaries";
+import { rowSummary, sourceSensors } from "./summaries";
 
 const { t } = createTranslator("en");
 
@@ -29,21 +29,6 @@ describe("sourceSensors", () => {
       { entity_id: "sensor.p", sign: -1, role: "power" },
       { entity_id: "sensor.pv1", role: "solar" },
     ]);
-  });
-});
-
-describe("groupSensors", () => {
-  it("lists the input-present and position sensors of a stored group", () => {
-    expect(groupSensors(siteConfig().input_groups["g1"]!)).toEqual([
-      { entity_id: "binary_sensor.input", role: "input_present" },
-      { entity_id: "sensor.input_position", role: "position" },
-    ]);
-  });
-
-  it("skips a group without a position", () => {
-    expect(
-      groupSensors({ input_present: { entity_id: "binary_sensor.x", role: "line_live" }, position: null })
-    ).toEqual([{ entity_id: "binary_sensor.x", role: "input_present" }]);
   });
 });
 

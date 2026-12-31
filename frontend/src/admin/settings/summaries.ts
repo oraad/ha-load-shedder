@@ -1,4 +1,4 @@
-/** What a collapsed row says about its item, and the sensors a read-only source row shows live. */
+/** What a collapsed row says about its item, and the sensors of a source. */
 
 import type { Lang, Translate } from "../../i18n";
 import type { Item, ItemType, SiteContext } from "../ws";
@@ -39,17 +39,6 @@ export function sourceSensors(source: Item): SourceSensor[] {
   }
   const solar = Array.isArray(source["solar_entities"]) ? source["solar_entities"] : [];
   for (const id of solar) add(text(id), "solar");
-  return found;
-}
-
-/** The sensors of an input group: the input-present evidence and the position evidence, as stored. */
-export function groupSensors(group: Item): SourceSensor[] {
-  const found: SourceSensor[] = [];
-  for (const key of ["input_present", "position"]) {
-    const evidence = group[key];
-    const id = isItem(evidence) ? text(evidence["entity_id"]) : undefined;
-    if (id !== undefined) found.push({ entity_id: id, role: key });
-  }
   return found;
 }
 
