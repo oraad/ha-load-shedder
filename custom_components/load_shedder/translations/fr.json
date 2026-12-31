@@ -1297,6 +1297,8 @@
     "logbook_tier_off": "délestage désactivé",
     "logbook_tier_on": "délestage réactivé",
     "logbook_floor_reset": "batterie à son seuil bas : forçages, pause et interrupteurs de palier terminés",
+    "tier_band": "Délesté sous {below} {unit} de batterie · rétabli au-dessus de {above} {unit}",
+    "tier_allowed_on": "Uniquement sur {sources}",
     "logbook_monitor_only_on": "mode observation seule activé",
     "logbook_monitor_only_off": "mode observation seule désactivé",
     "logbook_release_all": "toutes les charges délestées rétablies",

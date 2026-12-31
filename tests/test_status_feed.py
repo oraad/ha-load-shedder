@@ -1,6 +1,7 @@
 """Tests for the read-only household status serializer."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 import json
 from typing import Any
@@ -9,13 +10,13 @@ from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant.common import async_mock_service
 
-from custom_components.load_shedder.coordinator.engine_types import PlannedAction
+from custom_components.load_shedder.coordinator.engine_types import ActiveHeadroom, PlannedAction
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .site_builders import ENTRY_ID, advance, capped_grid, entry, gen, load, setup, tier, tier_at  # noqa: TID251 - shared test builders
+from .site_builders import ENTRY_ID, advance, capped_grid, entry, gen, load, setup, source, tier, tier_at  # noqa: TID251 - shared test builders
 
 FORBIDDEN = (
     "max_current_a",
@@ -122,6 +123,178 @@ async def test_status_payload_has_no_configuration(hass: HomeAssistant, freezer:
 
     for forbidden in FORBIDDEN:
         assert all(forbidden not in item for item in flat), f"{forbidden} leaked: {text}"
+
+
+async def _status_of(hass: HomeAssistant, subentries: list[Any]) -> tuple[Any, dict[str, Any]]:
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    hass.states.async_set("switch.l2", "on")
+    coordinator = await setup(hass, entry(subentries))
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    return coordinator, build_status(hass, config_entry)
+
+
+async def test_feed_lists_tiers_with_band_text(hass: HomeAssistant) -> None:
+    """A tier with a battery band says it in words, with its loads and its state."""
+    battery = source("battery", "bat", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    _, status = await _status_of(
+        hass,
+        [
+            capped_grid(),
+            battery,
+            tier_at("t1", 1, ("grid", "bat"), name="Comfort", shed_below=40, restore_above=60),
+            load(),
+        ],
+    )
+
+    [item] = status["tiers"]
+    assert item["band_text"] == "Off below 40 % battery · back on above 60 %"
+    assert (item["state"], item["enabled"], item["load_ids"]) == ("on", True, ["l1"])
+    assert (item["id"], item["name"], item["level"]) == ("t1", "Comfort", 1)
+    assert item["reason_text"] == ""
+    assert item["eta"] is None
+
+
+async def test_feed_band_text_uses_volts_without_a_soc_entity(hass: HomeAssistant) -> None:
+    """Without a charge sensor the band is in volts, and a missing restore level falls back to the shed level."""
+    battery = source("battery", "bat", "Battery", battery={"soc_entity": None, "voltage_entity": "sensor.bv"})
+    _, status = await _status_of(
+        hass, [capped_grid(), battery, tier_at("t1", 1, ("grid", "bat"), shed_below=48), load()]
+    )
+
+    assert status["tiers"][0]["band_text"] == "Off below 48 V battery · back on above 48 V"
+
+
+async def test_feed_tier_allowed_sources_text(hass: HomeAssistant) -> None:
+    """With no band, a tier that allows only some sources names them."""
+    _, status = await _status_of(hass, [capped_grid(), gen(), tier_at("t1", 1, ("grid",)), load()])
+
+    assert status["tiers"][0]["band_text"] == "Only on Grid"
+
+
+async def test_feed_tier_allowed_everywhere_has_no_text(hass: HomeAssistant) -> None:
+    """A tier allowed on every source has nothing to say."""
+    _, status = await _status_of(hass, [capped_grid(), gen(), tier_at("t1", 1, ("grid", "gen")), load()])
+
+    assert status["tiers"][0]["band_text"] == ""
+
+
+async def test_feed_tier_switched_off_and_held_off(hass: HomeAssistant) -> None:
+    """A tier whose switch is off shows overload_only, and a tier the policy holds off carries its reason."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), gen(), tier_at("t1", 1, ("gen",)), load()])
+    await coordinator.async_set_tier_enabled("t1", False, user_id=None)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    [item] = build_status(hass, config_entry)["tiers"]
+
+    assert (item["state"], item["enabled"]) == ("overload_only", False)
+    assert item["reason_text"]
+
+
+async def test_feed_tier_eta_is_the_earliest_of_its_loads(hass: HomeAssistant) -> None:
+    """The eta of a tier is the earliest eta among its loads."""
+    coordinator, _ = await _status_of(
+        hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load("l1"), load("l2", order=2)]
+    )
+    early, late = dt_util.utcnow() + timedelta(minutes=5), dt_util.utcnow() + timedelta(minutes=9)
+    loads = coordinator.data.loads
+    coordinator.data = replace(
+        coordinator.data,
+        loads={
+            "l1": replace(loads["l1"], reason=StatusReason(Reason.MIN_OFF, {}, late)),
+            "l2": replace(loads["l2"], reason=StatusReason(Reason.MIN_OFF, {}, early)),
+        },
+    )
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    assert build_status(hass, config_entry)["tiers"][0]["eta"] == early.isoformat()
+
+
+async def test_feed_limit_pct(hass: HomeAssistant) -> None:
+    """The load on the limiting source is a whole percent of its cap."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000))
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    assert build_status(hass, config_entry)["limit_pct"] == 88
+
+
+async def test_feed_limit_pct_over_cap_is_not_negative(hass: HomeAssistant) -> None:
+    """Over the cap reads above 100, and a negative load never goes below 0."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", -200, None, 2000))
+    assert build_status(hass, config_entry)["limit_pct"] == 110
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 2500, None, 2000))
+    assert build_status(hass, config_entry)["limit_pct"] == 0
+
+
+@pytest.mark.parametrize(
+    "headroom",
+    [
+        None,
+        ActiveHeadroom("grid", 100, None, None),
+        ActiveHeadroom("grid", 100, None, 0),
+        ActiveHeadroom("grid", None, 1, 2000),
+    ],
+)
+async def test_feed_limit_pct_unknown(hass: HomeAssistant, headroom: ActiveHeadroom | None) -> None:
+    """No active limit, no cap or no room reads null."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    coordinator.data = replace(coordinator.data, active_headroom=headroom)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    assert build_status(hass, config_entry)["limit_pct"] is None
+
+
+async def test_feed_open_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A pause until resumed has no end time and says so."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    assert await coordinator.async_set_pause("until_resumed") == "granted"
+    await advance(hass, freezer, 1.5)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    status = build_status(hass, config_entry)
+
+    assert status["pause_open_ended"] is True
+    assert status["paused_until"] is None
+
+
+async def test_feed_recent_shows_tier_switch_and_site_reset(hass: HomeAssistant) -> None:
+    """A tier switch and a battery-floor reset are named by the tier and by the site."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",), name="Comfort"), load()])
+    await coordinator.async_set_tier_enabled("t1", False, user_id=None)
+    coordinator.engine._record("floor_reset", "site", Reason.BATTERY_FLOOR, dt_util.utcnow())  # noqa: SLF001
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    texts = [item["text"] for item in build_status(hass, config_entry)["recent"]]
+
+    assert "Comfort: load shedding turned off" in texts
+    assert any(text.startswith("Home: battery at its floor") for text in texts)
+
+
+async def test_feed_carries_no_limits(hass: HomeAssistant) -> None:
+    """The new fields keep the band, caps and entity ids out: only words and a whole percent."""
+    battery = source("battery", "bat", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    coordinator, _ = await _status_of(
+        hass, [capped_grid(), battery, tier_at("t1", 1, ("grid",), shed_below=40, restore_above=60), load()]
+    )
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000))
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+
+    flat = list(_flatten(build_status(hass, config_entry)))
+
+    for forbidden in ("shed_below", "restore_above", "max_current_a", "max_power_w", "cap_w", "room_w", "sensor."):
+        assert all(forbidden not in item for item in flat), forbidden
 
 
 async def test_tier_removed_uses_the_engine_ordering(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

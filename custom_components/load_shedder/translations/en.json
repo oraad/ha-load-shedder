@@ -1297,6 +1297,8 @@
     "logbook_tier_off": "load shedding turned off",
     "logbook_tier_on": "load shedding turned back on",
     "logbook_floor_reset": "battery at its floor: overrides, the pause and tier switches ended",
+    "tier_band": "Off below {below} {unit} battery · back on above {above} {unit}",
+    "tier_allowed_on": "Only on {sources}",
     "logbook_monitor_only_on": "monitor only switched on",
     "logbook_monitor_only_off": "monitor only switched off",
     "logbook_release_all": "all shed loads released",

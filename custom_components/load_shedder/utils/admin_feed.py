@@ -13,6 +13,7 @@ from custom_components.load_shedder.const import (
 from custom_components.load_shedder.coordinator.engine_inputs import battery_source
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, LoadStatus
 from custom_components.load_shedder.coordinator.reasons import Reason
+from custom_components.load_shedder.utils.owners import owner_name
 from custom_components.load_shedder.utils.status_feed import _LOGBOOK_KIND, _iso
 from custom_components.load_shedder.utils.supply_text import supply_source_text
 from custom_components.load_shedder.utils.texts import Texts, action_message, common_texts, reason_text
@@ -275,6 +276,7 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
         "monitor_only": coordinator.site.site.monitor_only,
         "release_active": snapshot.release_all_active,
         "paused_until": _iso(snapshot.paused_until),
+        "paused_open_ended": snapshot.paused_open_ended,
         "supply": {
             "state": snapshot.supply.state,
             "source": supply_source_text(coordinator, None),
@@ -299,14 +301,6 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
     }
 
 
-def _owner(coordinator: LoadShedderCoordinator, target: str) -> Any:
-    """Return the load, source or tier a record is about, or the site for a record of the whole site."""
-    site = coordinator.site
-    if target == "site":
-        return site.site
-    return site.loads.get(target) or site.sources.get(target) or next((t for t in site.tiers if t.id == target), None)
-
-
 def trace_records(
     hass: HomeAssistant, entry: LoadShedderConfigEntry, after_seq: int | None = None
 ) -> list[dict[str, Any]]:
@@ -324,7 +318,7 @@ def trace_records(
         if after_seq is not None and decision["seq"] <= after_seq:
             continue
         target = decision["target"]
-        owner = _owner(coordinator, target)
+        owner = owner_name(coordinator, target)
         params = decision.get("reason_params") or {}
         message = action_message(
             texts,
@@ -341,12 +335,12 @@ def trace_records(
                 "time": decision["time"],
                 "action": decision["action"],
                 "target": target,
-                "target_name": "" if owner is None else owner.name,
+                "target_name": owner or "",
                 "reason": decision["reason"],
                 "reason_params": dict(params),
                 "outcome": decision["outcome"],
                 "supply": decision.get("supply"),
-                "text": message if owner is None else f"{owner.name}: {message}",
+                "text": message if owner is None else f"{owner}: {message}",
             }
         )
     return result

@@ -353,13 +353,13 @@
             }
           },
           "disabled_by": {
-            "name": "عطّله"
+            "name": "عُطّل بواسطة"
           },
           "disabled_since": {
             "name": "معطّل منذ"
           },
           "tier_level": {
-            "name": "رقم المستوى"
+            "name": "الرتبة"
           }
         }
       }
@@ -1297,6 +1297,8 @@
     "logbook_tier_off": "تم تعطيل الفصل",
     "logbook_tier_on": "تمت إعادة تفعيل الفصل",
     "logbook_floor_reset": "البطارية عند حدها الأدنى: انتهت التجاوزات والإيقاف المؤقت ومفاتيح المستويات",
+    "tier_band": "يُفصل دون {below} {unit} من البطارية · يُعاد وصله فوق {above} {unit}",
+    "tier_allowed_on": "يعمل فقط على {sources}",
     "logbook_monitor_only_on": "تم تفعيل وضع المراقبة فقط",
     "logbook_monitor_only_off": "تم إيقاف وضع المراقبة فقط",
     "logbook_release_all": "تم رفع الفصل عن كل الأحمال",

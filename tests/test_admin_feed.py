@@ -368,6 +368,19 @@ async def test_trace_records_after_seq(hass: HomeAssistant, freezer: FrozenDateT
     assert last["text"]
 
 
+async def test_overview_reports_an_open_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A pause until resumed has no end time, and the overview says it is open-ended."""
+    coordinator = await _site(hass)
+    assert build_overview(hass, _config_entry(hass))["paused_open_ended"] is False
+
+    assert await coordinator.async_set_pause("until_resumed") == "granted"
+    await advance(hass, freezer, 1.5)
+    overview = build_overview(hass, _config_entry(hass))
+
+    assert overview["paused_open_ended"] is True
+    assert overview["paused_until"] is None
+
+
 async def test_export_round_trip_shape(hass: HomeAssistant) -> None:
     """Every subentry has its id, type and data; the entry's options are present; the document is JSON."""
     await _site(hass)
