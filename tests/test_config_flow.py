@@ -11,15 +11,12 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from .energy_prefs import first_energy_source, set_energy_sources  # noqa: TID251 - shared test builders
+
 GRID_ENTITY = "sensor.grid_power"
 BATTERY_SOC = "sensor.battery_soc"
 POWER = {"unit_of_measurement": "W", "device_class": "power"}
 PERCENT = {"unit_of_measurement": "%", "device_class": "battery"}
-
-
-async def _set_energy_sources(hass: HomeAssistant, sources: list[dict[str, Any]]) -> None:
-    manager = await async_get_manager(hass)
-    await manager.async_update({"energy_sources": sources})  # type: ignore[typeddict-item]
 
 
 async def _start_with_name(hass: HomeAssistant, name: str = "Home") -> dict[str, Any]:
@@ -82,7 +79,7 @@ async def test_found_step_skipped_without_prefs(hass: HomeAssistant) -> None:
 
 async def test_found_step_skipped_without_usable_sources(hass: HomeAssistant) -> None:
     """Energy sources with nothing the engine can use (a gas source) skip the step."""
-    await _set_energy_sources(hass, [{"type": "gas", "stat_energy_from": "sensor.gas"}])
+    await set_energy_sources(hass, [{"type": "gas", "stat_energy_from": "sensor.gas"}])
 
     result = await _start_with_name(hass)
 
@@ -94,7 +91,7 @@ async def test_found_prefill_creates_sources(hass: HomeAssistant) -> None:
     """Grid (inverted power) and battery (state of charge) become two source subentries."""
     hass.states.async_set(GRID_ENTITY, "1500", POWER)
     hass.states.async_set(BATTERY_SOC, "80", PERCENT)
-    await _set_energy_sources(
+    await set_energy_sources(
         hass,
         [
             {
@@ -140,7 +137,7 @@ async def test_found_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> No
     hass.states.async_set("sensor.pv1", "100", POWER)
     hass.states.async_set("sensor.pv2", "200", POWER)
     hass.states.async_set(GRID_ENTITY, "1500", POWER)
-    await _set_energy_sources(
+    await set_energy_sources(
         hass,
         [
             {"type": "solar", "stat_energy_from": "sensor.pv1_e", "stat_rate": "sensor.pv1"},
@@ -161,7 +158,7 @@ async def test_found_prefill_import_only_chosen_kinds(hass: HomeAssistant) -> No
 async def test_found_grid_two_sensor_form_uses_from(hass: HomeAssistant) -> None:
     """The two-sensor grid form imports the consumption sensor with sign +1."""
     hass.states.async_set(GRID_ENTITY, "1500", POWER)
-    await _set_energy_sources(
+    await set_energy_sources(
         hass, [{"type": "grid", "power_config": {"stat_rate_from": GRID_ENTITY, "stat_rate_to": "sensor.export"}}]
     )
 
@@ -181,7 +178,7 @@ async def test_found_grid_two_sensor_form_uses_from(hass: HomeAssistant) -> None
 async def test_found_statistic_ids_that_are_not_entities_are_skipped(hass: HomeAssistant) -> None:
     """External statistics and unknown entities are not imported, and the step says so."""
     hass.states.async_set(BATTERY_SOC, "80", PERCENT)
-    await _set_energy_sources(
+    await set_energy_sources(
         hass,
         [
             {"type": "grid", "stat_rate": "external:grid_power"},
@@ -208,7 +205,7 @@ async def test_found_statistic_ids_that_are_not_entities_are_skipped(hass: HomeA
 async def test_found_step_placeholder_dash_when_nothing_skipped(hass: HomeAssistant) -> None:
     """When every id is usable the skipped placeholder is a dash."""
     hass.states.async_set(GRID_ENTITY, "1500", POWER)
-    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": GRID_ENTITY}])
+    await set_energy_sources(hass, [{"type": "grid", "stat_rate": GRID_ENTITY}])
 
     result = await _start_with_name(hass)
 
@@ -218,9 +215,9 @@ async def test_found_step_placeholder_dash_when_nothing_skipped(hass: HomeAssist
 
 async def test_found_prefers_the_sensor_energy_inverts(hass: HomeAssistant) -> None:
     """For an inverted Energy power source, the user's own sensor is used reversed, not Energy's helper."""
-    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
+    await set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
     manager = await async_get_manager(hass)
-    normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    normalised = first_energy_source(manager)["stat_rate"]
     assert normalised != GRID_ENTITY
     hass.states.async_set(normalised, "1500", POWER)
     hass.states.async_set(GRID_ENTITY, "-1500", POWER)
@@ -240,9 +237,9 @@ async def test_found_prefers_the_sensor_energy_inverts(hass: HomeAssistant) -> N
 
 async def test_found_uses_energy_helper_when_inverted_sensor_is_missing(hass: HomeAssistant) -> None:
     """When the inverted sensor is no entity, Energy's normalised stat_rate is used with sign 1."""
-    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
+    await set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_ENTITY}}])
     manager = await async_get_manager(hass)
-    normalised = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    normalised = first_energy_source(manager)["stat_rate"]
     hass.states.async_set(normalised, "1500", POWER)
 
     result = await _start_with_name(hass)
@@ -256,7 +253,7 @@ async def test_found_battery_entity_capacity_imported(hass: HomeAssistant) -> No
     """A battery's capacity sensor becomes capacity_entity."""
     hass.states.async_set(BATTERY_SOC, "80", PERCENT)
     hass.states.async_set("sensor.battery_capacity", "10", {"unit_of_measurement": "kWh", "device_class": "energy"})
-    await _set_energy_sources(
+    await set_energy_sources(
         hass, [{"type": "battery", "stat_soc": BATTERY_SOC, "entity_capacity": "sensor.battery_capacity"}]
     )
 
@@ -298,7 +295,7 @@ async def test_found_drops_generator_sharing_grid_sensor(hass: HomeAssistant) ->
     hass.states.async_set(GRID_ENTITY, "1500", {"unit_of_measurement": "W", "device_class": "power"})
     hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
     hass.states.async_set("sensor.generator_voltage", "230", {"unit_of_measurement": "V", "device_class": "voltage"})
-    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
+    await set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
 
     result = await _start_with_name(hass)
     assert result["step_id"] == "found"
@@ -313,7 +310,7 @@ async def test_found_drops_generator_sharing_grid_sensor(hass: HomeAssistant) ->
 async def test_found_generator_not_proposed_when_only_grid_sensors(hass: HomeAssistant) -> None:
     """A generator whose only sensor is the grid's is not proposed."""
     hass.states.async_set("sensor.generator_power", "0", {"unit_of_measurement": "W", "device_class": "power"})
-    await _set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
+    await set_energy_sources(hass, [{"type": "grid", "stat_rate": "sensor.generator_power"}])
 
     result = await _start_with_name(hass)
 
