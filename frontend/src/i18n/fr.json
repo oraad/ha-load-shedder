@@ -446,7 +446,6 @@
   "admin.settings.breaker_size": "Calibre du disjoncteur",
   "admin.settings.shares_input_with": "Partage une entrée de l'onduleur avec",
   "admin.settings.shares_none": "Ne partage pas",
-  "admin.settings.shared_found": "Partage une entrée avec {name}",
   "admin.settings.can_start": "Load Shedder peut le démarrer",
   "admin.settings.output_entity": "Sortie de démarrage",
   "admin.settings.may_start": "Les habitants peuvent le démarrer",

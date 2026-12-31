@@ -446,7 +446,6 @@
   "admin.settings.breaker_size": "Breaker size",
   "admin.settings.shares_input_with": "Shares an inverter input with",
   "admin.settings.shares_none": "Does not share",
-  "admin.settings.shared_found": "Shares an input with {name}",
   "admin.settings.can_start": "Load Shedder can start it",
   "admin.settings.output_entity": "Start output",
   "admin.settings.may_start": "Household may start it",

@@ -539,19 +539,6 @@ export class LsAdminSettings extends LitElement {
       </section>
       <section class="ls-section" data-section="sources">
         <h3>${t("admin.settings.section.sources")}</h3>
-        <p class="ls-secondary">${t("admin.settings.read_only_note")}</p>
-        <div class=${columns}>
-          ${repeat(
-            Object.entries(draft.stored.sources),
-            ([id]) => id,
-            ([id, item]) => renderReadOnly(this.rowHost(), "source", id, item)
-          )}
-          ${repeat(
-            this.addedIds("sources"),
-            (id) => id,
-            (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
-          )}
-        </div>
         ${
           this.addingSource
             ? html`<ls-admin-source-add
@@ -569,6 +556,19 @@ export class LsAdminSettings extends LitElement {
               ></ls-admin-source-add>`
             : nothing
         }
+        <p class="ls-secondary">${t("admin.settings.read_only_note")}</p>
+        <div class=${columns}>
+          ${repeat(
+            Object.entries(draft.stored.sources),
+            ([id]) => id,
+            ([id, item]) => renderReadOnly(this.rowHost(), "source", id, item)
+          )}
+          ${repeat(
+            this.addedIds("sources"),
+            (id) => id,
+            (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
+          )}
+        </div>
         <button type="button" data-action="add-source" @click=${() => (this.addingSource = true)}>
           ${t("admin.settings.add_source")}
         </button>

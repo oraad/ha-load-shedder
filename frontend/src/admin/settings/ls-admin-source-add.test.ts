@@ -3,7 +3,8 @@ import { en, listen, mount } from "../../components/helpers.test-util";
 import type { HomeAssistant } from "../../types/hass";
 import type { InferSourceAnswer, SourceSuggestion } from "../ws";
 import { ctx, siteConfig } from "./config.test-util";
-import "./ls-admin-source-add";
+import { LsAdminSourceAdd } from "./ls-admin-source-add";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
 import { startDraft } from "./working-copy";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
@@ -59,6 +60,8 @@ async function choose(el: El, value: string): Promise<void> {
   kind(el, value).click();
   await flush(el);
 }
+const workOut = (el: El): HTMLButtonElement | null =>
+  el.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=work-out]");
 const picker = (el: El, label?: string) =>
   [
     ...root(el).querySelectorAll<HTMLElement & { value: unknown; filter: unknown; label: string }>(
@@ -162,39 +165,117 @@ describe("ls-admin-source-add", () => {
     expect(inferCalls(callWS).at(-1)).toMatchObject({ household_may_start: true });
   });
 
-  it("a shared candidate asks the question; Does not share re-asks with none", async () => {
+  const select = (el: El): HTMLSelectElement =>
+    root(el).querySelector<HTMLSelectElement>("select[data-field=shared_with]")!;
+  async function selectShare(el: El, value: string): Promise<void> {
+    const s = select(el);
+    s.value = value;
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush(el);
+  }
+  const candidateAnswer = (msg: Msg) =>
+    msg["shared_with"] === undefined
+      ? answer({ asks: ["shared_with"], shared_candidate: { id: "grid", name: "Mains" } })
+      : answer();
+
+  it("the share select offers stored grid and generator sources and Does not share, and stays after answering", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect([...select(el).options].map((o) => [o.value, o.textContent!.trim()])).toEqual([
+      ["none", "Does not share"],
+      ["grid", "Grid"],
+      ["gen", "Gen"],
+    ]);
+    expect(select(el).value).toBe("none");
+    await selectShare(el, "gen");
+    expect(select(el).value).toBe("gen");
+  });
+
+  it("is hidden for battery and solar, and when nothing is stored to share with", async () => {
+    const { props } = setup(
+      router(() => answer()),
+      { ctx: ctx({ has_battery: false }) }
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "solar");
+    expect(root(el).querySelector("select[data-field=shared_with]")).toBeNull();
+    const config = siteConfig({ sources: {} });
+    const { props: empty } = setup(
+      router(() => answer()),
+      { draft: startDraft(config) }
+    );
+    document.body.innerHTML = "";
+    const bare = await mount<El>("ls-admin-source-add", empty);
+    await choose(bare, "grid");
+    expect(root(bare).querySelector("select[data-field=shared_with]")).toBeNull();
+  });
+
+  it("does not offer a source staged for removal", async () => {
+    const draft = startDraft(siteConfig());
+    draft.removed.add("gen");
+    const { props } = setup(
+      router(() => answer()),
+      { draft }
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect([...select(el).options].map((o) => o.value)).toEqual(["none", "grid"]);
+  });
+
+  it("is prefilled from the suggestion and the first request carries it with a group id", async () => {
     const { props, callWS } = setup(
-      router((msg) =>
-        msg["shared_with"] === undefined
-          ? answer({ asks: ["shared_with"], shared_candidate: { id: "grid", name: "Mains" } })
-          : answer()
+      router(
+        () => answer(),
+        () => suggestion({ shared_with: { "sensor.gen_power": "grid" } })
       )
     );
     const el = await mount<El>("ls-admin-source-add", props);
     await choose(el, "generator");
-    expect(root(el).textContent).toContain("Shares an input with Mains");
-    expect(addButton(el).disabled).toBe(true);
-    root(el).querySelector<HTMLInputElement>("input[name=shared][value=none]")!.click();
-    await flush(el);
-    const last = inferCalls(callWS).at(-1)!;
-    expect(last).toMatchObject({ shared_with: "none" });
+    const first = inferCalls(callWS)[0]!;
+    expect(first).toMatchObject({ shared_with: "grid" });
+    expect(String(first["group_id"])).toHaveLength(26);
+    expect(select(el).value).toBe("grid");
+  });
+
+  it("ignores a suggestion that names a source that is not stored", async () => {
+    const { props, callWS } = setup(
+      router(
+        () => answer(),
+        () => suggestion({ shared_with: { "sensor.gen_power": "staged" } })
+      )
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(inferCalls(callWS)[0]).not.toHaveProperty("shared_with");
+  });
+
+  it("a candidate the server found is preselected and re-asked; Does not share re-asks with none", async () => {
+    const { props, callWS } = setup(router(candidateAnswer));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const calls = inferCalls(callWS);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ shared_with: "grid" });
+    expect(select(el).value).toBe("grid");
+    await selectShare(el, "none");
+    expect(inferCalls(callWS).at(-1)).toMatchObject({ shared_with: "none" });
+    expect(select(el).value).toBe("none");
     expect(addButton(el).disabled).toBe(false);
   });
 
-  it("sharing sends the candidate id and one group id for the panel's whole life", async () => {
+  it("sharing sends one group id for the panel's whole life", async () => {
     const { props, callWS } = setup(
       router((msg) =>
         msg["shared_with"] === undefined
           ? answer({ asks: ["shared_with"], shared_candidate: { id: "grid", name: "Mains" } })
           : msg["input_entity"] === undefined
-            ? answer({ asks: ["input_entity"], shared_candidate: { id: "grid", name: "Mains" } })
-            : answer({ shared_candidate: { id: "grid", name: "Mains" } })
+            ? answer({ asks: ["input_entity"] })
+            : answer()
       )
     );
     const el = await mount<El>("ls-admin-source-add", props);
     await choose(el, "generator");
-    root(el).querySelector<HTMLInputElement>("input[name=shared][value=grid]")!.click();
-    await flush(el);
     const input = picker(el, "Sensor that shows the shared input is live");
     expect(input.filter).toEqual({ domains: ["sensor", "binary_sensor"] });
     await pick(el, input, "binary_sensor.input");
@@ -361,16 +442,170 @@ describe("ls-admin-source-add", () => {
     cancelled.stop();
   });
 
-  it("the name typed by the admin goes into the staged data", async () => {
-    const { props } = setup(router(() => answer()));
+  async function rename(el: El, value: string, commit = true): Promise<void> {
+    const field = root(el).querySelector<HTMLElement>("ls-admin-field[data-field=name]")!;
+    field.dispatchEvent(new CustomEvent("ls-field-change", { detail: { value }, bubbles: true }));
+    await flush(el);
+    if (commit) field.dispatchEvent(new CustomEvent("ls-field-blur", { bubbles: true }));
+    await flush(el);
+  }
+  const named = (msg: Msg) =>
+    answer({
+      data: { kind: "generator", name: String(msg["name"]) },
+      items: [
+        {
+          op: "add",
+          type: "input_group",
+          id: "G1",
+          data: { name: `Mains / ${String(msg["name"])}`, members: ["grid", String(msg["source_id"])] },
+        },
+      ],
+    });
+
+  it("a committed name change re-asks and the staged group item carries the new name", async () => {
+    const { props, callWS } = setup(router(named));
     const el = await mount<El>("ls-admin-source-add", props);
     await choose(el, "generator");
-    const name = root(el).querySelector<HTMLElement>("ls-admin-field[data-field=name]")!;
-    name.dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: "Backup" }, bubbles: true }));
-    await flush(el);
+    await rename(el, "Backup");
+    expect(inferCalls(callWS)).toHaveLength(2);
+    expect(inferCalls(callWS).at(-1)).toMatchObject({ name: "Backup" });
     const staged = listen("ls-source-staged");
     addButton(el).click();
-    expect((staged.seen[0] as CustomEvent).detail.answer.data.name).toBe("Backup");
+    const detail = (staged.seen[0] as CustomEvent).detail as { answer: InferSourceAnswer };
+    expect(detail.answer.data["name"]).toBe("Backup");
+    expect(detail.answer.items[0]).toMatchObject({ data: { name: "Mains / Backup" } });
     staged.stop();
+  });
+
+  it("typing a name does not ask until it is committed, and Add waits for the answer to that name", async () => {
+    const { props, callWS } = setup(router(named));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    await rename(el, "Backup", false);
+    expect(inferCalls(callWS)).toHaveLength(1);
+    expect(addButton(el).disabled).toBe(true);
+    root(el)
+      .querySelector<HTMLElement>("ls-admin-field[data-field=name]")!
+      .dispatchEvent(new CustomEvent("ls-field-blur", { bubbles: true }));
+    await flush(el);
+    expect(inferCalls(callWS)).toHaveLength(2);
+    expect(addButton(el).disabled).toBe(false);
+  });
+
+  it("a name change while the answer is stale does not ask", async () => {
+    const { props, callWS } = setup(router(named));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    await pick(el, picker(el, "Sensors"), ["sensor.other"]);
+    await rename(el, "Backup");
+    expect(inferCalls(callWS)).toHaveLength(1);
+  });
+
+  it("an empty suggestion leaves the way out: pick sensors and Work out roles", async () => {
+    const { props, callWS } = setup(
+      router(
+        () => answer(),
+        () => suggestion({ entity_ids: [], signs: {} })
+      )
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "solar");
+    expect(inferCalls(callWS)).toHaveLength(0);
+    expect(workOut(el)).toBeNull();
+    await pick(el, picker(el, "Sensors"), ["sensor.pv"]);
+    expect(workOut(el)).not.toBeNull();
+    expect(root(el).textContent).not.toContain("Sensors changed");
+    workOut(el)!.click();
+    await flush(el);
+    expect(inferCalls(callWS).at(-1)).toMatchObject({ entity_ids: ["sensor.pv"] });
+    expect(addButton(el).disabled).toBe(false);
+  });
+
+  it("a failed suggestion leaves the way out too", async () => {
+    const { props, callWS } = setup((msg) => {
+      if (msg.type.endsWith("suggest_source")) throw new Error("down");
+      return answer();
+    });
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "solar");
+    expect(root(el).textContent).toContain("could not work this out");
+    await rename(el, "Solar", false);
+    await pick(el, picker(el, "Sensors"), ["sensor.pv"]);
+    workOut(el)!.click();
+    await flush(el);
+    expect(inferCalls(callWS)).toHaveLength(1);
+    expect(addButton(el).disabled).toBe(false);
+  });
+
+  it("a suggestion error leaves the way out too", async () => {
+    const { props, callWS } = setup(
+      router(
+        () => answer(),
+        () => ({ errors: { sensors: "sensor_unusable" }, sensor: "sensor.text" })
+      )
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "grid");
+    await rename(el, "Solar", false);
+    await pick(el, picker(el, "Sensors"), ["sensor.pv"]);
+    workOut(el)!.click();
+    await flush(el);
+    expect(inferCalls(callWS)).toHaveLength(1);
+    expect(addButton(el).disabled).toBe(false);
+  });
+
+  it("a failed first infer leaves a Work out roles button that retries", async () => {
+    let n = 0;
+    const { props, callWS } = setup((msg) => {
+      if (msg.type.endsWith("suggest_source")) return suggestion();
+      n += 1;
+      if (n === 1) throw new Error("down");
+      return answer();
+    });
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(addButton(el).disabled).toBe(true);
+    expect(workOut(el)).not.toBeNull();
+    workOut(el)!.click();
+    await flush(el);
+    expect(inferCalls(callWS)).toHaveLength(2);
+    expect(addButton(el).disabled).toBe(false);
+  });
+
+  it("a failed re-ask drops the earlier answer so Add to changes cannot stage it", async () => {
+    let n = 0;
+    const { props } = setup(
+      router(() => {
+        n += 1;
+        if (n > 1) throw new Error("down");
+        return answer();
+      })
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(addButton(el).disabled).toBe(false);
+    const roles = root(el).querySelector("ls-admin-roles")!;
+    roles.dispatchEvent(
+      new CustomEvent("ls-reverse", { detail: { entity_id: "sensor.gen_power", sign: -1 }, bubbles: true })
+    );
+    await flush(el);
+    expect(addButton(el).disabled).toBe(true);
+    const staged = listen("ls-source-staged");
+    addButton(el).click();
+    expect(staged.seen).toEqual([]);
+    staged.stop();
+  });
+
+  it("an ask the panel has no control for says so instead of a silent dead end", async () => {
+    const { props } = setup(router(() => answer({ asks: ["position_map"], position: null })));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(root(el).textContent).toContain("could not work this out");
+    expect(addButton(el).disabled).toBe(true);
+  });
+
+  it("uses logical CSS only", () => {
+    const css = (LsAdminSourceAdd.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
   });
 });

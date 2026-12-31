@@ -581,6 +581,14 @@ describe("ls-admin-settings", () => {
       expect((p as unknown as { ctx: unknown }).ctx).toEqual(ctx());
     });
 
+    it("the panel opens at the top of the Sources section, under its heading", async () => {
+      const { el } = await mountSettings();
+      const p = await openPanel(el);
+      const section = root(el).querySelector("[data-section=sources]")!;
+      expect(section.firstElementChild!.localName).toBe("h3");
+      expect(section.children[1]).toBe(p);
+    });
+
     it("staging adds the source and opens its row", async () => {
       const { el } = await mountSettings();
       const before = count(el);

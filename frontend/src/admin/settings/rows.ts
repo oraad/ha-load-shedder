@@ -45,19 +45,24 @@ const NEW_TITLE: Record<ItemType, string> = {
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
+/** The entities already in use, by the name of the load or source that holds them (`id`'s own are left out). */
+export function usedByOf(draft: Draft, id: string, withSources: boolean): Record<string, string> {
   const usedBy: Record<string, string> = {};
-  for (const [other, load] of Object.entries(host.draft.working.loads)) {
-    if (other !== id && !host.draft.removed.has(other) && str(load["entity_id"]) !== "") {
+  for (const [other, load] of Object.entries(draft.working.loads)) {
+    if (other !== id && !draft.removed.has(other) && str(load["entity_id"]) !== "") {
       usedBy[str(load["entity_id"])] = str(load["name"]) || str(load["entity_id"]);
     }
   }
-  if (id in host.draft.working.sources) {
-    for (const [other, source] of Object.entries(host.draft.working.sources)) {
-      if (other === id || host.draft.removed.has(other)) continue;
-      for (const sensor of sourceSensors(source)) usedBy[sensor.entity_id] = str(source["name"]) || other;
-    }
+  if (!withSources) return usedBy;
+  for (const [other, source] of Object.entries(draft.working.sources)) {
+    if (other === id || draft.removed.has(other)) continue;
+    for (const sensor of sourceSensors(source)) usedBy[sensor.entity_id] = str(source["name"]) || other;
   }
+  return usedBy;
+}
+
+export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
+  const usedBy = usedByOf(host.draft, id, id in host.draft.working.sources);
   const env: EditorEnv = {
     ctx: host.ctx,
     draft: host.draft,

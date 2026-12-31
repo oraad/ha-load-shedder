@@ -446,7 +446,6 @@
   "admin.settings.breaker_size": "سعة القاطع",
   "admin.settings.shares_input_with": "يشارك مدخل العاكس مع",
   "admin.settings.shares_none": "لا يشارك",
-  "admin.settings.shared_found": "يشارك مدخلًا مع {name}",
   "admin.settings.can_start": "يستطيع Load Shedder تشغيله",
   "admin.settings.output_entity": "مخرج التشغيل",
   "admin.settings.may_start": "يُسمح لأفراد المنزل بتشغيله",

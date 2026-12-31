@@ -21,7 +21,7 @@ import "./ls-admin-roles";
 import type { ReverseDetail } from "./ls-admin-roles";
 import "./ls-admin-state-map";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
-import { sourceSensors } from "./summaries";
+import { usedByOf } from "./rows";
 import { newId, type Draft } from "./working-copy";
 
 export interface SourceStagedDetail {
@@ -102,6 +102,14 @@ export class LsAdminSourceAdd extends LitElement {
         block-size: 24px;
         margin: 0;
       }
+      .ls-select {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .ls-select .ls-legend {
+        font-weight: 600;
+      }
       .ls-block {
         margin-block-end: 8px;
       }
@@ -174,6 +182,7 @@ export class LsAdminSourceAdd extends LitElement {
   private readonly sourceId = newId();
   private groupId: string | undefined;
   private seq = 0;
+  private asked = "";
 
   constructor() {
     super();
@@ -206,14 +215,14 @@ export class LsAdminSourceAdd extends LitElement {
   }
 
   private get usedBy(): Record<string, string> {
-    const used: Record<string, string> = {};
-    for (const [id, source] of Object.entries(this.draft.working.sources)) {
-      if (this.draft.removed.has(id)) continue;
-      for (const sensor of sourceSensors(source)) {
-        used[sensor.entity_id] = typeof source["name"] === "string" && source["name"] !== "" ? source["name"] : id;
-      }
-    }
-    return used;
+    return usedByOf(this.draft, this.sourceId, true);
+  }
+
+  private get shareOptions(): { id: string; name: string }[] {
+    if (!this.external) return [];
+    return Object.entries(this.draft.stored.sources)
+      .filter(([id, item]) => (item["kind"] === "grid" || item["kind"] === "generator") && !this.draft.removed.has(id))
+      .map(([id, item]) => ({ id, name: typeof item["name"] === "string" && item["name"] !== "" ? item["name"] : id }));
   }
 
   private get stale(): boolean {
@@ -269,6 +278,14 @@ export class LsAdminSourceAdd extends LitElement {
       this.sensors = result.entity_ids;
       this.signs = result.signs;
       this.capacity = result.capacity_kwh;
+      const known = this.shareOptions.map((o) => o.id);
+      const prefill = result.entity_ids
+        .map((id) => result.shared_with[id])
+        .find((id) => id !== undefined && known.includes(id));
+      if (prefill !== undefined) {
+        this.sharedWith = prefill;
+        this.groupId ??= newId();
+      }
       if (result.entity_ids.length === 0) {
         this.busy = false;
         return;
@@ -278,6 +295,7 @@ export class LsAdminSourceAdd extends LitElement {
       if (mine !== this.seq) return;
       this.busy = false;
       this.failed = true;
+      this.answer = null;
     }
   }
 
@@ -310,6 +328,7 @@ export class LsAdminSourceAdd extends LitElement {
     const sensors = this.sensors;
     this.busy = true;
     this.failed = false;
+    this.asked = this.name;
     try {
       const result = await inferSource(this.hass, this.entryId, this.request());
       if (mine !== this.seq) return;
@@ -323,12 +342,18 @@ export class LsAdminSourceAdd extends LitElement {
       this.errors = [];
       this.errorSensor = null;
       this.applied = sensors;
-      if (result.shared_candidate !== null) this.groupId ??= newId();
       this.answer = result;
+      const candidate = result.shared_candidate;
+      if (candidate !== null && this.sharedWith === undefined) {
+        this.sharedWith = candidate.id;
+        this.groupId ??= newId();
+        await this.run();
+      }
     } catch {
       if (mine !== this.seq) return;
       this.busy = false;
       this.failed = true;
+      this.answer = null;
     }
   }
 
@@ -368,9 +393,19 @@ export class LsAdminSourceAdd extends LitElement {
   private onBreaker = (e: CustomEvent<{ value: unknown }>): void =>
     this.onField(e, (value) => this.change(() => (this.breaker = typeof value === "number" ? value : null)));
 
-  private onShared(value: string): void {
-    this.change(() => (this.sharedWith = value));
+  private onShared(e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.change(() => {
+      this.sharedWith = value;
+      if (value !== NO_SHARING) this.groupId ??= newId();
+    });
   }
+
+  private onNameBlur = (): void => {
+    const settled = this.answer !== null || this.errors.length > 0;
+    if (this.name === this.asked || !settled || this.stale || this.sensors.length === 0) return;
+    void this.run();
+  };
 
   private onOutput(e: CustomEvent<{ value: unknown }>): void {
     this.onField(e, (value) =>
@@ -407,6 +442,8 @@ export class LsAdminSourceAdd extends LitElement {
       answer !== null &&
       !this.busy &&
       !this.stale &&
+      !this.failed &&
+      this.asked === this.name &&
       this.errors.length === 0 &&
       answer.asks.length === 0 &&
       this.name.trim() !== ""
@@ -416,9 +453,7 @@ export class LsAdminSourceAdd extends LitElement {
   private stage(): void {
     const answer = this.answer;
     if (!this.ready || answer === null) return;
-    const name = this.name.trim();
-    const staged = answer.data["name"] === name ? answer : { ...answer, data: { ...answer.data, name } };
-    fire<SourceStagedDetail>(this, "ls-source-staged", { id: this.sourceId, answer: staged });
+    fire<SourceStagedDetail>(this, "ls-source-staged", { id: this.sourceId, answer });
   }
 
   private noteText(key: string): string | undefined {
@@ -447,37 +482,39 @@ export class LsAdminSourceAdd extends LitElement {
     </fieldset>`;
   }
 
-  private renderShared(answer: InferSourceAnswer) {
-    const candidate = answer.shared_candidate;
-    if (candidate === null) return nothing;
-    const options = [
-      { value: candidate.id, label: this.t("admin.settings.shared_found", { name: candidate.name }) },
-      { value: NO_SHARING, label: this.t("admin.settings.shares_none") },
-    ];
-    return html`<fieldset>
-      <legend>${this.t("admin.settings.shares_input_with")}</legend>
-      ${options.map(
-        (option) =>
-          html`<label class="ls-choice">
-            <input
-              type="radio"
-              name="shared"
-              value=${option.value}
-              .checked=${this.sharedWith === option.value}
-              @change=${() => this.onShared(option.value)}
-            />
-            <bdi>${option.label}</bdi>
-          </label>`
-      )}
-    </fieldset>`;
+  private renderShare() {
+    const options = this.shareOptions;
+    if (options.length === 0) return nothing;
+    const value = this.sharedWith ?? NO_SHARING;
+    return html`<label class="ls-block ls-select">
+      <span class="ls-legend">${this.t("admin.settings.shares_input_with")}</span>
+      <select data-field="shared_with" @change=${this.onShared}>
+        <option value=${NO_SHARING} ?selected=${value === NO_SHARING}>${this.t("admin.settings.shares_none")}</option>
+        ${options.map(
+          (option) => html`<option value=${option.id} ?selected=${value === option.id}>${option.name}</option>`
+        )}
+      </select>
+    </label>`;
+  }
+
+  /** An ask the panel has no control for would leave the admin with a disabled button and no reason. */
+  private stuck(answer: InferSourceAnswer): boolean {
+    const sharing = this.sharedWith !== undefined && this.sharedWith !== NO_SHARING;
+    return answer.asks.some(
+      (ask) =>
+        (ask === "position_map" && answer.position === null) ||
+        (ask === "state_map" && answer.unmatched_states.length === 0) ||
+        (ask === "input_entity" && !sharing) ||
+        (ask === "output_entity" && this.kind !== "generator") ||
+        (ask === "shared_with" && answer.shared_candidate === null)
+    );
   }
 
   private renderQuestions(answer: InferSourceAnswer) {
     const { t, lang, hass } = this;
     const position = answer.position;
     const sharing = this.sharedWith !== undefined && this.sharedWith !== NO_SHARING;
-    return html` ${this.renderShared(answer)}
-    ${
+    return html` ${
       sharing && (answer.asks.includes("input_entity") || this.inputEntity !== "")
         ? html`<ls-admin-entity-picker
             class="ls-block"
@@ -601,6 +638,7 @@ export class LsAdminSourceAdd extends LitElement {
                 .t=${t}
                 .lang=${lang}
                 @ls-field-change=${this.onName}
+                @ls-field-blur=${this.onNameBlur}
               ></ls-admin-field>
               <ls-admin-entity-picker
                 class="ls-block"
@@ -616,20 +654,16 @@ export class LsAdminSourceAdd extends LitElement {
                 @ls-field-change=${this.onPickSensors}
               ></ls-admin-entity-picker>
               ${
-                this.stale
+                (answer === null || this.stale) && this.sensors.length > 0 && !this.busy
                   ? html`<div class="ls-stale">
-                      <span role="note">${t("admin.settings.roles_stale")}</span>
-                      <button
-                        type="button"
-                        data-action="work-out"
-                        ?disabled=${this.busy}
-                        @click=${() => void this.run()}
-                      >
+                      ${this.stale ? html`<span role="note">${t("admin.settings.roles_stale")}</span>` : nothing}
+                      <button type="button" data-action="work-out" @click=${() => void this.run()}>
                         ${t("admin.settings.work_out_roles")}
                       </button>
                     </div>`
                   : nothing
               }
+              ${this.renderShare()}
               ${
                 this.external
                   ? html`<ls-admin-field
@@ -655,7 +689,11 @@ export class LsAdminSourceAdd extends LitElement {
             ${errorText(t, code)}${this.errorSensor === null ? nothing : html` <bdi>${this.errorSensor}</bdi>`}
           </div>`
       )}
-      ${this.failed ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>` : nothing}
+      ${
+        this.failed || (answer !== null && !this.stale && this.stuck(answer))
+          ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>`
+          : nothing
+      }
       ${answer === null || this.stale ? nothing : this.renderQuestions(answer)}
       ${
         answer === null || this.stale
