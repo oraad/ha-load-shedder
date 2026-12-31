@@ -82,6 +82,14 @@
         "default": "mdi:hand-back-right"
       }
     },
+    "switch": {
+      "tier_shedding": {
+        "default": "mdi:power-plug",
+        "state": {
+          "off": "mdi:power-plug-off"
+        }
+      }
+    },
     "button": {
       "clear_lockout": {
         "default": "mdi:lock-open-variant"

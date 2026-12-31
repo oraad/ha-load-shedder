@@ -299,6 +299,14 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
     }
 
 
+def _owner(coordinator: LoadShedderCoordinator, target: str) -> Any:
+    """Return the load, source or tier a record is about, or the site for a record of the whole site."""
+    site = coordinator.site
+    if target == "site":
+        return site.site
+    return site.loads.get(target) or site.sources.get(target) or next((t for t in site.tiers if t.id == target), None)
+
+
 def trace_records(
     hass: HomeAssistant, entry: LoadShedderConfigEntry, after_seq: int | None = None
 ) -> list[dict[str, Any]]:
@@ -311,13 +319,12 @@ def trace_records(
     """
     coordinator = entry.runtime_data.coordinator
     texts = common_texts(hass)
-    site = coordinator.site
     result: list[dict[str, Any]] = []
     for decision in coordinator.engine.recent_decisions():
         if after_seq is not None and decision["seq"] <= after_seq:
             continue
         target = decision["target"]
-        owner = site.loads.get(target) or site.sources.get(target)
+        owner = _owner(coordinator, target)
         params = decision.get("reason_params") or {}
         message = action_message(
             texts,

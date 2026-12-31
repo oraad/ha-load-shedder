@@ -340,6 +340,30 @@
         }
       }
     },
+    "switch": {
+      "tier_shedding": {
+        "name": "Délestage",
+        "state_attributes": {
+          "tier_state": {
+            "name": "État du palier",
+            "state": {
+              "on": "Activé",
+              "switched_off": "Délesté",
+              "overload_only": "Seulement en cas de surcharge"
+            }
+          },
+          "disabled_by": {
+            "name": "Désactivé par"
+          },
+          "disabled_since": {
+            "name": "Désactivé depuis"
+          },
+          "tier_level": {
+            "name": "Niveau du palier"
+          }
+        }
+      }
+    },
     "button": {
       "clear_lockout": {
         "name": "Lever le verrouillage"
@@ -361,6 +385,9 @@
     },
     "refused_floor": {
       "message": "La batterie est à son seuil bas, la demande est donc refusée."
+    },
+    "refused_unknown_tier": {
+      "message": "Ce palier n'existe plus."
     },
     "refused_unknown_load": {
       "message": "Cette charge n'est pas configurée."
@@ -1267,6 +1294,9 @@
     "logbook_lockout_cleared": "verrouillage levé",
     "logbook_pause": "délestage en pause",
     "logbook_resume": "délestage repris",
+    "logbook_tier_off": "délestage désactivé",
+    "logbook_tier_on": "délestage réactivé",
+    "logbook_floor_reset": "batterie à son seuil bas : forçages, pause et interrupteurs de palier terminés",
     "logbook_monitor_only_on": "mode observation seule activé",
     "logbook_monitor_only_off": "mode observation seule désactivé",
     "logbook_release_all": "toutes les charges délestées rétablies",

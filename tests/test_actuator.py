@@ -194,6 +194,7 @@ async def test_shed_target_already_reached(
 
 async def test_shed_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
     """A failed service call reports an error; the snapshot taken before it stays."""
+    hass.services.async_remove("switch", "turn_off")
     hass.states.async_set("switch.heater", "on")
     actuator = _actuator(hass)
 
@@ -433,6 +434,7 @@ async def test_stored_snapshot_with_another_loads_target_skips_it_on_restore(has
 async def test_restore_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
     """A failing restore reports an error and keeps the snapshot for a retry."""
     async_mock_service(hass, "switch", "turn_off")
+    hass.services.async_remove("switch", "turn_on")
     hass.states.async_set("switch.heater", "on")
     actuator = _actuator(hass)
     await actuator.shed(_load())

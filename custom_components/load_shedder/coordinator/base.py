@@ -505,6 +505,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         *,
         load_id: str | None = None,
         source_id: str | None = None,
+        tier_id: str | None = None,
         reason: str | None = None,
         params: dict[str, Any] | None = None,
         user_id: str | None = None,
@@ -520,6 +521,10 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             if (source := self.site.sources.get(source_id)) is None:
                 return
             data |= {"source_id": source_id, "name": source.name}
+        elif tier_id is not None:
+            if (tier := next((item for item in self.site.tiers if item.id == tier_id), None)) is None:
+                return
+            data |= {"tier_id": tier_id, "name": tier.name}
         else:
             data["name"] = self.site.site.name or self.config_entry.title
         if reason is not None:
@@ -578,6 +583,31 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         if result == "granted":
             self._fire("pause", user_id=user_id)
         self._changed()
+        return result
+
+    def _last_decision_seq(self) -> int | None:
+        decisions = self.engine.recent_decisions()
+        return decisions[-1]["seq"] if decisions else None
+
+    async def async_set_tier_enabled(self, tier_id: str, enabled: bool, *, user_id: str | None = None) -> str:
+        """
+        Turn the load shedding of one tier off or on.
+
+        Returns:
+            `granted`, `refused_floor` or `refused_unknown_tier`.
+
+        """
+        LOGGER.debug("Tier %s turned %s by user %s", tier_id, "on" if enabled else "off", user_id)
+        user = await self.hass.auth.async_get_user(user_id) if user_id else None
+        before = self._last_decision_seq()
+        result = self.engine.set_tier_enabled(
+            tier_id, enabled, user_id, None if user is None else user.name, dt_util.utcnow()
+        )
+        if result == "granted" and self._last_decision_seq() != before:
+            self._fire("tier_on" if enabled else "tier_off", tier_id=tier_id, user_id=user_id)
+            await self._async_evaluate()
+        else:
+            self._changed()
         return result
 
     async def async_resume(self, *, user_id: str | None = None) -> None:

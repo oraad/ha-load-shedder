@@ -22,6 +22,9 @@ _LOGBOOK_KIND = {
     "restore": "restore",
     "gen_start": "generator_start",
     "gen_stop": "generator_stop",
+    "tier_off": "tier_off",
+    "tier_on": "tier_on",
+    "floor_reset": "floor_reset",
 }
 
 
@@ -109,7 +112,9 @@ def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
         if kind is None or when is None or dt_util.as_local(when).date() != today or not _happened(decision):
             continue
         target = decision["target"]
-        owner = site.loads.get(target) or site.sources.get(target)
+        owner = (
+            site.loads.get(target) or site.sources.get(target) or next((t for t in site.tiers if t.id == target), None)
+        )
         message = action_message(
             texts,
             {

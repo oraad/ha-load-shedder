@@ -340,6 +340,30 @@
         }
       }
     },
+    "switch": {
+      "tier_shedding": {
+        "name": "فصل الأحمال",
+        "state_attributes": {
+          "tier_state": {
+            "name": "حالة المستوى",
+            "state": {
+              "on": "مفعّل",
+              "switched_off": "مفصول",
+              "overload_only": "عند التحميل الزائد فقط"
+            }
+          },
+          "disabled_by": {
+            "name": "عطّله"
+          },
+          "disabled_since": {
+            "name": "معطّل منذ"
+          },
+          "tier_level": {
+            "name": "رقم المستوى"
+          }
+        }
+      }
+    },
     "button": {
       "clear_lockout": {
         "name": "رفع القفل"
@@ -361,6 +385,9 @@
     },
     "refused_floor": {
       "message": "البطارية عند حدها الأدنى، لذلك رُفض هذا الطلب."
+    },
+    "refused_unknown_tier": {
+      "message": "هذا المستوى لم يعد موجودًا."
     },
     "refused_unknown_load": {
       "message": "هذا الحمل غير مُعدّ."
@@ -1267,6 +1294,9 @@
     "logbook_lockout_cleared": "تم رفع القفل",
     "logbook_pause": "تم إيقاف الفصل مؤقتًا",
     "logbook_resume": "تم استئناف الفصل",
+    "logbook_tier_off": "تم تعطيل الفصل",
+    "logbook_tier_on": "تمت إعادة تفعيل الفصل",
+    "logbook_floor_reset": "البطارية عند حدها الأدنى: انتهت التجاوزات والإيقاف المؤقت ومفاتيح المستويات",
     "logbook_monitor_only_on": "تم تفعيل وضع المراقبة فقط",
     "logbook_monitor_only_off": "تم إيقاف وضع المراقبة فقط",
     "logbook_release_all": "تم رفع الفصل عن كل الأحمال",

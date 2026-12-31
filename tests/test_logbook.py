@@ -304,6 +304,9 @@ async def test_logbook_monitor_only_says_would(hass: HomeAssistant) -> None:
         ("override_refused", {"load_id": "l1", "reason": "refused_locked"}, "override refused: it is locked out"),
         ("lockout", {"load_id": "l1"}, "locked out after repeated overloads"),
         ("lockout_cleared", {"load_id": "l1"}, "lockout cleared"),
+        ("tier_off", {"tier_id": "t1"}, "load shedding turned off"),
+        ("tier_on", {"tier_id": "t1"}, "load shedding turned back on"),
+        ("floor_reset", {}, "battery at its floor: overrides, the pause and tier switches ended"),
         ("pause", {}, "shedding paused"),
         ("resume", {}, "shedding resumed"),
         ("monitor_only", {"reason_params": {"enabled": True}}, "monitor only switched on"),
@@ -344,3 +347,22 @@ async def test_every_reason_has_a_text(hass: HomeAssistant) -> None:
         message = describe(_event("shed", load_id="l1", name="Name", reason=str(reason)))["message"]
         assert "reason_" not in message
         assert message != "shed: "
+
+
+async def test_tier_event_points_at_the_tier_switch(hass: HomeAssistant) -> None:
+    """A tier action names the user through its context and points at the tier's switch."""
+    coordinator = await setup(hass, entry([capped_grid(), tier(), load(name="Water heater")]))
+    events = record_events(hass, EVENT_ACTION)
+
+    result = await coordinator.async_set_tier_enabled("t1", False, user_id="u1")
+    await yield_loop()
+
+    assert result == "granted"
+    assert [event.data["kind"] for event in events] == ["tier_off"]
+    assert events[0].data["tier_id"] == "t1"
+    assert events[0].context.user_id == "u1"
+    described = _describer(hass)(SimpleNamespace(data=events[0].data, context_id=events[0].context.id))
+    switch_id = er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{ENTRY_ID}_t1_shedding")
+    assert switch_id is not None
+    assert described[logbook.LOGBOOK_ENTRY_ENTITY_ID] == switch_id
+    assert described["message"] == "load shedding turned off"
