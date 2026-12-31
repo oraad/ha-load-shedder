@@ -5,7 +5,7 @@ import { adminStyles } from "../admin-styles";
 import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
 export interface FieldChoice {
-  value: string;
+  value: string | number;
   label: string;
 }
 export interface FieldChangeDetail {
@@ -301,14 +301,15 @@ export class LsAdminField extends LitElement {
 
   private onChoiceChange(event: Event): void {
     const v = (event.target as HTMLSelectElement).value;
-    this.emit(v === "" ? null : v);
+    // A choice with a number value (a sign) is sent back as that number, not as the option's text.
+    this.emit(v === "" ? null : (this.choices.find((c) => String(c.value) === v)?.value ?? v));
   }
 
   private onCheck(choice: string, checked: boolean): void {
     const current = this.list().map(String);
     const next = checked ? [...current.filter((v) => v !== choice), choice] : current.filter((v) => v !== choice);
     // Keep the choices' own order.
-    const order = this.choices.map((c) => c.value);
+    const order = this.choices.map((c) => String(c.value));
     next.sort((a, b) => order.indexOf(a) - order.indexOf(b));
     this.emit(next);
   }
@@ -413,6 +414,21 @@ export class LsAdminField extends LitElement {
       </div>`;
   }
 
+  /** The option a single choice shows: the stored value, else the default, else none. */
+  private currentChoice(): string {
+    if (this.value !== null && this.value !== undefined) return String(this.value);
+    return typeof this.shownDefault === "string" || typeof this.shownDefault === "number"
+      ? String(this.shownDefault)
+      : "";
+  }
+
+  protected override updated(): void {
+    // The options render after the select's own value binding, so select the option once they exist.
+    if (this.control !== "choice" || this.multiple) return;
+    const select = this.shadowRoot?.querySelector("select");
+    if (select !== null && select !== undefined) select.value = this.currentChoice();
+  }
+
   private renderChoice(message: string): TemplateResult {
     const a = this.aria(message);
     if (this.multiple) {
@@ -423,21 +439,16 @@ export class LsAdminField extends LitElement {
             html`<label class="ls-check"
               ><input
                 type="checkbox"
-                .checked=${selected.has(c.value)}
+                .checked=${selected.has(String(c.value))}
                 ?disabled=${this.disabled}
-                @change=${(e: Event) => this.onCheck(c.value, (e.target as HTMLInputElement).checked)}
+                @change=${(e: Event) => this.onCheck(String(c.value), (e.target as HTMLInputElement).checked)}
                 @blur=${this.onBlur}
               />${c.label}</label
             >`
         )}
       </div>`;
     }
-    const current =
-      this.value === null || this.value === undefined
-        ? typeof this.shownDefault === "string"
-          ? this.shownDefault
-          : ""
-        : String(this.value);
+    const current = this.currentChoice();
     return html`<div class="ls-row">
       <select
         id=${this.uid}
@@ -450,7 +461,7 @@ export class LsAdminField extends LitElement {
         @blur=${this.onBlur}
       >
         <option value="" ?selected=${current === ""}>${this.t("admin.field.none")}</option>
-        ${this.choices.map((c) => html`<option value=${c.value} ?selected=${c.value === current}>${c.label}</option>`)}
+        ${this.choices.map((c) => html`<option value=${String(c.value)} ?selected=${String(c.value) === current}>${c.label}</option>`)}
       </select>
       ${this.defaultNote()}
     </div>`;

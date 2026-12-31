@@ -18,16 +18,29 @@ type JsonField = {
 type Section = Record<string, JsonField>;
 
 // Keys the JSON lists that no field edits, each with its reason.
-const NOT_EDITED: Record<"options" | "tier" | "load", Record<string, string>> = {
+const NOT_EDITED: Record<"options" | "tier" | "load" | "source" | "input_group", Record<string, string>> = {
   options: { monitor_only: "the Settings page never writes it; it is the overview's switch" },
   tier: { preset: "the preset piece (ls-admin-tier-preset) edits shed_below and restore_above" },
   load: { action: "the load action piece (ls-admin-load-action) edits it whole" },
+  source: {
+    sensors:
+      "the sensors piece edits the sensor slots and rebuilds flow, evidence, voltage, battery and solar_entities",
+    "generator.starting": "the starting piece edits the whole value: its entity and its state map",
+  },
+  input_group: {
+    "input_present.entity_id": "the group input piece edits the sensor and rebuilds its threshold or on states",
+    "position.entity_id": "the position piece edits the sensor and its state map",
+  },
 };
 
 const SITE = ctx({ band_unit: "%" });
 const env = { ctx: SITE, item: {} } as unknown as EditorEnv;
-const sections = ["options", "tier", "load"] as const;
-const listOf = (type: (typeof sections)[number]): FieldDescriptor[] => fieldsOf(type, {}).fields;
+const sections = ["options", "tier", "load", "source", "input_group"] as const;
+const KINDS = ["grid", "generator", "battery", "solar"] as const;
+const listOf = (type: (typeof sections)[number]): FieldDescriptor[] =>
+  type === "source"
+    ? [...new Map(KINDS.flatMap((kind) => fieldsOf("source", { kind }).fields).map((f) => [f.key, f])).values()]
+    : fieldsOf(type, {}).fields;
 const json = (type: (typeof sections)[number]): Section => defaults[type] as unknown as Section;
 
 describe("defaults.json drift", () => {
@@ -53,7 +66,11 @@ describe("defaults.json drift", () => {
       if (spec.min !== undefined) expect(field.min, `${field.key} min`).toBe(spec.min);
       if (spec.max !== undefined) expect(resolve(field.max, env), `${field.key} max`).toBe(spec.max);
       if (spec.step !== undefined) expect(field.step, `${field.key} step`).toBe(spec.step);
-      if (spec.unit !== undefined) expect(resolve(field.unit, env), `${field.key} unit`).toBe(spec.unit);
+      if (spec.unit !== undefined) {
+        // A scaled field shows minutes and stores seconds: the JSON's unit is the stored one.
+        if (field.scale === undefined) expect(resolve(field.unit, env), `${field.key} unit`).toBe(spec.unit);
+        else expect([spec.unit, field.unit, field.scale], `${field.key} scale`).toEqual(["s", "min", 60]);
+      }
       if (spec.default !== undefined) expect(field.default, `${field.key} default`).toEqual(spec.default);
       if (spec.domains !== undefined) expect(field.filter?.domains, `${field.key} domains`).toEqual(spec.domains);
       if (spec.device_class !== undefined)

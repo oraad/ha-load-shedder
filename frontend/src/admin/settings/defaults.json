@@ -580,6 +580,7 @@
       "step": 1,
       "unit": "s"
     },
+    "name": {},
     "sensors": {
       "domains": [
         "sensor",

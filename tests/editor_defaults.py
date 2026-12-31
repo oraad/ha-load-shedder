@@ -63,7 +63,7 @@ Fields = dict[str, dict[str, Any]]
 _SKIP = None
 _OPTION = [{"value": "x", "label": "x"}]
 _SOURCE_PATHS: dict[str, str | None] = {
-    "name": _SKIP,
+    "name": "name",
     "sensors": "sensors",
     "breaker_a": _SKIP,
     "shared_with": _SKIP,
