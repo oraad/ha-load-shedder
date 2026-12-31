@@ -119,6 +119,7 @@ export class LsAdminRoles extends LitElement {
                   type="button"
                   data-action="reverse"
                   data-entity=${role.entity_id}
+                  aria-label=${`${this.t("admin.settings.reverse_direction")}: ${role.entity_id}`}
                   aria-pressed=${reversed ? "true" : "false"}
                   @click=${() =>
                     fire<ReverseDetail>(this, "ls-reverse", { entity_id: role.entity_id, sign: reversed ? 1 : -1 })}

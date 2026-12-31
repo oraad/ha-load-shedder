@@ -40,6 +40,7 @@ describe("ls-admin-roles", () => {
     expect(buttons[0]!.getAttribute("data-entity")).toBe("sensor.grid_power");
     expect(buttons[0]!.getAttribute("aria-pressed")).toBe("false");
     expect(el.shadowRoot!.textContent).toContain("Reverse direction");
+    expect(buttons[0]!.getAttribute("aria-label")).toBe("Reverse direction: sensor.grid_power");
   });
 
   it("emits the opposite sign, and shows a reversed sensor as pressed", async () => {

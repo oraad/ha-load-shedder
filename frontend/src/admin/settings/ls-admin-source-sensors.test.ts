@@ -293,6 +293,51 @@ describe("ls-admin-source-sensors", () => {
     });
   });
 
+  it("drops the answer of a request that the list changed under", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const { env, callWS } = setup(() => new Promise((resolve) => (release = resolve)));
+    const el = await mountIt(env);
+    await choose(el, ["sensor.a"]);
+    const heard = listen("ls-piece-update");
+    button(el, "work-out")!.click();
+    await el.updateComplete;
+    await choose(el, ["sensor.a", "sensor.b"]);
+    release(answer({ data: { ...GRID, evidence: [{ entity_id: "sensor.a", role: "status" }] } }));
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
+    expect(heard.seen).toEqual([]);
+    expect(button(el, "work-out")).not.toBeNull();
+    expect(el.shadowRoot!.querySelector("ls-admin-roles")).toBeNull();
+    heard.stop();
+  });
+
+  it("keeps the roles list when staging reorders the item's sensors", async () => {
+    const evidence = [
+      { entity_id: "sensor.grid_status", role: "status" },
+      { entity_id: "sensor.new", role: "line_live", threshold: 115 },
+    ];
+    const { env } = setup(() =>
+      answer({
+        data: { ...GRID, evidence },
+        roles: [{ entity_id: "sensor.new", role: "line_live", sign: 1, text: "230 V" }],
+      })
+    );
+    const el = await mountIt(env);
+    el.addEventListener("ls-piece-update", (e) => {
+      const { key, value } = (e as CustomEvent<{ key: string; value: unknown }>).detail;
+      env.draft.working.sources["grid"] = { ...env.draft.working.sources["grid"]!, [key]: value };
+      el.env = { ...env, item: env.draft.working.sources["grid"]! };
+    });
+    await choose(el, ["sensor.grid_status", "sensor.grid_w", "sensor.new", "sensor.v"]);
+    await workOut(el);
+    expect(sourceSensors(el.env.item).map((s) => s.entity_id)[1]).toBe("sensor.new");
+    expect(el.shadowRoot!.querySelector("ls-admin-roles")).not.toBeNull();
+    expect(button(el, "work-out")).toBeNull();
+    expect([...(picker(el).value as string[])].sort()).toEqual(
+      ["sensor.grid_status", "sensor.grid_w", "sensor.new", "sensor.v"].sort()
+    );
+  });
+
   it("shows the notes and warnings of the answer in words", async () => {
     const { env } = setup(() => answer({ notes: ["cannot_tell_apart", "unheard_of"], warnings: ["slow_sensor"] }));
     const el = await mountIt(env);

@@ -22,7 +22,8 @@ const REVERSIBLE_ROLES = ["flow", "battery_power"];
 const sensorsSpec = (defaults.source as unknown as Record<string, JsonField>)["sensors"] ?? {};
 const isRecord = (value: unknown): value is Item =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
+/** The same sensors, in any order: the stored item lists them in its own structural order. */
+const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
 
 /**
  * The sensors of an existing source: a picker for the list, and after the list changes a button that asks the server to
@@ -217,6 +218,8 @@ export class LsAdminSourceSensors extends LitElement {
 
   private onPick(e: CustomEvent<{ value: unknown }>): void {
     e.stopPropagation();
+    this.seq++;
+    this.busy = false;
     const value = e.detail.value;
     this.chosen = Array.isArray(value) ? value.map(String) : [];
     this.answer = null;
