@@ -12,7 +12,16 @@ const CHOICES = [
 ];
 
 function props(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { key: "position.state_map", label: "Position", states: ["on", "off"], value: {}, choices: CHOICES, t, lang: "en", ...over };
+  return {
+    key: "position.state_map",
+    label: "Position",
+    states: ["on", "off"],
+    value: {},
+    choices: CHOICES,
+    t,
+    lang: "en",
+    ...over,
+  };
 }
 const selects = (el: El): HTMLSelectElement[] => [...el.shadowRoot!.querySelectorAll("select")];
 async function pick(el: El, index: number, value: string): Promise<void> {
@@ -34,7 +43,10 @@ describe("ls-admin-state-map", () => {
   });
 
   it("lists mapped keys first, then the rest of the states", async () => {
-    const el = await mount<El>("ls-admin-state-map", props({ states: ["on", "off"], value: { zzz: "gen", off: "grid" } }));
+    const el = await mount<El>(
+      "ls-admin-state-map",
+      props({ states: ["on", "off"], value: { zzz: "gen", off: "grid" } })
+    );
     const labels = [...el.shadowRoot!.querySelectorAll("bdi")].map((b) => b.textContent);
     expect(labels).toEqual(["zzz", "off", "on"]);
   });
@@ -69,7 +81,10 @@ describe("ls-admin-state-map", () => {
   });
 
   it("uses no physical CSS properties", () => {
-    const css = LsAdminStateMap.styles.flat().map((s) => (s as { cssText: string }).cssText).join("\n");
+    const css = LsAdminStateMap.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
   });
 });

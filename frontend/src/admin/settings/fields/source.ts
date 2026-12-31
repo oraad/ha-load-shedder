@@ -263,7 +263,11 @@ const external = (): FieldDescriptor[] => {
     errorKeys: [path, "line_live", "evidence"],
   });
   const voltage = (path: string, also: string[]): FieldDescriptor =>
-    number(path, "advanced", { ...advanced, visible: (_c, item) => present(item, "voltage"), errorKeys: [path, ...also] });
+    number(path, "advanced", {
+      ...advanced,
+      visible: (_c, item) => present(item, "voltage"),
+      errorKeys: [path, ...also],
+    });
   return [
     number("flow.threshold", "advanced", { ...advanced, visible: onFlow }),
     sign("flow.sign", onFlow),

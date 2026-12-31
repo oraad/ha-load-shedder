@@ -10,13 +10,18 @@ export type Msg = { type: string } & Record<string, unknown>;
 
 export function groupSetup(handler: (msg: Msg) => unknown) {
   const callWS = vi.fn(async (msg: Msg) => handler(msg));
-  const live = async (msg: Msg): Promise<unknown> =>
-    msg.type.endsWith("live_values") ? { values: [] } : callWS(msg);
+  const live = async (msg: Msg): Promise<unknown> => (msg.type.endsWith("live_values") ? { values: [] } : callWS(msg));
   const hass = { states: {}, entities: {}, devices: {}, callWS: live } as unknown as HomeAssistant;
   return { hass, callWS };
 }
 
-export function envOf(hass: HomeAssistant, draft: Draft, id: string, item: Item, over: Partial<EditorEnv> = {}): EditorEnv {
+export function envOf(
+  hass: HomeAssistant,
+  draft: Draft,
+  id: string,
+  item: Item,
+  over: Partial<EditorEnv> = {}
+): EditorEnv {
   return { ctx: ctx(), draft, item, id, hass, t: en.t, lang: "en", entryId: "e1", resetKey: 0, ...over };
 }
 

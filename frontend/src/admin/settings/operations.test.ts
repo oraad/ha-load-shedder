@@ -419,7 +419,10 @@ describe("sources and input groups", () => {
   });
 
   const joining = (id: string, members: string[]): InferSourceAnswer =>
-    inferred({ data: { kind: "generator", name: id }, items: [{ op: "update", id: "g1", set: { members }, unset: [] }] });
+    inferred({
+      data: { kind: "generator", name: id },
+      items: [{ op: "update", id: "g1", set: { members }, unset: [] }],
+    });
 
   it("undo of a source removal keeps a later edit and puts the source back in place", () => {
     const draft = startDraft(siteConfig());
@@ -454,7 +457,9 @@ describe("sources and input groups", () => {
     const next = addSource(
       draft,
       "s1",
-      inferred({ items: [{ op: "update", id: "grid", set: { "cap.max_power_w": 2000, name: "Mains" }, unset: ["flow"] }] })
+      inferred({
+        items: [{ op: "update", id: "grid", set: { "cap.max_power_w": 2000, name: "Mains" }, unset: ["flow"] }],
+      })
     );
     const edited = {
       ...next,

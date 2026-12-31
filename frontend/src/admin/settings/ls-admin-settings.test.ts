@@ -153,7 +153,12 @@ describe("ls-admin-settings", () => {
   describe("removing a source", () => {
     const promptOfSource = (el: Settings) =>
       root(el).querySelector("ls-admin-source-remove-prompt") as
-        | (HTMLElement & { updateComplete: Promise<boolean>; dissolving: { id: string; name: string }[]; tierNames: string[]; groupNames: string[] })
+        | (HTMLElement & {
+            updateComplete: Promise<boolean>;
+            dissolving: { id: string; name: string }[];
+            tierNames: string[];
+            groupNames: string[];
+          })
         | null;
     const removeSource = async (el: Settings, id: string): Promise<void> => menu(el, id, "remove");
 

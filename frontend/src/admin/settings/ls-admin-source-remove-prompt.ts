@@ -129,15 +129,16 @@ export class LsAdminSourceRemovePrompt extends LitElement {
         }
       </div>
       ${this.dissolving.map(
-        ({ id, name }) => html`<label>
-          <input
-            type="checkbox"
-            data-group=${id}
-            .checked=${!this.unchecked.has(id)}
-            @change=${(e: Event) => this.toggle(id, (e.target as HTMLInputElement).checked)}
-          />
-          ${t("admin.settings.remove_group_too", { name: isolate(name) })}
-        </label>`
+        ({ id, name }) =>
+          html`<label>
+            <input
+              type="checkbox"
+              data-group=${id}
+              .checked=${!this.unchecked.has(id)}
+              @change=${(e: Event) => this.toggle(id, (e.target as HTMLInputElement).checked)}
+            />
+            ${t("admin.settings.remove_group_too", { name: isolate(name) })}
+          </label>`
       )}
       <div class="ls-row">
         <button type="button" class="ls-primary" @click=${this.confirm}>${t("admin.settings.take_out_of_them")}</button>

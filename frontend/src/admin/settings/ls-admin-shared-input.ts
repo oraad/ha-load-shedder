@@ -137,13 +137,19 @@ export class LsAdminSharedInput extends LitElement {
       return out;
     }
     for (const [id, group] of this.live) {
-      out.push({ value: `join:${id}`, label: env.t("admin.settings.shared.join", { name: isolate(nameOf(id, group)) }) });
+      out.push({
+        value: `join:${id}`,
+        label: env.t("admin.settings.shared.join", { name: isolate(nameOf(id, group)) }),
+      });
     }
     const grouped = new Set(this.live.flatMap(([, group]) => memberIds(group)));
     for (const [id, source] of Object.entries(sources)) {
       if (id === env.id || env.draft.removed.has(id) || grouped.has(id)) continue;
       if (!EXTERNAL.includes(String(source["kind"]))) continue;
-      out.push({ value: `form:${id}`, label: env.t("admin.settings.shared.form", { name: isolate(nameOf(id, source)) }) });
+      out.push({
+        value: `form:${id}`,
+        label: env.t("admin.settings.shared.form", { name: isolate(nameOf(id, source)) }),
+      });
     }
     return out;
   }
@@ -210,7 +216,9 @@ export class LsAdminSharedInput extends LitElement {
     const other = this.forming;
     if (other === null || typeof value !== "string" || value === "" || env.entryId === undefined) return;
     const kinds = [other, env.id].map((id) => ({ id, kind: env.draft.working.sources[id]?.["kind"] }));
-    const members = kinds.filter((m): m is { id: string; kind: "grid" | "generator" } => EXTERNAL.includes(String(m.kind)));
+    const members = kinds.filter((m): m is { id: string; kind: "grid" | "generator" } =>
+      EXTERNAL.includes(String(m.kind))
+    );
     this.busy = true;
     try {
       const answer = await inferGroup(env.hass, env.entryId, { members, input_entity: value });

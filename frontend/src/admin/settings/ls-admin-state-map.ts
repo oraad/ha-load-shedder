@@ -122,18 +122,19 @@ export class LsAdminStateMap extends LitElement {
     return html`<fieldset>
       ${this.label === "" ? nothing : html`<legend>${this.label}</legend>`}
       ${this.rows.map(
-        (state) => html`<div class="ls-state">
-          <span class="ls-state-name"><bdi>${state}</bdi></span>
-          <select
-            data-state=${state}
-            aria-label=${this.t("admin.settings.state_map.state", { state })}
-            ?disabled=${this.disabled}
-            @change=${(e: Event) => this.onChange(state, (e.target as HTMLSelectElement).value)}
-          >
-            <option value="">${this.t("admin.settings.state_map.unmapped")}</option>
-            ${this.choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
-          </select>
-        </div>`
+        (state) =>
+          html`<div class="ls-state">
+            <span class="ls-state-name"><bdi>${state}</bdi></span>
+            <select
+              data-state=${state}
+              aria-label=${this.t("admin.settings.state_map.state", { state })}
+              ?disabled=${this.disabled}
+              @change=${(e: Event) => this.onChange(state, (e.target as HTMLSelectElement).value)}
+            >
+              <option value="">${this.t("admin.settings.state_map.unmapped")}</option>
+              ${this.choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
+            </select>
+          </div>`
       )}
     </fieldset>`;
   }

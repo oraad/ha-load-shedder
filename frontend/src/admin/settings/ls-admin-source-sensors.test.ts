@@ -224,9 +224,9 @@ describe("ls-admin-source-sensors", () => {
     const heard = listen("ls-piece-update");
     await workOut(el);
     expect(heard.seen).toEqual([]);
-    const map = el.shadowRoot!.querySelector<HTMLElement & { states: string[]; choices: { value: string; label: string }[] }>(
-      "ls-admin-state-map"
-    )!;
+    const map = el.shadowRoot!.querySelector<
+      HTMLElement & { states: string[]; choices: { value: string; label: string }[] }
+    >("ls-admin-state-map")!;
     expect(map.states).toEqual(["Weird"]);
     expect(map.choices[0]).toEqual({ value: "connected", label: "Connected" });
     map.dispatchEvent(
@@ -274,7 +274,13 @@ describe("ls-admin-source-sensors", () => {
       await reverse("sensor.grid_w", 1);
       expect(staged[1]).toEqual({ key: "flow", value: plainFlow["flow"] });
       const refs = [{ key: "flow" }];
-      expect(buildChanges(env.draft, () => refs, (id) => id)).toEqual({ items: [] });
+      expect(
+        buildChanges(
+          env.draft,
+          () => refs,
+          (id) => id
+        )
+      ).toEqual({ items: [] });
       expect(callWS).not.toHaveBeenCalled();
     });
 
@@ -287,7 +293,11 @@ describe("ls-admin-source-sensors", () => {
     });
 
     it("does the same for the battery power sign", async () => {
-      const battery: Item = { kind: "battery", name: "Battery", battery: { soc_entity: "sensor.soc", power_entity: "sensor.bp" } };
+      const battery: Item = {
+        kind: "battery",
+        name: "Battery",
+        battery: { soc_entity: "sensor.soc", power_entity: "sensor.bp" },
+      };
       const { staged, reverse, callWS } = await reverseSetup(battery, [roleOf("sensor.bp", "battery_power", 1)]);
       await reverse("sensor.bp", -1);
       await reverse("sensor.bp", 1);

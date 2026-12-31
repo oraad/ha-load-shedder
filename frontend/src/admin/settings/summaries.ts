@@ -17,7 +17,8 @@ const signOf = (value: unknown): { sign?: 1 | -1 } => (value === 1 || value === 
 export function sourceSensors(source: Item): SourceSensor[] {
   const found: SourceSensor[] = [];
   const add = (id: string | undefined, role: string, extra: { sign?: 1 | -1 } = {}): void => {
-    if (id !== undefined && !found.some((sensor) => sensor.entity_id === id)) found.push({ entity_id: id, ...extra, role });
+    if (id !== undefined && !found.some((sensor) => sensor.entity_id === id))
+      found.push({ entity_id: id, ...extra, role });
   };
   const evidence = Array.isArray(source["evidence"]) ? source["evidence"] : [];
   for (const entry of evidence) {

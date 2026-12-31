@@ -314,13 +314,12 @@ export class LsAdminSourceSensors extends LitElement {
             </div>`
           : nothing
       }
-      ${
-        this.errors.map(
-          (code) => html`<div class="ls-error" role="alert">
+      ${this.errors.map(
+        (code) =>
+          html`<div class="ls-error" role="alert">
             ${errorText(t, code)}${this.errorSensor === null ? nothing : html` <bdi>${this.errorSensor}</bdi>`}
           </div>`
-        )
-      }
+      )}
       ${this.failed ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>` : nothing}
       ${
         asking

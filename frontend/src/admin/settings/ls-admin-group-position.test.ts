@@ -6,7 +6,8 @@ import { LsAdminGroupPosition } from "./ls-admin-group-position";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
 const picker = (el: El) => el.shadowRoot!.querySelector("ls-admin-entity-picker")!;
-const map = (el: El) => el.shadowRoot!.querySelector("ls-admin-state-map") as (HTMLElement & { shadowRoot: ShadowRoot }) | null;
+const map = (el: El) =>
+  el.shadowRoot!.querySelector("ls-admin-state-map") as (HTMLElement & { shadowRoot: ShadowRoot }) | null;
 const selects = (el: El) => [...map(el)!.shadowRoot.querySelectorAll<HTMLSelectElement>("select")];
 
 afterEach(() => void (document.body.innerHTML = ""));
@@ -73,7 +74,10 @@ describe("ls-admin-group-position", () => {
     const boxes = selects(el);
     expect(boxes.map((s) => s.dataset["state"])).toEqual(["street", "neighbour"]);
     expect(boxes.map((s) => s.value)).toEqual(["", ""]);
-    expect([...boxes[0]!.options].slice(1).map((o) => o.textContent!.trim())).toEqual(["\u2068Street\u2069", "\u2068Neighbour\u2069"]);
+    expect([...boxes[0]!.options].slice(1).map((o) => o.textContent!.trim())).toEqual([
+      "\u2068Street\u2069",
+      "\u2068Neighbour\u2069",
+    ]);
     heard.seen.length = 0;
     boxes[0]!.value = "a";
     boxes[0]!.dispatchEvent(new Event("change"));

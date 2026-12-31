@@ -19,7 +19,11 @@ afterEach(() => void (document.body.innerHTML = ""));
 
 const present = { entity_id: "binary_sensor.input", role: "line_live" };
 
-async function setup(id: string, draft: Draft, handler: (msg: Msg) => unknown = () => answer({ input_present: present })) {
+async function setup(
+  id: string,
+  draft: Draft,
+  handler: (msg: Msg) => unknown = () => answer({ input_present: present })
+) {
   const { hass, callWS } = groupSetup(handler);
   const el = await mount<El>("ls-admin-shared-input", { env: envOf(hass, draft, id, draft.working.sources[id]!) });
   const heard = listen("ls-draft-edit");

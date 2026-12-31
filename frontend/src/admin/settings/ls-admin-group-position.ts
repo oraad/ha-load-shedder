@@ -164,7 +164,10 @@ export class LsAdminGroupPosition extends LitElement {
     const entity = position === null ? null : String(position["entity_id"]);
     const known = this.states !== null && this.states.entity === entity ? this.states.list : [];
     const map = isRecord(position?.["state_map"]) ? (position["state_map"] as Record<string, string>) : null;
-    const choices = memberIds(env.item).map((id) => ({ value: id, label: isolate(nameOf(id, env.draft.working.sources[id])) }));
+    const choices = memberIds(env.item).map((id) => ({
+      value: id,
+      label: isolate(nameOf(id, env.draft.working.sources[id])),
+    }));
     return html`<ls-admin-entity-picker
         .hass=${env.hass}
         .filter=${{ domains: POSITION_DOMAINS }}
