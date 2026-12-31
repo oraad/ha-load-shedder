@@ -362,6 +362,108 @@ export function suggestLoad(
   });
 }
 
+export type SourceKind = "grid" | "generator" | "battery" | "solar";
+
+export type InferAsk = "shared_with" | "input_entity" | "position_map" | "state_map" | "output_entity";
+
+export interface SensorRole {
+  entity_id: string;
+  role: string;
+  sign: 1 | -1;
+  text: string;
+}
+
+/** The answer when the server cannot work a request out: an error key by field, and the sensor at fault. */
+export interface InferErrors {
+  errors: Record<string, string>;
+  sensor: string | null;
+}
+
+export interface SourceSuggestion {
+  name: string;
+  entity_ids: string[];
+  signs: Record<string, 1 | -1>;
+  shared_with: Record<string, string>;
+  capacity_kwh: number | null;
+}
+
+export interface PositionAnswer {
+  entity_id: string;
+  states: string[];
+  map: Record<string, string>;
+}
+
+export interface InferSourceRequest {
+  kind: SourceKind;
+  name: string;
+  entity_ids: string[];
+  source_id: string;
+  group_id?: string;
+  signs?: Record<string, 1 | -1>;
+  capacity_kwh?: number | null;
+  breaker_a?: number | null;
+  shared_with?: string;
+  can_start?: boolean;
+  output_entity?: string;
+  household_may_start?: boolean;
+  input_entity?: string;
+  position_map?: Record<string, string>;
+  state_map?: Record<string, string>;
+  current?: Item;
+  group?: Item;
+}
+
+export interface InferSourceAnswer {
+  data: Item;
+  roles: SensorRole[];
+  unmatched_states: string[];
+  notes: string[];
+  warnings: string[];
+  asks: InferAsk[];
+  shared_candidate: { id: string; name: string } | null;
+  position: (PositionAnswer & { members: { id: string; name: string }[] }) | null;
+  items: ItemChange[];
+}
+
+export interface InferGroupRequest {
+  members: { id: string; kind: "grid" | "generator" }[];
+  input_entity?: string;
+  position_entity?: string;
+}
+
+export interface InferGroupAnswer {
+  input_present: Item | null;
+  position: PositionAnswer | null;
+}
+
+export function isInferErrors(value: unknown): value is InferErrors {
+  return typeof value === "object" && value !== null && "errors" in value && "sensor" in value;
+}
+
+export function suggestSource(
+  hass: HomeAssistant,
+  entryId: string,
+  kind: SourceKind
+): Promise<SourceSuggestion | InferErrors> {
+  return hass.callWS({ type: "load_shedder/admin/config/suggest_source", entry_id: entryId, kind });
+}
+
+export function inferSource(
+  hass: HomeAssistant,
+  entryId: string,
+  request: InferSourceRequest
+): Promise<InferSourceAnswer | InferErrors> {
+  return hass.callWS({ type: "load_shedder/admin/config/infer_source", entry_id: entryId, ...request });
+}
+
+export function inferGroup(
+  hass: HomeAssistant,
+  entryId: string,
+  request: InferGroupRequest
+): Promise<InferGroupAnswer> {
+  return hass.callWS({ type: "load_shedder/admin/config/infer_group", entry_id: entryId, ...request });
+}
+
 /** The state of a config entry (`loaded`, `setup_retry`, ...), or `null` when it cannot be read. */
 export async function entryState(hass: HomeAssistant, entryId: string): Promise<string | null> {
   try {

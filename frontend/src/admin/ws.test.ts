@@ -5,6 +5,9 @@ import {
   errorCode,
   exportConfig,
   getConfig,
+  inferGroup,
+  inferSource,
+  isInferErrors,
   listSites,
   liveValues,
   normaliseOverview,
@@ -12,6 +15,7 @@ import {
   subscribeOverview,
   subscribeTrace,
   suggestLoad,
+  suggestSource,
   validateConfig,
 } from "./ws";
 
@@ -219,5 +223,25 @@ describe("normaliseOverview", () => {
       expect(o.tiers.map((t) => t.level)).toEqual([0, 3, 0]);
       expect(o.loads.map((l) => l.tier_level)).toEqual([0, 4]);
     });
+  });
+
+  it("sends the source and group commands with their fields unchanged", async () => {
+    const { hass, callWS } = fakeHass();
+    const request = { kind: "grid" as const, name: "Mains", entity_ids: ["sensor.a"], source_id: "S1" };
+    await suggestSource(hass, "e1", "battery");
+    await inferSource(hass, "e1", request);
+    const group = { members: [{ id: "S1", kind: "grid" as const }], input_entity: "sensor.v" };
+    await inferGroup(hass, "e1", group);
+    expect(callWS.mock.calls.map(([m]) => m)).toEqual([
+      { type: "load_shedder/admin/config/suggest_source", entry_id: "e1", kind: "battery" },
+      { type: "load_shedder/admin/config/infer_source", entry_id: "e1", ...request },
+      { type: "load_shedder/admin/config/infer_group", entry_id: "e1", ...group },
+    ]);
+  });
+
+  it("tells the error answer from a real one", () => {
+    expect(isInferErrors({ errors: { base: "battery_exists" }, sensor: null })).toBe(true);
+    expect(isInferErrors({ name: "Mains", entity_ids: [] })).toBe(false);
+    expect(isInferErrors(null)).toBe(false);
   });
 });
