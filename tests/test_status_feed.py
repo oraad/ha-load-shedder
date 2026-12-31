@@ -137,13 +137,15 @@ async def _status_of(hass: HomeAssistant, subentries: list[Any]) -> tuple[Any, d
 
 async def test_feed_lists_tiers_with_band_text(hass: HomeAssistant) -> None:
     """A tier with a battery band says it in words, with its loads and its state."""
-    battery = source("battery", "bat", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    battery = source("battery", "pack", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
     _, status = await _status_of(
         hass,
         [
             capped_grid(),
             battery,
-            tier_at("t1", 1, ("grid", "bat"), name="Comfort", shed_below=40, restore_above=60),
+            tier_at(
+                "t1", 1, ("grid", "pack"), name="Comfort", shed_below=40, restore_above=60, band_applies_on=["pack"]
+            ),
             load(),
         ],
     )
@@ -157,13 +159,51 @@ async def test_feed_lists_tiers_with_band_text(hass: HomeAssistant) -> None:
 
 
 async def test_feed_band_text_uses_volts_without_a_soc_entity(hass: HomeAssistant) -> None:
-    """Without a charge sensor the band is in volts, and a missing restore level falls back to the shed level."""
-    battery = source("battery", "bat", "Battery", battery={"soc_entity": None, "voltage_entity": "sensor.bv"})
+    """Without a charge sensor the band is in volts."""
+    battery = source("battery", "pack", "Battery", battery={"soc_entity": None, "voltage_entity": "sensor.bv"})
     _, status = await _status_of(
-        hass, [capped_grid(), battery, tier_at("t1", 1, ("grid", "bat"), shed_below=48), load()]
+        hass,
+        [
+            capped_grid(),
+            battery,
+            tier_at("t1", 1, ("grid", "pack"), shed_below=48, restore_above=52, band_applies_on=["pack"]),
+            load(),
+        ],
     )
 
-    assert status["tiers"][0]["band_text"] == "Off below 48 V battery · back on above 48 V"
+    assert status["tiers"][0]["band_text"] == "Off below 48 V battery · back on above 52 V"
+
+
+async def test_feed_band_text_needs_both_levels(hass: HomeAssistant) -> None:
+    """The engine applies a band only when both levels are set, so one level alone says nothing about a band."""
+    battery = source("battery", "pack", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    _, status = await _status_of(
+        hass,
+        [
+            capped_grid(),
+            battery,
+            tier_at("t1", 1, ("grid", "pack"), shed_below=40, band_applies_on=["pack"]),
+            load(),
+        ],
+    )
+
+    assert status["tiers"][0]["band_text"] == ""
+
+
+async def test_feed_band_text_only_where_a_battery_is_named(hass: HomeAssistant) -> None:
+    """A band that applies only on the grid has no battery to wait for: the allowed sources are said instead."""
+    battery = source("battery", "pack", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    _, status = await _status_of(
+        hass,
+        [
+            capped_grid(),
+            battery,
+            tier_at("t1", 1, ("grid",), shed_below=40, restore_above=60, band_applies_on=["grid"]),
+            load(),
+        ],
+    )
+
+    assert status["tiers"][0]["band_text"] == "Only on Grid"
 
 
 async def test_feed_tier_allowed_sources_text(hass: HomeAssistant) -> None:
@@ -283,18 +323,34 @@ async def test_feed_recent_shows_tier_switch_and_site_reset(hass: HomeAssistant)
 
 async def test_feed_carries_no_limits(hass: HomeAssistant) -> None:
     """The new fields keep the band, caps and entity ids out: only words and a whole percent."""
-    battery = source("battery", "bat", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
+    battery = source("battery", "pack", "Battery", battery={"soc_entity": "sensor.soc", "voltage_entity": None})
     coordinator, _ = await _status_of(
-        hass, [capped_grid(), battery, tier_at("t1", 1, ("grid",), shed_below=40, restore_above=60), load()]
+        hass,
+        [
+            capped_grid(),
+            battery,
+            tier_at("t1", 1, ("grid", "pack"), shed_below=40, restore_above=60, band_applies_on=["pack"]),
+            load(),
+        ],
     )
     coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000))
     config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
     assert config_entry is not None
+    status = build_status(hass, config_entry)
 
-    flat = list(_flatten(build_status(hass, config_entry)))
-
+    flat = list(_flatten(status))
     for forbidden in ("shed_below", "restore_above", "max_current_a", "max_power_w", "cap_w", "room_w", "sensor."):
         assert all(forbidden not in item for item in flat), forbidden
+
+    assert status["tiers"][0]["band_text"] == "Off below 40 % battery · back on above 60 %"
+    assert status["limit_pct"] == 88
+    for item in status["tiers"]:
+        item["band_text"] = ""
+    for item in status["recent"]:
+        item["time"] = ""
+    text = json.dumps(status)
+    for number in ("2000", "240", "40", "60"):
+        assert number not in text, number
 
 
 async def test_tier_removed_uses_the_engine_ordering(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

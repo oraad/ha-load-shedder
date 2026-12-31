@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from custom_components.load_shedder.coordinator.base import ANNOUNCED_OUTCOMES
-from custom_components.load_shedder.coordinator.engine_inputs import battery_source
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.entity_utils.tiers import tier_state
 from custom_components.load_shedder.utils.owners import owner_name
@@ -95,11 +94,14 @@ def _band_text(coordinator: LoadShedderCoordinator, texts: Texts, tier: TierSpec
     The only place a battery limit reaches the household feed, and only as the words the household reads.
     """
     site = coordinator.site
-    if tier.shed_below is not None and "battery" in tier.band_applies_on:
-        spec = getattr(battery_source(site), "battery", None)
+    banded = next(
+        (source for source in site.sources.values() if source.kind == "battery" and source.id in tier.band_applies_on),
+        None,
+    )
+    if tier.shed_below is not None and tier.restore_above is not None and banded is not None:
+        spec = banded.battery
         unit = "V" if spec is not None and spec.soc_entity is None and spec.voltage_entity is not None else "%"
-        above = tier.restore_above if tier.restore_above is not None else tier.shed_below
-        return render(texts.get("tier_band", ""), {"below": tier.shed_below, "above": above, "unit": unit})
+        return render(texts.get("tier_band", ""), {"below": tier.shed_below, "above": tier.restore_above, "unit": unit})
     names = [source.name for source in site.sources.values() if source.id in tier.allowed_sources]
     if not names or len(names) == len(site.sources):
         return ""
@@ -193,7 +195,8 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
     The payload is assembled field by field: it never carries limits, bands, notify targets, voltages or the entity
     ids of the inputs, so a non-admin client can receive it. Only two fields derive from limits: each tier's
     ``band_text``, the words that say when it is off and back on, and ``limit_pct``, the load as a whole percent of
-    the active cap.
+    the active cap. The ``reason_text`` fields are ready-made sentences that may quote such values (a shed level, a
+    floor, volts); no field carries them as numbers.
 
     Returns:
         The JSON-ready status of the site.
