@@ -25,7 +25,7 @@ The script clears `e2e/out/` at the start, and on SIGINT/SIGTERM or at the end s
 ## What it does
 
 - `instance.mjs` builds a scratch config in `/tmp/opencode/ls-e2e` (port 8133, `frontend`, `http`, `onboarding`,
-  mock `input_boolean` / `input_number` helpers), links this integration into `custom_components/`, and writes the
+  mock `input_boolean` / `input_number` helpers and two template binary sensors, `Generator 2 state` and `Inverter input present`), links this integration into `custom_components/`, and writes the
   config entry straight into `.storage/core.config_entries` (a grid and a generator source, three tiers, three loads
   of different tiers). It starts `upstream/core/.venv/bin/hass`, onboards an owner, creates a non-admin `guest`
   user and obtains their tokens. It confirms the pending HTTP port change (`http/config/promote`).
@@ -68,3 +68,10 @@ The scratch configuration sets `logger` to debug for `custom_components.load_she
 
 For the non-admin user: the household panel shows no Admin link, `/load-shedder-admin` does not render `load-shedder-admin-panel`, the panel opens at `/load-shedder`, is in the sidebar, Home Assistant rendered (`home-assistant` element present), and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
 The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.
+
+Sources and input groups (`sources-scenario.mjs`): in every matrix cell the Sources section with a row open and the add panel's
+check view (generator suggestion) are screenshotted (`*-source-row.png`, `*-source-add.png`), with no horizontal overflow at 360 px.
+Once (en, light, 1280), after the tier Save: add a generator from the suggestion (`Generator 2`), share an inverter input with the
+grid, answer the input sensor question (`Inverter input present`), Add to changes, set the new group to Automatic transfer switch
+with the grid preferred, one Save. `config/get` then shows the generator (with its `kind`), a group with both members, `mode: "ats"`,
+and the site reloaded exactly once.
