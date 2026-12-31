@@ -10,15 +10,24 @@ export interface RemovalSet {
   /** Load id → the `tier_id` it had before it moved. */
   moved: Record<string, string>;
   removed: string[];
-  /** Working copies of the items the removal edited (a tier's `allowed_sources`, a group's `members`) before it. */
-  before?: Record<string, Item>;
+  /** Tier or group id → the list the removed source left and its index there, for `undoRemoval` to put it back. */
+  pulled?: Record<string, { key: string; index: number }>;
 }
 
-/** What staging an added source changed besides the source: the changes and the touched items' copies before. */
+/** A key a bundle wrote on another item: the value before and the value written; `undefined` = absent. */
+export interface BundleKey {
+  before?: unknown;
+  after?: unknown;
+}
+
+/**
+ * What staging an added source changed besides the source: the changes, and per touched item the keys they wrote, so
+ * removing the source takes back only what the admin has not changed since. `members` is not recorded: the source's
+ * id leaves every group instead.
+ */
 export interface Bundle {
   items: ItemChange[];
-  /** `null`: the item did not exist. */
-  before: Record<string, Item | null>;
+  keys: Record<string, Record<string, BundleKey>>;
 }
 
 export interface Draft {

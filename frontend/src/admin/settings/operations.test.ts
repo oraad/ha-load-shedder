@@ -291,7 +291,13 @@ describe("sources and input groups", () => {
       evidence: [{ entity_id: "sensor.grid_status", role: "status" }],
       cap: { max_power_w: 2000, max_current_a: null },
     });
-    expect(next.addedWith["s1"]?.before).toEqual({ ng: null, grid: draft.working.sources["grid"] });
+    expect(next.addedWith["s1"]?.keys).toEqual({
+      grid: {
+        "cap.max_power_w": { before: 1000, after: 2000 },
+        name: { before: "Grid", after: "Mains" },
+        flow: { before: { entity_id: "sensor.grid_w", role: "flow" } },
+      },
+    });
     expect(draft.working.sources["grid"]).toEqual(siteConfig().sources["grid"]);
   });
 
@@ -410,5 +416,73 @@ describe("sources and input groups", () => {
     expect(parsed["v"]).toBe(2);
     delete parsed["addedWith"];
     expect(restore(config, JSON.stringify(parsed))).toBeNull();
+  });
+
+  const joining = (id: string, members: string[]): InferSourceAnswer =>
+    inferred({ data: { kind: "generator", name: id }, items: [{ op: "update", id: "g1", set: { members }, unset: [] }] });
+
+  it("undo of a source removal keeps a later edit and puts the source back in place", () => {
+    const draft = startDraft(siteConfig());
+    const removed = removeItem(draft, "grid");
+    expect(removed.working.tiers["t1"]?.["allowed_sources"]).toEqual(["gen"]);
+    const renamed = {
+      ...removed,
+      working: {
+        ...removed.working,
+        tiers: { ...removed.working.tiers, t1: { ...removed.working.tiers["t1"], name: "Cosy" } },
+      },
+    };
+    const undone = undoRemoval(renamed, "grid");
+    expect(undone.working.tiers["t1"]).toMatchObject({ name: "Cosy", allowed_sources: ["grid", "gen"] });
+    expect(undone.working.tiers["t2"]?.["allowed_sources"]).toEqual(["grid"]);
+    expect(undone.working.input_groups["g1"]?.["members"]).toEqual(["grid", "gen"]);
+    expect(undone.removed.size).toBe(0);
+  });
+
+  it("overlapping bundles take back only their own member", () => {
+    const one = addSource(startDraft(siteConfig()), "s1", joining("s1", ["grid", "gen", "s1"]));
+    const two = addSource(one, "s2", joining("s2", ["grid", "gen", "s1", "s2"]));
+    const withoutOne = removeItem(two, "s1");
+    expect(withoutOne.working.input_groups["g1"]?.["members"]).toEqual(["grid", "gen", "s2"]);
+    const withoutBoth = removeItem(withoutOne, "s2");
+    expect(withoutBoth.working.input_groups["g1"]?.["members"]).toEqual(["grid", "gen"]);
+    expect(revertItem(two, "s1").working.input_groups["g1"]?.["members"]).toEqual(["grid", "gen", "s2"]);
+  });
+
+  it("a bundle key the admin edited since is kept, one left alone is restored", () => {
+    const draft = startDraft(siteConfig());
+    const next = addSource(
+      draft,
+      "s1",
+      inferred({ items: [{ op: "update", id: "grid", set: { "cap.max_power_w": 2000, name: "Mains" }, unset: ["flow"] }] })
+    );
+    const edited = {
+      ...next,
+      working: {
+        ...next.working,
+        sources: { ...next.working.sources, grid: { ...next.working.sources["grid"], name: "Main grid" } },
+      },
+    };
+    const removed = removeItem(edited, "s1");
+    expect(removed.working.sources["grid"]).toEqual({ ...siteConfig().sources["grid"], name: "Main grid" });
+    expect(removed.addedWith).toEqual({});
+  });
+
+  it("an added group with a second staged member survives removal of the first", () => {
+    const draft = startDraft(siteConfig({ input_groups: {} }));
+    const one = addSource(
+      draft,
+      "s1",
+      inferred({ items: [{ op: "add", type: "input_group", id: "ng", data: { name: "N", members: ["grid", "s1"] } }] })
+    );
+    const two = addSource(
+      one,
+      "s2",
+      inferred({ items: [{ op: "update", id: "ng", set: { members: ["grid", "s1", "s2"] }, unset: [] }] })
+    );
+    const removed = removeItem(two, "s1");
+    expect(removed.working.input_groups["ng"]?.["members"]).toEqual(["grid", "s2"]);
+    expect(removed.added["ng"]).toBe("input_group");
+    expect(removeItem(one, "s1").working.input_groups["ng"]).toBeUndefined();
   });
 });
