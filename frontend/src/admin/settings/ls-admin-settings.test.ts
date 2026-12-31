@@ -119,20 +119,115 @@ describe("ls-admin-settings", () => {
     ]);
   });
 
-  it("sources are read only", async () => {
+  it("sources and input groups are editable rows", async () => {
     const { el } = await mountSettings();
-    const grid = row(el, "grid");
-    expect(grid.querySelector("input,select,textarea")).toBeNull();
-    expect(grid.querySelector("a[data-action=open-in-ha]")).not.toBeNull();
-    expect(grid.querySelector("ls-admin-live-value")).not.toBeNull();
+    expect(row(el, "grid").querySelector(".ls-row-toggle")).not.toBeNull();
+    expect(row(el, "grid").querySelector(".ls-menu-trigger")).not.toBeNull();
+    expect(row(el, "g1").querySelector(".ls-row-toggle")).not.toBeNull();
+    await openRow(el, "grid");
+    expect(row(el, "grid").querySelector("ls-admin-item-editor")).not.toBeNull();
+    await openRow(el, "g1");
+    expect(row(el, "g1").querySelector("ls-admin-item-editor")).not.toBeNull();
+    expect(root(el).querySelector("[data-section=sources] [data-action=add-source]")).not.toBeNull();
     expect(root(el).querySelector("[data-section=input_groups] [data-action=add-group]")).not.toBeNull();
-    expect(row(el, "g1")).not.toBeNull();
+    expect(root(el).textContent).not.toContain("admin.settings.read_only_note");
   });
 
-  it("an input group row shows its input-present and position sensors live", async () => {
+  it("an edit on a stored source and a stored group changes the working copy", async () => {
     const { el } = await mountSettings();
-    const live = row(el, "g1").querySelector("ls-admin-live-value") as unknown as { entities: { entity_id: string }[] };
-    expect(live.entities.map((e) => e.entity_id)).toEqual(["binary_sensor.input", "sensor.input_position"]);
+    itemChange(row(el, "grid"), "grid", "name", "Mains");
+    itemChange(row(el, "g1"), "g1", "name", "Box");
+    await el.updateComplete;
+    expect(el.draft.working.sources["grid"]!["name"]).toBe("Mains");
+    expect(el.draft.working.input_groups["g1"]!["name"]).toBe("Box");
+  });
+
+  it("a new source or group row without a name is titled by its kind", async () => {
+    const { el } = await mountSettings();
+    const click = (sel: string) => root(el).querySelector<HTMLElement>(sel)!.click();
+    click("[data-action=add-group]");
+    await el.updateComplete;
+    expect(root(el).querySelector("[data-section=input_groups]")!.textContent).toContain("New input group");
+  });
+
+  describe("removing a source", () => {
+    const promptOfSource = (el: Settings) =>
+      root(el).querySelector("ls-admin-source-remove-prompt") as
+        | (HTMLElement & { updateComplete: Promise<boolean>; dissolving: { id: string; name: string }[]; tierNames: string[]; groupNames: string[] })
+        | null;
+    const removeSource = async (el: Settings, id: string): Promise<void> => menu(el, id, "remove");
+
+    it("a source nothing uses is staged at once", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "solar");
+      expect(promptOfSource(el)).toBeNull();
+      expect(el.draft.removed.has("solar")).toBe(true);
+      expect(act(el, "solar", "undo")).not.toBeNull();
+    });
+
+    it("a source a tier and a group of two use asks first, with the group checked", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "gen");
+      const prompt = promptOfSource(el)!;
+      expect(prompt).not.toBeNull();
+      expect(el.draft.removed.has("gen")).toBe(false);
+      expect(prompt.tierNames).toEqual(["Comfort"]);
+      expect(prompt.groupNames).toEqual(["Inverter"]);
+      expect(prompt.dissolving).toEqual([{ id: "g1", name: "Inverter" }]);
+      await prompt.updateComplete;
+      expect(prompt.shadowRoot!.querySelector<HTMLInputElement>("input[data-group=g1]")!.checked).toBe(true);
+    });
+
+    it("confirming stages one set that Undo takes back whole", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "gen");
+      promptOfSource(el)!.dispatchEvent(
+        new CustomEvent("ls-remove-plan", {
+          detail: { plan: { removeGroups: ["g1"] } },
+          bubbles: true,
+          composed: true,
+        })
+      );
+      await settle(el);
+      expect(promptOfSource(el)).toBeNull();
+      expect([...el.draft.removed].sort()).toEqual(["g1", "gen"]);
+      expect(el.draft.working.tiers["t1"]!["allowed_sources"]).toEqual(["grid"]);
+      expect(root(el).activeElement).toBe(act(el, "gen", "undo"));
+      act(el, "gen", "undo").click();
+      await settle(el);
+      expect(el.draft.removed.size).toBe(0);
+      expect(el.draft.working.tiers["t1"]!["allowed_sources"]).toEqual(["grid", "gen"]);
+      expect(el.draft.working.input_groups["g1"]!["members"]).toEqual(["grid", "gen"]);
+    });
+
+    it("an unchecked group stays, without the source", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "gen");
+      promptOfSource(el)!.dispatchEvent(
+        new CustomEvent("ls-remove-plan", { detail: { plan: { removeGroups: [] } }, bubbles: true, composed: true })
+      );
+      await settle(el);
+      expect([...el.draft.removed]).toEqual(["gen"]);
+      expect(el.draft.working.input_groups["g1"]!["members"]).toEqual(["grid"]);
+    });
+
+    it("Cancel stages nothing and puts focus back on the row's menu button", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "gen");
+      promptOfSource(el)!.dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+      await settle(el);
+      expect(promptOfSource(el)).toBeNull();
+      expect(el.draft.removed.size).toBe(0);
+      expect(el.draft.removalSets).toEqual({});
+      expect(root(el).activeElement).toBe(row(el, "gen").querySelector(".ls-menu-trigger"));
+    });
+
+    it("Open in Home Assistant is hidden on a staged source", async () => {
+      const { el } = await mountSettings();
+      await removeSource(el, "solar");
+      expect(row(el, "solar").querySelector("a[data-action=open-in-ha]")).toBeNull();
+      expect(row(el, "solar").querySelector(".ls-menu-trigger")).toBeNull();
+    });
   });
 
   it("loads grouped by tier and order", async () => {
@@ -387,6 +482,19 @@ describe("ls-admin-settings", () => {
     expect(el.draft.working.loads[id]!["name"]).toBe("Boiler");
   });
 
+  it("a blank group name fills on blur from its members' names", async () => {
+    const { el } = await mountSettings();
+    itemChange(row(el, "g1"), "g1", "name", "");
+    await el.updateComplete;
+    await openRow(el, "g1");
+    const field = [...row(el, "g1").querySelectorAll("ls-admin-item-editor")]
+      .flatMap((e) => [...e.shadowRoot!.querySelectorAll("ls-admin-field")])
+      .find((f) => (f as unknown as { label: string }).label === "Name")!;
+    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(el.draft.working.input_groups["g1"]!["name"]).toBe("Grid / Gen");
+  });
+
   it("a whitespace friendly name fills like the picker does: from the object id", async () => {
     const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
     draft.working.loads[id] = { ...draft.working.loads[id]!, entity_id: "switch.boiler2" };
@@ -403,11 +511,12 @@ describe("ls-admin-settings", () => {
     expect(el.draft.working.loads[id]!["name"]).toBe("boiler2");
   });
 
-  it("Show lands on the link of a read-only row that has the first problem", async () => {
+  it("Show opens and focuses the first source with a problem", async () => {
     const { el } = await mountSettings({ errors: { grid: { evidence: "role_taken" } } as SiteErrors });
     await el.showFirstProblem();
-    const link = row(el, "grid").querySelector("a[data-action=open-in-ha]")!;
-    expect(root(el).activeElement).toBe(link);
+    const toggle = row(el, "grid").querySelector(".ls-row-toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(root(el).activeElement).toBe(toggle);
   });
 
   describe("rows keep their editor when the order changes", () => {

@@ -13,8 +13,10 @@ import type { ItemChangeDetail, ItemPendingDetail } from "./ls-admin-item-editor
 import type { DraftEditDetail } from "./ls-admin-shared-input";
 import "./ls-admin-remove-prompt";
 import "./ls-admin-source-add";
+import "./ls-admin-source-remove-prompt";
 import type { SourceStagedDetail } from "./ls-admin-source-add";
 import type { RemovalPlan } from "./ls-admin-remove-prompt";
+import type { RemoveItemPlan } from "./operations";
 import "./ls-admin-tier-list";
 import {
   addGroup,
@@ -24,10 +26,11 @@ import {
   applySuggestion,
   removeItem,
   revertItem,
+  sourceDependants,
   tierDependants,
   undoRemoval,
 } from "./operations";
-import { HA_PATH, renderReadOnly, renderRow, type RowHost } from "./rows";
+import { HA_PATH, renderRow, type RowHost } from "./rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
 type Kind = "options" | "tiers" | "loads" | "sources" | "input_groups";
@@ -51,6 +54,7 @@ export class LsAdminSettings extends LitElement {
     openRows: { state: true },
     menuFor: { state: true },
     promptTier: { state: true },
+    promptSource: { state: true },
     suggestions: { state: true },
     resetNotices: { state: true },
     failedRows: { state: true },
@@ -143,6 +147,7 @@ export class LsAdminSettings extends LitElement {
   declare openRows: Set<string>;
   declare menuFor: string | undefined;
   declare promptTier: string | undefined;
+  declare promptSource: string | undefined;
   declare suggestions: Record<string, LoadSuggestion>;
   declare resetNotices: Set<string>;
   declare failedRows: Set<string>;
@@ -210,21 +215,30 @@ export class LsAdminSettings extends LitElement {
     else this.requested.delete(id);
   }
 
-  /** A blank load name fills on blur, with the target's name (P16). */
+  /** A blank load name fills on blur with the target's name (P16); a blank group name with its members' names. */
   private onFocusOut(event: FocusEvent): void {
     const path = event.composedPath();
-    const nameLabel = this.t("admin.field.load.name");
-    const onName = path.some(
-      (el) =>
-        el instanceof HTMLElement && el.localName === "ls-admin-field" && (el as { label?: string }).label === nameLabel
-    );
-    if (!onName) return;
+    const labelOf = (el: EventTarget): string | undefined =>
+      el instanceof HTMLElement && el.localName === "ls-admin-field" ? (el as { label?: string }).label : undefined;
+    const labels = path.map(labelOf);
+    const onLoadName = labels.includes(this.t("admin.field.load.name"));
+    const onGroupName = labels.includes(this.t("admin.field.input_group.name"));
+    if (!onLoadName && !onGroupName) return;
     const row = path.find((el) => el instanceof HTMLElement && el.dataset["row"] !== undefined) as
       HTMLElement | undefined;
     const id = row?.dataset["row"] ?? "";
     const load = this.draft.working.loads[id];
-    if (load === undefined || !isBlank(load["name"]) || isBlank(load["entity_id"])) return;
-    const next = this.withValue(id, "name", this.nameOf(str(load["entity_id"])));
+    if (load !== undefined && onLoadName) {
+      if (!isBlank(load["name"]) || isBlank(load["entity_id"])) return;
+      const next = this.withValue(id, "name", this.nameOf(str(load["entity_id"])));
+      if (next !== undefined) this.commit(next);
+      return;
+    }
+    const group = this.draft.working.input_groups[id];
+    if (group === undefined || !onGroupName || !isBlank(group["name"]) || !Array.isArray(group["members"])) return;
+    if (group["members"].length === 0) return;
+    const names = group["members"].map((member) => str(this.draft.working.sources[String(member)]?.["name"]) || String(member));
+    const next = this.withValue(id, "name", names.join(" / "));
     if (next !== undefined) this.commit(next);
   }
 
@@ -352,7 +366,7 @@ export class LsAdminSettings extends LitElement {
     this.openRows = new Set(this.openRows).add(id);
   }
 
-  private removeById(id: string, plan?: RemovalPlan): void {
+  private removeById(id: string, plan?: RemoveItemPlan): void {
     const next = removeItem(this.draft, id, plan);
     this.close([id, ...(next.removalSets[id]?.removed ?? [])]);
     this.commit(next);
@@ -364,14 +378,22 @@ export class LsAdminSettings extends LitElement {
       this.promptTier = id;
       return;
     }
+    if (id in this.draft.working.sources && !(id in this.draft.added)) {
+      const { tiers, groups } = sourceDependants(this.draft, id);
+      if (tiers.length + groups.length > 0) {
+        this.promptSource = id;
+        return;
+      }
+    }
     this.removeById(id);
     this.focusRow(id);
   }
 
-  private onPlan(event: CustomEvent<{ plan: RemovalPlan }>): void {
+  private onPlan(event: CustomEvent<{ plan: RemovalPlan | { removeGroups: string[] } }>): void {
     event.stopPropagation();
-    const id = this.promptTier;
+    const id = this.promptTier ?? this.promptSource;
     this.promptTier = undefined;
+    this.promptSource = undefined;
     if (id === undefined) return;
     this.removeById(id, event.detail.plan);
     this.focusRow(id);
@@ -466,13 +488,7 @@ export class LsAdminSettings extends LitElement {
     if (id === undefined) return;
     if (!this.openRows.has(id) && !this.draft.removed.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
-    // A read-only source or group row has no toggle: land on its link into Home Assistant, else on the row itself.
-    const rowEl = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"]`);
-    let target = rowEl?.querySelector<HTMLElement>(".ls-row-toggle, a[data-action=open-in-ha]") ?? null;
-    if (target === null && rowEl !== null && rowEl !== undefined) {
-      rowEl.tabIndex = -1;
-      target = rowEl;
-    }
+    const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`);
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
   }
@@ -527,6 +543,23 @@ export class LsAdminSettings extends LitElement {
     )}`;
   }
 
+  private renderSourcePrompt(): TemplateResult | typeof nothing {
+    const id = this.promptSource;
+    if (id === undefined) return nothing;
+    const { draft } = this;
+    const nameOf = (kind: "tiers" | "input_groups", other: string): string =>
+      str(draft.working[kind][other]?.["name"]) || other;
+    const { tiers, groups, dissolving } = sourceDependants(draft, id);
+    return html`<ls-admin-source-remove-prompt
+      open
+      .sourceName=${str(draft.working.sources[id]?.["name"]) || id}
+      .tierNames=${tiers.map((other) => nameOf("tiers", other))}
+      .groupNames=${groups.map((other) => nameOf("input_groups", other))}
+      .dissolving=${dissolving.map((other) => ({ id: other, name: nameOf("input_groups", other) }))}
+      .t=${this.t}
+    ></ls-admin-source-remove-prompt>`;
+  }
+
   protected override render() {
     if (this.draft === undefined || this.ctx === undefined) return nothing;
     const { t, draft } = this;
@@ -543,8 +576,9 @@ export class LsAdminSettings extends LitElement {
       @ls-remove-plan=${this.onPlan}
       @ls-cancel=${(e: Event) => {
         e.stopPropagation();
-        const id = this.promptTier;
+        const id = this.promptTier ?? this.promptSource;
         this.promptTier = undefined;
+        this.promptSource = undefined;
         if (id !== undefined) this.focusRow(id);
       }}
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
@@ -573,15 +607,10 @@ export class LsAdminSettings extends LitElement {
               ></ls-admin-source-add>`
             : nothing
         }
-        <p class="ls-secondary">${t("admin.settings.read_only_note")}</p>
+        ${this.renderSourcePrompt()}
         <div class=${columns}>
           ${repeat(
-            Object.entries(draft.stored.sources),
-            ([id]) => id,
-            ([id, item]) => renderReadOnly(this.rowHost(), "source", id, item)
-          )}
-          ${repeat(
-            this.addedIds("sources"),
+            Object.keys(draft.working.sources),
             (id) => id,
             (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
           )}
@@ -594,12 +623,7 @@ export class LsAdminSettings extends LitElement {
         <h3>${t("admin.settings.section.input_groups")}</h3>
         <div class=${columns}>
           ${repeat(
-            Object.entries(draft.stored.input_groups),
-            ([id]) => id,
-            ([id, item]) => renderReadOnly(this.rowHost(), "input_group", id, item)
-          )}
-          ${repeat(
-            this.addedIds("input_groups"),
+            Object.keys(draft.working.input_groups),
             (id) => id,
             (id) => renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
           )}

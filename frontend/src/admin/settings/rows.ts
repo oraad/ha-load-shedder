@@ -7,7 +7,7 @@ import type { HomeAssistant } from "../../types/hass";
 import type { Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
-import { groupSensors, rowSummary, sourceSensors } from "./summaries";
+import { rowSummary, sourceSensors } from "./summaries";
 import { isBlank, type Draft } from "./working-copy";
 
 export const HA_PATH = "/config/integrations/integration/load_shedder";
@@ -195,31 +195,5 @@ export function renderRow(
           ></ls-admin-item-editor>`
         : nothing
     }
-  </div>`;
-}
-
-/** A read-only row: Sources and input groups are edited in Home Assistant for now. */
-export function renderReadOnly(host: RowHost, type: "source" | "input_group", id: string, item: Item): TemplateResult {
-  const { t } = host;
-  const sensors = type === "source" ? sourceSensors(item) : groupSensors(item);
-  const problems = Object.keys(host.errors[id] ?? {}).length;
-  return html`<div class="ls-item" data-row=${id}>
-    <div class="ls-row">
-      <div class="ls-grow">
-        <strong><bdi>${str(item["name"]) || id}</bdi></strong>
-        <div class="ls-secondary"><bdi>${rowSummary(type, item, host.ctx, t, host.lang)}</bdi></div>
-      </div>
-      ${
-        problems === 0
-          ? nothing
-          : badge(
-              "mdi:alert-circle-outline",
-              t(problems === 1 ? "admin.settings.problem" : "admin.settings.problems", { count: problems }),
-              true
-            )
-      }
-      ${renderHaLink(host)}
-    </div>
-    <ls-admin-live-value .hass=${host.hass} .entities=${sensors} .t=${t}></ls-admin-live-value>
   </div>`;
 }
