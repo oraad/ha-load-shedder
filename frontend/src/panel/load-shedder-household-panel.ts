@@ -59,7 +59,6 @@ function normaliseTier(tier: Record<string, unknown>): FeedTier | undefined {
 /** A feed site with its lists present and typed: a malformed one must not break the render. */
 export function normaliseSite(site: Record<string, unknown>): FeedSite {
   const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : []);
-  const recent = list(site["recent"]).filter((item) => isString(item["text"]) && isString(item["time"]));
   const tiers = list(site["tiers"])
     .map(normaliseTier)
     .filter((tier): tier is FeedTier => tier !== undefined)
@@ -69,7 +68,6 @@ export function normaliseSite(site: Record<string, unknown>): FeedSite {
   return {
     ...site,
     loads: list(site["loads"]).map(normaliseLoad),
-    recent,
     tiers,
     limit_pct: typeof limit === "number" && Number.isFinite(limit) ? limit : null,
     pause_open_ended: site["pause_open_ended"] === true,
@@ -370,8 +368,9 @@ export class LoadShedderHouseholdPanel extends LitElement {
   }
 
   private _adminPath(site: SiteView | undefined): string | undefined {
-    const entryId = this._isAdmin() && site ? this._feedSite(site)?.entry_id : undefined;
-    return entryId ? `/load-shedder-admin?config_entry=${encodeURIComponent(entryId)}` : undefined;
+    if (!this._isAdmin()) return undefined;
+    const entryId = site ? this._feedSite(site)?.entry_id : undefined;
+    return entryId ? `/load-shedder-admin?config_entry=${encodeURIComponent(entryId)}` : "/load-shedder-admin";
   }
 
   private _isAdmin(): boolean {

@@ -26,7 +26,6 @@ function feed(over: Partial<FeedSite> = {}): FeedSite {
     limit_pct: 88,
     pause_open_ended: false,
     paused_until: null,
-    recent: [],
     ...over,
   };
 }

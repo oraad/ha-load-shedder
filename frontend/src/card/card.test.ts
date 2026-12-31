@@ -72,20 +72,29 @@ async function mk(hass: HomeAssistant, config: Record<string, unknown> = {}): Pr
 }
 const root = (el: Card) => el.shadowRoot;
 const text = (el: Card) => root(el).textContent!;
-/** The load rows inside the tier rows; each tier row is opened first. */
-const rows = (el: Card): HTMLElement[] => {
-  const tierRows = [...(root(el).querySelector("ls-tiers-card")?.shadowRoot?.querySelectorAll("ls-tier-row") ?? [])];
+type Updating = Element & { updateComplete: Promise<boolean> };
+/** The load rows inside the tier rows; each tier row is expanded through its disclosure button first. */
+const rows = async (el: Card): Promise<HTMLElement[]> => {
+  const tiers = root(el).querySelector("ls-tiers-card") as Updating | null;
+  if (tiers === null) return [];
+  await tiers.updateComplete;
+  const tierRows = [...tiers.shadowRoot!.querySelectorAll("ls-tier-row")] as Updating[];
   for (const row of tierRows) {
+    await row.updateComplete;
     const head = row.shadowRoot!.querySelector("button.head") as HTMLButtonElement;
     if (head.getAttribute("aria-expanded") !== "true") head.click();
-    (row as unknown as { performUpdate(): void }).performUpdate();
+    await row.updateComplete;
   }
-  const loadRows = tierRows.flatMap((row) => [...row.shadowRoot!.querySelectorAll("ls-load-row")] as HTMLElement[]);
-  for (const row of loadRows) (row as unknown as { performUpdate(): void }).performUpdate();
-  return loadRows;
+  const loadRows = tierRows.flatMap((row) => [...row.shadowRoot!.querySelectorAll("ls-load-row")] as Updating[]);
+  for (const row of loadRows) await row.updateComplete;
+  return loadRows as unknown as HTMLElement[];
 };
 const banners = (el: Card) =>
-  [...root(el).querySelectorAll("ls-banner")] as Array<HTMLElement & { text: string; kind: string }>;
+  [...root(el).querySelectorAll("ls-banner, ls-alert")].map((n) =>
+    n.localName === "ls-alert"
+      ? { text: n.getAttribute("text") ?? "", kind: n.getAttribute("tone") ?? "" }
+      : (n as unknown as { text: string; kind: string })
+  );
 const click = (host: Element, label: RegExp) => {
   const button = [...host.shadowRoot!.querySelectorAll("button")].find((b) => label.test(b.textContent!.trim()));
   expect(button).toBeDefined();
@@ -108,7 +117,7 @@ describe("household card", () => {
     const el = await mk(hass);
     expect(root(el).querySelector("ls-shedding-card")).not.toBeNull();
     expect(root(el).querySelectorAll("ls-tiers-card")).toHaveLength(1);
-    expect(rows(el)).toHaveLength(1);
+    expect(await rows(el)).toHaveLength(1);
     expect(root(el).querySelector("ls-generator-controls")).not.toBeNull();
     expect(text(el)).toContain("Home");
   });
@@ -147,7 +156,7 @@ describe("household card", () => {
           .map((b) => b.text)
           .join()
     ).toContain("Load Shedder is not set up");
-    expect(rows(el)).toHaveLength(0);
+    expect(await rows(el)).toHaveLength(0);
   });
 
   it("says the site was not found when the configured site is missing", async () => {
@@ -160,7 +169,7 @@ describe("household card", () => {
           .map((b) => b.text)
           .join()
     ).toContain("The selected site was not found");
-    expect(rows(el)).toHaveLength(0);
+    expect(await rows(el)).toHaveLength(0);
   });
 
   it("hides generators and pause on request", async () => {
@@ -177,6 +186,24 @@ describe("household card", () => {
     site(hass, "s1", "Home");
     expect(root(await mk(hass, { show_tiers: false })).querySelector("ls-tiers-card")).toBeNull();
     expect(root(await mk(hass, { show_tiers: true })).querySelector("ls-tiers-card")).not.toBeNull();
+  });
+
+  it("calls select.select_option for an override from a load row in an expanded tier row", async () => {
+    const { hass, calls } = build();
+    site(hass, "s1", "Home");
+    const el = await mk(hass);
+    const [row] = await rows(el);
+    row!.dispatchEvent(
+      new CustomEvent("ls-select-option", {
+        detail: { entityId: "select.s1_boiler_override", option: "keep_off" },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await tick(el);
+    expect(calls).toEqual([
+      ["select", "select_option", { option: "keep_off" }, { entity_id: "select.s1_boiler_override" }, false],
+    ]);
   });
 
   it("calls switch.turn_on for a tier switch toggle", async () => {
@@ -221,14 +248,14 @@ describe("household card", () => {
     const fx = build("en", new Error("not allowed"));
     site(fx.hass, "s1", "Home");
     const el = await mk(fx.hass);
-    click(rows(el)[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Keep off/);
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("not allowed"));
     expect(err).toBeDefined();
-    expect(err!.kind).toBe("warning");
+    expect(err!.kind).toBe("error");
     expect(err!.text).toContain("The action failed");
     (fx.hass as unknown as { callService: () => Promise<void> }).callService = async () => undefined;
-    click(rows(el)[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Keep off/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("not allowed"))).toBe(false);
   });
@@ -238,7 +265,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Keep off/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
     el.setConfig({ type: "custom:load-shedder-household-card", title: "Again" });
@@ -251,7 +278,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Keep off/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
   });
@@ -264,7 +291,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Keep off/);
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("The action failed"));
     expect(err!.text).toBe(`The action failed: ${shown}`);
@@ -279,7 +306,7 @@ describe("household card", () => {
       });
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Turn on now/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("The action failed"));
     expect(err!.text).toBe("The action failed: The battery is at its floor, so this request is refused.");
@@ -290,7 +317,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject({ code: "x" });
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Allumer maintenant/);
+    click((await rows(el))[0]!, /Allumer maintenant/);
     await tick(el);
     expect(banners(el).map((b) => b.text)).toContain("L'action a échoué");
   });
@@ -302,7 +329,7 @@ describe("household card", () => {
       (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
       site(hass, "s1", "Home");
       const el = await mk(hass);
-      click(rows(el)[0]!, /Keep off/);
+      click((await rows(el))[0]!, /Keep off/);
       await tick(el);
       expect(banners(el).map((b) => b.text)).toContain("The action failed");
     }
@@ -316,7 +343,7 @@ describe("household card", () => {
     expect(text(await mk(hass, { site: "s2_gen" }))).toContain("Beta");
     const el = await mk(hass, { site: "random" });
     expect(banners(el).map((b) => b.text)).toContain("The selected site was not found");
-    expect(rows(el)).toHaveLength(0);
+    expect(await rows(el)).toHaveLength(0);
   });
 
   it("sets dir=rtl for Arabic and ltr otherwise", async () => {
@@ -332,7 +359,7 @@ describe("household card", () => {
     const { hass } = build("fr");
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    expect((rows(el)[0] as HTMLElement & { lang: string }).lang).toBe("fr");
+    expect(((await rows(el))[0] as HTMLElement & { lang: string }).lang).toBe("fr");
   });
 
   it("uses ha-card when defined, else a styled div", async () => {
@@ -383,7 +410,7 @@ describe("household card", () => {
       });
       await el.updateComplete;
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(rows(el)[0]!.shadowRoot!.querySelector("ls-status-pill")!.getAttribute("label")).toBe("On");
+      expect((await rows(el))[0]!.shadowRoot!.querySelector("ls-status-pill")!.getAttribute("label")).toBe("On");
     });
     it("re-renders when the language changes", async () => {
       const { el, spy, next } = await setup();
@@ -414,7 +441,7 @@ describe("household card", () => {
         calls.push(a);
       };
       el.hass = newer;
-      click(rows(el)[0]!, /Keep off/);
+      click((await rows(el))[0]!, /Keep off/);
       await tick(el);
       expect(calls).toHaveLength(1);
     });
@@ -427,10 +454,10 @@ describe("household card", () => {
       site(hass, "s1", "Home");
       const el = await mk(hass);
       expect(vi.getTimerCount()).toBe(1);
-      const first = (rows(el)[0] as HTMLElement & { now: Date }).now.getTime();
+      const first = ((await rows(el))[0] as HTMLElement & { now: Date }).now.getTime();
       await vi.advanceTimersByTimeAsync(30_000);
       await el.updateComplete;
-      expect((rows(el)[0] as HTMLElement & { now: Date }).now.getTime()).toBeGreaterThanOrEqual(first + 30_000);
+      expect(((await rows(el))[0] as HTMLElement & { now: Date }).now.getTime()).toBeGreaterThanOrEqual(first + 30_000);
       el.remove();
       expect(vi.getTimerCount()).toBe(0);
     });

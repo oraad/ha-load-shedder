@@ -1,6 +1,7 @@
 /** The dashboard card of the household: the shedding card, the tiers and the generators. */
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import "../components/ls-alert";
 import "../components/ls-banner";
 import "../components/ls-generator-controls";
 import "../components/ls-shedding-card";
@@ -170,10 +171,10 @@ export class LoadShedderHouseholdCard extends LitElement {
     const error =
       this._actions.error === undefined
         ? nothing
-        : html`<ls-banner
-            kind="warning"
-            .text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
-          ></ls-banner>`;
+        : html`<ls-alert
+            tone="error"
+            text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
+          ></ls-alert>`;
     return this._frame(html`
       <div
         @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._actions.onSelect(e)}

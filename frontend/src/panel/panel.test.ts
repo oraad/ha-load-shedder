@@ -101,6 +101,8 @@ function site(h: HomeAssistant, id: string, name: string, extra = true) {
   ent(h, `sensor.${id}_supply`, id, "supply_source", "battery");
   ent(h, `select.${id}_pause`, id, "pause", "automatic", { options: ["automatic", "pause_60"] });
   if (!extra) return;
+  dev(h, `${id}_tier`, "Entity tier", id);
+  ent(h, `switch.${id}_tier`, `${id}_tier`, "tier_shedding", "on", { tier_level: 9, tier_state: "on" });
   dev(h, `${id}_boiler`, "Boiler", id);
   ent(h, `sensor.${id}_boiler_status`, `${id}_boiler`, "status", "shed", { tier: "Entity tier", tier_level: 9 });
   ent(h, `select.${id}_boiler_override`, `${id}_boiler`, "override", "automatic", {
@@ -128,10 +130,6 @@ function feed(over: Partial<StatusPayload> = {}): StatusPayload {
         limit_pct: null,
         pause_open_ended: false,
         paused_until: null,
-        recent: [
-          { time: "2026-12-19T10:30:00+00:00", text: "Boiler: newest action" },
-          { time: "2026-12-19T09:30:00+00:00", text: "Fan: older action" },
-        ],
       },
     ],
     ...over,
@@ -181,6 +179,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
   for (const el of mounted.splice(0)) el.remove();
   vi.useRealTimers();
 });
@@ -244,6 +243,32 @@ describe("panel", () => {
     expect(tiers.isAdmin).toBe(true);
     expect(tiers.lang).toBe("fr");
     expect(tiers.feed).toBeDefined();
+  });
+
+  it("calls select.select_option for an override from a load row in an expanded tier row", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    const tiers = root(el).querySelector("ls-tiers-card") as HTMLElement & { updateComplete: Promise<boolean> };
+    await tiers.updateComplete;
+    const tierRow = tiers.shadowRoot!.querySelector("ls-tier-row") as HTMLElement & {
+      updateComplete: Promise<boolean>;
+    };
+    await tierRow.updateComplete;
+    (tierRow.shadowRoot!.querySelector("button.head") as HTMLButtonElement).click();
+    await tierRow.updateComplete;
+    const row = tierRow.shadowRoot!.querySelector("ls-load-row")!;
+    row.dispatchEvent(
+      new CustomEvent("ls-select-option", {
+        detail: { entityId: "select.s1_boiler_override", option: "keep_off" },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(fx.calls).toEqual([
+      ["select", "select_option", { option: "keep_off" }, { entity_id: "select.s1_boiler_override" }, false],
+    ]);
   });
 
   it("calls switch.turn_off for a tier switch toggle", async () => {
@@ -536,13 +561,34 @@ describe("panel", () => {
       expect(link(el)!.getAttribute("href")).toBe("/load-shedder-admin?config_entry=e2");
     });
 
-    it("renders no link before the feed knows the site", async () => {
+    it("links an admin to the admin panel without an entry before the feed knows the site", async () => {
       const fx = build();
       site(fx.hass, "s1", "Home", false);
       fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
       fx.hass.user = { id: "u", is_admin: true };
       const el = await mk(fx);
-      expect(link(el)).toBeNull();
+      expect(link(el)!.getAttribute("href")).toBe("/load-shedder-admin");
+    });
+
+    it("opens the admin panel without an entry from the empty tiers state before the feed arrives", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.user = { id: "u", is_admin: true };
+      const el = await mk(fx);
+      root(el)
+        .querySelector("ls-tiers-card")!
+        .dispatchEvent(new CustomEvent("ls-open-admin", { detail: {}, bubbles: true, composed: true }));
+      expect(window.location.pathname + window.location.search).toBe("/load-shedder-admin");
+    });
+
+    it("does not open the admin panel for a non-admin", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      const el = await mk(fx);
+      root(el)
+        .querySelector("ls-tiers-card")!
+        .dispatchEvent(new CustomEvent("ls-open-admin", { detail: {}, bubbles: true, composed: true }));
+      expect(window.location.pathname).toBe("/");
     });
 
     it("renders no link for a non-admin or without a user", async () => {

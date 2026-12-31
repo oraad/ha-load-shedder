@@ -25,11 +25,6 @@ export interface FeedTier {
   band_text: string;
 }
 
-export interface FeedRecent {
-  time: string;
-  text: string;
-}
-
 export interface FeedSite {
   entry_id: string;
   name: string;
@@ -43,8 +38,6 @@ export interface FeedSite {
   pause_open_ended: boolean;
   /** When the running pause ends (ISO); null when none runs or it has no end. */
   paused_until: string | null;
-  /** Today's actions, newest first. */
-  recent: FeedRecent[];
 }
 
 export interface StatusPayload {
