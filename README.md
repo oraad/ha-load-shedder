@@ -192,7 +192,7 @@ The admin panel is a page for administrators. It has no sidebar entry. Open it w
 - **Trace.** The action log of the engine: sheds, restores and generator starts and stops. It keeps the last 500 entries, also across restarts (saved at most once a minute). Filter by load or source and by outcome (applied, would, refused, failed). Bookkeeping entries are hidden until you show them. Diagnostics still carry the last 50 decisions.
 - **Maintenance.** **Monitor only** on or off, **Release all** and **Cancel release** (shown while a Release all is in force), each with a confirmation. **Clear lockout** and **Clear failed start** sit on the affected rows. They use the same admin actions as before, so the logbook entries are the same. A household "Turn on now" request does not count as a release in force.
 - **Export.** Downloads `load-shedder-<site>-<date>.json` with the whole site configuration as stored, including item ids. Import comes in a later release.
-- **Settings.** Edit the site options, the tiers (add, remove, reorder with the arrows or by dragging) and the loads on one page. Every change is checked as you type, and one **Save** applies all of them together; **Discard** drops them. Sources and input groups are listed read-only: add and edit them in **Settings** → **Devices & services** → **Load Shedder**, as before. The integration's **Configure** cog still opens that form until the full editors arrive in a later release.
+- **Settings.** Edit the site options, the tiers (add, remove, reorder with the arrows or by dragging) and the loads on one page. Every change is checked as you type, and one **Save** applies all of them together; **Discard** drops them. Sources and input groups are edited here too: add a source from suggested sensors, check the roles Load Shedder worked out, share an inverter input, and remove a source with a prompt about where it is used. See [Settings tab](docs/user/CONFIGURATION.md#settings-tab-sources-and-input-groups). The integration's **Configure** cog still opens the old form until the full editors arrive in a later release.
 
 ## Examples
 
@@ -204,7 +204,7 @@ Load Shedder is calculated locally from entity states (`iot_class: calculated`).
 
 ## Known limitations
 
-- The household card and the sidebar page exist, but they show and control only what a household needs. The [admin panel](#admin-panel) shows and maintains the running site, and its Settings tab edits site options, tiers and loads, but not yet sources or input groups; use the integration's screens for those. Standard tile and entities cards still work (see [Examples](docs/user/EXAMPLES.md)).
+- The household card and the sidebar page exist, but they show and control only what a household needs. The [admin panel](#admin-panel) shows and maintains the running site, and its Settings tab edits site options, tiers, loads, sources and input groups. Standard tile and entities cards still work (see [Examples](docs/user/EXAMPLES.md)).
 - Per-phase budgets are not supported: each source has one total budget.
 - Utility outage schedules are supported through a tier's permission entity (a schedule or sensor exposed as an entity); there is no built-in schedule.
 - Hint state maps are informational; they never raise a limit (status maps count as evidence).

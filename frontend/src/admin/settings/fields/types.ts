@@ -1,6 +1,6 @@
 /** Field descriptors: what an item editor renders, and what the diff of `working-copy.ts` needs from the same list. */
 
-import type { TemplateResult } from "lit";
+import type { nothing, TemplateResult } from "lit";
 import type { Lang, Translate } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { EntityFilter } from "../../controls/entity-search";
@@ -21,17 +21,20 @@ export interface EditorEnv {
   usedBy?: Record<string, string>;
   /** The draft generation: a field that holds typed text drops it when this changes (Discard). */
   resetKey?: unknown;
+  /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
+  entryId?: string;
 }
 
 export interface FieldChoiceSpec {
-  value: string;
+  /** A number for a stored sign (1, -1); the field maps the chosen option back to it. */
+  value: string | number;
   /** An i18n key for a static list; already-translated text for the lists built at run time. */
   label: string;
 }
 
 export interface FieldDescriptor extends FieldRef {
   key: string;
-  control: "number" | "text" | "choice" | "toggle" | "sensor";
+  control: "number" | "text" | "time" | "choice" | "toggle" | "sensor";
   multiple?: boolean;
   topic: string;
   advanced?: boolean;
@@ -55,13 +58,17 @@ export interface FieldDescriptor extends FieldRef {
   errorKeys?: string[];
 }
 
-/** A piece of an editor that is not one field: the tier preset and the load action (Task 10). */
+/** A piece of an editor that is not one field: the tier preset, the load action, a state map. */
 export interface SpecialPiece {
   topic: string;
   key: string;
-  render: (env: EditorEnv, update: (key: string, value: unknown) => void) => TemplateResult;
+  render: (env: EditorEnv, update: (key: string, value: unknown) => void) => TemplateResult | typeof nothing;
   errorKeys: string[];
   visible?: (env: EditorEnv) => boolean;
+  /** Set for a piece that belongs in a collapsed Advanced topic. */
+  advanced?: boolean;
+  /** The stored keys the piece writes, for the diff; `fieldRefs` adds them to those of the fields. */
+  refs?: string[];
 }
 
 export interface ItemFields {

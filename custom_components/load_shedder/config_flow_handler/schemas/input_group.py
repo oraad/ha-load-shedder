@@ -5,12 +5,13 @@ from typing import Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.limits import GROUP_LIMITS
 from custom_components.load_shedder.const import DEFAULT_EVIDENCE_MAX_AGE_S
 from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .fields import choice, defaulted, entity, input_sensor, members, number, suggested
+from .fields import choice, defaulted, entity, input_sensor, members, number_of, suggested
 
 GROUP_MODES = ("manual", "ats")
 
@@ -79,12 +80,14 @@ def group_input_schema(current: Mapping[str, Any]) -> probatio.Schema:
                             "entity_id",
                             description={"suggested_value": present["entity_id"]} if present.get("entity_id") else None,
                         ): entity(["sensor", "binary_sensor"]),
-                        suggested("threshold", present.get("threshold")): number(0, 1000000, step="any"),
+                        suggested("threshold", present.get("threshold")): number_of(
+                            GROUP_LIMITS["input_present.threshold"]
+                        ),
                         defaulted("on_states", present.get("on_states"), ["on"]): selector.TextSelector(
                             selector.TextSelectorConfig(multiple=True)
                         ),
-                        defaulted("max_age_s", present.get("max_age_s"), DEFAULT_EVIDENCE_MAX_AGE_S): number(
-                            1, 86400, "s"
+                        defaulted("max_age_s", present.get("max_age_s"), DEFAULT_EVIDENCE_MAX_AGE_S): number_of(
+                            GROUP_LIMITS["input_present.max_age_s"]
                         ),
                     }
                 ),

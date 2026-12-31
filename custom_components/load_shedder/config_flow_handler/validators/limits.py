@@ -50,6 +50,76 @@ LOAD_LIMITS: Mapping[str, Limit] = {
 }
 
 
+_DAY = 86400
+_WEEK = 604800
+_POWER = 10000000
+_ANY: Literal["any"] = "any"
+
+SOURCE_LIMITS: Mapping[str, Limit] = {
+    "cap.max_current_a": _one(0.1, 10000, "A", _ANY),
+    "cap.max_power_w": _one(1, _POWER, "W", _ANY),
+    "cap.target_pct": _one(1, 100, "%"),
+    "cap.tolerant_over_pct": _one(1, 100, "%", _ANY),
+    "cap.tolerant_duration_s": _one(1, _DAY, "s", _ANY),
+    "flow.threshold": _one(0, WIDE, step=_ANY),
+    "flow.max_age_s": _one(1, _DAY, "s"),
+    "evidence:line_live.threshold": _one(0, WIDE, step=_ANY),
+    "evidence:line_live.max_age_s": _one(1, _DAY, "s"),
+    "evidence:status.max_age_s": _one(1, _DAY, "s"),
+    "evidence:hint.max_age_s": _one(1, _DAY, "s"),
+    "voltage.nominal_v": _one(50, 500, "V", _ANY),
+    "voltage.min_v": _one(10, 500, "V", _ANY),
+    "voltage.pf_estimate": _one(0.1, 1, step=0.01),
+    "generator.start_load_above_w": _one(0, _POWER, "W", _ANY),
+    "generator.stop_load_below_w": _one(0, _POWER, "W", _ANY),
+    "generator.quiet_start_load_above_w": _one(0, _POWER, "W", _ANY),
+    "generator.warmup_s": _one(0, _WEEK, "s"),
+    "generator.min_run_s": _one(0, _WEEK, "s"),
+    "generator.max_run_s": _one(0, _WEEK, "s"),
+    "generator.cooldown_s": _one(0, _WEEK, "s"),
+    "generator.rest_s": _one(0, _WEEK, "s"),
+    "generator.fail_start_s": _one(0, _WEEK, "s"),
+    "generator.fail_stop_s": _one(0, _WEEK, "s"),
+    "battery.capacity_kwh": _one(0.1, 100000, "kWh", _ANY),
+    "battery.inverter_limit_w": _one(1, _POWER, "W", _ANY),
+}
+SOURCE_BAND_KEYS = (
+    "generator.start_soc_below",
+    "generator.stop_soc_above",
+    "generator.quiet_start_soc_below",
+)
+GROUP_LIMITS: Mapping[str, Limit] = {
+    "input_present.threshold": _one(0, WIDE, step=_ANY),
+    "input_present.max_age_s": _one(1, _DAY, "s"),
+}
+
+
+def value_at(item: Mapping[str, Any], path: str) -> Any:
+    """
+    Read the value a stored path points at.
+
+    ``key`` is a top-level key, ``section.key`` a key of a section, and ``evidence:<role>.key`` a key of the first
+    item of the ``evidence`` list whose role is ``<role>``.
+
+    Returns:
+        The value, or None when any part of the path is missing or has another shape.
+
+    """
+    head, _, key = path.partition(".")
+    if not key:
+        return item.get(head)
+    if head.startswith("evidence:"):
+        role = head.partition(":")[2]
+        items = item.get("evidence")
+        found = (
+            (e for e in items if isinstance(e, Mapping) and e.get("role") == role) if isinstance(items, list) else ()
+        )
+        section = next(iter(found), None)
+    else:
+        section = item.get(head)
+    return section.get(key) if isinstance(section, Mapping) else None
+
+
 def band_limit(band_unit: str) -> Limit:
     """
     Give the limit of the battery band thresholds.
@@ -79,7 +149,7 @@ def check_limits(item: Mapping[str, Any], limits: Mapping[str, Limit]) -> None:
 
     """
     for key, limit in limits.items():
-        value = item.get(key)
+        value = value_at(item, key)
         if is_blank(value):
             continue
         if isinstance(value, list | tuple):

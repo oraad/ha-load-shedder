@@ -16,6 +16,7 @@ import {
   states,
   waitUp,
 } from "./instance.mjs";
+import { sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
@@ -476,11 +477,18 @@ try {
             );
           }
           if (width !== 768) checkTargets(tag, "admin", adminInfo);
-          check(`[${tag}] admin: no console errors from our bundles`, problems.length === 0, problems.slice(0, 3).join(" | "));
+          check(
+            `[${tag}] admin: no console errors from our bundles`,
+            problems.length === 0,
+            problems.slice(0, 3).join(" | ")
+          );
 
           // Settings tab
           await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
-          await page.locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`).first().waitFor({ timeout: 30000 });
+          await page
+            .locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`)
+            .first()
+            .waitFor({ timeout: 30000 });
           await sleep(800);
           const settingsInfo = await inspect(page, ADMIN);
           if (width === 360) {
@@ -493,6 +501,12 @@ try {
           }
           if (width !== 768) checkTargets(tag, "settings", settingsInfo);
           await snap(page, `${tag}-settings`);
+          await sourceShots({ page, tag, width, snap, check, overflow, sleep });
+          check(
+            `[${tag}] sources: no console errors from our bundles`,
+            problems.length === 0,
+            problems.slice(0, 3).join(" | ")
+          );
         } catch (e) {
           check(`[${tag}] page flow`, false, String(e).split("\n")[0]);
           await snap(page, `${tag}-error`).catch(() => {});
@@ -520,7 +534,10 @@ try {
       const shedCount = await shedRows.count();
       check("admin: at least one load is shown as shed", shedCount > 0, `shed rows=${shedCount}`);
       for (let i = 0; i < shedCount; i++)
-        await shedRows.nth(i).getByRole("button", { name: /^Why now:/ }).click();
+        await shedRows
+          .nth(i)
+          .getByRole("button", { name: /^Why now:/ })
+          .click();
       await sleep(500);
       const blocks = await page.locator(`${ADMIN} ls-admin-overview ls-admin-load-why .ls-result-blocks`).count();
       check("admin: a shed load's 'why now' has at least one blocks check", blocks > 0, `blocks=${blocks}`);
@@ -530,7 +547,11 @@ try {
       await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
       const records = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).count();
       const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: /shed/i }).count();
-      check("admin: the Trace tab shows at least one shed record", records > 0 && shedRecords > 0, `records=${records} shed=${shedRecords}`);
+      check(
+        "admin: the Trace tab shows at least one shed record",
+        records > 0 && shedRecords > 0,
+        `records=${records} shed=${shedRecords}`
+      );
       await snap(page, "admin-trace");
       const RELEASE_RECORD = /release|restor/i;
       await page.getByRole("tab", { name: "Overview" }).click();
@@ -558,7 +579,9 @@ try {
       // Bring the grid reading under the cap and let the engine settle first: the release is then what restores a load.
       await setState(ownerToken, "input_number", "set_value", { entity_id: "input_number.grid_w", value: 50 });
       await sleep(15000);
-      wasShed = (await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).state]))).filter(([, st]) => st === "shed").map(([id]) => id);
+      wasShed = (await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).state])))
+        .filter(([, st]) => st === "shed")
+        .map(([id]) => id);
       console.log(`INFO  still shed after the grid dropped under the cap: ${wasShed.join(",")}`);
       const reasonBefore = Object.fromEntries(
         await Promise.all(wasShed.map(async (id) => [id, (await statusOf(id)).attributes.reason ?? ""]))
@@ -601,7 +624,11 @@ try {
           const reason = st.attributes.reason ?? "";
           const text = (st.attributes.reason_text ?? "").trim();
           trail.push(`${i * 5}s:${id}:${st.state}/${reason}`);
-          if (st.state === "restoring" || st.state === "on" || (st.state === "shed" && text && reason !== reasonBefore[id]))
+          if (
+            st.state === "restoring" ||
+            st.state === "on" ||
+            (st.state === "shed" && text && reason !== reasonBefore[id])
+          )
             moved = `${id}:${st.state}/${reason}/${text}`;
         }
         // Behave like a real meter: restores are paced by a fresh reading, so republish the value (a changed state).
@@ -617,7 +644,8 @@ try {
       if (moved === "") {
         // The reason may stay the same: then a new release/restore record of a still-shed load must show.
         releaseRecords = await countRecords();
-        if (releaseRecords > releaseRecordsBefore) moved = `new trace record (${releaseRecordsBefore} -> ${releaseRecords})`;
+        if (releaseRecords > releaseRecordsBefore)
+          moved = `new trace record (${releaseRecordsBefore} -> ${releaseRecords})`;
       }
       check(
         "admin: within 100 s a shed load restores, changes its reason, or a new release/restore trace record shows",
@@ -627,16 +655,26 @@ try {
       await snap(page, "admin-after-release");
       const cancelButton = page.getByRole("button", { name: /^Cancel release/ });
       if ((await cancelButton.count()) > 0) await cancelButton.click();
-      check("admin: no console errors from our bundles (functional flow)", problems.length === 0, problems.slice(0, 3).join(" | "));
+      check(
+        "admin: no console errors from our bundles (functional flow)",
+        problems.length === 0,
+        problems.slice(0, 3).join(" | ")
+      );
 
       // Settings tab: one Save for a whole-site change. Runs last because it changes the site.
       const reloadCount = () =>
-        (readFileSync(join(SCRATCH, "home-assistant.log"), "utf8").match(/Reloading .* after its configuration changed/g) ?? [])
-          .length;
+        (
+          readFileSync(join(SCRATCH, "home-assistant.log"), "utf8").match(
+            /Reloading .* after its configuration changed/g
+          ) ?? []
+        ).length;
       const callWS = (payload) =>
         page.evaluate((p) => document.querySelector("home-assistant").hass.callWS(p), payload);
       await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
-      await page.locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`).first().waitFor({ timeout: 30000 });
+      await page
+        .locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`)
+        .first()
+        .waitFor({ timeout: 30000 });
       await sleep(1500);
       const reloadsBefore = reloadCount();
       console.log(`INFO  reload lines before save: ${reloadsBefore}`);
@@ -648,7 +686,9 @@ try {
         await sleep(300);
         await tiersSection.locator("[data-row]").filter({ hasText: name }).first().waitFor({ timeout: 10000 });
       }
-      const pumpRow = page.locator(`${ADMIN} ls-admin-settings [data-section=loads] [data-row]`, { hasText: "Garden pump" });
+      const pumpRow = page.locator(`${ADMIN} ls-admin-settings [data-section=loads] [data-row]`, {
+        hasText: "Garden pump",
+      });
       await pumpRow.locator("button.ls-row-toggle").click();
       const rated = pumpRow.getByLabel("Rated power", { exact: true });
       await rated.fill("750");
@@ -674,7 +714,11 @@ try {
         enabled = (await saveButton.count()) > 0 && (await saveButton.isEnabled());
         if (!enabled) await sleep(500);
       }
-      check("settings: with every edit valid the change bar offers Save", enabled, await bar.innerText().catch(() => "no bar"));
+      check(
+        "settings: with every edit valid the change bar offers Save",
+        enabled,
+        await bar.innerText().catch(() => "no bar")
+      );
       await saveButton.click();
       let barGone = false;
       for (let i = 0; i < 60 && !barGone; i++) {
@@ -701,6 +745,14 @@ try {
         `before=${reloadsBefore} after=${reloadsAfter}`
       );
       await snap(page, "admin-settings-saved");
+
+      // Sources and input groups: add a generator that shares the grid's input, set the group to ATS, one Save.
+      await sourcesFlow({ page, check, snap, sleep, callWS, reloadCount, entryId: ENTRY_ID });
+      check(
+        "admin: no console errors from our bundles (sources flow)",
+        problems.length === 0,
+        problems.slice(0, 3).join(" | ")
+      );
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

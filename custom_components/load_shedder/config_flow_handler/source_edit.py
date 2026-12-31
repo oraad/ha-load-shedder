@@ -16,7 +16,7 @@ from homeassistant.config_entries import SubentryFlowResult
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers.selector import SelectOptionDict
 
-from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_change, strip_group_sensors
+from .groups import GroupChange, GroupPlan, apply_group_change, plan_group_change
 from .live import default_flow_threshold, describe_entity, is_numeric_entity, states_of
 from .schemas.source import (
     SENSORS,
@@ -33,8 +33,8 @@ from .schemas.source import (
 )
 from .site import external_options, subentry_data
 from .source_base import BATTERY_SENSORS, SourceFlowBase
+from .source_infer import infer_changed_sensors
 from .validators.edit_rule import apply_page, put_section
-from .validators.roles import infer_battery, infer_external, infer_solar
 from .validators.site import live_group_id, taken_members
 from .validators.source import (
     EXTERNAL_KINDS,
@@ -45,7 +45,6 @@ from .validators.source import (
     build_generator,
     build_line_live,
     build_voltage,
-    check_name,
     edit_battery,
     edit_flow,
     edit_hint,
@@ -199,55 +198,30 @@ class SourceEditMixin(SourceFlowBase):
             SourceInvalid: The name is blank or the sensors cannot be used.
 
         """
-        name = check_name(user_input[CONF_NAME], CONF_NAME)
         draft, kind = self._draft, self._kind
-        infos = [describe_entity(self.hass, entity_id) for entity_id in user_input.get(SENSORS) or ()]
+        group: Mapping[str, Any] | None = None
+        member = False
         if kind in EXTERNAL_KINDS:
             change = self._group_change
-            member = self._live_group_id(draft) is not None or bool(change.join or change.form_with)
-            inferred = infer_external(
-                infos, nominal_v=self._site_nominal_v(), signs={}, stored=draft, allow_empty=member
-            )
-            new = {key: value for key, value in draft.items() if key not in ("flow", "evidence", "voltage")}
-            new |= inferred.data
-            if (group_id := self._live_group_id(draft)) is not None:
-                new = strip_group_sensors(new, self._get_entry().subentries[group_id].data)
-            self._keep_voltage_settings(new, draft)
-            order = [item["role"] for item in draft.get("evidence", ())]
-            if "evidence" in new:
-                new["evidence"].sort(
-                    key=lambda item: order.index(item["role"]) if item["role"] in order else len(order)
-                )
-        elif kind == "battery":
-            inferred = infer_battery(infos, signs={}, stored=draft)
-            new = {**draft, **inferred.data}
-        else:
-            inferred = infer_solar(infos)
-            new = {**draft, **inferred.data}
-        new[CONF_NAME] = name
-        self._commit(new)
-        self._notes = inferred.notes
+            group_id = self._live_group_id(draft)
+            member = group_id is not None or bool(change.join or change.form_with)
+            group = None if group_id is None else self._get_entry().subentries[group_id].data
+        answer = infer_changed_sensors(
+            self.hass,
+            self._get_entry(),
+            kind,
+            name=user_input[CONF_NAME],
+            entity_ids=user_input.get(SENSORS) or (),
+            current=draft,
+            group=group,
+            member=member,
+        )
+        self._commit(answer.data)
+        self._notes = answer.notes
         self._sensor = None
-        if inferred.unmatched_states:
+        if answer.unmatched_states:
             return await self.async_step_edit_states()
         return await self.async_step_reconfigure()
-
-    def _keep_voltage_settings(self, new: dict[str, Any], draft: dict[str, Any]) -> None:
-        """Keep the voltage settings the user changed when no voltage sensor is left to carry them."""
-        if "voltage" in new:
-            return
-        stored = draft.get("voltage") or {}
-        settings = {key: stored[key] for key in ("nominal_v", "min_v", "pf_estimate") if key in stored}
-        nominal = self._site_nominal_v()
-        kept = build_voltage(
-            settings,
-            None,
-            nominal_v=nominal,
-            min_v=round(nominal * DEFAULT_MIN_VOLTAGE_PCT / 100, 1),
-            pf=DEFAULT_PF_AMPS_FROM_WATTS,
-        )
-        if kept is not None:
-            new["voltage"] = kept
 
     # --- breaker limit -----------------------------------------------------------------------------------------------
 

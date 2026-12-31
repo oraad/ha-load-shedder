@@ -283,4 +283,42 @@ describe("ls-admin-field", () => {
     const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [], shownDefault: [60, 120] }));
     expect(el.shadowRoot!.querySelectorAll(".ls-chip")).toHaveLength(0);
   });
+
+  it("time shows a stored HH:MM:SS as HH:MM and emits HH:MM:SS", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "time", value: "22:00:00" }));
+    expect(input(el).value).toBe("22:00");
+    const change = listen("ls-field-change");
+    await type(el, "07:30");
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["07:30:00"]);
+    await type(el, "");
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["07:30:00", null]);
+    change.stop();
+  });
+
+  it("time that does not parse is held, pending and not staged", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "time", value: "22:00:00" }));
+    const change = listen("ls-field-change");
+    const pending = listen("ls-field-pending");
+    await type(el, "25:00");
+    expect(change.seen).toHaveLength(0);
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }]);
+    expect(el.shadowRoot!.textContent).toContain("Enter a time such as 22:00.");
+    expect(input(el).value).toBe("25:00");
+    await type(el, "٠٦:٣٠");
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["06:30:00"]);
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    change.stop();
+    pending.stop();
+  });
+
+  it("time drops held text when resetKey changes", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "time", value: "22:00:00", resetKey: 1 }));
+    const pending = listen("ls-field-pending");
+    await type(el, "99");
+    el.resetKey = 2;
+    await el.updateComplete;
+    expect(input(el).value).toBe("22:00");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
 });

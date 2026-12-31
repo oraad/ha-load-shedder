@@ -3,6 +3,7 @@ import { siteConfig } from "./config.test-util";
 import {
   buildChanges,
   changeCount,
+  foldSectionRefs,
   getPath,
   isBlank,
   newId,
@@ -207,6 +208,16 @@ describe("buildChanges", () => {
     expect(d.working.loads["l1"]?.["entity_id"]).toBe("switch.gone");
   });
 
+  it("sends the kind of a new source, which no field edits", () => {
+    const d = draft();
+    d.added["s1"] = "source";
+    d.working.sources["s1"] = { kind: "generator", name: "Generator 2" };
+    const sourceFields = (type: ItemType | "options", item: Item): FieldRef[] =>
+      type === "source" ? [{ key: "name" }] : fieldsOf(type, item);
+    const [add] = buildChanges(d, sourceFields, nameOf).items;
+    expect(add).toEqual({ op: "add", type: "source", id: "s1", data: { name: "Generator 2", kind: "generator" } });
+  });
+
   it("fills a blank name of a new load, and a blanked saved name that refills to the stored one", () => {
     const d = draft();
     d.added["n1"] = "load";
@@ -240,5 +251,187 @@ describe("buildChanges", () => {
     d.working.options = setPath(setPath(d.working.options, "margin_w", 50), "monitor_only", false);
     d.working.options = setPath(d.working.options, "margin_w", 60);
     expect(changeCount(d, fieldsOf, nameOf)).toBe(4);
+  });
+});
+
+describe("sources and input groups", () => {
+  const SOURCE_REFS: FieldRef[] = [
+    { key: "name" },
+    { key: "evidence:status.entity_id" },
+    { key: "evidence:line_live.entity_id" },
+    { key: "evidence:line_live.threshold" },
+    { key: "flow.entity_id" },
+    { key: "flow.sign", default: 1 },
+    { key: "cap.max_power_w" },
+  ];
+  const GROUP_REFS: FieldRef[] = [{ key: "name" }, { key: "members" }, { key: "input_present.entity_id" }];
+  const withSources = (type: ItemType | "options", item: Item): FieldRef[] =>
+    type === "source"
+      ? foldSectionRefs("source", SOURCE_REFS)
+      : type === "input_group"
+        ? GROUP_REFS
+        : fieldsOf(type, item);
+
+  it("evidence path reads and writes the first item of a role", () => {
+    const item: Item = {
+      evidence: [
+        { entity_id: "sensor.a", role: "status" },
+        { entity_id: "sensor.hint", role: "hint" },
+        { entity_id: "sensor.b", role: "status" },
+      ],
+    };
+    expect(getPath(item, "evidence:status.entity_id")).toBe("sensor.a");
+    expect(getPath(item, "evidence:line_live.threshold")).toBeUndefined();
+    expect(getPath({}, "evidence:status.entity_id")).toBeUndefined();
+    const live = setPath(item, "evidence:line_live.threshold", 120);
+    expect(live["evidence"]).toEqual([...(item["evidence"] as Item[]), { role: "line_live", threshold: 120 }]);
+    expect(setPath({}, "evidence:line_live.threshold", 120)).toEqual({
+      evidence: [{ role: "line_live", threshold: 120 }],
+    });
+    const moved = setPath(item, "evidence:status.entity_id", "sensor.c");
+    expect(moved["evidence"]).toEqual([
+      { entity_id: "sensor.c", role: "status" },
+      { entity_id: "sensor.hint", role: "hint" },
+      { entity_id: "sensor.b", role: "status" },
+    ]);
+    expect(setPath(live, "evidence:line_live.threshold", null)["evidence"]).toEqual([
+      ...(item["evidence"] as Item[]),
+      { role: "line_live" },
+    ]);
+    expect(setPath(item, "evidence:hint.entity_id", "")["evidence"]).toEqual([
+      { entity_id: "sensor.a", role: "status" },
+      { entity_id: "sensor.b", role: "status" },
+    ]);
+    expect(setPath({ evidence: [{ entity_id: "sensor.hint", role: "hint" }] }, "evidence:hint.entity_id", "")).toEqual(
+      {}
+    );
+    expect(setPath(item, "evidence:missing.entity_id", null)).toEqual(item);
+    expect(item["evidence"]).toHaveLength(3);
+  });
+
+  it("folds source sections into whole refs", () => {
+    expect(
+      foldSectionRefs("source", [
+        { key: "name" },
+        { key: "flow.entity_id" },
+        { key: "evidence:status.entity_id" },
+        { key: "flow.sign", default: 1 },
+        { key: "voltage.entity_id" },
+        { key: "battery.soc_entity" },
+        { key: "evidence:line_live.threshold" },
+        { key: "solar_entities" },
+        { key: "cap.max_power_w" },
+        { key: "generator.min_run_s", default: 0 },
+      ])
+    ).toEqual([
+      { key: "name" },
+      { key: "flow" },
+      { key: "evidence" },
+      { key: "voltage" },
+      { key: "battery" },
+      { key: "solar_entities" },
+      { key: "cap.max_power_w" },
+      { key: "generator.min_run_s", default: 0 },
+    ]);
+    const refs: FieldRef[] = [{ key: "input_present.entity_id" }, { key: "flow.x" }];
+    expect(foldSectionRefs("input_group", refs)).toEqual(refs);
+    expect(foldSectionRefs("tier", refs)).toEqual(refs);
+  });
+
+  it("buildChanges sends evidence whole", () => {
+    const d = startDraft(
+      siteConfig({
+        sources: {
+          grid: {
+            kind: "grid",
+            name: "Grid",
+            evidence: [
+              { entity_id: "sensor.grid_status", role: "status" },
+              { entity_id: "sensor.grid_v", role: "line_live", threshold: 100 },
+            ],
+          },
+        },
+        input_groups: {},
+      })
+    );
+    d.working.sources["grid"] = setPath(d.working.sources["grid"] ?? {}, "evidence:line_live.threshold", 150);
+    expect(buildChanges(d, withSources, nameOf).items).toEqual([
+      {
+        op: "update",
+        id: "grid",
+        set: {
+          evidence: [
+            { entity_id: "sensor.grid_status", role: "status" },
+            { entity_id: "sensor.grid_v", role: "line_live", threshold: 150 },
+          ],
+        },
+        unset: [],
+      },
+    ]);
+  });
+
+  it("adds are ordered source, group, tier, load", () => {
+    const d = draft();
+    d.added["n4"] = "load";
+    d.working.loads["n4"] = { name: "L", entity_id: "switch.x", tier_id: "n3" };
+    d.added["n3"] = "tier";
+    d.working.tiers["n3"] = { name: "T", level: 9, allowed_sources: ["n1"] };
+    d.added["n2"] = "input_group";
+    d.working.input_groups["n2"] = { name: "G", members: ["n1", "grid"] };
+    d.added["n1"] = "source";
+    d.working.sources["n1"] = { name: "S", kind: "generator" };
+    expect(buildChanges(d, withSources, nameOf).items.map((i) => [i.op, i.id])).toEqual([
+      ["add", "n1"],
+      ["add", "n2"],
+      ["add", "n3"],
+      ["add", "n4"],
+    ]);
+  });
+
+  it("group name filled from members", () => {
+    const d = startDraft(
+      siteConfig({
+        sources: { grid: { kind: "grid", name: "Grid" }, gen: { kind: "generator", name: "Generator" } },
+        input_groups: {},
+      })
+    );
+    d.added["n1"] = "input_group";
+    d.working.input_groups["n1"] = { name: "", members: ["grid", "gen"] };
+    expect(buildChanges(d, withSources, nameOf).items).toEqual([
+      { op: "add", type: "input_group", id: "n1", data: { name: "Grid / Generator", members: ["grid", "gen"] } },
+    ]);
+  });
+
+  it("a group name falls back to a member's stored name when its working name is blank, then to its id", () => {
+    const d = startDraft(
+      siteConfig({
+        sources: { grid: { kind: "grid", name: "Grid" }, gen: { kind: "generator" } },
+        input_groups: {},
+      })
+    );
+    d.working.sources["grid"] = { kind: "grid", name: "" };
+    d.added["n1"] = "input_group";
+    d.working.input_groups["n1"] = { name: "", members: ["grid", "gen"] };
+    expect(buildChanges(d, withSources, nameOf).items.filter((c) => c.op === "add")).toEqual([
+      { op: "add", type: "input_group", id: "n1", data: { name: "Grid / gen", members: ["grid", "gen"] } },
+    ]);
+  });
+
+  it("never sends a group_id of a source", () => {
+    const d = draft();
+    d.working.sources["grid"] = setPath(d.working.sources["grid"] ?? {}, "group_id", "g9");
+    const refs = (type: ItemType | "options", item: Item): FieldRef[] =>
+      type === "source" ? [{ key: "group_id" }, { key: "name" }] : withSources(type, item);
+    expect(buildChanges(d, refs, nameOf)).toEqual({ items: [] });
+  });
+
+  it("sends a removed source and group", () => {
+    const d = draft();
+    d.removed.add("grid");
+    d.removed.add("g1");
+    expect(buildChanges(d, withSources, nameOf).items).toEqual([
+      { op: "remove", id: "grid" },
+      { op: "remove", id: "g1" },
+    ]);
   });
 });

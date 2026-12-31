@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../../i18n";
 import { ctx, siteConfig } from "./config.test-util";
-import { groupSensors, rowSummary, sourceSensors } from "./summaries";
+import { rowSummary, sourceSensors } from "./summaries";
 
 const { t } = createTranslator("en");
 
@@ -32,21 +32,6 @@ describe("sourceSensors", () => {
   });
 });
 
-describe("groupSensors", () => {
-  it("lists the input-present and position sensors of a stored group", () => {
-    expect(groupSensors(siteConfig().input_groups["g1"]!)).toEqual([
-      { entity_id: "binary_sensor.input", role: "input_present" },
-      { entity_id: "sensor.input_position", role: "position" },
-    ]);
-  });
-
-  it("skips a group without a position", () => {
-    expect(
-      groupSensors({ input_present: { entity_id: "binary_sensor.x", role: "line_live" }, position: null })
-    ).toEqual([{ entity_id: "binary_sensor.x", role: "input_present" }]);
-  });
-});
-
 describe("rowSummary", () => {
   const config = siteConfig();
   it("describes a tier, a load, a source and a group", () => {
@@ -54,5 +39,18 @@ describe("rowSummary", () => {
     expect(rowSummary("load", config.loads["l1"]!, ctx(), t, "en")).toContain("switch.boiler");
     expect(rowSummary("source", config.sources["grid"]!, ctx(), t, "en")).toContain("grid");
     expect(rowSummary("input_group", config.input_groups["g1"]!, ctx(), t, "en")).toContain("2");
+  });
+
+  it("lists the voltage and current sensors and each sensor once, under its first role", () => {
+    const found = sourceSensors({
+      evidence: [{ entity_id: "sensor.v", role: "line_live" }],
+      voltage: { voltage_entity: "sensor.v", current_entity: "sensor.a" },
+      battery: { capacity_entity: "sensor.cap" },
+    });
+    expect(found).toEqual([
+      { entity_id: "sensor.v", role: "line_live" },
+      { entity_id: "sensor.a", role: "current" },
+      { entity_id: "sensor.cap", role: "capacity" },
+    ]);
   });
 });

@@ -1,7 +1,8 @@
 """Tests for the administrator configuration websocket commands."""
 
+from datetime import timedelta
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -9,8 +10,10 @@ from pytest_homeassistant.common import MockConfigEntry, MockUser, async_fire_ti
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.load_shedder import RELOAD_DEBOUNCE_S
+from custom_components.load_shedder.config_flow_handler import live
 from custom_components.load_shedder.config_flow_handler.site_save import revision_of, snapshot_entry
 from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS
+from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
 from custom_components.load_shedder.const import DOMAIN
 from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.admin_feed import build_export
@@ -18,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .flow_helpers import subentry_data  # noqa: TID251 - shared test builders
 from .site_builders import ENTRY_ID, capped_grid, entry, group, load, setup, source, tier_at  # noqa: TID251 - shared test builders
 
 # Every configuration command: (name after load_shedder/admin/, a valid message body).
@@ -27,6 +31,15 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/save", {"entry_id": ENTRY_ID, "changes": {"items": []}, "base_revision": "x"}),
     ("config/import", {"entry_id": ENTRY_ID, "document": {}, "dry_run": True}),
     ("config/suggest_load", {"entry_id": ENTRY_ID, "entity_id": "switch.x"}),
+    ("config/suggest_source", {"entry_id": ENTRY_ID, "kind": "grid"}),
+    (
+        "config/infer_source",
+        {"entry_id": ENTRY_ID, "kind": "grid", "name": "Grid", "entity_ids": [], "source_id": "S1"},
+    ),
+    (
+        "config/infer_group",
+        {"entry_id": ENTRY_ID, "members": [{"id": "grid1", "kind": "grid"}]},
+    ),
     ("live_values", {"entities": [{"entity_id": "sensor.grid_w"}]}),
 ]
 
@@ -1017,3 +1030,441 @@ async def test_validate_out_of_range(hass: HomeAssistant, hass_ws_client: WebSoc
     saved = await client.receive_json()
     assert saved["result"]["saved"] is False
     assert dict(config_entry.options) == options_before
+
+
+# --- sources ---------------------------------------------------------------------------------------------------------
+
+GEN_W = "sensor.generator_power"
+MAINS_W = "sensor.mains_w"
+MAINS_LIVE = "binary_sensor.mains"
+MAINS = {
+    "kind": "grid",
+    "flow": {"entity_id": MAINS_W, "role": "flow", "threshold": 50, "sign": 1, "max_age_s": 120},
+    "evidence": [{"entity_id": MAINS_LIVE, "role": "line_live", "on_states": ["on"], "max_age_s": 120}],
+}
+
+
+async def _source_site(hass: HomeAssistant, *extra: Any) -> MockConfigEntry:
+    """A site with the grid "Mains" (id grid1), a generator power sensor and the grid's sensors."""
+    hass.states.async_set(
+        GEN_W, "820", {"unit_of_measurement": "W", "device_class": "power", "friendly_name": "Generator power"}
+    )
+    hass.states.async_set(MAINS_W, "300", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set(MAINS_LIVE, "on")
+    config_entry = entry([subentry_data("grid1", "source", "Mains", MAINS), *extra])
+    await setup(hass, config_entry)
+    return config_entry
+
+
+async def _suggest_source(client: Any, kind: str) -> dict[str, Any]:
+    await client.send_json_auto_id(
+        {"type": "load_shedder/admin/config/suggest_source", "entry_id": ENTRY_ID, "kind": kind}
+    )
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def _infer(client: Any, **extra: Any) -> dict[str, Any]:
+    request = {
+        "type": "load_shedder/admin/config/infer_source",
+        "entry_id": ENTRY_ID,
+        "kind": "generator",
+        "name": "Generator",
+        "entity_ids": [GEN_W],
+        "source_id": "S1",
+        **extra,
+    }
+    await client.send_json_auto_id(request)
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def test_suggest_source_generator(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A generator is named after its kind and gets the power sensor whose name says generator first."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _suggest_source(client, "generator")
+
+    assert set(result) == {"name", "entity_ids", "signs", "shared_with", "capacity_kwh"}
+    assert result["name"] == "Generator"
+    assert result["entity_ids"][0] == GEN_W
+    assert result["shared_with"] == {}
+    assert result["capacity_kwh"] is None
+
+
+async def test_suggest_source_second_generator_numbered(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A second generator is numbered."""
+    generator = {
+        "kind": "generator",
+        "evidence": [{"entity_id": "sensor.gen_status", "role": "status"}],
+        "generator": {"household_may_start": False},
+    }
+    await _source_site(hass, subentry_data("gen1", "source", "Generator", generator))
+    client = await hass_ws_client(hass)
+
+    assert (await _suggest_source(client, "generator"))["name"] == "Generator 2"
+
+
+async def test_infer_source_watched_generator(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A generator nobody starts asks nothing more; each sensor is listed with its role and live reading."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client)
+
+    assert result["asks"] == []
+    assert result["data"]["generator"] == {"household_may_start": False}
+    assert result["roles"] == [{"entity_id": GEN_W, "role": "flow", "sign": 1, "text": "820 W"}]
+    assert result["items"] == []
+    assert result["shared_candidate"] is None
+    assert result["position"] is None
+    assert result["warnings"] == []
+
+
+async def test_infer_source_asks_output_then_completes(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A generator that can be started asks for its output; with a switch it is held on."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    asked = await _infer(client, can_start=True)
+    done = await _infer(client, can_start=True, output_entity="switch.gen")
+
+    assert asked["asks"] == ["output_entity"]
+    assert "generator" not in asked["data"]
+    assert done["asks"] == []
+    assert done["data"]["generator"]["output_mode"] == "hold"
+
+
+async def test_infer_source_unmatched_states(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A state no word matches is asked for; the answer maps it on the status sensor."""
+    await _source_site(hass)
+    hass.states.async_set("select.gen_state", "Running", {"options": ["Running", "Weird"]})
+    client = await hass_ws_client(hass)
+
+    asked = await _infer(client, entity_ids=["select.gen_state"])
+    done = await _infer(client, entity_ids=["select.gen_state"], state_map={"Weird": "off"})
+
+    shared = await _infer(client, entity_ids=[MAINS_LIVE, "select.gen_state"])
+
+    assert asked["asks"] == ["state_map"]
+    assert asked["unmatched_states"] == ["Weird"]
+    assert shared["asks"] == ["shared_with", "state_map"]
+    assert done["asks"] == []
+    (status,) = done["data"]["evidence"]
+    assert status["state_map"]["Weird"] == "off"
+
+
+async def test_infer_source_shared_candidate(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A sensor the grid reads too offers the grid to share with; "none" keeps the sources apart."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    asked = await _infer(client, entity_ids=[MAINS_LIVE, GEN_W])
+    apart = await _infer(client, entity_ids=[MAINS_LIVE, GEN_W], shared_with="none")
+
+    assert asked["asks"] == ["shared_with"]
+    assert asked["shared_candidate"] == {"id": "grid1", "name": "Mains"}
+    assert apart["asks"] == []
+    assert apart["shared_candidate"] is None
+    assert apart["items"] == []
+
+
+async def test_infer_source_new_group_items(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Sharing with an ungrouped grid adds a group named after both; the source data holds no group link."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, shared_with="grid1", input_entity=MAINS_LIVE, group_id="G1")
+
+    assert result["asks"] == []
+    assert result["items"][0] == {
+        "op": "add",
+        "type": "input_group",
+        "id": "G1",
+        "data": {
+            "name": "Mains / Generator",
+            "members": ["grid1", "S1"],
+            "mode": "manual",
+            "input_present": {"entity_id": MAINS_LIVE, "role": "line_live", "on_states": ["on"], "max_age_s": 120},
+        },
+    }
+    assert "group_id" not in result["data"]
+
+
+async def test_infer_source_new_group_needs_an_id(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A new group without an id from the page, or a source to share with that does not exist, is invalid."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    no_id = await _infer(client, shared_with="grid1", input_entity=MAINS_LIVE)
+    unknown = await _infer(client, shared_with="nope", input_entity=MAINS_LIVE, group_id="G1")
+
+    assert no_id == {"errors": {"base": "invalid_format"}, "sensor": None}
+    assert unknown == {"errors": {"shared_with": "invalid_format"}, "sensor": None}
+
+
+async def test_infer_source_battery_exists(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A site has one battery: both commands refuse a second."""
+    battery = {"kind": "battery", "battery": {"soc_entity": "sensor.soc", "power_sign": 1}}
+    await _source_site(hass, subentry_data("bat1", "source", "Pack", battery))
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, kind="battery", name="Battery", entity_ids=["sensor.soc"])
+    suggested = await _suggest_source(client, "battery")
+
+    assert result == {"errors": {"base": "battery_exists"}, "sensor": None}
+    assert suggested == {"errors": {"base": "battery_exists"}, "sensor": None}
+
+
+async def test_infer_source_sensor_error(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An unusable sensor is reported with the sensor that caused it."""
+    await _source_site(hass)
+    hass.states.async_set("sensor.text", "5")
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, kind="grid", name="Grid", entity_ids=["sensor.text"])
+
+    assert result == {"errors": {"sensors": "sensor_unusable"}, "sensor": "sensor.text"}
+
+
+async def test_infer_edit_keeps_tuned_sensor(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Adding a sensor to a stored source keeps the tuned settings of the sensors it already had."""
+    await _source_site(hass)
+    hass.states.async_set("select.grid_state", "OK", {"options": ["OK", "Weird"]})
+    hass.states.async_set("sensor.grid_v", "230", {"unit_of_measurement": "V", "device_class": "voltage"})
+    flow = {"entity_id": "sensor.grid_power", "role": "flow", "threshold": 300, "sign": -1, "max_age_s": 60}
+    status = {"entity_id": "select.grid_state", "role": "status", "state_map": {"OK": "connected", "Weird": "off"}}
+    hass.states.async_set("sensor.grid_power", "100", {"unit_of_measurement": "W", "device_class": "power"})
+    current = {"kind": "grid", "name": "Grid", "flow": flow, "evidence": [status]}
+    client = await hass_ws_client(hass)
+
+    result = await _infer(
+        client,
+        kind="grid",
+        name="Grid",
+        entity_ids=["sensor.grid_power", "select.grid_state", "sensor.grid_v"],
+        current=current,
+    )
+
+    assert result["asks"] == []
+    assert result["data"]["flow"] == flow
+    assert result["data"]["evidence"][0] == status
+    assert result["data"]["voltage"]["voltage_entity"] == "sensor.grid_v"
+    assert result["items"] == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": "x"}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": [1]}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": [{"entity_id": MAINS_LIVE}]}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"flow": "x"}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {}, "group": {"input_present": 5}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {}, "group": {"position": "x"}},
+        {"kind": "battery", "name": "Battery", "entity_ids": ["sensor.soc"], "current": {"battery": "x"}},
+    ],
+)
+async def test_infer_edit_malformed_current_is_refused(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, extra: dict[str, Any]
+) -> None:
+    """A malformed stored source or group in an edit is refused as a whole, never an error reply."""
+    await _source_site(hass)
+    hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%", "device_class": "battery"})
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, **extra)
+
+    assert result == {"errors": {"base": "invalid_format"}, "sensor": None}
+
+
+async def test_infer_source_existing_group_id_is_refused(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A group id the site already has cannot name a new group."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, shared_with="grid1", input_entity=MAINS_LIVE, group_id="grid1")
+
+    assert result == {"errors": {"base": "invalid_format"}, "sensor": None}
+
+
+async def test_validate_remove_preferred_member(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Removing the preferred member of an ATS group, from the group and the site, leaves the group valid."""
+    parts = [
+        source("grid", "grid1", "Grid", group_id="g1"),
+        source("generator", "gen1", "Gen 1", group_id="g1", generator={"household_may_start": False}),
+        source("generator", "gen2", "Gen 2", group_id="g1", generator={"household_may_start": False}),
+        group("g1", ("grid1", "gen1", "gen2"), "binary_sensor.input", mode="ats", preferred="gen1"),
+    ]
+    await setup(hass, entry(parts))
+    client = await hass_ws_client(hass)
+    changes = {
+        "items": [
+            {"op": "update", "id": "g1", "set": {"members": ["grid1", "gen2"]}},
+            {"op": "remove", "id": "gen1"},
+        ]
+    }
+
+    reply = await _validate(client, changes)
+
+    assert reply["success"], reply
+    assert "g1" not in reply["result"]["errors"]
+
+
+async def test_infer_source_asks_input_then_position(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Sharing asks for the input sensor when nothing shows it, and for the states of a shared position sensor."""
+    hass.states.async_set("select.ac_source", "grid", {"options": ["grid", "generator"]})
+    utility = {
+        "kind": "grid",
+        "evidence": [
+            {"entity_id": MAINS_LIVE, "role": "line_live", "on_states": ["on"], "max_age_s": 120},
+            {"entity_id": "select.ac_source", "role": "status", "state_map": {"grid": "connected"}},
+        ],
+    }
+    await _source_site(hass, subentry_data("grid2", "source", "Utility", utility))
+    client = await hass_ws_client(hass)
+
+    no_input = await _infer(client, shared_with="grid1", group_id="G1")
+    position = await _infer(
+        client, entity_ids=["select.ac_source"], shared_with="grid2", input_entity=MAINS_LIVE, group_id="G1"
+    )
+
+    assert no_input["asks"] == ["input_entity"]
+    assert position["asks"] == ["position_map"]
+    assert position["position"] == {
+        "entity_id": "select.ac_source",
+        "states": ["grid", "generator"],
+        "map": {"grid": "grid2", "generator": "S1"},
+        "members": [{"id": "grid2", "name": "Utility"}, {"id": "S1", "name": "Generator"}],
+    }
+
+
+async def test_infer_source_invalid_group_is_base(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A group that fails its checks is reported for the whole source, as the flow does."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    with patch(
+        "custom_components.load_shedder.config_flow_handler.source_infer.validate_group",
+        side_effect=SourceInvalid("member_in_other_group", "members"),
+    ):
+        result = await _infer(client, shared_with="grid1", input_entity=MAINS_LIVE, group_id="G1")
+
+    assert result == {"errors": {"base": "member_in_other_group"}, "sensor": None}
+
+
+async def test_infer_source_slow_sensor_warning(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A flow sensor too slow for a strict cap is a warning, not an error."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+    now = dt_util.utcnow()
+    times = [now + timedelta(seconds=10 * index) for index in range(5)]
+
+    with patch.object(live, "async_recent_update_times", AsyncMock(return_value=times)):
+        result = await _infer(client, breaker_a=32)
+
+    assert result["asks"] == []
+    assert result["warnings"] == ["slow_sensor"]
+
+
+@pytest.mark.parametrize("command", ["suggest_source", "infer_source"])
+async def test_source_commands_unknown_entry(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, command: str
+) -> None:
+    """An unknown site is not found."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+    body: dict[str, Any] = {"kind": "grid"}
+    if command == "infer_source":
+        body |= {"name": "Grid", "entity_ids": [], "source_id": "S1"}
+
+    await client.send_json_auto_id({"type": f"load_shedder/admin/config/{command}", "entry_id": "nope", **body})
+    reply = await client.receive_json()
+
+    assert reply["error"]["code"] == "not_found"
+
+
+async def _infer_group(client: Any, **extra: Any) -> dict[str, Any]:
+    request = {
+        "type": "load_shedder/admin/config/infer_group",
+        "entry_id": ENTRY_ID,
+        "members": [{"id": "grid1", "kind": "grid"}, {"id": "gen1", "kind": "generator"}],
+        **extra,
+    }
+    await client.send_json_auto_id(request)
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def test_infer_group_input_numeric(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A voltage sensor gets half the site's nominal voltage as its threshold."""
+    await _site(hass)
+    hass.states.async_set("sensor.input_v", "230", {"unit_of_measurement": "V"})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, input_entity="sensor.input_v")
+
+    assert result["input_present"]["entity_id"] == "sensor.input_v"
+    assert result["input_present"]["threshold"] == 115.0
+    assert result["position"] is None
+
+
+async def test_infer_group_input_binary(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A binary sensor counts as present while it is on."""
+    await _site(hass)
+    hass.states.async_set("binary_sensor.input", "on")
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, input_entity="binary_sensor.input")
+
+    assert result["input_present"]["on_states"] == ["on"]
+
+
+async def test_infer_group_position_hits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The states of a position sensor map to the member of the matching kind."""
+    await _site(hass)
+    hass.states.async_set("select.ats", "Grid", {"options": ["Grid", "Generator"]})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, position_entity="select.ats")
+
+    assert result["input_present"] is None
+    assert result["position"] == {
+        "entity_id": "select.ats",
+        "states": ["Grid", "Generator"],
+        "map": {"Grid": "grid1", "Generator": "gen1"},
+    }
+
+
+async def test_infer_group_same_kind_members(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Two members of one kind make every state ambiguous, so nothing is mapped."""
+    await _site(hass)
+    hass.states.async_set("select.ats", "Grid", {"options": ["Grid", "Generator"]})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(
+        client,
+        members=[{"id": "grid1", "kind": "grid"}, {"id": "grid2", "kind": "grid"}],
+        position_entity="select.ats",
+    )
+
+    assert result["position"]["states"] == ["Grid", "Generator"]
+    assert result["position"]["map"] == {}
+
+
+async def test_infer_group_unknown_entry(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An unknown site is not found."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/infer_group", "entry_id": "nope", "members": []})
+
+    assert (await client.receive_json())["error"]["code"] == "not_found"

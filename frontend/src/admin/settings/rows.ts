@@ -7,7 +7,7 @@ import type { HomeAssistant } from "../../types/hass";
 import type { Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
-import { groupSensors, rowSummary, sourceSensors } from "./summaries";
+import { rowSummary, sourceSensors } from "./summaries";
 import { isBlank, type Draft } from "./working-copy";
 
 export const HA_PATH = "/config/integrations/integration/load_shedder";
@@ -15,6 +15,7 @@ export const HA_PATH = "/config/integrations/integration/load_shedder";
 /** What the rows read from, and call on, the Settings element. */
 export interface RowHost {
   hass: HomeAssistant;
+  entryId?: string;
   draft: Draft;
   ctx: SiteContext;
   errors: SiteErrors;
@@ -35,15 +36,33 @@ export interface RowHost {
   leave(event: Event): void;
 }
 
+const NEW_TITLE: Record<ItemType, string> = {
+  tier: "admin.settings.new_tier",
+  load: "admin.settings.new_load",
+  source: "admin.settings.new_source",
+  input_group: "admin.settings.new_group",
+};
+
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
+/** The entities already in use, by the name of the load or source that holds them (`id`'s own are left out). */
+export function usedByOf(draft: Draft, id: string, withSources: boolean): Record<string, string> {
   const usedBy: Record<string, string> = {};
-  for (const [other, load] of Object.entries(host.draft.working.loads)) {
-    if (other !== id && !host.draft.removed.has(other) && str(load["entity_id"]) !== "") {
+  for (const [other, load] of Object.entries(draft.working.loads)) {
+    if (other !== id && !draft.removed.has(other) && str(load["entity_id"]) !== "") {
       usedBy[str(load["entity_id"])] = str(load["name"]) || str(load["entity_id"]);
     }
   }
+  if (!withSources) return usedBy;
+  for (const [other, source] of Object.entries(draft.working.sources)) {
+    if (other === id || draft.removed.has(other)) continue;
+    for (const sensor of sourceSensors(source)) usedBy[sensor.entity_id] = str(source["name"]) || other;
+  }
+  return usedBy;
+}
+
+export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
+  const usedBy = usedByOf(host.draft, id, id in host.draft.working.sources);
   const env: EditorEnv = {
     ctx: host.ctx,
     draft: host.draft,
@@ -54,6 +73,7 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
     lang: host.lang,
     usedBy,
     resetKey: host.resetKey,
+    ...(host.entryId === undefined ? {} : { entryId: host.entryId }),
   };
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;
@@ -131,7 +151,7 @@ export function renderRow(
   const title =
     str(item["name"]) ||
     (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
-    t(type === "tier" ? "admin.settings.new_tier" : "admin.settings.new_load");
+    t(NEW_TITLE[type === "options" ? "load" : type]);
   return html`<div class="ls-item ${removed ? "ls-removed" : ""}" data-row=${id}>
     <div class="ls-row">
       <button
@@ -175,31 +195,5 @@ export function renderRow(
           ></ls-admin-item-editor>`
         : nothing
     }
-  </div>`;
-}
-
-/** A read-only row: Sources and input groups are edited in Home Assistant for now. */
-export function renderReadOnly(host: RowHost, type: "source" | "input_group", id: string, item: Item): TemplateResult {
-  const { t } = host;
-  const sensors = type === "source" ? sourceSensors(item) : groupSensors(item);
-  const problems = Object.keys(host.errors[id] ?? {}).length;
-  return html`<div class="ls-item" data-row=${id}>
-    <div class="ls-row">
-      <div class="ls-grow">
-        <strong><bdi>${str(item["name"]) || id}</bdi></strong>
-        <div class="ls-secondary"><bdi>${rowSummary(type, item, host.ctx, t, host.lang)}</bdi></div>
-      </div>
-      ${
-        problems === 0
-          ? nothing
-          : badge(
-              "mdi:alert-circle-outline",
-              t(problems === 1 ? "admin.settings.problem" : "admin.settings.problems", { count: problems }),
-              true
-            )
-      }
-      ${renderHaLink(host)}
-    </div>
-    <ls-admin-live-value .hass=${host.hass} .entities=${sensors} .t=${t}></ls-admin-live-value>
   </div>`;
 }

@@ -13,14 +13,42 @@ import re
 from typing import Any
 
 from custom_components.load_shedder.config_flow_handler import load_edit, tier_flow
+from custom_components.load_shedder.config_flow_handler.schemas.input_group import (
+    group_input_schema,
+    group_members_schema,
+    group_mode_schema,
+    group_position_schema,
+)
 from custom_components.load_shedder.config_flow_handler.schemas.load import power_schema, target_schema, tuning_schema
 from custom_components.load_shedder.config_flow_handler.schemas.options import options_schema
+from custom_components.load_shedder.config_flow_handler.schemas.source import (
+    add_schema,
+    advanced_schema,
+    cap_schema,
+    generator_schema,
+)
 from custom_components.load_shedder.config_flow_handler.schemas.tier import tier_advanced_schema, tier_schema
-from custom_components.load_shedder.config_flow_handler.validators.limits import BAND_MAX
+from custom_components.load_shedder.config_flow_handler.validators.limits import (
+    BAND_MAX,
+    GROUP_LIMITS,
+    SOURCE_LIMITS,
+    Limit,
+)
 from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS, load_defaults
 from custom_components.load_shedder.config_flow_handler.validators.site import INVALID_ITEM
+from custom_components.load_shedder.config_flow_handler.validators.source import (
+    GENERATOR_TIMING_DEFAULTS_S,
+    LINE_LIVE_DEFAULTS,
+    SIGN_VALUES,
+)
 from custom_components.load_shedder.config_flow_handler.validators.tier import TIER_PRESETS, preset_band
-from custom_components.load_shedder.const import DEFAULT_NOMINAL_V, NOMINAL_VOLTAGE_BY_COUNTRY
+from custom_components.load_shedder.const import (
+    DEFAULT_CAP_PROFILE,
+    DEFAULT_CAP_TARGET_PCT,
+    DEFAULT_NOMINAL_V,
+    DEFAULT_PF_AMPS_FROM_WATTS,
+    NOMINAL_VOLTAGE_BY_COUNTRY,
+)
 from custom_components.load_shedder.data import SiteSpec
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
@@ -31,6 +59,88 @@ _SECTION_PREFIX = {"house_load": "house_load."}
 _SITE_SKIPPED = {"name", "nominal_v", "house_load"}
 
 Fields = dict[str, dict[str, Any]]
+
+_SKIP = None
+_OPTION = [{"value": "x", "label": "x"}]
+_SOURCE_PATHS: dict[str, str | None] = {
+    "name": "name",
+    "sensors": "sensors",
+    "breaker_a": _SKIP,
+    "shared_with": _SKIP,
+    "can_start": _SKIP,
+    **{
+        key: f"cap.{key}"
+        for key in (
+            "max_current_a",
+            "max_power_w",
+            "target_pct",
+            "profile",
+            "tolerant_over_pct",
+            "tolerant_duration_s",
+            "inverter_enforced",
+            "inverter_limit_entity",
+        )
+    },
+    "output.output_entity": "generator.output_entity",
+    "output.output_mode": "generator.output_mode",
+    "starting.entity_id": "generator.starting",
+    "starting.state_map": "generator.starting",
+    "starting.warmup_s": "generator.warmup_s",
+    **{
+        f"start_conditions.{key}": f"generator.{key}"
+        for key in ("start_soc_below", "start_load_above_w", "start_permission_entity")
+    },
+    **{
+        f"stop_conditions.{key}": f"generator.{key}"
+        for key in ("stop_soc_above", "stop_load_below_w", "stop_when_source_available")
+    },
+    **{
+        f"quiet_hours.{key}": f"generator.{key}"
+        for key in ("quiet_start", "quiet_end", "quiet_start_soc_below", "quiet_start_load_above_w")
+    },
+    **{
+        f"timings.{key}": f"generator.{key}"
+        for key in ("min_run_s", "max_run_s", "cooldown_s", "rest_s", "fail_start_s", "fail_stop_s")
+    },
+    "household_may_start": "generator.household_may_start",
+    "flow.threshold": "flow.threshold",
+    "flow.sign": "flow.sign",
+    "flow.max_age_s": "flow.max_age_s",
+    "line_live.threshold": "evidence:line_live.threshold",
+    "line_live.on_states": "evidence:line_live.on_states",
+    "line_live.max_age_s": "evidence:line_live.max_age_s",
+    "hint.entity_id": "evidence:hint.entity_id",
+    "voltage.nominal_v": "voltage.nominal_v",
+    "voltage.min_v": "voltage.min_v",
+    "voltage.pf_estimate": "voltage.pf_estimate",
+    "power_sign": "battery.power_sign",
+    "capacity_kwh": "battery.capacity_kwh",
+    "inverter_limit_w": "battery.inverter_limit_w",
+    "inverter_output_entity": "battery.inverter_output_entity",
+}
+_GROUP_PATHS: dict[str, str | None] = {
+    "name": "name",
+    "members": "members",
+    "mode": "mode",
+    "preferred": "preferred",
+    "input_present.entity_id": "input_present.entity_id",
+    "input_present.threshold": "input_present.threshold",
+    "input_present.on_states": "input_present.on_states",
+    "input_present.max_age_s": "input_present.max_age_s",
+    "entity_id": "position.entity_id",
+}
+_DYNAMIC_CHOICES = (
+    "generator.stop_when_source_available",
+    "members",
+    "preferred",
+)
+NOT_DEFAULTED = {
+    "voltage.nominal_v": "the site's nominal voltage, which the editor shows from the stored value",
+    "voltage.min_v": "85 % of the stored nominal voltage",
+    "flow.threshold": "50 W for a power sensor, 0.2 A for a current sensor; inference always writes it",
+    "evidence:line_live.threshold": "a share of the nominal voltage; inference always writes it",
+    "input_present.threshold": "a share of the nominal voltage; inference always writes it",
+}
 
 
 def _plain(value: Any) -> Any:
@@ -124,6 +234,107 @@ def _load() -> Fields:
     return _merge(fields, load_edit._ABSENT_DEFAULTS)  # noqa: SLF001
 
 
+def _form_paths(schema: Any, paths: Mapping[str, str | None]) -> Fields:
+    """
+    Walk a schema whose form keys are mapped to stored paths by an explicit table.
+
+    Raises:
+        KeyError: A form key has no entry in ``paths``, so a new form field cannot be missed.
+
+    Returns:
+        One entry per stored path; form keys that share a path are merged.
+
+    """
+    fields: Fields = {}
+    for marker, value in schema.schema.items():
+        key = str(marker.schema)
+        if isinstance(value, section):
+            nested = {f"{key}.{inner}": described for inner, described in _form_paths_raw(value.schema).items()}
+        else:
+            nested = {key: _describe(value)}
+        for form_key, described in nested.items():
+            if form_key not in paths:
+                raise KeyError(f"form field {form_key!r} has no stored path")
+            if (stored := paths[form_key]) is not None:
+                fields.setdefault(stored, {}).update(described)
+    return fields
+
+
+def _form_paths_raw(schema: Any) -> Fields:
+    return {str(marker.schema): _describe(value) for marker, value in schema.schema.items()}
+
+
+def _limits(fields: Fields, limits: Mapping[str, Limit]) -> None:
+    """Set the limits of the table on the fields the forms have, so a duration carries its stored seconds."""
+    for path, limit in limits.items():
+        if path in fields:
+            fields[path].update(
+                {
+                    key: _plain(value)
+                    for key, value in (
+                        ("min", limit.min),
+                        ("max", limit.max),
+                        ("step", limit.step),
+                        ("unit", limit.unit),
+                    )
+                    if value is not None
+                }
+            )
+
+
+def _finish(fields: Fields, defaults: Mapping[str, Any]) -> Fields:
+    for path in _DYNAMIC_CHOICES:
+        if path in fields:
+            fields[path].pop("choices", None)
+    return _merge(fields, defaults)
+
+
+def _source() -> Fields:
+    fields = _form_paths(add_schema("grid", {}, shared_options=_OPTION), _SOURCE_PATHS)
+    fields.update(_form_paths(cap_schema({}), _SOURCE_PATHS))
+    fields.update(_form_paths(generator_schema({}, other_sources=_OPTION), _SOURCE_PATHS))
+    grid = {"flow": {"entity_id": "sensor.p"}, "evidence": [{"role": "line_live", "entity_id": "sensor.v"}]}
+    for numeric in (True, False):
+        for path, described in _form_paths(
+            advanced_schema("grid", grid, line_numeric=numeric, nominal_v=DEFAULT_NOMINAL_V), _SOURCE_PATHS
+        ).items():
+            fields.setdefault(path, {}).update(described)
+    fields.update(_form_paths(advanced_schema("battery", {}, line_numeric=False, nominal_v=0), _SOURCE_PATHS))
+    _limits(fields, SOURCE_LIMITS)
+    for path in ("flow.sign", "battery.power_sign"):
+        fields[path]["choices"] = list(SIGN_VALUES.values())
+    defaults = {
+        "cap.target_pct": DEFAULT_CAP_TARGET_PCT,
+        "cap.profile": DEFAULT_CAP_PROFILE,
+        "cap.inverter_enforced": False,
+        "flow.sign": SIGN_VALUES["normal"],
+        "flow.max_age_s": LINE_LIVE_DEFAULTS["max_age_s"],
+        "evidence:line_live.max_age_s": LINE_LIVE_DEFAULTS["max_age_s"],
+        "evidence:line_live.on_states": LINE_LIVE_DEFAULTS["on_states"],
+        "voltage.pf_estimate": DEFAULT_PF_AMPS_FROM_WATTS,
+        "generator.output_mode": "hold",
+        "generator.household_may_start": False,
+        "battery.power_sign": SIGN_VALUES["normal"],
+        **{f"generator.{key}": value for key, value in GENERATOR_TIMING_DEFAULTS_S.items()},
+    }
+    return _finish(fields, defaults)
+
+
+def _group() -> Fields:
+    options = _OPTION
+    fields = _form_paths(group_members_schema({}, options), _GROUP_PATHS)
+    fields.update(_form_paths(group_input_schema({}), _GROUP_PATHS))
+    fields.update(_form_paths(group_mode_schema({}, options), _GROUP_PATHS))
+    fields.update(_form_paths(group_position_schema({}), _GROUP_PATHS))
+    _limits(fields, GROUP_LIMITS)
+    defaults = {
+        "mode": "manual",
+        "input_present.on_states": LINE_LIVE_DEFAULTS["on_states"],
+        "input_present.max_age_s": LINE_LIVE_DEFAULTS["max_age_s"],
+    }
+    return _finish(fields, defaults)
+
+
 def _error_codes() -> list[str]:
     codes = {"battery_exists", INVALID_ITEM}
     for path in _VALIDATORS.glob("*.py"):
@@ -148,6 +359,8 @@ def build() -> dict[str, Any]:
         "options": _options(),
         "tier": _tier(),
         "load": _load(),
+        "source": _source(),
+        "input_group": _group(),
         "load_defaults_by_domain": {domain: load_defaults(domain) for domain in LOAD_DOMAINS},
         "nominal_v_by_country": NOMINAL_VOLTAGE_BY_COUNTRY,
         "nominal_v_default": DEFAULT_NOMINAL_V,

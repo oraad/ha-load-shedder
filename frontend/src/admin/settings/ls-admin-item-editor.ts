@@ -211,8 +211,10 @@ export class LsAdminItemEditor extends LitElement {
       }
     );
     const title = t(`admin.settings.topic.${this.fields.type}.${topic}`);
-    // A topic collapses into Advanced only when every entry in it is an `advanced` field.
-    const advanced = entries.every(({ entry }) => entry.kind === "field" && entry.field.advanced === true);
+    // A topic collapses into Advanced only when every entry in it is an `advanced` field or piece.
+    const advanced = entries.every(({ entry }) =>
+      entry.kind === "field" ? entry.field.advanced === true : entry.piece.advanced === true
+    );
     if (!advanced) {
       return html`<section data-topic=${topic}>
         <h3 class="ls-topic-title">${title}</h3>

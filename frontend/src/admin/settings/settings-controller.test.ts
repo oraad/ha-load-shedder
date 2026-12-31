@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../types/hass";
 import type { Changes, SiteConfig, SiteErrors } from "../ws";
 import { siteConfig } from "./config.test-util";
-import { removeItem, addTier } from "./operations";
+import { removeItem, addTier, serialise } from "./operations";
 import { SettingsController, storageKey } from "./settings-controller";
 import { startDraft, type Draft } from "./working-copy";
 
@@ -290,6 +290,12 @@ describe("save", () => {
 
     controller.discardAll();
     controller.confirmRemovals = [];
+    controller.update(removeItem(controller.draft as Draft, "grid", { removeGroups: ["g1"] }));
+    controller.requestSave();
+    expect(controller.confirmRemovals).toEqual(["Grid", "Inverter"]);
+
+    controller.discardAll();
+    controller.confirmRemovals = [];
     const [added, id] = addTier(controller.draft as Draft, siteConfig().context);
     controller.update(removeItem(added, id));
     expect(controller.dirty).toBe(false);
@@ -433,12 +439,13 @@ describe("restore", () => {
   function serialiseFor(config: SiteConfig): string {
     const draft = rename(startDraft(config), "l1", "Kept");
     return JSON.stringify({
-      v: 1,
+      v: 2,
       base_revision: config.revision,
       working: draft.working,
       added: {},
       removed: [],
       removalSets: {},
+      addedWith: {},
     });
   }
 
@@ -729,10 +736,7 @@ describe("notices and guards", () => {
   it("keeps a restore offer through a silent refetch of the same revision", async () => {
     const { controller, storage } = setup(scripted());
     const draft = rename(startDraft(siteConfig()), "l1", "Kept");
-    storage.setItem(
-      KEY,
-      JSON.stringify({ v: 1, base_revision: "rev1", working: draft.working, added: {}, removed: [], removalSets: {} })
-    );
+    storage.setItem(KEY, serialise(draft));
     await controller.open("e1");
     expect(controller.notice).toBe("restore");
     controller.onOverviewRevision("rev9");

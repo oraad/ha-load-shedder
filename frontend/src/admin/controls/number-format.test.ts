@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNumber, parseNumber } from "./number-format";
+import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
 describe("parseNumber", () => {
   it.each([
@@ -32,4 +32,28 @@ describe("formatNumber", () => {
     for (const lang of ["en", "ar", "fr"] as const)
       for (const x of [-5.5, 0, 1234.25]) expect(parseNumber(formatNumber(x, lang), lang)).toBe(x);
   });
+});
+
+describe("parseTime", () => {
+  it.each([
+    ["٢٢:٠٥", "ar", "22:05:00"],
+    ["7:5", "en", "07:05:00"],
+    ["22:00:30", "en", "22:00:30"],
+    ["24:00", "en", "invalid"],
+    ["25:00", "en", "invalid"],
+    ["10:60", "en", "invalid"],
+    ["1000", "en", "invalid"],
+    ["ab", "en", "invalid"],
+    ["", "en", null],
+    ["  ", "fr", null],
+  ] as const)("%s (%s) -> %s", (text, lang, expected) => {
+    expect(parseTime(text, lang)).toBe(expected);
+  });
+});
+
+describe("formatTime", () => {
+  it("drops the seconds and keeps 24 h", () => expect(formatTime("22:00:00", "en")).toBe("22:00"));
+  it("uses Arabic digits for ar", () => expect(formatTime("22:05:00", "ar")).toBe("٢٢:٠٥"));
+  it("returns blank for a non-time", () => expect(formatTime(null, "en")).toBe(""));
+  it("round-trips", () => expect(parseTime(formatTime("07:30:00", "ar"), "ar")).toBe("07:30:00"));
 });

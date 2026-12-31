@@ -2,10 +2,10 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import { adminStyles } from "../admin-styles";
-import { formatNumber, parseNumber } from "./number-format";
+import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
 export interface FieldChoice {
-  value: string;
+  value: string | number;
   label: string;
 }
 export interface FieldChangeDetail {
@@ -18,7 +18,7 @@ export interface FieldPendingDetail {
 let nextId = 0;
 
 /**
- * One form control: number, text, choice or toggle, single or `multiple`. It checks nothing but whether typed text
+ * One form control: number, text, time, choice or toggle, single or `multiple`. It checks nothing but whether typed text
  * parses as a number; limits and every other rule stay on the server and arrive through `error`.
  *
  * Listen on the field itself: a removed field fires `ls-field-pending {false}` but, being detached, cannot bubble.
@@ -127,7 +127,7 @@ export class LsAdminField extends LitElement {
     `,
   ];
 
-  declare control: "number" | "text" | "choice" | "toggle";
+  declare control: "number" | "text" | "choice" | "toggle" | "time";
   declare multiple: boolean;
   declare label: string;
   declare value: unknown;
@@ -233,6 +233,19 @@ export class LsAdminField extends LitElement {
     this.emit(n);
   }
 
+  private onTimeInput(event: Event): void {
+    const text = (event.target as HTMLInputElement).value;
+    const time = parseTime(text, this.lang);
+    if (time === "invalid") {
+      this.held = text;
+      this.setPending(true);
+      return;
+    }
+    this.held = null;
+    this.setPending(false);
+    this.emit(time);
+  }
+
   private onTextInput(event: Event): void {
     const text = (event.target as HTMLInputElement).value;
     this.emit(text === "" ? null : text);
@@ -288,20 +301,22 @@ export class LsAdminField extends LitElement {
 
   private onChoiceChange(event: Event): void {
     const v = (event.target as HTMLSelectElement).value;
-    this.emit(v === "" ? null : v);
+    // A choice with a number value (a sign) is sent back as that number, not as the option's text.
+    this.emit(v === "" ? null : (this.choices.find((c) => String(c.value) === v)?.value ?? v));
   }
 
   private onCheck(choice: string, checked: boolean): void {
     const current = this.list().map(String);
     const next = checked ? [...current.filter((v) => v !== choice), choice] : current.filter((v) => v !== choice);
     // Keep the choices' own order.
-    const order = this.choices.map((c) => c.value);
+    const order = this.choices.map((c) => String(c.value));
     next.sort((a, b) => order.indexOf(a) - order.indexOf(b));
     this.emit(next);
   }
 
   private get localError(): string {
-    return this.held !== null || this.addInvalid ? this.t("admin.field.not_a_number") : "";
+    if (this.held === null && !this.addInvalid) return "";
+    return this.t(this.control === "time" ? "admin.field.not_a_time" : "admin.field.not_a_number");
   }
 
   private aria(message: string) {
@@ -321,29 +336,34 @@ export class LsAdminField extends LitElement {
   private renderSingleNumberOrText(message: string): TemplateResult {
     const a = this.aria(message);
     const isNumber = this.control === "number";
+    const isTime = this.control === "time";
     const shown =
       this.held ??
       (this.value === null || this.value === undefined
         ? isNumber
           ? this.show(this.shownDefault)
           : typeof this.shownDefault === "string"
-            ? this.shownDefault
+            ? isTime
+              ? formatTime(this.shownDefault, this.lang)
+              : this.shownDefault
             : ""
         : isNumber
           ? this.show(this.value)
-          : String(this.value));
+          : isTime
+            ? formatTime(this.value, this.lang)
+            : String(this.value));
     return html`<div class="ls-row">
       <input
         id=${this.uid}
         type="text"
         class="ls-grow"
-        dir=${isNumber ? "ltr" : nothing}
-        inputmode=${isNumber ? "decimal" : nothing}
+        dir=${isNumber || isTime ? "ltr" : nothing}
+        inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
         .value=${shown}
         ?disabled=${this.disabled}
         aria-invalid=${a.invalid}
         aria-describedby=${a.described}
-        @input=${isNumber ? this.onNumberInput : this.onTextInput}
+        @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
         @blur=${this.onBlur}
       />
       ${this.unitNote()}${this.defaultNote()}
@@ -394,6 +414,21 @@ export class LsAdminField extends LitElement {
       </div>`;
   }
 
+  /** The option a single choice shows: the stored value, else the default, else none. */
+  private currentChoice(): string {
+    if (this.value !== null && this.value !== undefined) return String(this.value);
+    return typeof this.shownDefault === "string" || typeof this.shownDefault === "number"
+      ? String(this.shownDefault)
+      : "";
+  }
+
+  protected override updated(): void {
+    // The options render after the select's own value binding, so select the option once they exist.
+    if (this.control !== "choice" || this.multiple) return;
+    const select = this.shadowRoot?.querySelector("select");
+    if (select !== null && select !== undefined) select.value = this.currentChoice();
+  }
+
   private renderChoice(message: string): TemplateResult {
     const a = this.aria(message);
     if (this.multiple) {
@@ -404,21 +439,16 @@ export class LsAdminField extends LitElement {
             html`<label class="ls-check"
               ><input
                 type="checkbox"
-                .checked=${selected.has(c.value)}
+                .checked=${selected.has(String(c.value))}
                 ?disabled=${this.disabled}
-                @change=${(e: Event) => this.onCheck(c.value, (e.target as HTMLInputElement).checked)}
+                @change=${(e: Event) => this.onCheck(String(c.value), (e.target as HTMLInputElement).checked)}
                 @blur=${this.onBlur}
               />${c.label}</label
             >`
         )}
       </div>`;
     }
-    const current =
-      this.value === null || this.value === undefined
-        ? typeof this.shownDefault === "string"
-          ? this.shownDefault
-          : ""
-        : String(this.value);
+    const current = this.currentChoice();
     return html`<div class="ls-row">
       <select
         id=${this.uid}
@@ -431,7 +461,7 @@ export class LsAdminField extends LitElement {
         @blur=${this.onBlur}
       >
         <option value="" ?selected=${current === ""}>${this.t("admin.field.none")}</option>
-        ${this.choices.map((c) => html`<option value=${c.value} ?selected=${c.value === current}>${c.label}</option>`)}
+        ${this.choices.map((c) => html`<option value=${String(c.value)} ?selected=${String(c.value) === current}>${c.label}</option>`)}
       </select>
       ${this.defaultNote()}
     </div>`;

@@ -39,6 +39,14 @@ input_boolean:
   heater: { name: Water heater, initial: true }
   ac: { name: Air conditioner, initial: true }
   pump: { name: Garden pump, initial: true }
+  gen2_run: { name: Generator 2 running, initial: false }
+  inverter_live: { name: Inverter input live, initial: true }
+template:
+  - binary_sensor:
+      - name: Generator 2 state
+        state: "{{ is_state('input_boolean.gen2_run', 'on') }}"
+      - name: Inverter input present
+        state: "{{ is_state('input_boolean.inverter_live', 'on') }}"
 input_number:
   grid_w: { name: Grid power, min: 0, max: 10000, initial: 200, step: 1, unit_of_measurement: W }
 `;

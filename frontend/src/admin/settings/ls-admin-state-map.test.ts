@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { listen, mount } from "../../components/helpers.test-util";
+import { createTranslator } from "../../i18n";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import { LsAdminStateMap } from "./ls-admin-state-map";
+
+type El = LsAdminStateMap & { updateComplete: Promise<boolean> };
+const t = createTranslator("en").t;
+const CHOICES = [
+  { value: "grid", label: "Grid" },
+  { value: "gen", label: "Generator" },
+];
+
+function props(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    key: "position.state_map",
+    label: "Position",
+    states: ["on", "off"],
+    value: {},
+    choices: CHOICES,
+    t,
+    lang: "en",
+    ...over,
+  };
+}
+const selects = (el: El): HTMLSelectElement[] => [...el.shadowRoot!.querySelectorAll("select")];
+async function pick(el: El, index: number, value: string): Promise<void> {
+  const s = selects(el)[index]!;
+  s.value = value;
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+  await el.updateComplete;
+}
+afterEach(() => void (document.body.innerHTML = ""));
+
+describe("ls-admin-state-map", () => {
+  it("shows one select per state with a blank option", async () => {
+    const el = await mount<El>("ls-admin-state-map", props({ value: { on: "grid" } }));
+    expect(selects(el)).toHaveLength(2);
+    expect(selects(el)[0]!.value).toBe("grid");
+    expect(selects(el)[1]!.value).toBe("");
+    const first = [...selects(el)[0]!.options].map((o) => o.textContent);
+    expect(first).toEqual(["Not mapped", "Grid", "Generator"]);
+  });
+
+  it("lists mapped keys first, then the rest of the states", async () => {
+    const el = await mount<El>(
+      "ls-admin-state-map",
+      props({ states: ["on", "off"], value: { zzz: "gen", off: "grid" } })
+    );
+    const labels = [...el.shadowRoot!.querySelectorAll("bdi")].map((b) => b.textContent);
+    expect(labels).toEqual(["zzz", "off", "on"]);
+  });
+
+  it("emits the whole map and a blank choice drops the state", async () => {
+    const el = await mount<El>("ls-admin-state-map", props({ value: { on: "grid" } }));
+    const update = listen("ls-piece-update");
+    await pick(el, 1, "gen");
+    expect(update.seen[0]!.detail).toEqual({ key: "position.state_map", value: { on: "grid", off: "gen" } });
+    el.value = { on: "grid", off: "gen" };
+    await el.updateComplete;
+    await pick(el, 0, "");
+    expect(update.seen[1]!.detail).toEqual({ key: "position.state_map", value: { off: "gen" } });
+    update.stop();
+  });
+
+  it("an empty map emits null", async () => {
+    const el = await mount<El>("ls-admin-state-map", props({ value: { on: "grid" } }));
+    const update = listen("ls-piece-update");
+    await pick(el, 0, "");
+    expect(update.seen[0]!.detail).toEqual({ key: "position.state_map", value: null });
+    update.stop();
+  });
+
+  it("state map keeps an Arabic state as the key", async () => {
+    const el = await mount<El>("ls-admin-state-map", props({ states: ["شبكة"], value: {}, lang: "ar" }));
+    expect(el.shadowRoot!.querySelector("bdi")!.textContent).toBe("شبكة");
+    const update = listen("ls-piece-update");
+    await pick(el, 0, "grid");
+    expect(update.seen[0]!.detail.value).toEqual({ شبكة: "grid" });
+    update.stop();
+  });
+
+  it("uses no physical CSS properties", () => {
+    const css = LsAdminStateMap.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
+  });
+});

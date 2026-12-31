@@ -756,8 +756,8 @@ _BASE_ERROR = {"base": "invalid_format"}
         ("load", "l1", "surge_factor", [1], {"surge_factor": "invalid_format"}),
         ("load", "l1", "order", math.inf, {"order": "out_of_range"}),
         ("load", "l1", "order", math.nan, {"order": "out_of_range"}),
-        ("source", "grid1", "threshold", math.inf, None),
-        ("source", "grid1", "threshold", math.nan, None),
+        ("source", "grid1", "threshold", math.inf, {"flow.threshold": "out_of_range"}),
+        ("source", "grid1", "threshold", math.nan, {"flow.threshold": "out_of_range"}),
     ],
 )
 def test_odd_numbers_are_invalid_format_not_errors(
@@ -765,7 +765,7 @@ def test_odd_numbers_are_invalid_format_not_errors(
 ) -> None:
     """A string, a bool, a list, inf or NaN where a number belongs is answered, never raised; the answer is pinned."""
     errors = check_site(_with_value(target, key, value), is_numeric=_numeric)
-    assert errors == ({} if expected is None else {item: expected})  # sources keep their numbers unchecked (C2)
+    assert errors == ({} if expected is None else {item: expected})
 
 
 @pytest.mark.parametrize(("value", "expected"), [([20], "invalid_format"), (math.inf, "out_of_range")])
@@ -787,3 +787,38 @@ def test_next_order_skips_a_non_finite_order(order: float) -> None:
     """A stored order that is inf or NaN is skipped, like a missing one, instead of raising."""
     loads = {"a": {"tier_id": "t1", "order": order}, "b": {"tier_id": "t1", "order": 3}}
     assert next_order_in(loads, "t1") == 4
+
+
+def test_source_number_out_of_range() -> None:
+    """A number outside the limits table is flagged by its stored path."""
+    site = _base()
+    sources = {**site.sources, "grid1": {**site.sources["grid1"], "cap": {"max_current_a": 40, "target_pct": 150}}}
+    assert check_site(_with(site, sources=sources), is_numeric=_numeric) == {
+        "grid1": {"cap.target_pct": "out_of_range"}
+    }
+
+
+def test_group_number_out_of_range() -> None:
+    """An input group's max age of 0 is out of range."""
+    site = _base()
+    group = _group(
+        ["grid1", "gen1"], input_present={"entity_id": "binary_sensor.in", "role": "line_live", "max_age_s": 0}
+    )
+    assert check_site(_with(site, groups={"g1": group}), is_numeric=_numeric) == {
+        "g1": {"input_present.max_age_s": "out_of_range"}
+    }
+
+
+@pytest.mark.parametrize(
+    ("unit", "errors"), [("%", {"gen1": {"generator.start_soc_below": "out_of_range"}}), ("V", {})]
+)
+def test_generator_soc_follows_the_band_unit(unit: str, errors: dict[str, Any]) -> None:
+    """The generator's SoC thresholds use the battery's band unit."""
+    site = _base()
+    battery = {"soc_entity": "sensor.soc"} if unit == "%" else {"voltage_entity": "sensor.v"}
+    sources = {
+        **site.sources,
+        "bat1": {"kind": "battery", "name": "Battery", "battery": battery},
+        "gen1": {**site.sources["gen1"], "generator": {"start_soc_below": 120}},
+    }
+    assert check_site(_with(site, sources=sources), is_numeric=_numeric) == errors

@@ -735,7 +735,7 @@ async def test_join_group_checks_the_group(hass: HomeAssistant) -> None:
     entry.add_to_hass(hass)
 
     with patch(
-        "custom_components.load_shedder.config_flow_handler.source_flow.validate_group",
+        "custom_components.load_shedder.config_flow_handler.source_infer.validate_group",
         side_effect=__import__(
             "custom_components.load_shedder.config_flow_handler.validators.source", fromlist=["SourceInvalid"]
         ).SourceInvalid("member_in_other_group", "members"),

@@ -496,6 +496,23 @@ async def async_kind_label(hass: HomeAssistant, kind: str) -> str:
     return await async_selector_label(hass, "source_kind", kind, kind.title())
 
 
+async def async_suggested_name(hass: HomeAssistant, entry: ConfigEntry, kind: str) -> str:
+    """
+    Name a new source after its kind in the user's language, numbered when the site has one of that name.
+
+    Returns:
+        For example "Generator" or "Generator 2".
+
+    """
+    label = await async_kind_label(hass, kind)
+    titles = {subentry.title for subentry in entry.get_subentries_of_type(SUBENTRY_SOURCE)}
+    name, number = label, 1
+    while name in titles:
+        number += 1
+        name = f"{label} {number}"
+    return name
+
+
 def _infer_proposal(
     hass: HomeAssistant, kind: str, suggestion: Suggestion, entity_ids: list[str]
 ) -> dict[str, Any] | None:

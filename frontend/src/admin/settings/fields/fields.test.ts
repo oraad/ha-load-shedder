@@ -2,18 +2,20 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mount } from "../../../components/helpers.test-util";
 import { createTranslator } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
-import type { Item } from "../../ws";
+import type { Item, ItemType } from "../../ws";
 import { ctx, siteConfig } from "../config.test-util";
 import "../ls-admin-item-editor";
-import { startDraft } from "../working-copy";
+import { errorKeysOf, placeErrors } from "../errors";
+import { buildChanges, setPath, startDraft } from "../working-copy";
 import { fieldsOf, fieldRefs } from "./index";
+import { isVisible } from "./types";
 import type { EditorEnv } from "./types";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
 const translator = createTranslator("en");
 const config = siteConfig();
 
-function envOf(type: "options" | "tier" | "load", id: string, item: Item, over = ctx()): EditorEnv {
+function envOf(type: ItemType | "options", id: string, item: Item, over = ctx()): EditorEnv {
   return {
     ctx: over,
     draft: startDraft({ ...config, context: over }),
@@ -25,7 +27,7 @@ function envOf(type: "options" | "tier" | "load", id: string, item: Item, over =
     ...(type === "load" ? { suggestion: undefined } : {}),
   };
 }
-async function editor(type: "options" | "tier" | "load", id: string, item: Item, over = ctx()): Promise<El> {
+async function editor(type: ItemType | "options", id: string, item: Item, over = ctx()): Promise<El> {
   return mount<El>("ls-admin-item-editor", {
     fields: fieldsOf(type, item),
     env: envOf(type, id, item, over),
@@ -175,5 +177,334 @@ describe("field lists", () => {
       expect(text(el)).not.toContain("House load sensor");
       document.body.innerHTML = "";
     }
+  });
+});
+
+const SOURCES: Record<string, Item> = {
+  watchedGen: {
+    kind: "generator",
+    name: "Generator",
+    flow: { entity_id: "sensor.generator_power", role: "flow", threshold: 50, sign: 1, max_age_s: 120 },
+    cap: { max_current_a: 25, target_pct: 90, profile: "strict", inverter_enforced: false },
+    generator: { household_may_start: false },
+  },
+  controlledGen: {
+    kind: "generator",
+    name: "Genset",
+    flow: { entity_id: "sensor.gen_w", role: "flow", threshold: 50, sign: 1, max_age_s: 120 },
+    generator: {
+      output_entity: "switch.gen",
+      output_mode: "hold",
+      household_may_start: true,
+      min_run_s: 1800,
+      starting: { entity_id: "sensor.gen_state", role: "status", state_map: { Cranking: "starting" } },
+    },
+  },
+  invertedGrid: {
+    kind: "grid",
+    name: "Grid",
+    flow: { entity_id: "sensor.grid_power", role: "flow", threshold: 50, sign: -1, max_age_s: 120 },
+    evidence: [{ entity_id: "binary_sensor.mains", role: "line_live", max_age_s: 120, on_states: ["on"] }],
+  },
+  statusGrid: {
+    kind: "grid",
+    name: "Mains",
+    evidence: [
+      { entity_id: "sensor.v", role: "line_live", threshold: 115, max_age_s: 120 },
+      { entity_id: "sensor.st", role: "status", state_map: { "Grid OK": "connected" } },
+    ],
+    voltage: { voltage_entity: "sensor.v", nominal_v: 230, min_v: 195.5, pf_estimate: 0.85 },
+  },
+  battery: {
+    kind: "battery",
+    name: "Battery",
+    battery: { soc_entity: "sensor.soc", power_entity: "sensor.bp", power_sign: -1, capacity_kwh: 10 },
+  },
+  solar: { kind: "solar", name: "Solar", solar_entities: ["sensor.pv1", "sensor.pv2"] },
+};
+const topicsOf = (el: El): string[] =>
+  [...el.shadowRoot!.querySelectorAll("section[data-topic]")].map((s) => s.getAttribute("data-topic")!);
+const fieldByLabel = (el: El, label: string): HTMLElement & { updateComplete: Promise<boolean> } =>
+  [
+    ...el.shadowRoot!.querySelectorAll<HTMLElement & { label: string; updateComplete: Promise<boolean> }>(
+      "ls-admin-field"
+    ),
+  ].find((f) => f.label === label)!;
+
+describe("source and input group lists", () => {
+  it.each([
+    ["watchedGen", ["sensors", "shared", "limit", "generator", "advanced"]],
+    ["controlledGen", ["sensors", "shared", "limit", "generator", "advanced"]],
+    ["invertedGrid", ["sensors", "shared", "limit", "advanced"]],
+    ["statusGrid", ["sensors", "shared", "limit", "advanced"]],
+    ["battery", ["sensors", "advanced"]],
+    ["solar", ["sensors"]],
+  ])("%s renders with its topics", async (name, topics) => {
+    const item = SOURCES[name]!;
+    const el = await editor("source", "s1", item);
+    expect(topicsOf(el)).toEqual(topics);
+    expect(text(el)).toContain(String(item["name"]));
+  });
+
+  it("the topics per kind follow the design", () => {
+    expect(fieldsOf("source", SOURCES["invertedGrid"]!).topics).toEqual(["sensors", "shared", "limit", "advanced"]);
+    expect(fieldsOf("source", SOURCES["watchedGen"]!).topics).toEqual([
+      "sensors",
+      "shared",
+      "limit",
+      "generator",
+      "advanced",
+    ]);
+    expect(fieldsOf("source", SOURCES["battery"]!).topics).toEqual(["sensors", "advanced"]);
+    expect(fieldsOf("source", SOURCES["solar"]!).topics).toEqual(["sensors"]);
+  });
+
+  it("the special pieces have their final topics, keys and error keys", () => {
+    const grid = fieldsOf("source", SOURCES["invertedGrid"]!);
+    const sensors = grid.special!.find((p) => p.key === "sensors")!;
+    expect(sensors.topic).toBe("sensors");
+    expect(sensors.errorKeys).toEqual(["sensors", "flow", "evidence", "voltage", "battery", "solar_entities"]);
+    const shared = grid.special!.find((p) => p.key === "group")!;
+    expect([shared.topic, shared.errorKeys]).toEqual(["shared", ["group"]]);
+    const group = fieldsOf("input_group", {});
+    expect(group.special!.find((p) => p.key === "input_present")!.topic).toBe("input");
+    const input = group.special!.find((p) => p.key === "input_present")!;
+    expect(input.refs).toEqual([
+      "input_present.entity_id",
+      "input_present.role",
+      "input_present.threshold",
+      "input_present.on_states",
+      "input_present.max_age_s",
+    ]);
+    const position = group.special!.find((p) => p.key === "position")!;
+    expect([position.topic, position.errorKeys]).toEqual(["position", ["position"]]);
+  });
+
+  it("the flow direction is a number, not text", async () => {
+    const el = await editor("source", "s1", SOURCES["invertedGrid"]!);
+    const field = fieldByLabel(el, "Power flow direction");
+    await field.updateComplete;
+    const select = field.shadowRoot!.querySelector("select")!;
+    expect(select.value).toBe("-1");
+    const seen: unknown[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    select.value = "1";
+    select.dispatchEvent(new Event("change"));
+    expect(seen).toEqual([{ id: "s1", key: "flow.sign", value: 1 }]);
+  });
+
+  it("flow, line and voltage fields follow the stored shape", () => {
+    const keys = (item: Item): string[] => fieldRefs("source", item, ctx()).map((r) => r.key);
+    expect(keys(SOURCES["watchedGen"]!)).toContain("flow");
+    expect(keys(SOURCES["statusGrid"]!)).toContain("voltage");
+    const live = (item: Item) =>
+      fieldsOf("source", item)
+        .fields.filter((f) => f.key.startsWith("evidence:line_live"))
+        .filter((f) => f.visible?.(ctx(), item) !== false)
+        .map((f) => f.key);
+    expect(live(SOURCES["statusGrid"]!)).toEqual(["evidence:line_live.threshold", "evidence:line_live.max_age_s"]);
+    expect(live(SOURCES["invertedGrid"]!)).toEqual(["evidence:line_live.on_states", "evidence:line_live.max_age_s"]);
+  });
+
+  it("fieldRefs fold the evidence fields into one whole ref", () => {
+    for (const name of ["invertedGrid", "statusGrid", "controlledGen"]) {
+      const refs = fieldRefs("source", SOURCES[name]!, ctx()).map((r) => r.key);
+      expect(refs.filter((k) => k === "evidence")).toHaveLength(1);
+      expect(refs.filter((k) => k.startsWith("evidence:"))).toEqual([]);
+      expect(refs.filter((k) => /^(flow|voltage|battery)\./.test(k))).toEqual([]);
+    }
+    const refs = fieldRefs("source", SOURCES["controlledGen"]!, ctx()).map((r) => r.key);
+    expect(refs).toContain("generator.output_entity");
+    expect(refs).toContain("generator.starting");
+    expect(fieldRefs("source", SOURCES["solar"]!, ctx()).map((r) => r.key)).toContain("solar_entities");
+  });
+
+  it("the tolerant fields show only for the tolerant profile", () => {
+    const keys = (profile: string) => fieldRefs("source", { kind: "grid", cap: { profile } }, ctx()).map((r) => r.key);
+    expect(keys("strict")).not.toContain("cap.tolerant_over_pct");
+    expect(keys("tolerant")).toEqual(expect.arrayContaining(["cap.tolerant_over_pct", "cap.tolerant_duration_s"]));
+  });
+
+  it("the battery level conditions need a battery, in the band unit", () => {
+    const gen = SOURCES["controlledGen"]!;
+    expect(fieldRefs("source", gen, ctx()).map((r) => r.key)).toContain("generator.start_soc_below");
+    const off = fieldRefs("source", gen, ctx({ has_battery: false })).map((r) => r.key);
+    for (const key of ["start_soc_below", "stop_soc_above", "quiet_start_soc_below"])
+      expect(off).not.toContain(`generator.${key}`);
+    const start = fieldsOf("source", gen).fields.find((f) => f.key === "generator.start_soc_below")!;
+    const unit = start.unit as (env: EditorEnv) => string;
+    expect(unit(envOf("source", "s", gen, ctx({ band_unit: "V" })))).toBe("V");
+  });
+
+  it("the generator timings show in minutes and store seconds", async () => {
+    const field = fieldsOf("source", SOURCES["controlledGen"]!).fields.find((f) => f.key === "generator.min_run_s")!;
+    expect([field.unit, field.scale]).toEqual(["min", 60]);
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const shown = fieldByLabel(el, "Minimum run");
+    await shown.updateComplete;
+    expect(shown.shadowRoot!.querySelector("input")!.value).toBe("30");
+  });
+
+  it("the state maps render with translated choices", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const map = el.shadowRoot!.querySelector("ls-admin-state-map") as El & { choices: { label: string }[] };
+    expect(map.choices.map((c) => c.label)).toEqual(["Connected", "Running", "Starting", "Off"]);
+    const status = await editor("source", "s2", SOURCES["statusGrid"]!);
+    const mapped = status.shadowRoot!.querySelector("ls-admin-state-map") as El & { value: Record<string, string> };
+    expect(mapped.value).toEqual({ "Grid OK": "connected" });
+    const none = await editor("source", "s3", SOURCES["invertedGrid"]!);
+    expect(none.shadowRoot!.querySelector("ls-admin-state-map")).toBeNull();
+  });
+
+  it("a state map edit goes out as the whole starting value", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const seen: { key: string; value: unknown }[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    const map = el.shadowRoot!.querySelector("ls-admin-state-map") as El;
+    await map.updateComplete;
+    const select = map.shadowRoot!.querySelector("select")!;
+    select.value = "running";
+    select.dispatchEvent(new Event("change"));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.key).toBe("generator.starting");
+    expect(seen[0]!.value).toEqual({
+      entity_id: "sensor.gen_state",
+      role: "status",
+      state_map: { Cranking: "running" },
+    });
+  });
+
+  it("the stop-when choices are the other grid and generator sources", () => {
+    const field = fieldsOf("source", SOURCES["controlledGen"]!).fields.find(
+      (f) => f.key === "generator.stop_when_source_available"
+    )!;
+    const choices = (field.choices as (env: EditorEnv) => { value: string }[])(
+      envOf("source", "gen", SOURCES["controlledGen"]!)
+    );
+    expect(choices.map((c) => c.value)).toEqual(["grid"]);
+  });
+
+  describe("input group", () => {
+    const group = config.input_groups["g1"]!;
+    it("renders its topics", async () => {
+      const el = await editor("input_group", "g1", group);
+      expect(topicsOf(el)).toEqual(["members", "input", "mode", "position"]);
+      expect(fieldsOf("input_group", group).topics).toEqual(["members", "input", "mode", "position"]);
+    });
+
+    it("preferred shows only for the automatic transfer switch", () => {
+      const keys = (item: Item) => fieldRefs("input_group", item, ctx()).map((r) => r.key);
+      expect(keys({ members: ["grid", "gen"], mode: "manual" })).not.toContain("preferred");
+      expect(keys({ members: ["grid", "gen"] })).not.toContain("preferred");
+      expect(keys({ members: ["grid", "gen"], mode: "ats" })).toContain("preferred");
+    });
+
+    it("the member choices leave out sources of another group", () => {
+      const e = envOf("input_group", "g1", group);
+      e.draft.working.input_groups["g2"] = { name: "Other", members: ["extra"] };
+      e.draft.working.sources["extra"] = { kind: "grid", name: "Extra" };
+      e.draft.working.sources["solo"] = { kind: "generator", name: "Solo" };
+      const field = fieldsOf("input_group", group).fields.find((f) => f.key === "members")!;
+      const values = (field.choices as (env: EditorEnv) => { value: string }[])(e).map((c) => c.value);
+      expect(values).toEqual(expect.arrayContaining(["grid", "gen", "solo"]));
+      expect(values).not.toContain("extra");
+      expect(values).not.toContain("battery");
+    });
+
+    it("refs keep input_present dotted and position and members whole", () => {
+      const refs = fieldRefs(
+        "input_group",
+        { ...group, input_present: { entity_id: "sensor.v", threshold: 115 } },
+        ctx()
+      ).map((r) => r.key);
+      expect(refs).toEqual(
+        expect.arrayContaining([
+          "name",
+          "members",
+          "mode",
+          "input_present.entity_id",
+          "input_present.threshold",
+          "input_present.max_age_s",
+          "position",
+        ])
+      );
+      expect(refs).not.toContain("input_present");
+      expect(refs).toContain("input_present.on_states");
+    });
+  });
+});
+
+describe("source diffs, error routing and the starting sensor", () => {
+  const nameOf = (entityId: string): string => entityId;
+  const refsOf = (type: ItemType | "options", item: Item) => fieldRefs(type, item, ctx());
+  const draftWith = (item: Item) => startDraft({ ...siteConfig(), sources: { s1: item }, input_groups: {} });
+
+  it.each(Object.keys(SOURCES))("an unedited %s source sends nothing", (name) => {
+    expect(buildChanges(draftWith(SOURCES[name]!), refsOf, nameOf)).toEqual({ items: [] });
+  });
+
+  it("editing the flow threshold sends the whole flow section once, and never a group", () => {
+    const draft = draftWith(SOURCES["invertedGrid"]!);
+    draft.working.sources["s1"] = setPath(draft.working.sources["s1"]!, "flow.threshold", 300);
+    const changes = buildChanges(draft, refsOf, nameOf);
+    expect(changes.items).toEqual([
+      {
+        op: "update",
+        id: "s1",
+        set: { flow: { ...(SOURCES["invertedGrid"]!["flow"] as Item), threshold: 300 } },
+        unset: [],
+      },
+    ]);
+    expect(JSON.stringify(changes)).not.toContain("group_id");
+  });
+
+  function place(item: Item, errors: Record<string, string>) {
+    const list = fieldsOf("source", item);
+    const env = envOf("source", "s1", item);
+    const entries = [
+      ...list.fields.map((f) => ({ label: f.key, errorKeys: errorKeysOf(f), visible: isVisible(f, ctx(), item) })),
+      ...(list.special ?? []).map((p) => ({
+        label: p.key,
+        errorKeys: p.errorKeys,
+        visible: p.visible === undefined || p.visible(env),
+      })),
+    ];
+    const { byField, top } = placeErrors(errors, entries);
+    return { where: [...byField.keys()].map((i) => entries[i]!.label), top };
+  }
+
+  it("a hint error lands on the hint state map, not the hint picker", () => {
+    const item: Item = {
+      ...SOURCES["invertedGrid"]!,
+      evidence: [{ entity_id: "sensor.h", role: "hint", state_map: { x: "off" } }],
+    };
+    expect(place(item, { hint: "invalid_state_map" })).toEqual({ where: ["evidence:hint.state_map"], top: [] });
+  });
+
+  it("the nominal voltage error lands on nominal_v, and min_v above nominal on min_v", () => {
+    const item = SOURCES["statusGrid"]!;
+    expect(place(item, { "voltage.nominal_v": "out_of_range" }).where).toEqual(["voltage.nominal_v"]);
+    expect(place(item, { voltage: "min_v_above_nominal" }).where).toEqual(["voltage.min_v"]);
+  });
+
+  it("the sensors error lands on the sensors piece", () => {
+    expect(place(SOURCES["invertedGrid"]!, { sensors: "evidence_required" })).toEqual({
+      where: ["sensors"],
+      top: [],
+    });
+    expect(place(SOURCES["battery"]!, { sensors: "battery_level_required" }).where).toEqual(["sensors"]);
+  });
+
+  it("changing the starting sensor drops the old state map", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const picker = [
+      ...el.shadowRoot!.querySelectorAll<HTMLElement & { value: unknown }>("ls-admin-entity-picker"),
+    ].find((p) => p.value === "sensor.gen_state")!;
+    const seen: unknown[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    picker.dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: "sensor.other" }, bubbles: true }));
+    expect(seen).toEqual([
+      { id: "s1", key: "generator.starting", value: { entity_id: "sensor.other", role: "status" } },
+    ]);
   });
 });
