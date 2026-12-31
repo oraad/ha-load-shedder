@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import "../../controls/ls-admin-entity-picker";
 import defaults from "../defaults.json";
+import "../ls-admin-shared-input";
 import "../ls-admin-source-sensors";
 import "../ls-admin-state-map";
 import { getPath, isBlank } from "../working-copy";
@@ -84,8 +85,14 @@ const SHARED: SpecialPiece = {
   topic: "shared",
   key: "group",
   errorKeys: ["group"],
-  visible: () => false,
-  render: () => nothing,
+  render: (env, update) =>
+    html`<ls-admin-shared-input
+      .env=${env}
+      @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
+        e.stopPropagation();
+        update(e.detail.key, e.detail.value);
+      }}
+    ></ls-admin-shared-input>`,
 };
 
 const stateMapPiece = (key: string, role: "status" | "hint", errorKeys: string[]): SpecialPiece => ({

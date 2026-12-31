@@ -456,5 +456,12 @@
   "admin.settings.add_to_changes": "إضافة إلى التغييرات",
   "admin.settings.new_source": "مصدر طاقة جديد",
   "admin.settings.new_group": "مجموعة مداخل جديدة",
-  "admin.error.infer_failed": "تعذّر على Load Shedder استنتاج ذلك. حاول مرة أخرى."
+  "admin.error.infer_failed": "تعذّر على Load Shedder استنتاج ذلك. حاول مرة أخرى.",
+  "admin.settings.add_group": "+ إضافة مجموعة مداخل",
+  "admin.settings.shared.none": "لا يشارك مدخلاً",
+  "admin.settings.shared.join": "الانضمام إلى {name}",
+  "admin.settings.shared.form": "المشاركة مع {name}",
+  "admin.settings.group_must_go": "مغادرة المجموعة تترك فيها مصدراً واحداً، لذا تُحذف المجموعة أيضاً.",
+  "admin.settings.remove_group": "حذف المجموعة",
+  "admin.settings.position_sensor": "مستشعر يبيّن أي مصدر موصول"
 }

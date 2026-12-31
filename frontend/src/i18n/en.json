@@ -456,5 +456,12 @@
   "admin.settings.add_to_changes": "Add to changes",
   "admin.settings.new_source": "New power source",
   "admin.settings.new_group": "New input group",
-  "admin.error.infer_failed": "Load Shedder could not work this out. Try again."
+  "admin.error.infer_failed": "Load Shedder could not work this out. Try again.",
+  "admin.settings.add_group": "+ Add input group",
+  "admin.settings.shared.none": "Does not share an input",
+  "admin.settings.shared.join": "Join {name}",
+  "admin.settings.shared.form": "Share with {name}",
+  "admin.settings.group_must_go": "Leaving leaves this input group with one source, so the group has to go too.",
+  "admin.settings.remove_group": "Remove the group",
+  "admin.settings.position_sensor": "Sensor that shows which source is connected"
 }

@@ -1,5 +1,7 @@
-import { nothing } from "lit";
+import { html } from "lit";
 import defaults from "../defaults.json";
+import "../ls-admin-group-input";
+import "../ls-admin-group-position";
 import { getPath } from "../working-copy";
 import { choicesOf, numberSpec, type JsonField } from "./spec";
 import type { EditorEnv, FieldChoiceSpec, FieldDescriptor, ItemFields, SpecialPiece } from "./types";
@@ -38,13 +40,26 @@ const preferredChoices = (env: EditorEnv): FieldChoiceSpec[] =>
 const hasPresent = (path: string) => (_ctx: unknown, item: Record<string, unknown>) =>
   getPath(item, path) !== undefined;
 
+const onPiece =
+  (update: (key: string, value: unknown) => void) =>
+  (e: CustomEvent<{ key: string; value: unknown }>): void => {
+    e.stopPropagation();
+    update(e.detail.key, e.detail.value);
+  };
+
 const GROUP_INPUT: SpecialPiece = {
   topic: "input",
   key: "input_present",
   errorKeys: ["input_present"],
-  refs: ["input_present.entity_id"],
-  visible: () => false,
-  render: () => nothing,
+  refs: [
+    "input_present.entity_id",
+    "input_present.role",
+    "input_present.threshold",
+    "input_present.on_states",
+    "input_present.max_age_s",
+  ],
+  render: (env, update) =>
+    html`<ls-admin-group-input .env=${env} @ls-piece-update=${onPiece(update)}></ls-admin-group-input>`,
 };
 
 const POSITION: SpecialPiece = {
@@ -52,8 +67,8 @@ const POSITION: SpecialPiece = {
   key: "position",
   errorKeys: ["position"],
   refs: ["position"],
-  visible: () => false,
-  render: () => nothing,
+  render: (env, update) =>
+    html`<ls-admin-group-position .env=${env} @ls-piece-update=${onPiece(update)}></ls-admin-group-position>`,
 };
 
 const presentField = (path: string, extra: Partial<FieldDescriptor>): FieldDescriptor => ({

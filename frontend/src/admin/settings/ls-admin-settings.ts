@@ -10,12 +10,14 @@ import { suggestLoad, type Item, type LoadSuggestion, type SiteContext, type Sit
 import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
 import type { ItemChangeDetail, ItemPendingDetail } from "./ls-admin-item-editor";
+import type { DraftEditDetail } from "./ls-admin-shared-input";
 import "./ls-admin-remove-prompt";
 import "./ls-admin-source-add";
 import type { SourceStagedDetail } from "./ls-admin-source-add";
 import type { RemovalPlan } from "./ls-admin-remove-prompt";
 import "./ls-admin-tier-list";
 import {
+  addGroup,
   addLoad,
   addSource,
   addTier,
@@ -26,7 +28,7 @@ import {
   undoRemoval,
 } from "./operations";
 import { HA_PATH, renderReadOnly, renderRow, type RowHost } from "./rows";
-import { buildChanges, isBlank, sameValue, setPath, type Draft } from "./working-copy";
+import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
 type Kind = "options" | "tiers" | "loads" | "sources" | "input_groups";
 
@@ -400,6 +402,20 @@ export class LsAdminSettings extends LitElement {
     );
   }
 
+  private onDraftEdit(event: CustomEvent<DraftEditDetail>): void {
+    event.stopPropagation();
+    this.commit(event.detail.draft);
+  }
+
+  private addGroupRow(): void {
+    const id = newId();
+    this.openRows = new Set(this.openRows).add(id);
+    this.commit(addGroup(this.draft, id, { name: "", members: [] }));
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
+    );
+  }
+
   private rowHost(): RowHost {
     return {
       hass: this.hass,
@@ -523,6 +539,7 @@ export class LsAdminSettings extends LitElement {
     return html`<div
       @ls-item-change=${this.onItemChange}
       @ls-item-pending=${this.onItemPending}
+      @ls-draft-edit=${this.onDraftEdit}
       @ls-remove-plan=${this.onPlan}
       @ls-cancel=${(e: Event) => {
         e.stopPropagation();
@@ -587,6 +604,9 @@ export class LsAdminSettings extends LitElement {
             (id) => renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
           )}
         </div>
+        <button type="button" data-action="add-group" @click=${() => this.addGroupRow()}>
+          ${t("admin.settings.add_group")}
+        </button>
       </section>
       <section class="ls-section" data-section="tiers">
         <h3>${t("admin.settings.section.tiers")}</h3>

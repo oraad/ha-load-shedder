@@ -233,10 +233,10 @@ const fieldByLabel = (el: El, label: string): HTMLElement & { updateComplete: Pr
 
 describe("source and input group lists", () => {
   it.each([
-    ["watchedGen", ["sensors", "limit", "generator", "advanced"]],
-    ["controlledGen", ["sensors", "limit", "generator", "advanced"]],
-    ["invertedGrid", ["sensors", "limit", "advanced"]],
-    ["statusGrid", ["sensors", "limit", "advanced"]],
+    ["watchedGen", ["sensors", "shared", "limit", "generator", "advanced"]],
+    ["controlledGen", ["sensors", "shared", "limit", "generator", "advanced"]],
+    ["invertedGrid", ["sensors", "shared", "limit", "advanced"]],
+    ["statusGrid", ["sensors", "shared", "limit", "advanced"]],
     ["battery", ["sensors", "advanced"]],
     ["solar", ["sensors"]],
   ])("%s renders with its topics", async (name, topics) => {
@@ -268,6 +268,14 @@ describe("source and input group lists", () => {
     expect([shared.topic, shared.errorKeys]).toEqual(["shared", ["group"]]);
     const group = fieldsOf("input_group", {});
     expect(group.special!.find((p) => p.key === "input_present")!.topic).toBe("input");
+    const input = group.special!.find((p) => p.key === "input_present")!;
+    expect(input.refs).toEqual([
+      "input_present.entity_id",
+      "input_present.role",
+      "input_present.threshold",
+      "input_present.on_states",
+      "input_present.max_age_s",
+    ]);
     const position = group.special!.find((p) => p.key === "position")!;
     expect([position.topic, position.errorKeys]).toEqual(["position", ["position"]]);
   });
@@ -380,7 +388,7 @@ describe("source and input group lists", () => {
     const group = config.input_groups["g1"]!;
     it("renders its topics", async () => {
       const el = await editor("input_group", "g1", group);
-      expect(topicsOf(el)).toEqual(["members", "input", "mode"]);
+      expect(topicsOf(el)).toEqual(["members", "input", "mode", "position"]);
       expect(fieldsOf("input_group", group).topics).toEqual(["members", "input", "mode", "position"]);
     });
 
@@ -421,7 +429,7 @@ describe("source and input group lists", () => {
         ])
       );
       expect(refs).not.toContain("input_present");
-      expect(refs).not.toContain("input_present.on_states");
+      expect(refs).toContain("input_present.on_states");
     });
   });
 });

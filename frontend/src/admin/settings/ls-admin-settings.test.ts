@@ -125,7 +125,7 @@ describe("ls-admin-settings", () => {
     expect(grid.querySelector("input,select,textarea")).toBeNull();
     expect(grid.querySelector("a[data-action=open-in-ha]")).not.toBeNull();
     expect(grid.querySelector("ls-admin-live-value")).not.toBeNull();
-    expect(root(el).querySelector("[data-section=input_groups] [data-action^=add]")).toBeNull();
+    expect(root(el).querySelector("[data-section=input_groups] [data-action=add-group]")).not.toBeNull();
     expect(row(el, "g1")).not.toBeNull();
   });
 
@@ -649,6 +649,34 @@ describe("ls-admin-settings", () => {
       itemChange(editorOf(el, "S9"), "S9", "name", "Renamed");
       await el.updateComplete;
       expect(el.draft.working.sources["S9"]?.["name"]).toBe("Renamed");
+    });
+  });
+
+  describe("input groups", () => {
+    it("add group stages an empty group and opens its row", async () => {
+      const { el } = await mountSettings();
+      const heard = listen("ls-draft-change");
+      root(el).querySelector<HTMLElement>("[data-action=add-group]")!.click();
+      await settle(el);
+      const [id] = Object.entries(el.draft.added).find(([, type]) => type === "input_group")!;
+      expect(el.draft.working.input_groups[id!]).toEqual({ name: "", members: [] });
+      expect(row(el, id!).querySelector("ls-admin-item-editor")).not.toBeNull();
+      expect(heard.seen).toHaveLength(1);
+      heard.stop();
+    });
+
+    it("a group edit from a piece becomes the draft", async () => {
+      const { el } = await mountSettings();
+      const heard = listen("ls-draft-change");
+      const next = structuredClone(el.draft);
+      next.removed.add("g1");
+      root(el)
+        .querySelector("[data-section=input_groups]")!
+        .dispatchEvent(new CustomEvent("ls-draft-edit", { detail: { draft: next }, bubbles: true, composed: true }));
+      await settle(el);
+      expect(el.draft.removed.has("g1")).toBe(true);
+      expect(heard.seen).toHaveLength(1);
+      heard.stop();
     });
   });
 

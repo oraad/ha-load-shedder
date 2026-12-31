@@ -456,5 +456,12 @@
   "admin.settings.add_to_changes": "Ajouter aux modifications",
   "admin.settings.new_source": "Nouvelle source d'énergie",
   "admin.settings.new_group": "Nouveau groupe d'entrées",
-  "admin.error.infer_failed": "Load Shedder n'a pas pu le déterminer. Réessayez."
+  "admin.error.infer_failed": "Load Shedder n'a pas pu le déterminer. Réessayez.",
+  "admin.settings.add_group": "+ Ajouter un groupe d'entrées",
+  "admin.settings.shared.none": "Ne partage pas d'entrée",
+  "admin.settings.shared.join": "Rejoindre {name}",
+  "admin.settings.shared.form": "Partager avec {name}",
+  "admin.settings.group_must_go": "Quitter le groupe n'y laisse qu'une source : le groupe doit donc être supprimé aussi.",
+  "admin.settings.remove_group": "Supprimer le groupe",
+  "admin.settings.position_sensor": "Capteur qui indique quelle source est connectée"
 }
