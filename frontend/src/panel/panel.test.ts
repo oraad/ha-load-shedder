@@ -902,9 +902,29 @@ describe("normaliseSite tiers", () => {
   });
   it("keeps well-formed tiers and drops ones without an id or with a non-array load_ids", () => {
     const site = normaliseSite({
-      tiers: [tier(), tier({ id: undefined }), tier({ id: "t3", load_ids: "l1" }), "junk", tier({ id: "t4", level: "2" })],
+      tiers: [
+        tier(),
+        tier({ id: undefined }),
+        tier({ id: "t3", load_ids: "l1" }),
+        "junk",
+        tier({ id: "t4", level: "2" }),
+      ],
     });
-    expect(site.tiers.map((t) => [t.id, t.level])).toEqual([["t1", 1], ["t4", 0]]);
+    expect(site.tiers.map((t) => [t.id, t.level])).toEqual([
+      ["t4", 0],
+      ["t1", 1],
+    ]);
+  });
+  it("sorts tiers by level, keeping the feed order for equal levels", () => {
+    const site = normaliseSite({
+      tiers: [
+        tier({ id: "c", level: 3 }),
+        tier({ id: "a", level: 1 }),
+        tier({ id: "b2", level: 2 }),
+        tier({ id: "b1", level: 2 }),
+      ],
+    });
+    expect(site.tiers.map((t) => t.id)).toEqual(["a", "b2", "b1", "c"]);
   });
   it("defaults the new fields when the feed lacks them", () => {
     const site = normaliseSite({});

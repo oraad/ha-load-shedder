@@ -36,7 +36,7 @@
   "pause.title": "إيقاف الفصل مؤقتًا",
   "pause.for": "إيقاف مؤقت {duration}",
   "pause.resume": "استئناف الفصل",
-  "pause.until_resumed": "متوقف حتى إعادة التشغيل يدويًا",
+  "pause.until_resumed": "متوقف حتى إعادة التفعيل",
   "pause.active": "الفصل متوقف مؤقتًا",
   "generator.title": "المولّد",
   "generator.start": "تشغيل المولّد",

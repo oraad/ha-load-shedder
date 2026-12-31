@@ -63,7 +63,8 @@ export function normaliseSite(site: Record<string, unknown>): FeedSite {
   const recent = list(site["recent"]).filter((item) => isString(item["text"]) && isString(item["time"]));
   const tiers = list(site["tiers"])
     .map(normaliseTier)
-    .filter((tier): tier is FeedTier => tier !== undefined);
+    .filter((tier): tier is FeedTier => tier !== undefined)
+    .sort((a, b) => a.level - b.level);
   const limit = site["limit_pct"];
   const until = site["paused_until"];
   return {

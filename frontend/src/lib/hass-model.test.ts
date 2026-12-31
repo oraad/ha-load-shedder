@@ -401,7 +401,7 @@ describe("discoverSites tiers", () => {
       state: "unavailable",
       attributes: {},
     };
-    const [second, first] = discoverSites(f.hass)[0]?.tiers ?? [];
+    const [first, second] = discoverSites(f.hass)[0]?.tiers ?? [];
     expect(first).toMatchObject({ state: "unknown", enabled: true, available: true });
     expect(second).toMatchObject({ state: "unknown", enabled: false, available: false, level: 0 });
   });

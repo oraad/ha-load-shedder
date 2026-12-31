@@ -186,6 +186,9 @@ function generatorView(hass: HomeAssistant, device: HassDeviceRegistryEntry, key
   };
 }
 
+/** Tiers whose switch gave no level sort after the others; the view's own `level` stays 0. */
+const UNKNOWN_LEVEL = new WeakSet<TierView>();
+
 function tierView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Map<string, string>): TierView {
   const switchEntityId = keys.get("tier_shedding") ?? "";
   const entity = stateOf(hass, switchEntityId);
@@ -199,8 +202,12 @@ function tierView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     switchEntityId,
     enabled: raw === "on",
     available: raw !== undefined,
-    state: raw !== undefined && typeof tierState === "string" && TIER_STATES.includes(tierState) ? (tierState as TierState) : "unknown",
+    state:
+      raw !== undefined && typeof tierState === "string" && TIER_STATES.includes(tierState)
+        ? (tierState as TierState)
+        : "unknown",
   };
+  if (numberOrUndefined(attributes["tier_level"]) === undefined) UNKNOWN_LEVEL.add(view);
   const subentryId = integrationId(device);
   if (subentryId !== undefined) view.subentryId = subentryId;
   return view;
@@ -250,7 +257,9 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
     // A load without a status value has no tier to go by: it must not jump to the top as level 0.
     site.loads.sort((a, b) => Number(!a.available) - Number(!b.available) || a.tierLevel - b.tierLevel || byName(a, b));
     site.generators.sort(byName);
-    site.tiers.sort((a, b) => a.level - b.level || byName(a, b));
+    site.tiers.sort(
+      (a, b) => Number(UNKNOWN_LEVEL.has(a)) - Number(UNKNOWN_LEVEL.has(b)) || a.level - b.level || byName(a, b)
+    );
   }
   return [...sites.values()].sort(byName);
 }
