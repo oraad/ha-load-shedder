@@ -1,6 +1,6 @@
 """Tests for the sensor suggestions: the Energy dashboard's choice and name hints."""
 
-from typing import Any
+from typing import Any, cast
 
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -11,6 +11,8 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+
+from .energy_prefs import first_energy_source, set_energy_sources  # noqa: TID251 - shared test builders
 
 
 def _sub(subentry_id: str, subentry_type: str, title: str, data: dict[str, Any]) -> ConfigSubentryData:
@@ -23,11 +25,6 @@ def _site(*subentries: ConfigSubentryData, entry_id: str = "site1") -> MockConfi
     return MockConfigEntry(
         domain=DOMAIN, title="Home", data={CONF_NAME: "Home"}, subentries_data=list(subentries), entry_id=entry_id
     )
-
-
-async def _set_energy_sources(hass: HomeAssistant, sources: list[dict[str, Any]]) -> None:
-    manager = await async_get_manager(hass)
-    await manager.async_update({"energy_sources": sources})  # type: ignore[typeddict-item]
 
 
 def _power(hass: HomeAssistant, entity_id: str, name: str | None = None, state: str = "100") -> None:
@@ -87,7 +84,7 @@ async def test_grid_from_energy_with_sign(hass: HomeAssistant) -> None:
     """The Energy dashboard's grid sensor leads, with its sign."""
     _power(hass, "sensor.house_import")
     _power(hass, "sensor.mains_power")
-    await _set_energy_sources(
+    await set_energy_sources(
         hass,
         [
             {
@@ -108,9 +105,9 @@ async def test_grid_from_energy_with_sign(hass: HomeAssistant) -> None:
 
 async def test_energy_inverted_power_suggests_the_original_sensor(hass: HomeAssistant) -> None:
     """Energy's own inverted helper is skipped for the sensor it inverts, with a reversed sign."""
-    await _set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": "sensor.grid_power"}}])
+    await set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": "sensor.grid_power"}}])
     manager = await async_get_manager(hass)
-    helper = manager.data["energy_sources"][0]["stat_rate"]  # type: ignore[index,typeddict-item]
+    helper = first_energy_source(manager)["stat_rate"]
     _power(hass, "sensor.grid_power", state="-1500")
     _power(hass, helper, state="1500")
 
@@ -126,7 +123,7 @@ async def test_battery_and_solar_from_energy(hass: HomeAssistant) -> None:
     _power(hass, "sensor.bat_power")
     _power(hass, "sensor.pv1")
     _power(hass, "sensor.pv2")
-    await _set_energy_sources(
+    await set_energy_sources(
         hass,
         [
             {
@@ -149,6 +146,50 @@ async def test_battery_and_solar_from_energy(hass: HomeAssistant) -> None:
     assert battery.signs == {"sensor.bat_power": 1}
     assert battery.capacity_kwh == 10.0
     assert solar.entity_ids == ("sensor.pv1", "sensor.pv2")
+
+
+async def test_sources_from_energy_storage_version_2(hass: HomeAssistant) -> None:
+    """Sources stored with a resource and a type, as from Home Assistant 2027.1, are read; a gas meter is no grid."""
+    _power(hass, "sensor.gas_flow")
+    _power(hass, "sensor.grid_power", state="-1500")
+    hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%", "device_class": "battery"})
+    _power(hass, "sensor.bat_power")
+    _power(hass, "sensor.pv1")
+    manager = await async_get_manager(hass)
+    manager.data = cast(
+        Any,
+        {
+            "sources": [
+                {"resource": "gas", "type": "meter", "stat_energy_from": "sensor.gas", "stat_rate": "sensor.gas_flow"},
+                {
+                    "resource": "electricity",
+                    "type": "meter",
+                    "rate_config": {"stat_rate_inverted": "sensor.grid_power"},
+                    "stat_rate": "sensor.energy_grid_power_inverted",
+                },
+                {
+                    "resource": "electricity",
+                    "type": "storage",
+                    "stat_soc": "sensor.soc",
+                    "stat_rate": "sensor.bat_power",
+                    "capacity": 10.0,
+                },
+                {"resource": "electricity", "type": "production", "stat_energy_from": "z", "stat_rate": "sensor.pv1"},
+            ],
+            "devices": [],
+            "fixed_costs": [],
+        },
+    )
+
+    grid = await async_suggest_sensors(hass, None, "grid")
+    battery = await async_suggest_sensors(hass, None, "battery")
+    solar = await async_suggest_sensors(hass, None, "solar")
+
+    assert grid.entity_ids == ("sensor.grid_power",)
+    assert grid.signs == {"sensor.grid_power": -1}
+    assert battery.entity_ids == ("sensor.soc", "sensor.bat_power")
+    assert battery.capacity_kwh == 10.0
+    assert solar.entity_ids == ("sensor.pv1",)
 
 
 async def test_one_per_class(hass: HomeAssistant) -> None:

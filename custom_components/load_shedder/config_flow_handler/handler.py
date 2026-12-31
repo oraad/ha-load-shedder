@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 import unicodedata
 
 from custom_components.load_shedder.config_flow_handler.groups import group_sensors
@@ -107,6 +107,39 @@ def _power(hass: HomeAssistant, proposal: EnergyProposal, source: dict[str, Any]
     return None
 
 
+_V2_SOURCE_TYPES = {
+    ("electricity", "meter"): "grid",
+    ("electricity", "storage"): "battery",
+    ("electricity", "production"): "solar",
+}
+
+
+def _energy_sources(preferences: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """
+    Return the Energy sources in the layout of before Energy storage version 2.
+
+    From Home Assistant 2027.1 the sources sit under ``sources`` with a resource and a type, and ``power_config`` is
+    ``rate_config``. Sources with no counterpart here, such as a gas meter, are left out.
+
+    Returns:
+        A copy of each source, typed grid, battery or solar as before.
+
+    """
+    if "sources" not in preferences:
+        return [dict(source) for source in preferences["energy_sources"]]
+    sources: list[dict[str, Any]] = []
+    for source in preferences["sources"]:
+        kind = _V2_SOURCE_TYPES.get((source.get("resource"), source.get("type")))
+        if kind is None:
+            continue
+        legacy = {key: value for key, value in source.items() if key not in ("resource", "rate_config")}
+        legacy["type"] = kind
+        if "rate_config" in source:
+            legacy["power_config"] = source["rate_config"]
+        sources.append(legacy)
+    return sources
+
+
 def _subentry(kind: str, title: str, data: dict[str, Any]) -> ConfigSubentryData:
     return ConfigSubentryData(
         subentry_type=SUBENTRY_SOURCE, title=title, data={"kind": kind, "name": title, **data}, unique_id=None
@@ -165,7 +198,7 @@ async def async_propose_energy_sources(hass: HomeAssistant) -> EnergyProposal:
     manager = await async_get_manager(hass)
     if manager.data is None:
         return proposal
-    sources: list[dict[str, Any]] = [dict(source) for source in manager.data["energy_sources"]]
+    sources = _energy_sources(cast(Mapping[str, Any], manager.data))
     _grid(hass, proposal, sources)
     _battery(hass, proposal, sources)
     _solar(hass, proposal, sources)
