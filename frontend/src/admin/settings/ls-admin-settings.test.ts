@@ -6,6 +6,9 @@ import type { HomeAssistant } from "../../types/hass";
 import type { LoadSuggestion, SiteErrors } from "../ws";
 import { ctx, siteConfig } from "./config.test-util";
 import { LsAdminSettings } from "./ls-admin-settings";
+import type { InferSourceAnswer } from "../ws";
+import { changeCount } from "./working-copy";
+import { fieldRefs } from "./fields/index";
 import { addLoad, addTier, removeItem } from "./operations";
 import { startDraft, type Draft } from "./working-copy";
 
@@ -122,9 +125,7 @@ describe("ls-admin-settings", () => {
     expect(grid.querySelector("input,select,textarea")).toBeNull();
     expect(grid.querySelector("a[data-action=open-in-ha]")).not.toBeNull();
     expect(grid.querySelector("ls-admin-live-value")).not.toBeNull();
-    for (const section of ["sources", "input_groups"]) {
-      expect(root(el).querySelector(`[data-section=${section}] [data-action^=add]`)).toBeNull();
-    }
+    expect(root(el).querySelector("[data-section=input_groups] [data-action^=add]")).toBeNull();
     expect(row(el, "g1")).not.toBeNull();
   });
 
@@ -540,6 +541,107 @@ describe("ls-admin-settings", () => {
     expect(row(el, "l1").textContent).toContain("will be removed");
     expect(act(el, "l1", "undo")).toBeNull();
     expect(act(el, "t1", "undo")).not.toBeNull();
+  });
+
+  describe("adding a source", () => {
+    const answer = (over: Partial<InferSourceAnswer> = {}): InferSourceAnswer => ({
+      data: { kind: "generator", name: "Backup", evidence: [{ entity_id: "sensor.b", role: "status" }] },
+      roles: [],
+      unmatched_states: [],
+      notes: [],
+      warnings: [],
+      asks: [],
+      shared_candidate: null,
+      position: null,
+      items: [],
+      ...over,
+    });
+    const panel = (el: Settings) => root(el).querySelector("ls-admin-source-add") as HTMLElement | null;
+    const count = (el: Settings): number =>
+      changeCount(
+        el.draft,
+        (type, item) => fieldRefs(type, item, ctx()),
+        (entity) => entity
+      );
+    async function openPanel(el: Settings): Promise<HTMLElement> {
+      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      await el.updateComplete;
+      return panel(el)!;
+    }
+    const stage = (p: HTMLElement, id: string, a: InferSourceAnswer): void =>
+      void p.dispatchEvent(
+        new CustomEvent("ls-source-staged", { detail: { id, answer: a }, bubbles: true, composed: true })
+      );
+
+    it("the button opens the panel with the page's context", async () => {
+      const { el } = await mountSettings();
+      expect(panel(el)).toBeNull();
+      const p = await openPanel(el);
+      expect((p as unknown as { entryId: string }).entryId).toBe("e1");
+      expect((p as unknown as { ctx: unknown }).ctx).toEqual(ctx());
+    });
+
+    it("staging adds the source and opens its row", async () => {
+      const { el } = await mountSettings();
+      const before = count(el);
+      stage(await openPanel(el), "S9", answer());
+      await el.updateComplete;
+      expect(el.draft.added["S9"]).toBe("source");
+      expect(el.draft.working.sources["S9"]?.["name"]).toBe("Backup");
+      expect(count(el)).toBe(before + 1);
+      expect(panel(el)).toBeNull();
+      const added = row(el, "S9");
+      expect(added.querySelector(".ls-row-toggle")!.getAttribute("aria-expanded")).toBe("true");
+      expect(added.textContent).toContain("Backup");
+    });
+
+    it("staging also adds the group the answer brings", async () => {
+      const { el } = await mountSettings();
+      const before = count(el);
+      const items = [
+        {
+          op: "add" as const,
+          type: "input_group" as const,
+          id: "G9",
+          data: { name: "Grid / Backup", members: ["grid", "S9"] },
+        },
+      ];
+      stage(await openPanel(el), "S9", answer({ items }));
+      await el.updateComplete;
+      expect(el.draft.added["G9"]).toBe("input_group");
+      expect(count(el)).toBe(before + 2);
+      expect(row(el, "G9")).not.toBeNull();
+    });
+
+    it("Cancel stages nothing and puts focus back on the button", async () => {
+      const { el } = await mountSettings();
+      const heard = listen("ls-draft-change");
+      const p = await openPanel(el);
+      p.dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+      await settle(el);
+      expect(panel(el)).toBeNull();
+      expect(heard.seen).toEqual([]);
+      expect(Object.keys(el.draft.added)).toEqual([]);
+      expect(root(el).activeElement?.getAttribute("data-action")).toBe("add-source");
+      heard.stop();
+    });
+
+    it("a reset closes the panel", async () => {
+      const { el } = await mountSettings();
+      await openPanel(el);
+      el.resetKey = 1;
+      await el.updateComplete;
+      expect(panel(el)).toBeNull();
+    });
+
+    it("an edit on an added source's row changes the working copy", async () => {
+      const { el } = await mountSettings();
+      stage(await openPanel(el), "S9", answer());
+      await el.updateComplete;
+      itemChange(editorOf(el, "S9"), "S9", "name", "Renamed");
+      await el.updateComplete;
+      expect(el.draft.working.sources["S9"]?.["name"]).toBe("Renamed");
+    });
   });
 
   it("uses logical CSS only", () => {

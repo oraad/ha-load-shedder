@@ -11,13 +11,24 @@ import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
 import type { ItemChangeDetail, ItemPendingDetail } from "./ls-admin-item-editor";
 import "./ls-admin-remove-prompt";
+import "./ls-admin-source-add";
+import type { SourceStagedDetail } from "./ls-admin-source-add";
 import type { RemovalPlan } from "./ls-admin-remove-prompt";
 import "./ls-admin-tier-list";
-import { addLoad, addTier, applySuggestion, removeItem, revertItem, tierDependants, undoRemoval } from "./operations";
+import {
+  addLoad,
+  addSource,
+  addTier,
+  applySuggestion,
+  removeItem,
+  revertItem,
+  tierDependants,
+  undoRemoval,
+} from "./operations";
 import { HA_PATH, renderReadOnly, renderRow, type RowHost } from "./rows";
 import { buildChanges, isBlank, sameValue, setPath, type Draft } from "./working-copy";
 
-type Kind = "options" | "tiers" | "loads";
+type Kind = "options" | "tiers" | "loads" | "sources" | "input_groups";
 
 const levelOf = (item: Item | undefined): number => (typeof item?.["level"] === "number" ? item["level"] : 0);
 const orderOf = (item: Item | undefined): number => (typeof item?.["order"] === "number" ? item["order"] : 0);
@@ -41,6 +52,7 @@ export class LsAdminSettings extends LitElement {
     suggestions: { state: true },
     resetNotices: { state: true },
     failedRows: { state: true },
+    addingSource: { state: true },
   };
   static override styles = [
     ...adminStyles,
@@ -132,6 +144,7 @@ export class LsAdminSettings extends LitElement {
   declare suggestions: Record<string, LoadSuggestion>;
   declare resetNotices: Set<string>;
   declare failedRows: Set<string>;
+  declare addingSource: boolean;
   private pending = new Set<string>();
   private requested = new Map<string, string>();
 
@@ -145,6 +158,7 @@ export class LsAdminSettings extends LitElement {
     this.suggestions = {};
     this.resetNotices = new Set();
     this.failedRows = new Set();
+    this.addingSource = false;
   }
 
   // --- working copy ---------------------------------------------------------------------------------------------
@@ -161,7 +175,17 @@ export class LsAdminSettings extends LitElement {
   private withValue(id: string, key: string, value: unknown): Draft | undefined {
     const { working } = this.draft;
     const kind: Kind | undefined =
-      id === "options" ? "options" : id in working.tiers ? "tiers" : id in working.loads ? "loads" : undefined;
+      id === "options"
+        ? "options"
+        : id in working.tiers
+          ? "tiers"
+          : id in working.loads
+            ? "loads"
+            : id in working.sources
+              ? "sources"
+              : id in working.input_groups
+                ? "input_groups"
+                : undefined;
     if (kind === undefined) return undefined;
     if (kind === "options")
       return { ...this.draft, working: { ...working, options: setPath(working.options, key, value) } };
@@ -290,6 +314,7 @@ export class LsAdminSettings extends LitElement {
       this.requested.clear();
       this.resetNotices = new Set();
       this.failedRows = new Set();
+      this.addingSource = false;
     }
   }
 
@@ -355,6 +380,24 @@ export class LsAdminSettings extends LitElement {
     this.close([id]);
     this.commit(revertItem(this.draft, id));
     this.focusRow(id);
+  }
+
+  private closeAdd(): void {
+    this.addingSource = false;
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>("[data-action=add-source]")?.focus()
+    );
+  }
+
+  private onSourceStaged(event: CustomEvent<SourceStagedDetail>): void {
+    event.stopPropagation();
+    const { id, answer } = event.detail;
+    this.addingSource = false;
+    this.openRows = new Set(this.openRows).add(id);
+    this.commit(addSource(this.draft, id, answer));
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
+    );
   }
 
   private rowHost(): RowHost {
@@ -425,6 +468,10 @@ export class LsAdminSettings extends LitElement {
   }
 
   // --- rendering ------------------------------------------------------------------------------------------------
+
+  private addedIds(kind: "sources" | "input_groups"): string[] {
+    return Object.keys(this.draft.working[kind]).filter((id) => id in this.draft.added);
+  }
 
   private tierIds(): string[] {
     return Object.keys(this.draft.working.tiers).sort(
@@ -499,7 +546,32 @@ export class LsAdminSettings extends LitElement {
             ([id]) => id,
             ([id, item]) => renderReadOnly(this.rowHost(), "source", id, item)
           )}
+          ${repeat(
+            this.addedIds("sources"),
+            (id) => id,
+            (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
+          )}
         </div>
+        ${
+          this.addingSource
+            ? html`<ls-admin-source-add
+                .hass=${this.hass}
+                .entryId=${this.entryId}
+                .draft=${draft}
+                .ctx=${this.ctx}
+                .t=${t}
+                .lang=${this.lang}
+                @ls-source-staged=${this.onSourceStaged}
+                @ls-cancel=${(e: Event) => {
+                  e.stopPropagation();
+                  this.closeAdd();
+                }}
+              ></ls-admin-source-add>`
+            : nothing
+        }
+        <button type="button" data-action="add-source" @click=${() => (this.addingSource = true)}>
+          ${t("admin.settings.add_source")}
+        </button>
       </section>
       <section class="ls-section" data-section="input_groups">
         <h3>${t("admin.settings.section.input_groups")}</h3>
@@ -508,6 +580,11 @@ export class LsAdminSettings extends LitElement {
             Object.entries(draft.stored.input_groups),
             ([id]) => id,
             ([id, item]) => renderReadOnly(this.rowHost(), "input_group", id, item)
+          )}
+          ${repeat(
+            this.addedIds("input_groups"),
+            (id) => id,
+            (id) => renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
           )}
         </div>
       </section>

@@ -36,6 +36,13 @@ export interface RowHost {
   leave(event: Event): void;
 }
 
+const NEW_TITLE: Record<ItemType, string> = {
+  tier: "admin.settings.new_tier",
+  load: "admin.settings.new_load",
+  source: "admin.settings.new_source",
+  input_group: "admin.settings.new_group",
+};
+
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
 export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
@@ -139,7 +146,7 @@ export function renderRow(
   const title =
     str(item["name"]) ||
     (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
-    t(type === "tier" ? "admin.settings.new_tier" : "admin.settings.new_load");
+    t(NEW_TITLE[type === "options" ? "load" : type]);
   return html`<div class="ls-item ${removed ? "ls-removed" : ""}" data-row=${id}>
     <div class="ls-row">
       <button
