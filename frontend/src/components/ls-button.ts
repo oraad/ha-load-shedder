@@ -93,6 +93,7 @@ export class LsButton extends LitElement {
     this.busy = false;
     this.disabled = false;
     this.label = "";
+    this.addEventListener("click", this._guard, true);
   }
 
   protected override render() {
@@ -106,13 +107,12 @@ export class LsButton extends LitElement {
       class=${this.variant}
       ?disabled=${this.disabled}
       aria-busy=${this.busy ? "true" : nothing}
-      @click=${this._onClick}
     >
       ${iconPart}<span>${this.label}</span>
     </button>`;
   }
 
-  private readonly _onClick = (event: Event): void => {
+  private readonly _guard = (event: Event): void => {
     if (this.busy || this.disabled) {
       event.stopImmediatePropagation();
       event.preventDefault();

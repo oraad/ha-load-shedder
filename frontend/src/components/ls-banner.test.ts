@@ -7,6 +7,12 @@ const alert = (el: El) =>
   el.shadowRoot.querySelector("ls-alert") as (HTMLElement & { tone: string; text: string }) | null;
 
 describe("ls-banner", () => {
+  it("is a block element", async () => {
+    const el = await mount<El>("ls-banner", { kind: "info", text: "x" });
+    const ctor = customElements.get("ls-banner") as unknown as { elementStyles: { cssText: string }[] };
+    expect(ctor.elementStyles.map((s) => s.cssText).join("")).toContain("display: block");
+    expect(el.isConnected).toBe(true);
+  });
   it("maps warning to a warning alert", async () => {
     const el = await mount<El>("ls-banner", { kind: "warning", text: "Connection lost" });
     expect(alert(el)!.tone).toBe("warning");

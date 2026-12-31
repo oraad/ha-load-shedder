@@ -7,6 +7,7 @@ export class LsCard extends LitElement {
   static override properties = {
     heading: { type: String },
     level: { type: Number },
+    _hasActions: { state: true },
   };
   static override styles = css`
     ${sharedStyles}
@@ -38,18 +39,25 @@ export class LsCard extends LitElement {
       gap: var(--ls-space-2);
       margin-block-start: var(--ls-space-4);
     }
-    .actions:not(:has(::slotted(*))) {
-      display: none;
-    }
   `;
 
   declare heading?: string;
   declare level: 2 | 3;
+  declare _hasActions: boolean;
 
   constructor() {
     super();
     this.level = 2;
+    this._hasActions = false;
   }
+
+  protected override firstUpdated(): void {
+    this._hasActions = this.querySelector(':scope > [slot="actions"]') !== null;
+  }
+
+  private readonly _onActionsChange = (event: Event): void => {
+    this._hasActions = (event.target as HTMLSlotElement).assignedNodes({ flatten: true }).length > 0;
+  };
 
   protected override render() {
     const text = this.heading ?? "";
@@ -57,7 +65,7 @@ export class LsCard extends LitElement {
     return html`<div class="card">
       ${heading}
       <slot></slot>
-      <div class="actions"><slot name="actions"></slot></div>
+      <slot name="actions" class=${this._hasActions ? "actions" : ""} @slotchange=${this._onActionsChange}></slot>
     </div>`;
   }
 }

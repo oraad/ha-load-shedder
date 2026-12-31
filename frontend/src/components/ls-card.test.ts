@@ -24,6 +24,30 @@ describe("ls-card", () => {
     expect(el.shadowRoot.querySelector("slot:not([name])")).not.toBeNull();
     expect(el.shadowRoot.querySelector('slot[name="actions"]')).not.toBeNull();
   });
+  it("hides the actions wrapper with no actions and shows it once actions are slotted", async () => {
+    const el = await mount<El & { updateComplete: Promise<boolean> }>("ls-card", { heading: "x" });
+    expect(el.shadowRoot.querySelector(".actions")).toBeNull();
+    const b = document.createElement("button");
+    b.slot = "actions";
+    el.append(b);
+    el.shadowRoot.querySelector<HTMLSlotElement>('slot[name="actions"]')?.dispatchEvent(new Event("slotchange"));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector(".actions")).not.toBeNull();
+    b.remove();
+    el.shadowRoot.querySelector<HTMLSlotElement>('slot[name="actions"]')?.dispatchEvent(new Event("slotchange"));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector(".actions")).toBeNull();
+  });
+  it("shows the actions wrapper when actions exist before the first render", async () => {
+    const el = document.createElement("ls-card") as El & { updateComplete: Promise<boolean> };
+    const b = document.createElement("button");
+    b.slot = "actions";
+    el.append(b);
+    document.body.append(el);
+    await el.updateComplete;
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector(".actions")).not.toBeNull();
+  });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsCard.styles.cssText)).toEqual([]);
   });

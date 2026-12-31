@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import { define, fire } from "./events";
 import "./ls-alert";
 
@@ -9,6 +9,12 @@ export class LsBanner extends LitElement {
     text: { type: String },
     actionLabel: { type: String },
   };
+
+  static override styles = css`
+    :host {
+      display: block;
+    }
+  `;
 
   declare kind: "info" | "warning";
   declare text: string;

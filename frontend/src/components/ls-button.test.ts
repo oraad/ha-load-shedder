@@ -30,6 +30,13 @@ describe("ls-button", () => {
     button(el).click();
     expect(clicks).toBe(0);
   });
+  it.each([["busy"], ["disabled"]])("swallows a click dispatched on the host while %s", async (prop) => {
+    const el = await mount<El>("ls-button", { label: "Save", [prop]: true });
+    let clicks = 0;
+    document.body.addEventListener("click", () => (clicks += 1), { once: true });
+    el.click();
+    expect(clicks).toBe(0);
+  });
   it("passes clicks through when idle", async () => {
     const el = await mount<El>("ls-button", { label: "Save" });
     expect(button(el).hasAttribute("aria-busy")).toBe(false);
