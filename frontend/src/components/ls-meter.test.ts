@@ -17,6 +17,12 @@ describe("ls-meter", () => {
     expect(m.getAttribute("aria-valuetext")).toBe("95 % of the limit");
     expect(el.shadowRoot.textContent).toContain("95 % of the limit");
   });
+  it("names the meter with aria-label, and omits it when name is empty", async () => {
+    const named = await mount<El>("ls-meter", { value: 10, label: "10 %", name: "Supply load" });
+    expect(meter(named)!.getAttribute("aria-label")).toBe("Supply load");
+    const unnamed = await mount<El>("ls-meter", { value: 10, label: "10 %" });
+    expect(meter(unnamed)!.hasAttribute("aria-label")).toBe(false);
+  });
   it("errors from 100 and clamps the value", async () => {
     const el = await mount<El>("ls-meter", { value: 130, label: "over" });
     expect(meter(el)!.classList.contains("error")).toBe(true);

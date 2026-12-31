@@ -27,7 +27,7 @@ describe("ls-switch", () => {
     expect(el.checked).toBe(checked);
     expect(sw(el).getAttribute("aria-checked")).toBe(String(checked));
   });
-  it("is a native button, so Space and Enter activate it as a click", async () => {
+  it("is a native type=button element (Space and Enter activate it as a click in browsers)", async () => {
     const el = await mount<El>("ls-switch", { checked: false, label: "x" });
     expect(sw(el).tagName).toBe("BUTTON");
     expect(sw(el).getAttribute("type")).toBe("button");
@@ -36,7 +36,6 @@ describe("ls-switch", () => {
     const el = await mount<El>("ls-switch", { checked: false, label: "x", disabled: true });
     const l = listen("ls-switch-change");
     sw(el).click();
-    sw(el).dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
     l.stop();
     expect(sw(el).disabled).toBe(true);
     expect(l.seen).toEqual([]);

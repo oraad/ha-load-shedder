@@ -7,6 +7,7 @@ export class LsMeter extends LitElement {
   static override properties = {
     value: { attribute: false },
     label: { type: String },
+    name: { type: String },
     warnAt: { type: Number },
     errorAt: { type: Number },
   };
@@ -41,6 +42,7 @@ export class LsMeter extends LitElement {
 
   declare value: number | null;
   declare label: string;
+  declare name: string;
   declare warnAt: number;
   declare errorAt: number;
 
@@ -48,6 +50,7 @@ export class LsMeter extends LitElement {
     super();
     this.value = null;
     this.label = "";
+    this.name = "";
     this.warnAt = 90;
     this.errorAt = 100;
   }
@@ -61,6 +64,7 @@ export class LsMeter extends LitElement {
         role="meter"
         aria-valuemin="0"
         aria-valuemax="100"
+        aria-label=${this.name === "" ? nothing : this.name}
         aria-valuenow=${now}
         aria-valuetext=${this.label}
       >

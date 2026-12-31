@@ -40,6 +40,15 @@ describe("ls-segmented", () => {
     l.stop();
     expect(l.seen.map((e) => e.detail)).toEqual([{ value: "b" }, { value: "c" }]);
   });
+  it("moves focus with the selection after an arrow key", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    arrow(el, 0, "ArrowRight");
+    expect(el.shadowRoot.activeElement).toBe(radios(el)[1]);
+  });
+  it("omits aria-label on the group when the label is empty", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a" });
+    expect(el.shadowRoot.querySelector('[role="radiogroup"]')!.hasAttribute("aria-label")).toBe(false);
+  });
   it("ArrowRight selects the previous option under a dir=rtl ancestor", async () => {
     const wrap = document.createElement("div");
     wrap.setAttribute("dir", "rtl");

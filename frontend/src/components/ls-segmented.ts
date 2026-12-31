@@ -1,4 +1,4 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import { sharedStyles } from "../lib/styles";
 import { define, fire } from "./events";
 
@@ -77,7 +77,7 @@ export class LsSegmented extends LitElement {
   protected override render() {
     const selected = this.options.findIndex((o) => o.value === this.value);
     const tabbable = selected === -1 ? 0 : selected;
-    return html`<div class="group" role="radiogroup" aria-label=${this.label} @keydown=${this._onKey}>
+    return html`<div class="group" role="radiogroup" aria-label=${this.label === "" ? nothing : this.label} @keydown=${this._onKey}>
       ${this.options.map(
         (o, i) => html`<button
           type="button"
