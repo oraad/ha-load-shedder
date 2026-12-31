@@ -3,34 +3,31 @@ import "./ls-banner";
 import { listen, mount } from "./helpers.test-util";
 
 type El = HTMLElement & { shadowRoot: ShadowRoot };
+const alert = (el: El) =>
+  el.shadowRoot.querySelector("ls-alert") as (HTMLElement & { tone: string; text: string }) | null;
 
 describe("ls-banner", () => {
-  it.each(["info", "warning"] as const)("is a status region with text and icon for %s", async (kind) => {
-    const el = await mount<El>("ls-banner", { kind, text: "Connection lost" });
-    const box = el.shadowRoot.querySelector('[role="status"]');
-    expect(box).not.toBeNull();
-    expect(box!.textContent).toContain("Connection lost");
-    expect(box!.querySelector(".ls-icon")).not.toBeNull();
-    expect(box!.classList.contains("ls-banner")).toBe(true);
+  it("maps warning to a warning alert", async () => {
+    const el = await mount<El>("ls-banner", { kind: "warning", text: "Connection lost" });
+    expect(alert(el)!.tone).toBe("warning");
+    expect(alert(el)!.text).toBe("Connection lost");
   });
-  it("uses different icons for info and warning", async () => {
-    const a = await mount<El>("ls-banner", { kind: "info", text: "x" });
-    const b = await mount<El>("ls-banner", { kind: "warning", text: "x" });
-    expect(a.shadowRoot.querySelector(".ls-icon")!.textContent).not.toBe(
-      b.shadowRoot.querySelector(".ls-icon")!.textContent
-    );
-  });
-  it("has no button without an action label", async () => {
+  it("maps info to an info alert", async () => {
     const el = await mount<El>("ls-banner", { kind: "info", text: "x" });
-    expect(el.shadowRoot.querySelector("button")).toBeNull();
+    expect(alert(el)!.tone).toBe("info");
   });
-  it("shows an action button that raises ls-banner-action", async () => {
+  it("renders nothing without text", async () => {
+    const el = await mount<El>("ls-banner", { kind: "info", text: "" });
+    expect(alert(el)).toBeNull();
+  });
+  it("re-fires ls-banner-action when the alert's button is used", async () => {
     const heard = listen("ls-banner-action");
     const el = await mount<El>("ls-banner", { kind: "warning", text: "Updated", actionLabel: "Reload" });
-    const button = el.shadowRoot.querySelector("button")!;
-    expect(button.textContent!.trim()).toBe("Reload");
-    expect(button.getAttribute("type")).toBe("button");
-    button.click();
+    const inner = alert(el)!;
+    await (inner as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    const b = inner.shadowRoot!.querySelector("ls-button") as HTMLElement & { shadowRoot: ShadowRoot };
+    await (b as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    b.shadowRoot.querySelector("button")!.click();
     heard.stop();
     expect(heard.seen).toHaveLength(1);
     expect(heard.seen[0]!.bubbles).toBe(true);

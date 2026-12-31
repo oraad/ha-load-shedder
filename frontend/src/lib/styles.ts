@@ -32,6 +32,18 @@ export const sharedStyles = css`
     --ls-success: var(--success-color, #43a047);
     --ls-radius: var(--ha-card-border-radius, 12px);
     --ls-gap: 12px;
+    --ls-space-1: var(--ha-space-1, 4px);
+    --ls-space-2: var(--ha-space-2, 8px);
+    --ls-space-3: var(--ha-space-3, 12px);
+    --ls-space-4: var(--ha-space-4, 16px);
+    --ls-space-5: var(--ha-space-5, 20px);
+    --ls-space-6: var(--ha-space-6, 24px);
+    --ls-space-7: var(--ha-space-7, 28px);
+    --ls-space-8: var(--ha-space-8, 32px);
+    --ls-font-title: 1.25rem;
+    --ls-font-heading: 1.05rem;
+    --ls-font-body: 1rem;
+    --ls-font-small: 0.875rem;
     display: block;
     color: var(--ls-text);
   }

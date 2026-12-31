@@ -160,7 +160,11 @@ const clickButton = (el: Panel, label: RegExp) => {
   // Buttons of the panel itself and of the ls-banner elements it holds.
   const buttons = [
     ...root(el).querySelectorAll("button"),
-    ...[...root(el).querySelectorAll("ls-banner")].flatMap((b) => [...b.shadowRoot!.querySelectorAll("button")]),
+    ...[...root(el).querySelectorAll("ls-banner")].flatMap((b) =>
+      [...b.shadowRoot!.querySelectorAll("ls-alert")].flatMap((a) =>
+        [...a.shadowRoot!.querySelectorAll("ls-button")].flatMap((l) => [...l.shadowRoot!.querySelectorAll("button")])
+      )
+    ),
   ];
   const button = buttons.find((b) => label.test(`${b.textContent!.trim()} ${b.getAttribute("aria-label") ?? ""}`));
   expect(button).toBeDefined();
