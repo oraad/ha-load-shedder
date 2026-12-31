@@ -1,0 +1,286 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createTranslator } from "../../i18n";
+import { listen, mount } from "../../components/helpers.test-util";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import { LsAdminField } from "./ls-admin-field";
+
+type Field = LsAdminField & { updateComplete: Promise<boolean> };
+
+function props(over: Record<string, unknown> = {}, lang: "en" | "ar" | "fr" = "en"): Record<string, unknown> {
+  return { control: "number", label: "Limit", t: createTranslator(lang).t, lang, ...over };
+}
+const input = (el: Field): HTMLInputElement => el.shadowRoot!.querySelector("input")!;
+async function type(el: Field, text: string): Promise<void> {
+  const i = input(el);
+  i.value = text;
+  i.dispatchEvent(new Event("input", { bubbles: true }));
+  await el.updateComplete;
+}
+
+afterEach(() => void (document.body.innerHTML = ""));
+
+describe("ls-admin-field", () => {
+  it("number fires a parsed value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({}, "ar"));
+    const change = listen("ls-field-change");
+    await type(el, "٤٠");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([40]);
+    change.stop();
+  });
+
+  it("not a number is held locally", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const change = listen("ls-field-change");
+    const pending = listen("ls-field-pending");
+    await type(el, "12a");
+    expect(change.seen).toHaveLength(0);
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }]);
+    expect(el.shadowRoot!.textContent).toContain("Enter a number.");
+    expect(input(el).value).toBe("12a");
+    await type(el, "12");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([12]);
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    change.stop();
+    pending.stop();
+  });
+
+  it("out of range is staged, not held", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const change = listen("ls-field-change");
+    const pending = listen("ls-field-pending");
+    await type(el, "-5");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([-5]);
+    expect(pending.seen).toHaveLength(0);
+    expect(input(el).hasAttribute("min")).toBe(false);
+    expect(input(el).hasAttribute("max")).toBe(false);
+    change.stop();
+    pending.stop();
+  });
+
+  it("blank fires null", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 5 }));
+    const change = listen("ls-field-change");
+    await type(el, "");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([null]);
+    change.stop();
+  });
+
+  it("default note shows next to the shown value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: null, shownDefault: 7, isDefault: true }));
+    expect(input(el).value).toBe("7");
+    expect(el.shadowRoot!.textContent).toContain("(default)");
+  });
+
+  it("scale 60 shows minutes", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 1800, scale: 60 }));
+    expect(input(el).value).toBe("30");
+    const change = listen("ls-field-change");
+    await type(el, "45");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([2700]);
+    change.stop();
+  });
+
+  it("multiple number chips remove with a labelled button", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60, 120] }));
+    const change = listen("ls-field-change");
+    const remove = el.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Remove 60']")!;
+    remove.click();
+    expect(change.seen.map((e) => e.detail.value)).toEqual([[120]]);
+    change.stop();
+  });
+
+  it("multiple chips add a value on Enter", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60] }));
+    const change = listen("ls-field-change");
+    await type(el, "90");
+    input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(change.seen.map((e) => e.detail.value)).toEqual([[60, 90]]);
+    change.stop();
+  });
+
+  it("toggle is a switch", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
+    const sw = input(el);
+    expect(sw.getAttribute("role")).toBe("switch");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    const change = listen("ls-field-change");
+    sw.click();
+    expect(change.seen.map((e) => e.detail.value)).toEqual([true]);
+    el.value = true;
+    await el.updateComplete;
+    expect(input(el).getAttribute("aria-checked")).toBe("true");
+    change.stop();
+  });
+
+  it("choice fires the selected value", async () => {
+    const choices = [
+      { value: "a", label: "A" },
+      { value: "b", label: "B" },
+    ];
+    const el = await mount<Field>("ls-admin-field", props({ control: "choice", choices, value: "a" }));
+    const change = listen("ls-field-change");
+    const select = el.shadowRoot!.querySelector("select")!;
+    select.value = "b";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["b"]);
+    change.stop();
+  });
+
+  it("multiple choice is a group of checkboxes", async () => {
+    const choices = [
+      { value: "a", label: "A" },
+      { value: "b", label: "B" },
+    ];
+    const el = await mount<Field>(
+      "ls-admin-field",
+      props({ control: "choice", multiple: true, choices, value: ["a"] })
+    );
+    const change = listen("ls-field-change");
+    el.shadowRoot!.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[1]!.click();
+    expect(change.seen.map((e) => e.detail.value)).toEqual([["a", "b"]]);
+    change.stop();
+  });
+
+  it("error is linked", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "text", error: "Enter a name." }));
+    const i = input(el);
+    expect(i.getAttribute("aria-invalid")).toBe("true");
+    const target = el.shadowRoot!.getElementById(i.getAttribute("aria-describedby")!);
+    expect(target?.textContent).toContain("Enter a name.");
+  });
+
+  it("fires blur", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const blur = listen("ls-field-blur");
+    input(el).dispatchEvent(new FocusEvent("blur"));
+    expect(blur.seen).toHaveLength(1);
+    blur.stop();
+  });
+
+  it("a new value from the parent clears held text and the pending state", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const pending = listen("ls-field-pending");
+    await type(el, "12a");
+    el.value = 5;
+    await el.updateComplete;
+    expect(input(el).value).toBe("5");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("a new value from the parent clears the add input", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60] }));
+    const pending = listen("ls-field-pending");
+    await type(el, "9x");
+    input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }]);
+    el.value = [70];
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("removing a pending field fires pending false on the element itself", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const seen: unknown[] = [];
+    el.addEventListener("ls-field-pending", (e) => seen.push((e as CustomEvent).detail));
+    await type(el, "12a");
+    el.remove();
+    expect(seen).toEqual([{ pending: true }, { pending: false }]);
+  });
+
+  it("resetKey drops held text while value stays the same", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 5, resetKey: 0 }));
+    const pending = listen("ls-field-pending");
+    await type(el, "12a");
+    el.resetKey = 1;
+    await el.updateComplete;
+    expect(input(el).value).toBe("5");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("resetKey drops a held add input", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [60], resetKey: 0 }));
+    const pending = listen("ls-field-pending");
+    await type(el, "9x");
+    input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    el.resetKey = 1;
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(el.shadowRoot!.textContent).not.toContain("Enter a number.");
+    expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
+    pending.stop();
+  });
+
+  it("a pending field that is detached and re-attached reports pending again", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    const seen: unknown[] = [];
+    el.addEventListener("ls-field-pending", (e) => seen.push((e as CustomEvent).detail));
+    await type(el, "12a");
+    el.remove();
+    document.body.append(el);
+    expect(seen).toEqual([{ pending: true }, { pending: false }, { pending: true }]);
+  });
+
+  it("keeps the held text when the parent echoes back what it last got", async () => {
+    const el = await mount<Field>("ls-admin-field", props());
+    await type(el, "12");
+    el.value = 12;
+    await el.updateComplete;
+    expect(input(el).value).toBe("12");
+  });
+
+  it("rounds a scaled value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ scale: 0.1 }));
+    const change = listen("ls-field-change");
+    await type(el, "3");
+    expect(change.seen.map((e) => e.detail.value)).toEqual([0.3]);
+    change.stop();
+  });
+
+  it("toggle row is the click target and shows its own words", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
+    expect(el.shadowRoot!.textContent).toContain("Off");
+    expect(el.shadowRoot!.querySelector("label.ls-switch-row input[role=switch]")).not.toBeNull();
+    const css = LsAdminField.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
+    expect(css).toMatch(/\.ls-switch-row\s*{[^}]*min-block-size:\s*48px/);
+  });
+
+  it("the group label of a multiple choice has no dangling for", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ control: "choice", multiple: true, choices: [] }));
+    expect(el.shadowRoot!.querySelector(".ls-field-label")?.hasAttribute("for")).toBe(false);
+  });
+
+  it("uses logical CSS only", () => {
+    const css = LsAdminField.styles
+      .flat()
+      .map((s) => (s as { cssText: string }).cssText)
+      .join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
+  });
+
+  it("a multiple number shows its default as chips until it holds a value", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: null, shownDefault: [60, 120] }));
+    const chips = [...el.shadowRoot!.querySelectorAll(".ls-chip bdi")].map((c) => c.textContent);
+    expect(chips).toEqual(["60", "120"]);
+    const change = listen("ls-field-change");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".ls-chip button")!.click();
+    expect(change.seen.map((e) => e.detail.value)).toEqual([[120]]);
+    change.stop();
+  });
+
+  it("a stored empty list shows no chips, not the default", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ multiple: true, value: [], shownDefault: [60, 120] }));
+    expect(el.shadowRoot!.querySelectorAll(".ls-chip")).toHaveLength(0);
+  });
+});

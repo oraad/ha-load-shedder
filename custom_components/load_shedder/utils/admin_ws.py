@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.site_save import revision_of
 from custom_components.load_shedder.const import LOGGER, SIGNAL_SITES_CHANGED
 from custom_components.load_shedder.utils.admin_feed import build_export, build_overview, trace_records
 from custom_components.load_shedder.utils.entries import loaded_entries
@@ -131,7 +132,13 @@ def ws_subscribe_overview(hass: HomeAssistant, connection: websocket_api.ActiveC
     """Send the overview of a site now, then again after each update of it."""
     if entry_or_error(hass, connection, msg) is None:
         return
-    _follow(hass, connection, msg, lambda entry, _: build_overview(hass, entry), {"removed": True})
+    _follow(
+        hass,
+        connection,
+        msg,
+        lambda entry, _: {**build_overview(hass, entry), "revision": revision_of(entry)},
+        {"removed": True},
+    )
 
 
 @websocket_api.websocket_command({"type": "load_shedder/admin/subscribe_trace", **_ENTRY})

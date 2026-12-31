@@ -5,12 +5,18 @@ from typing import Any
 
 import probatio
 
-from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS, NUMERIC_KINDS, value_kinds
+from custom_components.load_shedder.config_flow_handler.validators.limits import LOAD_LIMITS, Limit
+from custom_components.load_shedder.config_flow_handler.validators.load import (
+    LOAD_DOMAINS,
+    NUMERIC_KINDS,
+    value_kinds,
+    value_limits,
+)
 from custom_components.load_shedder.const import DEFAULT_SURGE_FACTOR_RESISTIVE
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
-from .fields import choice, defaulted, entity, members, number, suggested
+from .fields import choice, defaulted, entity, members, number_of, suggested
 
 OPTION_ATTRIBUTES = {
     "set_hvac_mode": "hvac_modes",
@@ -18,33 +24,39 @@ OPTION_ATTRIBUTES = {
     "set_operation_mode": "operation_list",
     "set_option": "options",
 }
-TEMPERATURE_KINDS = ("set_temperature", "set_water_temperature")
-WIDE = 1000000
+
+
+def value_spec(kind: str, attributes: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Describe the input of an action's value from what the target entity reports.
+
+    Returns:
+        ``{"options": [...]}`` for a kind that picks from the entity's own options, else ``{"min", "max", "step"}``
+        with ``step`` a positive number or ``"any"``.
+
+    """
+    if kind in NUMERIC_KINDS:
+        limit = value_limits(kind, attributes)
+        return {"min": limit.min, "max": limit.max, "step": limit.step}
+    options = attributes.get(OPTION_ATTRIBUTES[kind])
+    return {"options": [str(option) for option in options] if isinstance(options, list | tuple) else []}
 
 
 def _value_selector(kind: str, attributes: Mapping[str, Any]) -> selector.Selector:
     """
-    Build the input of an action's value from what the target entity reports.
+    Build the input of an action's value from its spec.
 
     Returns:
         A dropdown of the entity's own options that also takes a typed value, or a number within its limits.
 
     """
-    if kind in NUMERIC_KINDS:
-        low, high = (
-            (attributes.get("min_temp"), attributes.get("max_temp"))
-            if kind in TEMPERATURE_KINDS
-            else (attributes.get("min"), attributes.get("max"))
-        )
-        step = attributes.get("step") if kind not in TEMPERATURE_KINDS else None
-        return number(
-            -WIDE if low is None else low,
-            WIDE if high is None else high,
-            step=step if isinstance(step, int | float) and step > 0 else "any",
-        )
-    options = [str(option) for option in attributes.get(OPTION_ATTRIBUTES[kind], ())]
+    spec = value_spec(kind, attributes)
+    if "options" not in spec:
+        return number_of(Limit(spec["min"], spec["max"], spec["step"]))
     return selector.SelectSelector(
-        selector.SelectSelectorConfig(options=options, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)
+        selector.SelectSelectorConfig(
+            options=spec["options"], custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN
+        )
     )
 
 
@@ -65,7 +77,7 @@ def target_schema(current: Mapping[str, Any], tier_options: list[selector.Select
             probatio.Required(
                 "tier_id", description={"suggested_value": current["tier_id"]} if current.get("tier_id") else None
             ): members(tier_options),
-            suggested("order", current.get("order")): number(1, 9999),
+            suggested("order", current.get("order")): number_of(LOAD_LIMITS["order"]),
         }
     )
 
@@ -120,7 +132,7 @@ def power_schema(current: Mapping[str, Any], *, with_current: bool) -> probatio.
     fields: dict[Any, Any] = {suggested("power_entity", current.get("power_entity")): entity("sensor", "power")}
     if with_current:
         fields[suggested("current_entity", current.get("current_entity"))] = entity("sensor", "current")
-    fields[suggested("rated_w", current.get("rated_w"))] = number(0, WIDE, "W", step="any")
+    fields[suggested("rated_w", current.get("rated_w"))] = number_of(LOAD_LIMITS["rated_w"])
     return probatio.Schema(fields)
 
 
@@ -136,11 +148,11 @@ def tuning_schema(current: Mapping[str, Any]) -> probatio.Schema:
     """
     return probatio.Schema(
         {
-            defaulted("surge_factor", current.get("surge_factor"), DEFAULT_SURGE_FACTOR_RESISTIVE): number(
-                1, 20, step="any"
+            defaulted("surge_factor", current.get("surge_factor"), DEFAULT_SURGE_FACTOR_RESISTIVE): number_of(
+                LOAD_LIMITS["surge_factor"]
             ),
-            defaulted("min_on_s", current.get("min_on_s"), 0): number(0, 86400, "s"),
-            defaulted("min_off_s", current.get("min_off_s"), 0): number(0, 86400, "s"),
+            defaulted("min_on_s", current.get("min_on_s"), 0): number_of(LOAD_LIMITS["min_on_s"]),
+            defaulted("min_off_s", current.get("min_off_s"), 0): number_of(LOAD_LIMITS["min_off_s"]),
             suggested("related_entities", current.get("related_entities")): selector.EntitySelector(
                 selector.EntitySelectorConfig(multiple=True)
             ),

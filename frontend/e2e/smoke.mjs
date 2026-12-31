@@ -477,6 +477,22 @@ try {
           }
           if (width !== 768) checkTargets(tag, "admin", adminInfo);
           check(`[${tag}] admin: no console errors from our bundles`, problems.length === 0, problems.slice(0, 3).join(" | "));
+
+          // Settings tab
+          await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
+          await page.locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`).first().waitFor({ timeout: 30000 });
+          await sleep(800);
+          const settingsInfo = await inspect(page, ADMIN);
+          if (width === 360) {
+            const settingsOverflow = await overflow(page, ADMIN);
+            check(
+              `[${tag}] settings: no horizontal overflow`,
+              !settingsOverflow.docOverflow && settingsOverflow.wide.length === 0,
+              `${settingsOverflow.scrollWidth}/${settingsOverflow.clientWidth} ${settingsOverflow.wide.slice(0, 5).join(" | ")}`
+            );
+          }
+          if (width !== 768) checkTargets(tag, "settings", settingsInfo);
+          await snap(page, `${tag}-settings`);
         } catch (e) {
           check(`[${tag}] page flow`, false, String(e).split("\n")[0]);
           await snap(page, `${tag}-error`).catch(() => {});
@@ -612,6 +628,79 @@ try {
       const cancelButton = page.getByRole("button", { name: /^Cancel release/ });
       if ((await cancelButton.count()) > 0) await cancelButton.click();
       check("admin: no console errors from our bundles (functional flow)", problems.length === 0, problems.slice(0, 3).join(" | "));
+
+      // Settings tab: one Save for a whole-site change. Runs last because it changes the site.
+      const reloadCount = () =>
+        (readFileSync(join(SCRATCH, "home-assistant.log"), "utf8").match(/Reloading .* after its configuration changed/g) ?? [])
+          .length;
+      const callWS = (payload) =>
+        page.evaluate((p) => document.querySelector("home-assistant").hass.callWS(p), payload);
+      await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
+      await page.locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`).first().waitFor({ timeout: 30000 });
+      await sleep(1500);
+      const reloadsBefore = reloadCount();
+      console.log(`INFO  reload lines before save: ${reloadsBefore}`);
+      const tiersSection = page.locator(`${ADMIN} ls-admin-settings [data-section=tiers]`);
+      for (const name of ["E2E A", "E2E B"]) {
+        await tiersSection.locator("button[data-action=add-tier]").click();
+        const fresh = tiersSection.locator("[data-row]", { hasText: "New tier" });
+        await fresh.getByLabel("Name", { exact: true }).fill(name);
+        await sleep(300);
+        await tiersSection.locator("[data-row]").filter({ hasText: name }).first().waitFor({ timeout: 10000 });
+      }
+      const pumpRow = page.locator(`${ADMIN} ls-admin-settings [data-section=loads] [data-row]`, { hasText: "Garden pump" });
+      await pumpRow.locator("button.ls-row-toggle").click();
+      const rated = pumpRow.getByLabel("Rated power", { exact: true });
+      await rated.fill("750");
+      await rated.blur();
+      await snap(page, "admin-settings-edited");
+      // Reverse the five tiers: Essentials, Comfort, Luxury, E2E A, E2E B -> E2E B ... Essentials.
+      const order = ["E2E B", "E2E A", "Luxury", "Comfort", "Essentials"];
+      const up = (n) => page.getByRole("button", { name: `Move ${n} up`, exact: true });
+      for (let target = 0; target < order.length; target++)
+        for (let guard = 0; guard < 6; guard++) {
+          const btn = up(order[target]);
+          if ((await btn.getAttribute("aria-disabled")) === "true") break;
+          // Stop when this tier already sits at its target position (the ones above it are done).
+          const names = await tiersSection.locator("[data-row] .ls-row-toggle strong").allInnerTexts();
+          if (names.map((x) => x.trim()).indexOf(order[target]) <= target) break;
+          await btn.click();
+          await sleep(150);
+        }
+      const bar = page.locator(`${ADMIN} ls-admin-change-bar`);
+      const saveButton = bar.getByRole("button", { name: "Save", exact: true });
+      let enabled = false;
+      for (let i = 0; i < 60 && !enabled; i++) {
+        enabled = (await saveButton.count()) > 0 && (await saveButton.isEnabled());
+        if (!enabled) await sleep(500);
+      }
+      check("settings: with every edit valid the change bar offers Save", enabled, await bar.innerText().catch(() => "no bar"));
+      await saveButton.click();
+      let barGone = false;
+      for (let i = 0; i < 60 && !barGone; i++) {
+        barGone = (await page.locator(`${ADMIN} ls-admin-change-bar`).count()) === 0;
+        if (!barGone) await sleep(500);
+      }
+      check("settings: after Save the change bar is gone within 30 s", barGone);
+      await sleep(3000);
+      const saved = await callWS({ type: "load_shedder/admin/config/get", entry_id: ENTRY_ID });
+      const byLevel = Object.values(saved.tiers)
+        .sort((x, y) => x.level - y.level)
+        .map((t) => `${t.level}:${t.name}`);
+      check(
+        "settings: config/get shows five tiers with reversed levels",
+        byLevel.length === 5 && byLevel.map((x) => x.split(":")[1]).join(",") === order.join(","),
+        byLevel.join(" ")
+      );
+      const pumpSaved = Object.values(saved.loads).find((l) => l.name === "Garden pump");
+      check("settings: the pump's rated power is 750", pumpSaved?.rated_w === 750, `rated_w=${pumpSaved?.rated_w}`);
+      const reloadsAfter = reloadCount();
+      check(
+        "settings: one Save reloads the site exactly once",
+        reloadsAfter - reloadsBefore === 1,
+        `before=${reloadsBefore} after=${reloadsAfter}`
+      );
+      await snap(page, "admin-settings-saved");
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

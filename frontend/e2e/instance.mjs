@@ -28,6 +28,10 @@ http:
 websocket_api:
 api:
 onboarding:
+logger:
+  default: warning
+  logs:
+    custom_components.load_shedder: debug
 input_boolean:
   grid_on: { name: Grid on, initial: true }
   gen_running: { name: Generator running, initial: false }

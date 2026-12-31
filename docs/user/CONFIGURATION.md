@@ -1,6 +1,6 @@
 # Configuration Reference
 
-All settings live in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Sources, input groups, tiers and loads are sub-entries added with the buttons on the integration card. Site settings are under **Configure**. Nothing here is an entity, and household users cannot reach it.
+All settings live in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Sources, input groups, tiers and loads are sub-entries added with the buttons on the integration card. Site settings are under **Configure**. Site options, tiers and loads can also be edited on the **Settings** tab of the admin page (see the README's _Admin panel_ section), with one **Save** for all changes. Nothing here is an entity, and household users cannot reach it.
 
 Order: sources → (input groups) → tiers → loads.
 

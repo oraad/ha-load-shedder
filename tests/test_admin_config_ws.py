@@ -10,10 +10,12 @@ from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.load_shedder import RELOAD_DEBOUNCE_S
 from custom_components.load_shedder.config_flow_handler.site_save import revision_of, snapshot_entry
+from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_DOMAINS
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.data import nominal_voltage_for_country
 from custom_components.load_shedder.utils.admin_feed import build_export
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .site_builders import ENTRY_ID, capped_grid, entry, group, load, setup, source, tier_at  # noqa: TID251 - shared test builders
@@ -24,6 +26,7 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/validate", {"entry_id": ENTRY_ID, "changes": {"items": []}}),
     ("config/save", {"entry_id": ENTRY_ID, "changes": {"items": []}, "base_revision": "x"}),
     ("config/import", {"entry_id": ENTRY_ID, "document": {}, "dry_run": True}),
+    ("config/suggest_load", {"entry_id": ENTRY_ID, "entity_id": "switch.x"}),
     ("live_values", {"entities": [{"entity_id": "sensor.grid_w"}]}),
 ]
 
@@ -90,6 +93,87 @@ async def test_config_get_name_falls_back_to_title(hass: HomeAssistant, hass_ws_
     assert reply["result"]["name"] == config_entry.title
 
 
+async def _get(client: Any) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/get", "entry_id": ENTRY_ID})
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def test_config_get_has_context(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The document carries the server facts the editors need, and the country sets the default voltage."""
+    hass.config.country = None
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    assert (await _get(client))["context"] == {
+        "nominal_v_default": 230,
+        "has_battery": False,
+        "has_solar": False,
+        "band_unit": None,
+        "presets": {"conservative": [25, 40], "balanced": [35, 50], "aggressive": [45, 60]},
+        "status_values": ["connected", "running", "starting", "off"],
+        "tier_sources": [{"id": "grid", "name": "Grid"}],
+        "tier_default_sources": ["grid"],
+        "load_domains": [*LOAD_DOMAINS],
+    }
+
+    hass.config.country = "US"
+    assert (await _get(client))["context"]["nominal_v_default"] == nominal_voltage_for_country("US")
+
+
+@pytest.mark.parametrize(
+    ("battery_extra", "unit"),
+    [({"battery": {"soc_entity": "sensor.soc"}}, "%"), ({"battery": {"voltage_entity": "sensor.bat_v"}}, "V")],
+)
+async def test_context_with_battery_and_solar(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, battery_extra: dict[str, Any], unit: str
+) -> None:
+    """A battery sets the band unit and joins the tier sources, but not the defaults; solar sets its flag."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            source("battery", "bat", "House battery", **battery_extra),
+            source("solar", "pv", "Roof"),
+            tier_at("t1", 1, ("grid",)),
+            load("l1", tier_id="t1"),
+        ]
+    )
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    context = (await _get(client))["context"]
+
+    assert context["has_battery"] is True
+    assert context["has_solar"] is True
+    assert context["band_unit"] == unit
+    assert context["tier_sources"][-1] == {"id": "battery", "name": "House battery"}
+    assert "battery" not in context["tier_default_sources"]
+
+
+async def test_validate_returns_staged_context(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The context of a validation describes the staged site, not the stored one."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            source("battery", "bat", "House battery", battery={"soc_entity": "sensor.soc"}),
+            tier_at("t1", 1, ("grid",)),
+            load("l1", tier_id="t1"),
+        ]
+    )
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    stored = (await _get(client))["context"]
+    assert stored["has_battery"] is True
+
+    same = await _validate(client, {"items": []})
+    removed = await _validate(client, {"items": [{"op": "remove", "id": "bat"}]})
+
+    assert same["result"]["context"] == stored
+    assert removed["result"]["context"]["has_battery"] is False
+    assert removed["result"]["context"]["band_unit"] is None
+
+
 async def test_config_get_unknown_entry_not_found(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
     """An unknown entry id is not_found."""
     await _site(hass)
@@ -130,7 +214,8 @@ async def test_validate_valid_changes(hass: HomeAssistant, hass_ws_client: WebSo
     reply = await _validate(client, {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]})
 
     assert reply["success"], reply
-    assert reply["result"] == {"errors": {}}
+    assert reply["result"]["errors"] == {}
+    assert "context" in reply["result"]
     assert dict(config_entry.subentries["l1"].data) == before
     assert revision_of(config_entry) == revision
 
@@ -753,3 +838,182 @@ async def test_import_repeated_unique_id_is_a_blocker(hass: HomeAssistant, hass_
     assert real["result"]["saved"] is False
     assert real["result"]["blockers"] == [blocker]
     assert snapshot_entry(config_entry) == before
+
+
+async def _suggest(client: Any, **extra: Any) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/suggest_load", "entry_id": ENTRY_ID, **extra})
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+def _boiler_device(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
+    """A boiler device that holds the target, a power sensor and a second switch."""
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "boiler")}
+    )
+    registry = er.async_get(hass)
+    for domain, object_id, extra in (
+        ("switch", "boiler", {}),
+        ("sensor", "boiler_w", {"original_device_class": "power"}),
+        ("switch", "boiler_light", {}),
+    ):
+        registry.async_get_or_create(
+            domain, "test", object_id, suggested_object_id=object_id, device_id=device.id, **extra
+        )
+    hass.states.async_set("switch.boiler", "on", {"friendly_name": "Boiler"})
+
+
+async def test_suggest_load_switch(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A switch gives its name, the one action, the defaults and its device's sensors."""
+    _boiler_device(hass, await _site(hass))
+    client = await hass_ws_client(hass)
+
+    assert await _suggest(client, entity_id="switch.boiler") == {
+        "name": "Boiler",
+        "kinds": ["turn_off"],
+        "values": {},
+        "default_action": {"kind": "turn_off"},
+        "defaults": {"surge_factor": 1.0, "min_on_s": 0, "min_off_s": 0, "override_allowed": True},
+        "power_entity": "sensor.boiler_w",
+        "related_entities": ["switch.boiler_light"],
+        "next_order": None,
+    }
+
+
+async def test_suggest_load_climate_values(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A climate gives its kinds, what each value may be and the compressor defaults."""
+    await _site(hass)
+    hass.states.async_set("climate.office", "cool", {"hvac_modes": ["off", "cool"], "min_temp": 16, "max_temp": 30})
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="climate.office")
+
+    assert result["kinds"] == ["turn_off", "set_hvac_mode", "set_preset", "set_temperature"]
+    assert result["values"]["set_hvac_mode"] == {"options": ["off", "cool"]}
+    assert result["values"]["set_temperature"] == {"min": 16, "max": 30, "step": "any"}
+    assert result["default_action"] is None
+    assert result["defaults"]["surge_factor"] == 3.0
+    assert result["defaults"]["min_off_s"] == 300
+
+
+async def test_suggest_load_unmanageable_entity(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An entity in no load domain has no kinds, and is not an error."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="sensor.nothing")
+
+    assert result["kinds"] == []
+    assert result["name"] == "sensor.nothing"
+    assert result["default_action"] is None
+
+
+async def test_suggest_load_subtracts_used_entities(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A sibling that another load, or a staged load, manages is not suggested; the load's own is."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            tier_at("t1", 1, ("grid",)),
+            load("l1", entity_id="switch.boiler_light"),
+        ]
+    )
+    await setup(hass, config_entry)
+    _boiler_device(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    assert (await _suggest(client, entity_id="switch.boiler"))["related_entities"] == []
+    assert (await _suggest(client, entity_id="switch.boiler", load_id="l1"))["related_entities"] == [
+        "switch.boiler_light"
+    ]
+
+
+async def test_suggest_load_subtracts_staged_entities(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An entity of a load that is only staged is not suggested either."""
+    _boiler_device(hass, await _site(hass))
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="switch.boiler", staged_entities=["switch.boiler_light"])
+
+    assert result["related_entities"] == []
+
+
+async def test_suggest_load_next_order(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The next order follows the tier's highest, ignoring the load being edited."""
+    config_entry = entry(
+        [
+            capped_grid(),
+            tier_at("t1", 1, ("grid",)),
+            tier_at("t2", 2, ("grid",)),
+            load("l1", order=1),
+            load("l2", order=4),
+        ]
+    )
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+
+    assert (await _suggest(client, entity_id="switch.x", tier_id="t1"))["next_order"] == 5
+    assert (await _suggest(client, entity_id="switch.x", tier_id="t1", load_id="l2"))["next_order"] == 2
+    assert (await _suggest(client, entity_id="switch.x", tier_id="t2"))["next_order"] == 1
+
+
+async def test_suggest_load_unknown_entry_not_found(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An unknown site is not found."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {"type": "load_shedder/admin/config/suggest_load", "entry_id": "nope", "entity_id": "switch.x"}
+    )
+    reply = await client.receive_json()
+
+    assert reply["error"]["code"] == "not_found"
+
+
+async def test_suggest_load_without_state(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A target with no state is named by its id and still gets its kinds."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="switch.x")
+
+    assert (result["name"], result["kinds"], result["values"]) == ("switch.x", ["turn_off"], {})
+
+
+async def test_suggest_load_odd_attributes(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Attributes of the wrong type give an answer, not an error."""
+    await _site(hass)
+    hass.states.async_set(
+        "climate.office", "cool", {"hvac_modes": None, "preset_modes": "eco", "min_temp": "cold", "max_temp": True}
+    )
+    client = await hass_ws_client(hass)
+
+    result = await _suggest(client, entity_id="climate.office", tier_id="t1")
+
+    assert result["values"]["set_hvac_mode"] == {"options": []}
+    assert result["values"]["set_preset"] == {"options": []}
+    assert result["values"]["set_temperature"] == {"min": -1000000, "max": 1000000, "step": "any"}
+    assert result["next_order"] == 2
+
+
+async def test_validate_out_of_range(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A number outside the form limits is refused by validate and by save."""
+    config_entry = await _site(hass)
+    options_before = dict(config_entry.options)
+    client = await hass_ws_client(hass)
+    changes = {"items": [], "options": {"set": {"margin_w": -5}}}
+
+    reply = await _validate(client, changes)
+    assert reply["result"]["errors"]["options"]["margin_w"] == "out_of_range"
+
+    await client.send_json_auto_id(
+        {
+            "type": "load_shedder/admin/config/save",
+            "entry_id": ENTRY_ID,
+            "changes": changes,
+            "base_revision": revision_of(config_entry),
+        }
+    )
+    saved = await client.receive_json()
+    assert saved["result"]["saved"] is False
+    assert dict(config_entry.options) == options_before

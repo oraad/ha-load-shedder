@@ -7,6 +7,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, MockUser, async_fire_time_changed_exact, async_mock_service
 from pytest_homeassistant.typing import WebSocketGenerator
 
+from custom_components.load_shedder.config_flow_handler.site_save import revision_of
 from custom_components.load_shedder.const import DOMAIN, SIGNAL_SITES_CHANGED
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.utils.admin_feed import build_export
@@ -190,6 +191,29 @@ async def test_overview_pushes_after_update(
 
     assert second["id"] == 10
     assert second["event"]["paused_until"] is not None
+
+
+async def test_overview_event_carries_revision(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, freezer: FrozenDateTimeFactory
+) -> None:
+    """Each overview event names the stored revision of the site; an edit of the site changes it."""
+    await _site(hass)
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    client = await hass_ws_client(hass)
+
+    first = await _subscribe(client, "subscribe_overview")
+    assert first["revision"] == revision_of(config_entry)
+    before = first["revision"]
+
+    hass.config_entries.async_update_subentry(
+        config_entry, config_entry.subentries["t1"], data={**config_entry.subentries["t1"].data, "name": "Renamed"}
+    )
+    await yield_loop()
+    await _ticks(hass, freezer)
+    changed = await _receive_until(client, lambda m: m["id"] == 10 and m["event"].get("revision") != before)
+
+    assert changed["event"]["revision"] == revision_of(config_entry)
 
 
 async def test_overview_follows_reload(

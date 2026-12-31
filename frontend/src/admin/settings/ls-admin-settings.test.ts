@@ -1,0 +1,549 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { listen, mount } from "../../components/helpers.test-util";
+import { createTranslator } from "../../i18n";
+import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import type { HomeAssistant } from "../../types/hass";
+import type { LoadSuggestion, SiteErrors } from "../ws";
+import { ctx, siteConfig } from "./config.test-util";
+import { LsAdminSettings } from "./ls-admin-settings";
+import { addLoad, addTier, removeItem } from "./operations";
+import { startDraft, type Draft } from "./working-copy";
+
+type Settings = LsAdminSettings & { updateComplete: Promise<boolean>; draft: Draft };
+
+const suggestion = (over: Partial<LoadSuggestion> = {}): LoadSuggestion => ({
+  name: "Boiler 2",
+  kinds: ["turn_off"],
+  values: {},
+  default_action: { kind: "turn_off" },
+  defaults: { rated_w: 700, surge_factor: 1, min_on_s: 0, min_off_s: 0, override_allowed: true },
+  power_entity: "sensor.boiler_power",
+  related_entities: [],
+  next_order: 3,
+  ...over,
+});
+
+function makeHass(answer: LoadSuggestion = suggestion()) {
+  const callWS = vi.fn(async (msg: { type: string }) => {
+    if (msg.type.endsWith("suggest_load")) return answer;
+    return { values: [] };
+  });
+  const hass = {
+    callWS,
+    states: {
+      "switch.boiler": { entity_id: "switch.boiler", state: "off", attributes: { friendly_name: "Boiler" } },
+      "switch.boiler2": { entity_id: "switch.boiler2", state: "off", attributes: {} },
+    },
+    entities: {},
+    devices: {},
+  } as unknown as HomeAssistant;
+  return { hass, callWS };
+}
+
+async function mountSettings(
+  over: Record<string, unknown> = {},
+  draft: Draft = startDraft(siteConfig()),
+  answer?: LoadSuggestion
+) {
+  const { hass, callWS } = makeHass(answer);
+  const el = await mount<Settings>("ls-admin-settings", {
+    hass,
+    entryId: "e1",
+    draft,
+    ctx: ctx(),
+    errors: {} as SiteErrors,
+    narrow: false,
+    resetKey: 0,
+    t: createTranslator("en").t,
+    lang: "en",
+    ...over,
+  });
+  // The panel owns the draft: mirror what it does with each change.
+  el.addEventListener("ls-draft-change", (e) => {
+    el.draft = (e as CustomEvent<{ draft: Draft }>).detail.draft;
+  });
+  return { el, callWS };
+}
+async function mountSettingsWith(draft: Draft, friendly: string) {
+  const made = await mountSettings({}, draft);
+  const state = made.el.hass.states["switch.boiler2"]!;
+  (state.attributes as Record<string, unknown>)["friendly_name"] = friendly;
+  return { ...made, hass: made.el.hass };
+}
+const root = (el: Settings): ShadowRoot => el.shadowRoot!;
+const row = (el: Settings, id: string): HTMLElement => root(el).querySelector<HTMLElement>(`[data-row="${id}"]`)!;
+const act = (el: Settings, id: string, action: string): HTMLElement =>
+  row(el, id).querySelector<HTMLElement>(`[data-action="${action}"]`)!;
+async function openRow(el: Settings, id: string): Promise<void> {
+  row(el, id).querySelector<HTMLElement>(".ls-row-toggle")!.click();
+  await el.updateComplete;
+}
+async function menu(el: Settings, id: string, action: string): Promise<void> {
+  row(el, id).querySelector<HTMLElement>(".ls-menu-trigger")!.click();
+  await el.updateComplete;
+  act(el, id, action).click();
+  await el.updateComplete;
+}
+const flush = async (el: Settings): Promise<void> => {
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+    await el.updateComplete;
+  }
+};
+const settle = async (el: Settings): Promise<void> => {
+  await new Promise((r) => setTimeout(r, 0));
+  await flush(el);
+};
+const promptOf = (el: Settings) =>
+  root(el).querySelector("ls-admin-remove-prompt") as unknown as HTMLElement & { open: boolean };
+const editorOf = (el: Settings, id: string) => row(el, id).querySelector("ls-admin-item-editor") as HTMLElement;
+const itemChange = (target: HTMLElement, id: string, key: string, value: unknown): void =>
+  void target.dispatchEvent(
+    new CustomEvent("ls-item-change", { detail: { id, key, value }, bubbles: true, composed: true })
+  );
+
+afterEach(() => void (document.body.innerHTML = ""));
+
+describe("ls-admin-settings", () => {
+  it("sections in order", async () => {
+    const { el } = await mountSettings();
+    expect([...root(el).querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section"))).toEqual([
+      "options",
+      "sources",
+      "input_groups",
+      "tiers",
+      "loads",
+    ]);
+  });
+
+  it("sources are read only", async () => {
+    const { el } = await mountSettings();
+    const grid = row(el, "grid");
+    expect(grid.querySelector("input,select,textarea")).toBeNull();
+    expect(grid.querySelector("a[data-action=open-in-ha]")).not.toBeNull();
+    expect(grid.querySelector("ls-admin-live-value")).not.toBeNull();
+    for (const section of ["sources", "input_groups"]) {
+      expect(root(el).querySelector(`[data-section=${section}] [data-action^=add]`)).toBeNull();
+    }
+    expect(row(el, "g1")).not.toBeNull();
+  });
+
+  it("an input group row shows its input-present and position sensors live", async () => {
+    const { el } = await mountSettings();
+    const live = row(el, "g1").querySelector("ls-admin-live-value") as unknown as { entities: { entity_id: string }[] };
+    expect(live.entities.map((e) => e.entity_id)).toEqual(["binary_sensor.input", "sensor.input_position"]);
+  });
+
+  it("loads grouped by tier and order", async () => {
+    const config = siteConfig();
+    const draft = startDraft({
+      ...config,
+      loads: { ...config.loads, l3: { ...config.loads["l1"]!, name: "Oven", tier_id: "t2", order: 1 } },
+    });
+    draft.working.loads["l1"] = { ...draft.working.loads["l1"]!, order: 5 };
+    const { el } = await mountSettings({}, draft);
+    const loads = root(el).querySelector("[data-section=loads]")!;
+    expect([...loads.querySelectorAll("h4")].map((h) => h.textContent!.trim())).toEqual(["1 · Comfort", "3 · Kitchen"]);
+    expect([...loads.querySelectorAll("[data-row],h4")].map((n) => n.getAttribute("data-row") ?? "h")).toEqual([
+      "h",
+      "l2",
+      "l1",
+      "h",
+      "l3",
+    ]);
+  });
+
+  it("remove tier asks where loads go", async () => {
+    const { el } = await mountSettings();
+    const changes = listen("ls-draft-change");
+    await menu(el, "t1", "remove");
+    expect(promptOf(el).open).toBe(true);
+    expect(changes.seen).toHaveLength(0);
+
+    promptOf(el).dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(promptOf(el)?.open ?? false).toBe(false);
+    expect(changes.seen).toHaveLength(0);
+    const original = el.draft;
+
+    await menu(el, "t1", "remove");
+    promptOf(el).dispatchEvent(
+      new CustomEvent("ls-remove-plan", { detail: { plan: { moveTo: "t2" } }, bubbles: true, composed: true })
+    );
+    await el.updateComplete;
+    expect(changes.seen).toHaveLength(1);
+    const next = changes.seen[0]!.detail.draft as Draft;
+    expect(next.working.loads["l1"]!["tier_id"]).toBe("t2");
+    expect(next.removed.has("t1")).toBe(true);
+    expect(row(el, "t1").textContent).toContain("will be removed");
+
+    act(el, "t1", "undo").click();
+    await el.updateComplete;
+    expect(changes.seen).toHaveLength(2);
+    expect(changes.seen[1]!.detail.draft).toEqual(original);
+    changes.stop();
+  });
+
+  it("remove a tier without loads stages at once", async () => {
+    const { el } = await mountSettings();
+    const changes = listen("ls-draft-change");
+    await menu(el, "t2", "remove");
+    expect(changes.seen).toHaveLength(1);
+    expect((changes.seen[0]!.detail.draft as Draft).removed.has("t2")).toBe(true);
+    expect(promptOf(el)?.open ?? false).toBe(false);
+    changes.stop();
+  });
+
+  it("open in HA is hidden on added rows and leaves through ls-leave", async () => {
+    const [draft, id] = addTier(startDraft(siteConfig()), ctx());
+    const { el } = await mountSettings({}, draft);
+    row(el, id).querySelector<HTMLElement>(".ls-menu-trigger")!.click();
+    await el.updateComplete;
+    expect(act(el, id, "open-in-ha")).toBeNull();
+    expect(act(el, id, "remove")).not.toBeNull();
+
+    const leave = listen("ls-leave");
+    row(el, "t1").querySelector<HTMLElement>(".ls-menu-trigger")!.click();
+    await el.updateComplete;
+    act(el, "t1", "open-in-ha").click();
+    expect(leave.seen[0]!.detail).toEqual({ href: "/config/integrations/integration/load_shedder" });
+    leave.stop();
+  });
+
+  it("add tier and add load", async () => {
+    const { el } = await mountSettings();
+    const changes = listen("ls-draft-change");
+    (root(el).querySelector("[data-action=add-tier]") as HTMLElement).click();
+    await el.updateComplete;
+    const added = Object.keys((changes.seen[0]!.detail.draft as Draft).added);
+    expect(added).toHaveLength(1);
+    expect(row(el, added[0]!).querySelector("ls-admin-item-editor")).not.toBeNull();
+
+    (root(el).querySelector("[data-action=add-load]") as HTMLElement).click();
+    await el.updateComplete;
+    const draft = changes.seen[1]!.detail.draft as Draft;
+    const loadId = Object.keys(draft.added).find((id) => draft.added[id] === "load")!;
+    expect(draft.working.loads[loadId]!["tier_id"]).toBe("t1");
+    changes.stop();
+  });
+
+  it("an added load shows only its target and tier until a target is picked", async () => {
+    const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
+    const { el } = await mountSettings({}, draft);
+    await openRow(el, id);
+    const fields = (editorOf(el, id) as unknown as { fields: { fields: { key: string }[]; special?: unknown[] } })
+      .fields;
+    expect(fields.fields.map((f) => f.key)).toEqual(["entity_id", "tier_id"]);
+    expect(fields.special ?? []).toEqual([]);
+  });
+
+  it("add load asks suggest_load", async () => {
+    const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
+    const { el, callWS } = await mountSettings({}, draft);
+    await openRow(el, id);
+    const changes = listen("ls-draft-change");
+    itemChange(editorOf(el, id), id, "entity_id", "switch.boiler2");
+    await settle(el);
+    const call = callWS.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .find((m) => String(m["type"]).endsWith("suggest_load"))!;
+    expect(call).toMatchObject({ entry_id: "e1", entity_id: "switch.boiler2", tier_id: "t1" });
+    expect(call["load_id"]).toBeUndefined();
+    expect(call["staged_entities"]).toEqual([]);
+    expect(el.draft.working.loads[id]!["power_entity"]).toBe("sensor.boiler_power");
+    expect(el.draft.working.loads[id]!["entity_id"]).toBe("switch.boiler2");
+    expect(changes.seen.length).toBeGreaterThanOrEqual(2);
+    const shown = [...editorOf(el, id).shadowRoot!.querySelectorAll("ls-admin-entity-picker")].map(
+      (p) => (p as unknown as { value: unknown }).value
+    );
+    expect(shown).toContain("sensor.boiler_power");
+    changes.stop();
+  });
+
+  it("staged_entities lists the other added and changed loads, not the load itself", async () => {
+    let [draft, first] = addLoad(startDraft(siteConfig()), "t1");
+    draft.working.loads[first] = { ...draft.working.loads[first]!, entity_id: "switch.other" };
+    draft.working.loads["l1"] = { ...draft.working.loads["l1"]!, entity_id: "switch.boiler_changed" };
+    let second: string;
+    [draft, second] = addLoad(draft, "t1");
+    const { el, callWS } = await mountSettings({}, draft);
+    await openRow(el, second);
+    itemChange(editorOf(el, second), second, "entity_id", "switch.boiler2");
+    await settle(el);
+    const call = callWS.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .find((m) => String(m["type"]).endsWith("suggest_load"))!;
+    expect((call["staged_entities"] as string[]).sort()).toEqual(["switch.boiler_changed", "switch.other"]);
+  });
+
+  it("a failed suggest_load shows a notice and is not retried until the target changes", async () => {
+    const { el, callWS } = await mountSettings();
+    callWS.mockImplementation(async (msg: { type: string }) => {
+      if (msg.type.endsWith("suggest_load")) throw new Error("nope");
+      return { values: [] };
+    });
+    const asks = () =>
+      callWS.mock.calls.filter((c) => String((c[0] as { type: string }).type).endsWith("suggest_load"));
+    await openRow(el, "l1");
+    await settle(el);
+    expect(asks()).toHaveLength(1);
+    expect(row(el, "l1").textContent).toContain("Could not look up this target");
+    await openRow(el, "l1");
+    await openRow(el, "l1");
+    await settle(el);
+    await el.updateComplete;
+    expect(asks()).toHaveLength(1);
+    callWS.mockImplementation(async (msg: { type: string }) =>
+      msg.type.endsWith("suggest_load") ? suggestion() : { values: [] }
+    );
+    itemChange(editorOf(el, "l1"), "l1", "entity_id", "switch.boiler2");
+    await settle(el);
+    expect(asks()).toHaveLength(2);
+    expect(row(el, "l1").textContent).not.toContain("Could not look up this target");
+  });
+
+  it("stored load: opening asks once, with its own id, and changes nothing", async () => {
+    const { el, callWS } = await mountSettings();
+    const changes = listen("ls-draft-change");
+    await openRow(el, "l1");
+    await settle(el);
+    await openRow(el, "l1");
+    await openRow(el, "l1");
+    await settle(el);
+    const calls = callWS.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .filter((m) => String(m["type"]).endsWith("suggest_load"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ entity_id: "switch.boiler", tier_id: "t1", load_id: "l1" });
+    expect(changes.seen).toHaveLength(0);
+    changes.stop();
+  });
+
+  it("target change resets action with notice", async () => {
+    const { el } = await mountSettings();
+    await openRow(el, "l2");
+    await settle(el);
+    expect(row(el, "l2").textContent).not.toContain("the shed action was reset");
+    itemChange(editorOf(el, "l2"), "l2", "entity_id", "switch.boiler2");
+    await settle(el);
+    expect(el.draft.working.loads["l2"]!["action"]).toEqual({ kind: "turn_off" });
+    expect(row(el, "l2").textContent).toContain("shed action was reset");
+  });
+
+  it("row with errors shows count while collapsed", async () => {
+    const { el } = await mountSettings({ errors: { l1: { tier_id: "tier_missing" } } });
+    expect(row(el, "l1").textContent).toContain("1 problem");
+    expect(row(el, "l1").querySelector("ls-admin-item-editor")).toBeNull();
+    const many = await mountSettings({ errors: { l1: { tier_id: "tier_missing", name: "name_required" } } });
+    expect(row(many.el, "l1").textContent).toContain("2 problems");
+  });
+
+  it("narrow is one column", async () => {
+    const wide = await mountSettings();
+    expect(root(wide.el).querySelectorAll(".ls-rows").length).toBeGreaterThan(0);
+    expect(root(wide.el).querySelector(".ls-rows.ls-narrow")).toBeNull();
+    const narrow = await mountSettings({ narrow: true });
+    expect(root(narrow.el).querySelectorAll(".ls-rows").length).toBeGreaterThan(0);
+    expect(root(narrow.el).querySelectorAll(".ls-rows:not(.ls-narrow)")).toHaveLength(0);
+  });
+
+  it("two item changes in a row both land on the latest working copy", async () => {
+    const { el } = await mountSettings();
+    await openRow(el, "t1");
+    const target = editorOf(el, "t1");
+    itemChange(target, "t1", "shed_below", 20);
+    itemChange(target, "t1", "restore_above", 70);
+    await el.updateComplete;
+    expect(el.draft.working.tiers["t1"]).toMatchObject({ shed_below: 20, restore_above: 70 });
+  });
+
+  it("changes to the site options reach the options item", async () => {
+    const { el } = await mountSettings();
+    await openRow(el, "options");
+    itemChange(editorOf(el, "options"), "options", "margin_w", 250);
+    await el.updateComplete;
+    expect(el.draft.working.options["margin_w"]).toBe(250);
+    expect(row(el, "options").textContent).toContain("changed");
+  });
+
+  it("a blank load name fills on blur of the name field only", async () => {
+    const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
+    draft.working.loads[id] = { ...draft.working.loads[id]!, entity_id: "switch.boiler" };
+    const { el } = await mountSettings({}, draft);
+    await openRow(el, id);
+    const editor = editorOf(el, id);
+    await (editor as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    const blur = (target: Element): void =>
+      void target.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
+    blur(editor.shadowRoot!.querySelector("ls-admin-entity-picker")!);
+    await el.updateComplete;
+    expect(el.draft.working.loads[id]!["name"]).toBe("");
+    const name = [...editor.shadowRoot!.querySelectorAll("ls-admin-field")].find(
+      (f) => (f as unknown as { label: string }).label === "Name"
+    )!;
+    blur(name);
+    await el.updateComplete;
+    expect(el.draft.working.loads[id]!["name"]).toBe("Boiler");
+  });
+
+  it("a whitespace friendly name fills like the picker does: from the object id", async () => {
+    const [draft, id] = addLoad(startDraft(siteConfig()), "t1");
+    draft.working.loads[id] = { ...draft.working.loads[id]!, entity_id: "switch.boiler2" };
+    const { el, hass } = await mountSettingsWith(draft, "   ");
+    await openRow(el, id);
+    const editor = editorOf(el, id);
+    await (editor as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    const name = [...editor.shadowRoot!.querySelectorAll("ls-admin-field")].find(
+      (f) => (f as unknown as { label: string }).label === "Name"
+    )!;
+    name.dispatchEvent(new FocusEvent("focusout", { bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect(hass).toBeDefined();
+    expect(el.draft.working.loads[id]!["name"]).toBe("boiler2");
+  });
+
+  it("Show lands on the link of a read-only row that has the first problem", async () => {
+    const { el } = await mountSettings({ errors: { grid: { evidence: "role_taken" } } as SiteErrors });
+    await el.showFirstProblem();
+    const link = row(el, "grid").querySelector("a[data-action=open-in-ha]")!;
+    expect(root(el).activeElement).toBe(link);
+  });
+
+  describe("rows keep their editor when the order changes", () => {
+    const pendingOf = (target: HTMLElement, id: string, key: string): void =>
+      void target.dispatchEvent(
+        new CustomEvent("ls-item-pending", { detail: { id, key, pending: true }, bubbles: true, composed: true })
+      );
+
+    it("a tier reorder keeps the open tier's editor and its pending field", async () => {
+      const { el } = await mountSettings();
+      await openRow(el, "t1");
+      const before = editorOf(el, "t1");
+      const seen = listen("ls-item-pending");
+      pendingOf(before, "t1", "name");
+      const list = root(el).querySelector("ls-admin-tier-list")!;
+      list.shadowRoot!.querySelector<HTMLElement>('button[aria-label="Move Comfort down"]')!.click();
+      await settle(el);
+      expect(el.draft.working.tiers["t1"]!["level"]).toBe(3);
+      expect(editorOf(el, "t1")).toBe(before);
+      expect((before as unknown as { env: { id: string } }).env.id).toBe("t1");
+      expect(seen.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "name", pending: true }]);
+      seen.stop();
+    });
+
+    it("a load that changes tier keeps its editor and its pending field", async () => {
+      const { el } = await mountSettings();
+      await openRow(el, "l1");
+      const before = editorOf(el, "l1");
+      const seen = listen("ls-item-pending");
+      pendingOf(before, "l1", "name");
+      itemChange(before, "l1", "tier_id", "t2");
+      await settle(el);
+      expect(el.draft.working.loads["l1"]!["tier_id"]).toBe("t2");
+      expect(editorOf(el, "l1")).toBe(before);
+      expect(seen.seen.map((e) => e.detail)).toEqual([{ id: "l1", key: "name", pending: true }]);
+      seen.stop();
+    });
+  });
+
+  describe("focus", () => {
+    it("the row menu takes focus and Escape closes it back to the trigger", async () => {
+      const { el } = await mountSettings();
+      const trigger = row(el, "t2").querySelector<HTMLElement>(".ls-menu-trigger")!;
+      trigger.click();
+      await el.updateComplete;
+      expect(root(el).activeElement).toBe(act(el, "t2", "remove"));
+      act(el, "t2", "remove").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true })
+      );
+      await settle(el);
+      expect(row(el, "t2").querySelector(".ls-menu")).toBeNull();
+      expect(root(el).activeElement).toBe(trigger);
+    });
+
+    it("focus returns to the row after the removal prompt closes", async () => {
+      const { el } = await mountSettings();
+      await menu(el, "t1", "remove");
+      promptOf(el).dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+      await settle(el);
+      expect(root(el).activeElement).toBe(row(el, "t1").querySelector(".ls-menu-trigger"));
+      await menu(el, "t1", "remove");
+      promptOf(el).dispatchEvent(
+        new CustomEvent("ls-remove-plan", { detail: { plan: "remove-loads" }, bubbles: true, composed: true })
+      );
+      await settle(el);
+      expect(root(el).activeElement).toBe(act(el, "t1", "undo"));
+    });
+  });
+
+  describe("pending fields", () => {
+    const pending = (target: HTMLElement, id: string, key: string, value: boolean): void =>
+      void target.dispatchEvent(
+        new CustomEvent("ls-item-pending", { detail: { id, key, pending: value }, bubbles: true, composed: true })
+      );
+
+    it("re-fires pending upward and clears it when the row closes", async () => {
+      const { el } = await mountSettings();
+      await openRow(el, "t1");
+      const seen = listen("ls-item-pending");
+      pending(editorOf(el, "t1"), "t1", "shed_below", true);
+      expect(seen.seen.map((e) => e.detail)).toEqual([{ id: "t1", key: "shed_below", pending: true }]);
+      await openRow(el, "t1");
+      expect(seen.seen.map((e) => e.detail).slice(1)).toEqual([{ id: "t1", key: "shed_below", pending: false }]);
+      await openRow(el, "t1");
+      await openRow(el, "t1");
+      expect(seen.seen).toHaveLength(2);
+      seen.stop();
+    });
+
+    it("clears when an item is removed or reverted", async () => {
+      const { el } = await mountSettings();
+      await openRow(el, "t2");
+      await openRow(el, "l1");
+      const seen = listen("ls-item-pending");
+      pending(editorOf(el, "t2"), "t2", "name", true);
+      pending(editorOf(el, "l1"), "l1", "name", true);
+      await menu(el, "t2", "remove");
+      await menu(el, "l1", "revert");
+      expect(seen.seen.map((e) => e.detail).filter((d) => !d.pending)).toEqual([
+        { id: "t2", key: "name", pending: false },
+        { id: "l1", key: "name", pending: false },
+      ]);
+      seen.stop();
+    });
+
+    it("clears every pair when resetKey changes", async () => {
+      const { el } = await mountSettings();
+      await openRow(el, "t1");
+      const seen = listen("ls-item-pending");
+      pending(editorOf(el, "t1"), "t1", "name", true);
+      el.resetKey = 1;
+      await el.updateComplete;
+      expect(seen.seen.map((e) => e.detail).filter((d) => !d.pending)).toEqual([
+        { id: "t1", key: "name", pending: false },
+      ]);
+      seen.stop();
+    });
+  });
+
+  it("removing a stored load stages it and offers Undo", async () => {
+    const { el } = await mountSettings();
+    await menu(el, "l1", "remove");
+    expect(el.draft.removed.has("l1")).toBe(true);
+    expect(row(el, "l1").textContent).toContain("will be removed");
+    expect(act(el, "l1", "undo")).not.toBeNull();
+  });
+
+  it("a load removed with its tier has no Undo of its own", async () => {
+    const draft = removeItem(startDraft(siteConfig()), "t1", "remove-loads");
+    const { el } = await mountSettings({}, draft);
+    expect(row(el, "l1").textContent).toContain("will be removed");
+    expect(act(el, "l1", "undo")).toBeNull();
+    expect(act(el, "t1", "undo")).not.toBeNull();
+  });
+
+  it("uses logical CSS only", () => {
+    const css = (LsAdminSettings.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
+  });
+});

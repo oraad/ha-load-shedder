@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from copy import deepcopy
+import math
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
+from custom_components.load_shedder.config_flow_handler.validators.load import next_order_in
 from custom_components.load_shedder.config_flow_handler.validators.options import build_options, check_options
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
@@ -107,7 +109,7 @@ def _group(members: list[str], **extra: Any) -> dict[str, Any]:
         "name": "G",
         "members": members,
         "mode": "manual",
-        "input_present": {"entity_id": "binary_sensor.in"},
+        "input_present": {"entity_id": "binary_sensor.in", "role": "line_live"},
     } | extra
 
 
@@ -248,7 +250,7 @@ def test_blank_names_refused() -> None:
 
 def test_unknown_input_sensor_not_flagged() -> None:
     """A group input sensor without a state raises no threshold error."""
-    groups = {"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in_v"})}
+    groups = {"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in_v", "role": "line_live"})}
     assert check_site(_with(groups=groups), is_numeric=lambda _entity: None) == {}
 
 
@@ -561,7 +563,11 @@ async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
             _subentry(
                 "input_group",
                 "g1",
-                {"name": "G", "members": ["grid1", "gen1"], "input_present": {"entity_id": "binary_sensor.in"}},
+                {
+                    "name": "G",
+                    "members": ["grid1", "gen1"],
+                    "input_present": {"entity_id": "binary_sensor.in", "role": "line_live"},
+                },
             ),
             _subentry("tier", "t1", {"name": "T1", "level": 1, "allowed_sources": ["grid1", "gen1"]}),
             _subentry(
@@ -640,7 +646,11 @@ def test_site_options_errors_under_options_id() -> None:
 
 
 def _group_site(present: dict[str, Any]) -> SiteDraft:
-    return _with(groups={"g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in"} | present)})
+    return _with(
+        groups={
+            "g1": _group(["grid1", "gen1"], input_present={"entity_id": "sensor.in", "role": "line_live"} | present)
+        }
+    )
 
 
 def test_group_with_stored_on_states_passes_whatever_the_sensor_reads() -> None:
@@ -661,3 +671,119 @@ def test_tier_without_a_name_is_name_required() -> None:
     site = _base()
     tiers = {**site.tiers, "t1": {key: value for key, value in site.tiers["t1"].items() if key != "name"}}
     assert check_site(_with(site, tiers=tiers), is_numeric=_numeric) == {"t1": {"name": "name_required"}}
+
+
+def test_check_load_needs_tuning_keys() -> None:
+    """A load without a tuning key is malformed."""
+    site = _base()
+    load = _without(site.loads["l1"], "min_off_s")
+    staged = _with(site, loads={**site.loads, "l1": load})
+    assert check_site(staged, is_numeric=_numeric) == {"l1": {"base": "invalid_format"}}
+
+
+@pytest.mark.parametrize("action", [{"kind": "set_option"}, {"kind": "set_option", "value": ""}])
+def test_check_load_value_kind_needs_value(action: dict[str, Any]) -> None:
+    """An action that takes a value is refused without one."""
+    site = _base()
+    load = _load("select.mode", "t1", 500, action)
+    staged = _with(site, loads={**site.loads, "l1": load})
+    assert check_site(staged, is_numeric=_numeric) == {"l1": {"action": "value_required"}}
+
+
+def test_out_of_range_per_item() -> None:
+    """A number outside the form limits is refused on its field, for the options, a tier and a load."""
+    assert check_site(_with(options={"margin_w": -5}), is_numeric=_numeric) == {"options": {"margin_w": "out_of_range"}}
+    tiers = {**_base().tiers, "t1": {**_base().tiers["t1"], "level": 1000}}
+    assert check_site(_with(tiers=tiers), is_numeric=_numeric) == {"t1": {"level": "out_of_range"}}
+    loads = {**_base().loads, "l1": _load("switch.a", "t1", 500, {"kind": "turn_off"}, surge=25)}
+    assert check_site(_with(loads=loads), is_numeric=_numeric) == {"l1": {"surge_factor": "out_of_range"}}
+
+
+def test_band_range_follows_the_battery_unit() -> None:
+    """A percent band stops at 100; a voltage band at 1000."""
+    tiers = {**_base().tiers, "t2": {**_base().tiers["t2"], "shed_below": 35, "restore_above": 120}}
+    assert check_site(_with(tiers=tiers), is_numeric=_numeric) == {"t2": {"restore_above": "out_of_range"}}
+    volts = {"bat1": {"kind": "battery", "name": "Battery", "battery": {"voltage_entity": "sensor.v"}}}
+    sources = {**_base().sources, **volts}
+    assert check_site(_with(sources=sources, tiers=tiers), is_numeric=_numeric) == {}
+    tiers["t2"]["restore_above"] = 1200
+    assert check_site(_with(sources=sources, tiers=tiers), is_numeric=_numeric) == {
+        "t2": {"restore_above": "out_of_range"}
+    }
+
+
+@pytest.mark.parametrize(("value", "expected"), [(35, {"l1": {"action": "out_of_range"}}), (30, {})])
+def test_action_value_range(value: int, expected: dict[str, Any]) -> None:
+    """A numeric action's value must lie within what its target reports."""
+    loads = {**_base().loads, "l1": _load("climate.a", "t1", 500, {"kind": "set_temperature", "value": value})}
+    attributes = {"min_temp": 16, "max_temp": 30}
+    assert check_site(_with(loads=loads), is_numeric=_numeric, attributes_of=lambda _id: attributes) == expected
+
+
+def _with_value(target: str, key: str, value: Any) -> SiteDraft:
+    """The base site with one number of one kind of item replaced."""
+    site = _base()
+    if target == "options":
+        return _with(options={key: value})
+    if target == "tier":
+        return _with(tiers={**site.tiers, "t1": {**site.tiers["t1"], key: value}})
+    if target == "load":
+        return _with(loads={**site.loads, "l1": {**site.loads["l1"], key: value}})
+    grid = {**site.sources["grid1"], "flow": {**site.sources["grid1"]["flow"], key: value}}
+    return _with(sources={**site.sources, "grid1": grid})
+
+
+_BASE_ERROR = {"base": "invalid_format"}
+
+
+@pytest.mark.parametrize(
+    ("target", "item", "key", "value", "expected"),
+    [
+        ("options", "options", "margin_w", "5", {"margin_w": "invalid_format"}),
+        ("options", "options", "margin_w", True, {"margin_w": "invalid_format"}),
+        ("options", "options", "margin_w", [1], {"margin_w": "invalid_format"}),
+        ("options", "options", "margin_w", math.inf, {"margin_w": "out_of_range"}),
+        ("options", "options", "margin_w", math.nan, {"margin_w": "out_of_range"}),
+        ("options", "options", "pause_durations_min", [math.inf], _BASE_ERROR),
+        ("options", "options", "override_durations_min", [math.inf], _BASE_ERROR),
+        ("options", "options", "pause_durations_min", [math.nan], {"pause_durations_min": "invalid_duration"}),
+        ("tier", "t1", "level", "5", {"level": "invalid_format"}),
+        ("tier", "t1", "level", True, {"level": "invalid_format"}),
+        ("tier", "t1", "level", [1], _BASE_ERROR),
+        ("tier", "t1", "level", math.inf, _BASE_ERROR),
+        ("tier", "t1", "level", math.nan, _BASE_ERROR),
+        ("load", "l1", "surge_factor", "5", {"surge_factor": "invalid_format"}),
+        ("load", "l1", "surge_factor", [1], {"surge_factor": "invalid_format"}),
+        ("load", "l1", "order", math.inf, {"order": "out_of_range"}),
+        ("load", "l1", "order", math.nan, {"order": "out_of_range"}),
+        ("source", "grid1", "threshold", math.inf, None),
+        ("source", "grid1", "threshold", math.nan, None),
+    ],
+)
+def test_odd_numbers_are_invalid_format_not_errors(
+    target: str, item: str, key: str, value: Any, expected: dict[str, str] | None
+) -> None:
+    """A string, a bool, a list, inf or NaN where a number belongs is answered, never raised; the answer is pinned."""
+    errors = check_site(_with_value(target, key, value), is_numeric=_numeric)
+    assert errors == ({} if expected is None else {item: expected})  # sources keep their numbers unchecked (C2)
+
+
+@pytest.mark.parametrize(("value", "expected"), [([20], "invalid_format"), (math.inf, "out_of_range")])
+def test_action_value_odd_numbers(value: Any, expected: str) -> None:
+    """A list or inf as a numeric action's value is answered on the action."""
+    loads = {**_base().loads, "l1": _load("climate.a", "t1", 500, {"kind": "set_temperature", "value": value})}
+    attributes = {"min_temp": 16, "max_temp": 30}
+    result = check_site(_with(loads=loads), is_numeric=_numeric, attributes_of=lambda _id: attributes)
+    assert result == {"l1": {"action": expected}}
+
+
+def test_stored_sites_still_pass(hass: HomeAssistant) -> None:
+    """The stored fixtures of this file raise no range error."""
+    assert check_site(_base(), is_numeric=_numeric) == {}
+
+
+@pytest.mark.parametrize("order", [math.inf, math.nan])
+def test_next_order_skips_a_non_finite_order(order: float) -> None:
+    """A stored order that is inf or NaN is skipped, like a missing one, instead of raising."""
+    loads = {"a": {"tier_id": "t1", "order": order}, "b": {"tier_id": "t1", "order": 3}}
+    assert next_order_in(loads, "t1") == 4

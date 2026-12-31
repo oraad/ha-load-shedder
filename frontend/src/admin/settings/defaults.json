@@ -1,0 +1,358 @@
+{
+  "band_max": {
+    "%": 100,
+    "V": 1000
+  },
+  "error_codes": [
+    "action_required",
+    "allowed_sources_required",
+    "band_hysteresis",
+    "band_incomplete",
+    "battery_exists",
+    "battery_level_required",
+    "cap_required",
+    "entity_in_use",
+    "evidence_required",
+    "hold_needs_switch",
+    "house_load_entity_required",
+    "invalid_duration",
+    "invalid_format",
+    "invalid_position_map",
+    "invalid_state_map",
+    "level_in_use",
+    "member_in_other_group",
+    "members_required",
+    "min_v_above_nominal",
+    "name_required",
+    "out_of_range",
+    "preferred_required",
+    "preset_needs_percent",
+    "rated_required",
+    "role_taken",
+    "sensor_unusable",
+    "threshold_required",
+    "tier_missing",
+    "tolerant_incomplete",
+    "value_required"
+  ],
+  "load": {
+    "current_entity": {
+      "device_class": [
+        "current"
+      ],
+      "domains": [
+        "sensor"
+      ]
+    },
+    "entity_id": {
+      "domains": [
+        "switch",
+        "input_boolean",
+        "light",
+        "fan",
+        "humidifier",
+        "climate",
+        "water_heater",
+        "number",
+        "input_number",
+        "select",
+        "input_select"
+      ]
+    },
+    "min_off_s": {
+      "max": 86400,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "min_on_s": {
+      "max": 86400,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "name": {},
+    "order": {
+      "max": 9999,
+      "min": 1,
+      "step": 1
+    },
+    "override_allowed": {
+      "default": true
+    },
+    "power_entity": {
+      "device_class": [
+        "power"
+      ],
+      "domains": [
+        "sensor"
+      ]
+    },
+    "rated_w": {
+      "max": 1000000,
+      "min": 0,
+      "step": "any",
+      "unit": "W"
+    },
+    "related_entities": {
+      "default": [],
+      "multiple": true
+    },
+    "surge_factor": {
+      "max": 20,
+      "min": 1,
+      "step": "any"
+    },
+    "tier_id": {}
+  },
+  "load_defaults_by_domain": {
+    "climate": {
+      "min_off_s": 300,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 3.0
+    },
+    "fan": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "humidifier": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 3.0
+    },
+    "input_boolean": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "input_number": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "input_select": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "light": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "number": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "select": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "switch": {
+      "min_off_s": 0,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    },
+    "water_heater": {
+      "min_off_s": 300,
+      "min_on_s": 0,
+      "override_allowed": true,
+      "surge_factor": 1.0
+    }
+  },
+  "nominal_v_by_country": {
+    "CA": 120,
+    "JP": 100,
+    "LB": 220,
+    "MX": 120,
+    "TW": 110,
+    "US": 120
+  },
+  "nominal_v_default": 230,
+  "options": {
+    "battery_floor_pct": {
+      "default": 20,
+      "max": 100,
+      "min": 0,
+      "step": 1,
+      "unit": "%"
+    },
+    "house_load.entity_id": {
+      "domains": [
+        "sensor"
+      ]
+    },
+    "house_load.mode": {
+      "choices": [
+        "none",
+        "measured",
+        "derived",
+        "sum_of_loads"
+      ],
+      "default": "none"
+    },
+    "margin_w": {
+      "default": 0,
+      "max": 100000,
+      "min": 0,
+      "step": 1,
+      "unit": "W"
+    },
+    "monitor_only": {
+      "default": true
+    },
+    "nominal_v": {
+      "max": 500,
+      "min": 50,
+      "step": 1,
+      "unit": "V"
+    },
+    "notify_rate_limit_s": {
+      "default": 3600,
+      "max": 86400,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "notify_targets": {
+      "default": [],
+      "domains": [
+        "notify"
+      ],
+      "multiple": true
+    },
+    "override_durations_min": {
+      "choices": [
+        "15",
+        "30",
+        "60",
+        "120",
+        "240"
+      ],
+      "default": [
+        60,
+        120
+      ],
+      "multiple": true
+    },
+    "pause_durations_min": {
+      "choices": [
+        "15",
+        "30",
+        "60",
+        "120",
+        "240"
+      ],
+      "default": [
+        60,
+        120
+      ],
+      "multiple": true
+    },
+    "restore_gap_s": {
+      "default": 30,
+      "max": 3600,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "settle_s": {
+      "default": 5,
+      "max": 600,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "slow_sensor_warn_s": {
+      "default": 5,
+      "max": 600,
+      "min": 1,
+      "step": 1,
+      "unit": "s"
+    }
+  },
+  "presets": {
+    "aggressive": [
+      45,
+      60
+    ],
+    "balanced": [
+      35,
+      50
+    ],
+    "conservative": [
+      25,
+      40
+    ]
+  },
+  "tier": {
+    "allowed_sources": {
+      "multiple": true
+    },
+    "band_applies_on": {
+      "default": [
+        "battery"
+      ],
+      "multiple": true
+    },
+    "level": {
+      "max": 999,
+      "min": 1,
+      "step": 1
+    },
+    "name": {},
+    "permission_entity": {
+      "domains": [
+        "binary_sensor",
+        "input_boolean",
+        "schedule"
+      ]
+    },
+    "preset": {
+      "choices": [
+        "none",
+        "conservative",
+        "balanced",
+        "aggressive"
+      ]
+    },
+    "restore_above": {
+      "max": 100,
+      "min": 0,
+      "step": "any",
+      "unit": "%"
+    },
+    "shed_below": {
+      "max": 100,
+      "min": 0,
+      "step": "any",
+      "unit": "%"
+    },
+    "stale_policy": {
+      "choices": [
+        "hold",
+        "shed"
+      ],
+      "default": "hold"
+    },
+    "surplus_min_w": {
+      "max": 1000000,
+      "min": 0,
+      "step": "any",
+      "unit": "W"
+    }
+  }
+}

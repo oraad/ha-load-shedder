@@ -1,0 +1,489 @@
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { define, fire } from "../../components/events";
+import type { Lang, Translate } from "../../i18n";
+import { adminStyles } from "../admin-styles";
+import { formatNumber, parseNumber } from "./number-format";
+
+export interface FieldChoice {
+  value: string;
+  label: string;
+}
+export interface FieldChangeDetail {
+  value: unknown;
+}
+export interface FieldPendingDetail {
+  pending: boolean;
+}
+
+let nextId = 0;
+
+/**
+ * One form control: number, text, choice or toggle, single or `multiple`. It checks nothing but whether typed text
+ * parses as a number; limits and every other rule stay on the server and arrive through `error`.
+ *
+ * Listen on the field itself: a removed field fires `ls-field-pending {false}` but, being detached, cannot bubble.
+ */
+export class LsAdminField extends LitElement {
+  static override properties = {
+    control: { type: String },
+    multiple: { type: Boolean },
+    label: { type: String },
+    value: { attribute: false },
+    shownDefault: { attribute: false },
+    isDefault: { type: Boolean },
+    unit: { type: String },
+    step: { type: String },
+    scale: { type: Number },
+    choices: { attribute: false },
+    error: { type: String },
+    t: { attribute: false },
+    lang: { type: String },
+    disabled: { type: Boolean },
+    resetKey: { attribute: false },
+    held: { state: true },
+    addText: { state: true },
+    addInvalid: { state: true },
+  };
+  static override styles = [
+    ...adminStyles,
+    css`
+      .ls-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-inline-size: 0;
+        padding-block: 4px;
+      }
+      .ls-field-label {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      input[type="text"] {
+        box-sizing: border-box;
+        min-block-size: 48px;
+        min-inline-size: 0;
+        inline-size: 100%;
+        padding-inline: 8px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      input[aria-invalid="true"] {
+        border: 2px solid var(--ls-error);
+      }
+      input:focus-visible,
+      select:focus-visible,
+      .ls-switch:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-error {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--ls-error);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .ls-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .ls-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-block-size: 48px;
+        padding-inline-start: 12px;
+        border: 1px solid var(--ls-divider);
+        border-radius: 24px;
+      }
+      .ls-chip button {
+        border: none;
+      }
+      .ls-check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-block-size: 48px;
+      }
+      .ls-switch-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-block-size: 48px;
+        cursor: pointer;
+      }
+      .ls-check input,
+      .ls-switch {
+        inline-size: 24px;
+        block-size: 24px;
+        margin: 0;
+      }
+    `,
+  ];
+
+  declare control: "number" | "text" | "choice" | "toggle";
+  declare multiple: boolean;
+  declare label: string;
+  declare value: unknown;
+  declare shownDefault: unknown;
+  declare isDefault: boolean;
+  declare unit: string;
+  declare step: string;
+  declare scale: number;
+  declare choices: FieldChoice[];
+  declare error: string;
+  declare t: Translate;
+  declare lang: Lang;
+  declare disabled: boolean;
+  /** Change it to drop typed text the field is holding (Discard, Revert, reload with an unchanged value). */
+  declare resetKey: unknown;
+  declare held: string | null;
+  declare addText: string;
+  declare addInvalid: boolean;
+  private readonly uid = `ls-field-${nextId++}`;
+  private pending = false;
+  private lastEmitted: unknown = undefined;
+
+  constructor() {
+    super();
+    this.control = "text";
+    this.multiple = false;
+    this.label = "";
+    this.value = null;
+    this.shownDefault = null;
+    this.isDefault = false;
+    this.unit = "";
+    this.step = "";
+    this.scale = 1;
+    this.choices = [];
+    this.error = "";
+    this.t = (key) => key;
+    this.lang = "en";
+    this.disabled = false;
+    this.held = null;
+    this.addText = "";
+    this.addInvalid = false;
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    if (!this.hasUpdated) return;
+    const valueChanged = changed.has("value") && JSON.stringify(this.value) !== JSON.stringify(this.lastEmitted);
+    if (!valueChanged && !changed.has("resetKey")) return;
+    // The parent replaced the value (discard, revert, reload): drop whatever was typed.
+    this.held = null;
+    this.addText = "";
+    this.addInvalid = false;
+    this.lastEmitted = undefined;
+    this.setPending(false);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (this.held !== null || this.addInvalid) this.setPending(true);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.setPending(false);
+  }
+
+  private setPending(pending: boolean): void {
+    if (pending === this.pending) return;
+    this.pending = pending;
+    fire<FieldPendingDetail>(this, "ls-field-pending", { pending });
+  }
+
+  private emit(value: unknown): void {
+    this.lastEmitted = value;
+    fire<FieldChangeDetail>(this, "ls-field-change", { value });
+  }
+
+  private onBlur(): void {
+    fire(this, "ls-field-blur", undefined);
+  }
+
+  /** Display text of a stored number. */
+  private show(value: unknown): string {
+    if (typeof value !== "number") return "";
+    return formatNumber(value / this.scale, this.lang);
+  }
+
+  /** Parse text and scale it back to the stored unit. */
+  private read(text: string): number | null | "invalid" {
+    const n = parseNumber(text, this.lang);
+    return typeof n === "number" ? Number((n * this.scale).toFixed(9)) : n;
+  }
+
+  private onNumberInput(event: Event): void {
+    const text = (event.target as HTMLInputElement).value;
+    const n = this.read(text);
+    if (n === "invalid") {
+      this.held = text;
+      this.setPending(true);
+      return;
+    }
+    this.held = null;
+    this.setPending(false);
+    this.emit(n);
+  }
+
+  private onTextInput(event: Event): void {
+    const text = (event.target as HTMLInputElement).value;
+    this.emit(text === "" ? null : text);
+  }
+
+  /** The list a multiple field shows: its value (an empty list is a value), or its default while it has none. */
+  private list(): unknown[] {
+    if (Array.isArray(this.value)) return this.value as unknown[];
+    return Array.isArray(this.shownDefault) ? (this.shownDefault as unknown[]) : [];
+  }
+
+  private removeAt(index: number): void {
+    this.emit(this.list().filter((_, i) => i !== index));
+  }
+
+  private commitAdd(): void {
+    const text = this.addText.trim();
+    if (text === "") {
+      this.addInvalid = false;
+      this.setPending(false);
+      return;
+    }
+    let item: unknown = text;
+    if (this.control === "number") {
+      const n = this.read(text);
+      if (n === "invalid" || n === null) {
+        this.addInvalid = true;
+        this.setPending(true);
+        return;
+      }
+      item = n;
+    }
+    this.addText = "";
+    this.addInvalid = false;
+    this.setPending(false);
+    this.emit([...this.list(), item]);
+  }
+
+  private onAddInput(event: Event): void {
+    this.addText = (event.target as HTMLInputElement).value;
+    if (this.addInvalid) {
+      this.addInvalid = false;
+      this.setPending(false);
+    }
+  }
+
+  private onAddKey(event: KeyboardEvent): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.commitAdd();
+    }
+  }
+
+  private onChoiceChange(event: Event): void {
+    const v = (event.target as HTMLSelectElement).value;
+    this.emit(v === "" ? null : v);
+  }
+
+  private onCheck(choice: string, checked: boolean): void {
+    const current = this.list().map(String);
+    const next = checked ? [...current.filter((v) => v !== choice), choice] : current.filter((v) => v !== choice);
+    // Keep the choices' own order.
+    const order = this.choices.map((c) => c.value);
+    next.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    this.emit(next);
+  }
+
+  private get localError(): string {
+    return this.held !== null || this.addInvalid ? this.t("admin.field.not_a_number") : "";
+  }
+
+  private aria(message: string) {
+    return message === ""
+      ? { invalid: nothing, described: nothing }
+      : { invalid: "true", described: `${this.uid}-error` };
+  }
+
+  private defaultNote() {
+    return this.isDefault ? html`<span class="ls-secondary">${this.t("admin.field.default")}</span>` : nothing;
+  }
+
+  private unitNote() {
+    return this.unit === "" ? nothing : html`<span class="ls-secondary"><bdi>${this.unit}</bdi></span>`;
+  }
+
+  private renderSingleNumberOrText(message: string): TemplateResult {
+    const a = this.aria(message);
+    const isNumber = this.control === "number";
+    const shown =
+      this.held ??
+      (this.value === null || this.value === undefined
+        ? isNumber
+          ? this.show(this.shownDefault)
+          : typeof this.shownDefault === "string"
+            ? this.shownDefault
+            : ""
+        : isNumber
+          ? this.show(this.value)
+          : String(this.value));
+    return html`<div class="ls-row">
+      <input
+        id=${this.uid}
+        type="text"
+        class="ls-grow"
+        dir=${isNumber ? "ltr" : nothing}
+        inputmode=${isNumber ? "decimal" : nothing}
+        .value=${shown}
+        ?disabled=${this.disabled}
+        aria-invalid=${a.invalid}
+        aria-describedby=${a.described}
+        @input=${isNumber ? this.onNumberInput : this.onTextInput}
+        @blur=${this.onBlur}
+      />
+      ${this.unitNote()}${this.defaultNote()}
+    </div>`;
+  }
+
+  private renderChips(message: string): TemplateResult {
+    const a = this.aria(message);
+    const isNumber = this.control === "number";
+    return html`<div class="ls-chips">
+        ${this.list().map((item, index) => {
+          const text = isNumber ? this.show(item) : String(item);
+          return html`<span class="ls-chip"
+            ><bdi>${text}</bdi
+            ><button
+              type="button"
+              aria-label=${this.t("admin.field.remove_value", { value: text })}
+              ?disabled=${this.disabled}
+              @click=${() => this.removeAt(index)}
+            >
+              ✕
+            </button></span
+          >`;
+        })}
+      </div>
+      <div class="ls-row">
+        <input
+          id=${this.uid}
+          type="text"
+          class="ls-grow"
+          dir=${isNumber ? "ltr" : nothing}
+          inputmode=${isNumber ? "decimal" : nothing}
+          .value=${this.addText}
+          ?disabled=${this.disabled}
+          aria-invalid=${a.invalid}
+          aria-describedby=${a.described}
+          @input=${this.onAddInput}
+          @keydown=${this.onAddKey}
+          @blur=${() => {
+            this.commitAdd();
+            this.onBlur();
+          }}
+        />
+        ${this.unitNote()}
+        <button type="button" ?disabled=${this.disabled} @click=${this.commitAdd}>
+          ${this.t("admin.field.add_value")}
+        </button>
+      </div>`;
+  }
+
+  private renderChoice(message: string): TemplateResult {
+    const a = this.aria(message);
+    if (this.multiple) {
+      const selected = new Set(this.list().map(String));
+      return html`<div role="group" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>
+        ${this.choices.map(
+          (c) =>
+            html`<label class="ls-check"
+              ><input
+                type="checkbox"
+                .checked=${selected.has(c.value)}
+                ?disabled=${this.disabled}
+                @change=${(e: Event) => this.onCheck(c.value, (e.target as HTMLInputElement).checked)}
+                @blur=${this.onBlur}
+              />${c.label}</label
+            >`
+        )}
+      </div>`;
+    }
+    const current =
+      this.value === null || this.value === undefined
+        ? typeof this.shownDefault === "string"
+          ? this.shownDefault
+          : ""
+        : String(this.value);
+    return html`<div class="ls-row">
+      <select
+        id=${this.uid}
+        class="ls-grow"
+        .value=${current}
+        ?disabled=${this.disabled}
+        aria-invalid=${a.invalid}
+        aria-describedby=${a.described}
+        @change=${this.onChoiceChange}
+        @blur=${this.onBlur}
+      >
+        <option value="" ?selected=${current === ""}>${this.t("admin.field.none")}</option>
+        ${this.choices.map((c) => html`<option value=${c.value} ?selected=${c.value === current}>${c.label}</option>`)}
+      </select>
+      ${this.defaultNote()}
+    </div>`;
+  }
+
+  private renderToggle(message: string): TemplateResult {
+    const a = this.aria(message);
+    const on = (this.value === null || this.value === undefined ? this.shownDefault : this.value) === true;
+    return html`<label class="ls-switch-row">
+      <input
+        id=${this.uid}
+        class="ls-switch"
+        type="checkbox"
+        role="switch"
+        .checked=${on}
+        aria-checked=${on ? "true" : "false"}
+        ?disabled=${this.disabled}
+        aria-invalid=${a.invalid}
+        aria-describedby=${a.described}
+        @change=${(e: Event) => this.emit((e.target as HTMLInputElement).checked)}
+        @blur=${this.onBlur}
+      />
+      <span class="ls-field-label ls-grow">${this.label}</span>
+      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>${this.defaultNote()}
+    </label>`;
+  }
+
+  private renderLabel() {
+    if (this.control === "toggle") return nothing;
+    // A multiple choice is a group of checkboxes: its caption labels the group, not one input.
+    if (this.control === "choice" && this.multiple)
+      return html`<span id="${this.uid}-label" class="ls-field-label">${this.label}</span>`;
+    return html`<label id="${this.uid}-label" class="ls-field-label" for=${this.uid}>${this.label}</label>`;
+  }
+
+  protected override render() {
+    const message = this.localError || this.error;
+    let body: TemplateResult;
+    if (this.control === "toggle") body = this.renderToggle(message);
+    else if (this.control === "choice") body = this.renderChoice(message);
+    else if (this.multiple) body = this.renderChips(message);
+    else body = this.renderSingleNumberOrText(message);
+    return html`<div class="ls-field">
+      ${this.renderLabel()} ${body}
+      ${
+        message === ""
+          ? nothing
+          : html`<div id="${this.uid}-error" class="ls-error" role="alert">
+              <span aria-hidden="true">⚠</span><span>${message}</span>
+            </div>`
+      }
+    </div>`;
+  }
+}
+define("ls-admin-field", LsAdminField);

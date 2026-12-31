@@ -5,7 +5,7 @@ import "../components/ls-banner";
 import { define, fire } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
 import { timeOfDay } from "../lib/format";
-import { renderIcon } from "../lib/ha-elements";
+import { navigate, renderIcon } from "../lib/ha-elements";
 import { errorMessage } from "../lib/household-controller";
 import { fetchVersion } from "../panel/ws";
 import type { HomeAssistant } from "../types/hass";
@@ -14,6 +14,12 @@ import "./ls-admin-confirm";
 import "./ls-admin-overview";
 import "./ls-admin-trace";
 import type { AdminActionDetail } from "./ls-admin-overview";
+import "./settings/ls-admin-change-bar";
+import "./settings/ls-admin-settings";
+import type { LsAdminSettings } from "./settings/ls-admin-settings";
+import { HA_PATH } from "./settings/rows";
+import { SettingsController } from "./settings/settings-controller";
+import type { Draft } from "./settings/working-copy";
 import {
   exportConfig,
   listSites,
@@ -30,11 +36,19 @@ const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30_000;
 const TICK_MS = 30_000;
 const REVOKE_DELAY_MS = 1000;
+/** The pause before the first read of a site is tried again. */
+const OPEN_RETRY_MS = 5000;
 /** The trace the panel keeps: the backend bounds its own list, this only guards a long-open page. */
 const MAX_RECORDS = 1000;
 
-type Tab = "overview" | "trace";
-type Pending = { kind: "release_all" } | { kind: "monitor_only"; enabled: boolean };
+type Tab = "overview" | "trace" | "settings";
+type Pending =
+  | { kind: "release_all" }
+  | { kind: "monitor_only"; enabled: boolean }
+  | { kind: "switch"; entry: string }
+  | { kind: "discard" }
+  | { kind: "leave"; href: string }
+  | { kind: "remove" };
 
 /** `Home #1` → `home-1`; a name without latin letters or digits gives `site`. */
 export function slugify(name: string): string {
@@ -68,6 +82,7 @@ export class LoadShedderAdminPanel extends LitElement {
     _build: { state: true },
     _error: { state: true },
     _pending: { state: true },
+    _settingsFailed: { state: true },
   };
   static override styles = [
     ...adminStyles,
@@ -143,6 +158,8 @@ export class LoadShedderAdminPanel extends LitElement {
   declare _build: string;
   declare _error: string | undefined;
   declare _pending: Pending | undefined;
+  /** The first read of the site's configuration failed; it is tried again every few seconds. */
+  declare _settingsFailed: boolean;
 
   /** Reloads the page; replaceable so tests do not navigate. */
   reload: () => void = () => location.reload();
@@ -159,6 +176,21 @@ export class LoadShedderAdminPanel extends LitElement {
   private _attempt = 0;
   private _trigger: HTMLElement | undefined;
   private _listening: HomeAssistant["connection"] | undefined;
+  private readonly _settings = new SettingsController(this, {
+    hass: () => this._hass as HomeAssistant,
+    storage: window.sessionStorage,
+    setTimeout: (callback, ms) => setTimeout(callback, ms),
+    clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  /** The site the controller is open on; one `open` per site, kept across tab switches. */
+  private _settingsFor: string | undefined;
+  private _settingsRetry: ReturnType<typeof setTimeout> | undefined;
+  private _guarded = false;
+  private readonly _onBeforeUnload = (event: BeforeUnloadEvent): void => {
+    if (!this._settings.dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  };
   private readonly _onDisconnected = (): void => {
     if (this._running) this._lost = true;
   };
@@ -184,6 +216,7 @@ export class LoadShedderAdminPanel extends LitElement {
     this._build = "";
     this._error = undefined;
     this._pending = undefined;
+    this._settingsFailed = false;
   }
 
   set hass(hass: HomeAssistant) {
@@ -244,6 +277,49 @@ export class LoadShedderAdminPanel extends LitElement {
     this._clock = undefined;
     this._closeSubscriptions();
     this._attempt = 0;
+    this._closeSettings();
+    this._syncGuard();
+  }
+
+  private _closeSettings(): void {
+    if (this._settingsRetry !== undefined) clearTimeout(this._settingsRetry);
+    this._settingsRetry = undefined;
+    this._settingsFor = undefined;
+    this._settingsFailed = false;
+    this._settings.close();
+  }
+
+  /** Open the controller on a site once; the working copy then survives tab switches. */
+  private _openSettings(entryId: string): void {
+    if (this._settingsFor === entryId || this._hass === undefined) return;
+    this._settingsFor = entryId;
+    this._settings.open(entryId).then(
+      () => {
+        if (this._settingsFor === entryId) this._settingsFailed = false;
+      },
+      () => {
+        if (this._settingsFor !== entryId) return;
+        this._settingsFor = undefined;
+        this._settingsFailed = true;
+        this._settingsRetry = setTimeout(() => {
+          this._settingsRetry = undefined;
+          if (this._running && this._selected === entryId) this._openSettings(entryId);
+        }, OPEN_RETRY_MS);
+      }
+    );
+  }
+
+  /** `beforeunload` is listened to only while there is something to lose. */
+  private _syncGuard(): void {
+    const wanted = this._running && this._settings.dirty;
+    if (wanted === this._guarded) return;
+    this._guarded = wanted;
+    if (wanted) window.addEventListener("beforeunload", this._onBeforeUnload);
+    else window.removeEventListener("beforeunload", this._onBeforeUnload);
+  }
+
+  protected override updated(): void {
+    this._syncGuard();
   }
 
   private _closeSubscriptions(): void {
@@ -268,6 +344,8 @@ export class LoadShedderAdminPanel extends LitElement {
     this._records = [];
     this._removed = false;
     this._pending = undefined;
+    this._closeSettings();
+    if (this._tab === "settings") this._openSettings(entryId);
     if (hass !== undefined) this._open(hass, entryId);
   }
 
@@ -332,6 +410,10 @@ export class LoadShedderAdminPanel extends LitElement {
       return;
     }
     this._overview = event;
+    const entry = this._selected;
+    if (typeof event.revision === "string" && entry !== undefined && this._settingsFor === entry) {
+      this._settings.onOverviewRevision(event.revision);
+    }
   }
 
   private _onTrace(event: TraceEvent): void {
@@ -376,10 +458,50 @@ export class LoadShedderAdminPanel extends LitElement {
   private async _confirmed(): Promise<void> {
     const pending = this._pending;
     const entry = this._selected;
-    if (pending === undefined || entry === undefined) return;
+    if (pending === undefined) {
+      if (this._settings.confirmRemovals.length === 0) return;
+      await this._closeConfirm();
+      await this._settings.save();
+      return;
+    }
+    if (entry === undefined) return;
     await this._closeConfirm();
-    if (pending.kind === "release_all") await this._service("release_all", { config_entry_id: entry });
-    else await this._service("set_monitor_only", { config_entry_id: entry, enabled: pending.enabled });
+    switch (pending.kind) {
+      case "release_all":
+        await this._service("release_all", { config_entry_id: entry });
+        return;
+      case "monitor_only":
+        await this._service("set_monitor_only", { config_entry_id: entry, enabled: pending.enabled });
+        return;
+      case "switch":
+        this._settings.discardAll();
+        this._missing = false;
+        this._select(pending.entry);
+        return;
+      case "discard":
+        this._settings.discardAll();
+        return;
+      case "leave":
+        navigate(pending.href);
+        return;
+      case "remove":
+        return;
+    }
+  }
+
+  private async _cancelled(): Promise<void> {
+    if (this._pending === undefined) this._settings.cancelRemovals();
+    await this._closeConfirm();
+  }
+
+  /** Go to a Home Assistant page; unsaved edits stay in this tab, so the admin is asked first. */
+  private _leave(href: string, event?: Event): void {
+    if (event !== undefined) {
+      event.preventDefault();
+      this._trigger = event.currentTarget as HTMLElement;
+    }
+    if (this._settings.dirty) this._pending = { kind: "leave", href };
+    else navigate(href);
   }
 
   private _onAction(event: CustomEvent<AdminActionDetail>): void {
@@ -437,8 +559,15 @@ export class LoadShedderAdminPanel extends LitElement {
           ? html`<select
               aria-label=${t("admin.site")}
               @change=${(e: Event) => {
+                const select = e.target as HTMLSelectElement;
+                if (this._settings.dirty && select.value !== this._selected) {
+                  const entry = select.value;
+                  select.value = this._selected ?? entry;
+                  this._ask({ kind: "switch", entry }, e);
+                  return;
+                }
                 this._missing = false;
-                this._select((e.target as HTMLSelectElement).value);
+                this._select(select.value);
               }}
             >
               ${sites.map(
@@ -535,19 +664,35 @@ export class LoadShedderAdminPanel extends LitElement {
 
   private _confirm(): TemplateResult {
     const { t } = this._translator;
-    const pending = this._pending;
-    const body =
-      pending === undefined
-        ? ""
-        : pending.kind === "release_all"
-          ? t("admin.confirm.release_all")
-          : t(pending.enabled ? "admin.confirm.monitor_only_on" : "admin.confirm.monitor_only_off");
-    const title =
-      pending === undefined
-        ? ""
-        : pending.kind === "release_all"
-          ? t("admin.action.release_all")
-          : t(pending.enabled ? "admin.action.monitor_only_on" : "admin.action.monitor_only_off");
+    const removals = this._settings.confirmRemovals;
+    const pending = this._pending ?? (removals.length > 0 ? ({ kind: "remove" } as const) : undefined);
+    let title = "";
+    let body = "";
+    switch (pending?.kind) {
+      case undefined:
+        break;
+      case "release_all":
+        title = t("admin.action.release_all");
+        body = t("admin.confirm.release_all");
+        break;
+      case "monitor_only":
+        title = t(pending.enabled ? "admin.action.monitor_only_on" : "admin.action.monitor_only_off");
+        body = t(pending.enabled ? "admin.confirm.monitor_only_on" : "admin.confirm.monitor_only_off");
+        break;
+      case "switch":
+      case "discard":
+        title = t("admin.settings.discard");
+        body = t("admin.settings.discard_confirm");
+        break;
+      case "leave":
+        title = t("admin.settings.open_in_ha");
+        body = t("admin.settings.leave_confirm");
+        break;
+      case "remove":
+        title = t("admin.settings.remove");
+        body = `${t("admin.settings.remove_warning")} ${removals.join(", ")}`;
+        break;
+    }
     return html`<ls-admin-confirm
       .open=${pending !== undefined}
       .title=${title}
@@ -555,7 +700,7 @@ export class LoadShedderAdminPanel extends LitElement {
       .confirmLabel=${t("admin.action.confirm")}
       .cancelLabel=${t("admin.action.cancel")}
       @ls-confirm=${() => void this._confirmed()}
-      @ls-cancel=${() => void this._closeConfirm()}
+      @ls-cancel=${() => void this._cancelled()}
     ></ls-admin-confirm>`;
   }
 
@@ -566,13 +711,114 @@ export class LoadShedderAdminPanel extends LitElement {
         type="button"
         role="tab"
         aria-selected=${this._tab === id ? "true" : "false"}
-        @click=${() => (this._tab = id)}
+        @click=${() => {
+          this._tab = id;
+          if (id === "settings" && this._selected !== undefined) this._openSettings(this._selected);
+        }}
       >
         ${label}
       </button>`;
     return html`<div class="ls-tabs" role="tablist">
       ${tab("overview", t("admin.tab.overview"))} ${tab("trace", t("admin.tab.trace"))}
+      ${tab("settings", t("admin.tab.settings"))}
     </div>`;
+  }
+
+  private _settingsBanners(): TemplateResult {
+    const { t } = this._translator;
+    const c = this._settings;
+    const warn = (text: string): TemplateResult => html`<ls-banner kind="warning" .text=${text}></ls-banner>`;
+    const state = c.entryState === null ? "?" : c.entryState;
+    const stateKey = `admin.settings.entry_state.${state}`;
+    const stateText = t(stateKey) === stateKey ? state : t(stateKey);
+    return html`
+      ${c.notice === "not_loaded" ? warn(t("admin.settings.not_loaded")) : nothing}
+      ${c.notice === "load_failed" || this._settingsFailed ? warn(t("admin.settings.load_failed")) : nothing}
+      ${c.earlierErrors ? warn(t("admin.settings.earlier_problems")) : nothing}
+      ${c.notice === "restore_stale" ? warn(t("admin.settings.restore_stale")) : nothing}
+      ${c.notice === "save_failed" ? warn(t("admin.settings.save_failed")) : nothing}
+      ${
+        c.notice === "restore"
+          ? html`<div class="ls-banner" role="status">
+              ${renderIcon("mdi:information-outline")}<span class="ls-grow">${t("admin.settings.restore")}</span>
+              <button type="button" ?disabled=${c.busy} @click=${() => c.acceptRestore()}>
+                ${t("admin.settings.restore_action")}
+              </button>
+              <button type="button" ?disabled=${c.busy} @click=${() => c.declineRestore()}>
+                ${t("admin.settings.discard")}
+              </button>
+            </div>`
+          : nothing
+      }
+      ${
+        c.notice === "not_back"
+          ? html`${warn(t("admin.settings.not_back", { state: stateText }))}
+              <a href=${HA_PATH} @click=${(e: Event) => this._leave(HA_PATH, e)}>${t("admin.settings.open_in_ha")}</a>`
+          : nothing
+      }
+    `;
+  }
+
+  private _settingsView(): TemplateResult {
+    const { t, lang } = this._translator;
+    const c = this._settings;
+    const entry = this._selected;
+    const draft = c.draft;
+    const ctx = c.ctx;
+    const problems = Object.values(c.errors).reduce((n, fields) => n + Object.keys(fields).length, 0);
+    return html`
+      ${this._settingsBanners()}
+      ${
+        draft === undefined && entry !== undefined && c.notice === "none" && !this._settingsFailed
+          ? html`<ls-banner
+              kind="info"
+              .text=${t(c.reloading ? "admin.settings.reloading" : "admin.settings.loading")}
+            ></ls-banner>`
+          : nothing
+      }
+      ${
+        draft === undefined || ctx === undefined || entry === undefined || this._hass === undefined
+          ? nothing
+          : html`<ls-admin-settings
+              ?inert=${c.busy}
+              .hass=${this._hass}
+              .entryId=${entry}
+              .draft=${draft}
+              .ctx=${ctx}
+              .errors=${c.errors}
+              .narrow=${this.narrow}
+              .t=${t}
+              .lang=${lang}
+              .resetKey=${c.generation}
+              @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => c.update(e.detail.draft)}
+              @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
+                c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
+              @ls-leave=${(e: CustomEvent<{ href: string }>) => this._leave(e.detail.href)}
+            ></ls-admin-settings>`
+      }
+      ${
+        draft !== undefined && (c.dirty || c.inConflict)
+          ? html`<ls-admin-change-bar
+              .count=${c.count}
+              .problems=${problems}
+              .canSave=${c.canSave}
+              .saving=${c.saving}
+              .busy=${c.busy}
+              .notice=${c.notice}
+              .conflict=${c.inConflict}
+              .conflictNames=${c.conflictNames}
+              .narrow=${this.narrow}
+              .t=${t}
+              @ls-show-problems=${() =>
+                void (this.renderRoot.querySelector("ls-admin-settings") as LsAdminSettings | null)?.showFirstProblem()}
+              @ls-discard=${(e: Event) => (c.dirty ? this._ask({ kind: "discard" }, e) : c.discardAll())}
+              @ls-save=${() => c.requestSave()}
+              @ls-reload=${() => void c.reload()}
+              @ls-keep-editing=${() => c.keepEditing()}
+            ></ls-admin-change-bar>`
+          : nothing
+      }
+    `;
   }
 
   private _content(): TemplateResult {
@@ -585,17 +831,19 @@ export class LoadShedderAdminPanel extends LitElement {
       ${overview === undefined ? nothing : this._statusLine(overview)}
       ${overview === undefined ? nothing : this._toolbar(overview)} ${this._confirm()} ${this._tabs()}
       ${
-        this._tab === "overview"
-          ? overview === undefined
-            ? nothing
-            : html`<ls-admin-overview
-                .overview=${overview}
-                .now=${this._now}
-                .t=${t}
-                .lang=${lang}
-                @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
-              ></ls-admin-overview>`
-          : html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`
+        this._tab === "settings"
+          ? this._settingsView()
+          : this._tab === "overview"
+            ? overview === undefined
+              ? nothing
+              : html`<ls-admin-overview
+                  .overview=${overview}
+                  .now=${this._now}
+                  .t=${t}
+                  .lang=${lang}
+                  @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
+                ></ls-admin-overview>`
+            : html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`
       }
     `;
   }

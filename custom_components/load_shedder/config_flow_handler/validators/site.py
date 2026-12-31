@@ -4,6 +4,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .limits import TIER_LIMITS, band_limit, check_limits
 from .load import check_load
 from .options import check_options
 from .source import (
@@ -155,7 +156,7 @@ def band_unit(battery: Mapping[str, Any]) -> str:
     return "%" if battery.get("soc_entity") else "V"
 
 
-_MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
+_MALFORMED = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
 
 
 def _strings(value: Any) -> bool:
@@ -216,11 +217,18 @@ def _shaped(items: Items, errors: SiteErrors, **fields: str) -> Iterable[tuple[s
             yield item_id, item
 
 
-def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities: Collection[str] = ()) -> SiteErrors:
+def check_site(
+    site: SiteDraft,
+    *,
+    is_numeric: IsNumeric,
+    foreign_load_entities: Collection[str] = (),
+    attributes_of: Callable[[str], Mapping[str, Any]] = lambda _entity_id: {},
+) -> SiteErrors:
     """
     Check a whole staged site against its final state.
 
-    An item that cannot be read at all gets ``{"base": INVALID_ITEM}`` and no other error.
+    An item that cannot be read at all gets ``{"base": INVALID_ITEM}`` and no other error. ``attributes_of`` gives the
+    attributes of a load's target entity, which bound a numeric action's value.
 
     Returns:
         The first error key of each item that has one, by item id and field; ``{}`` when the site is valid.
@@ -235,6 +243,8 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
     unit = band_unit(battery_data if isinstance(battery_data, Mapping) else {}) if battery is not None else "%"
     choices = [*existing_members(sources, sources), *([BATTERY] if battery is not None else [])]
     has_solar = any(source.get("kind") == "solar" for _, source in _items(sources))
+
+    band_limits = {key: band_limit(unit) for key in ("shed_below", "restore_above")} if battery is not None else {}
 
     _check_options(errors, site.options)
     for source_id, source in _shaped(sources, errors, mappings="evidence"):
@@ -282,6 +292,8 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
                     has_solar=has_solar,
                     band_unit=unit,
                 ),
+                check_limits(t, TIER_LIMITS),
+                check_limits(t, band_limits),
             ),
         )
 
@@ -295,6 +307,7 @@ def check_site(site: SiteDraft, *, is_numeric: IsNumeric, foreign_load_entities:
                     v,
                     tier_ids=set(site.tiers),
                     used_entities=load_entities(site.loads, skip=i) | set(foreign_load_entities),
+                    attributes=attributes_of(v["entity_id"]),
                 ),
             ),
         )

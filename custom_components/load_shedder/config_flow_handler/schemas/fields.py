@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.limits import Limit
 from homeassistant import data_entry_flow
 from homeassistant.helpers import selector
 
@@ -55,6 +56,24 @@ def number(
     config = selector.NumberSelectorConfig(min=minimum, max=maximum, step=step, mode=mode)
     if unit is not None:
         config["unit_of_measurement"] = unit
+    return selector.NumberSelector(config)
+
+
+def number_of(
+    limit: Limit, mode: selector.NumberSelectorMode = selector.NumberSelectorMode.BOX
+) -> selector.NumberSelector:
+    """
+    Build a number selector from a limits table entry.
+
+    Returns:
+        The selector; a limit without a maximum has no upper bound.
+
+    """
+    config = selector.NumberSelectorConfig(min=limit.min, step=limit.step, mode=mode)
+    if limit.max is not None:
+        config["max"] = limit.max
+    if limit.unit is not None:
+        config["unit_of_measurement"] = limit.unit
     return selector.NumberSelector(config)
 
 

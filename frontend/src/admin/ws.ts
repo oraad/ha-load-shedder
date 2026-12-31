@@ -89,6 +89,8 @@ export interface AdminOverview {
   generators: AdminGenerator[];
   tiers: AdminTier[];
   loads: AdminLoad[];
+  /** The revision of the stored configuration, so the editors notice a reload. */
+  revision?: string;
 }
 
 export interface TraceRecord {
@@ -253,4 +255,128 @@ export function subscribeTrace(
 
 export function exportConfig(hass: HomeAssistant, entryId: string): Promise<ExportDocument> {
   return hass.callWS<ExportDocument>({ type: "load_shedder/admin/export", entry_id: entryId });
+}
+
+export type ItemType = "source" | "input_group" | "tier" | "load";
+export type Item = Record<string, unknown>;
+
+/** What the server says about a site, so the page keeps no rule of its own. */
+export interface SiteContext {
+  nominal_v_default: number;
+  has_battery: boolean;
+  has_solar: boolean;
+  band_unit: string | null;
+  presets: Record<string, number[]>;
+  status_values: string[];
+  tier_sources: { id: string; name: string | null }[];
+  tier_default_sources: string[];
+  load_domains: string[];
+}
+
+export interface SiteConfig {
+  revision: string;
+  name: string;
+  options: Item;
+  sources: Record<string, Item>;
+  input_groups: Record<string, Item>;
+  tiers: Record<string, Item>;
+  loads: Record<string, Item>;
+  context: SiteContext;
+}
+
+export type ItemChange =
+  | { op: "add"; type: ItemType; id: string; data: Item }
+  | { op: "update"; id: string; set: Record<string, unknown>; unset: string[] }
+  | { op: "remove"; id: string };
+
+export interface Changes {
+  items: ItemChange[];
+  options?: { set: Record<string, unknown>; unset: string[] };
+}
+
+/** Error codes by item id, then field key; `options` is the id of the site options. */
+export type SiteErrors = Record<string, Record<string, string>>;
+
+export interface LiveValue {
+  entity_id: string;
+  text: string;
+  numeric: boolean | null;
+  states: string[];
+}
+
+export interface LoadSuggestion {
+  name: string;
+  kinds: string[];
+  values: Record<string, unknown>;
+  default_action: { kind: string; value?: unknown } | null;
+  defaults: Record<string, unknown>;
+  power_entity: string | null;
+  related_entities: string[];
+  next_order: number | null;
+}
+
+export function getConfig(hass: HomeAssistant, entryId: string): Promise<SiteConfig> {
+  return hass.callWS<SiteConfig>({ type: "load_shedder/admin/config/get", entry_id: entryId });
+}
+
+export function validateConfig(
+  hass: HomeAssistant,
+  entryId: string,
+  changes: Changes
+): Promise<{ errors: SiteErrors; context: SiteContext }> {
+  return hass.callWS({ type: "load_shedder/admin/config/validate", entry_id: entryId, changes });
+}
+
+/** Save a change set; a `conflict` rejection means the site changed since `baseRevision` (see `errorCode`). */
+export function saveConfig(
+  hass: HomeAssistant,
+  entryId: string,
+  changes: Changes,
+  baseRevision: string
+): Promise<{ saved: true; revision: string } | { saved: false; errors: SiteErrors }> {
+  return hass.callWS({
+    type: "load_shedder/admin/config/save",
+    entry_id: entryId,
+    changes,
+    base_revision: baseRevision,
+  });
+}
+
+export async function liveValues(
+  hass: HomeAssistant,
+  entities: { entity_id: string; sign?: 1 | -1 }[]
+): Promise<LiveValue[]> {
+  const result = await hass.callWS<{ values?: LiveValue[] }>({ type: "load_shedder/admin/live_values", entities });
+  return result.values ?? [];
+}
+
+export function suggestLoad(
+  hass: HomeAssistant,
+  entryId: string,
+  args: { entity_id: string; tier_id?: string; load_id?: string; staged_entities?: string[] }
+): Promise<LoadSuggestion> {
+  return hass.callWS<LoadSuggestion>({
+    type: "load_shedder/admin/config/suggest_load",
+    entry_id: entryId,
+    ...args,
+  });
+}
+
+/** The state of a config entry (`loaded`, `setup_retry`, ...), or `null` when it cannot be read. */
+export async function entryState(hass: HomeAssistant, entryId: string): Promise<string | null> {
+  try {
+    const result = await hass.callWS<{ config_entry?: { state?: unknown } }>({
+      type: "config_entries/get_single",
+      entry_id: entryId,
+    });
+    const state = result.config_entry?.state;
+    return isString(state) ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `code` of a rejected `callWS`, such as `conflict` or `not_found`. */
+export function errorCode(error: unknown): string | undefined {
+  return isObject(error) && isString(error["code"]) ? error["code"] : undefined;
 }

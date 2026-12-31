@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../types/hass";
-import { exportConfig, listSites, normaliseOverview, subscribeOverview, subscribeTrace } from "./ws";
+import {
+  entryState,
+  errorCode,
+  exportConfig,
+  getConfig,
+  listSites,
+  liveValues,
+  normaliseOverview,
+  saveConfig,
+  subscribeOverview,
+  subscribeTrace,
+  suggestLoad,
+  validateConfig,
+} from "./ws";
 
 function fakeHass() {
   const callWS = vi.fn(async (message: { type: string }) =>
@@ -53,6 +66,54 @@ describe("admin ws calls", () => {
     cb?.({ records: [], removed: true });
     cb?.({});
     expect(seen).toEqual([{ records: [record], reset: true }, { records: [], removed: true }, { records: [] }]);
+  });
+});
+
+describe("admin config calls", () => {
+  it("sends each command with its payload", async () => {
+    const { hass, callWS } = fakeHass();
+    const changes = { items: [{ op: "remove" as const, id: "l1" }] };
+    await getConfig(hass, "e1");
+    await validateConfig(hass, "e1", changes);
+    await saveConfig(hass, "e1", changes, "rev1");
+    await liveValues(hass, [{ entity_id: "sensor.a", sign: -1 }, { entity_id: "sensor.b" }]);
+    await suggestLoad(hass, "e1", { entity_id: "switch.a", tier_id: "t1", staged_entities: ["switch.b"] });
+    expect(callWS.mock.calls.map(([m]) => m)).toEqual([
+      { type: "load_shedder/admin/config/get", entry_id: "e1" },
+      { type: "load_shedder/admin/config/validate", entry_id: "e1", changes },
+      { type: "load_shedder/admin/config/save", entry_id: "e1", changes, base_revision: "rev1" },
+      {
+        type: "load_shedder/admin/live_values",
+        entities: [{ entity_id: "sensor.a", sign: -1 }, { entity_id: "sensor.b" }],
+      },
+      {
+        type: "load_shedder/admin/config/suggest_load",
+        entry_id: "e1",
+        entity_id: "switch.a",
+        tier_id: "t1",
+        staged_entities: ["switch.b"],
+      },
+    ]);
+  });
+
+  it("unwraps the live values", async () => {
+    const values = [{ entity_id: "sensor.a", text: "5 W", numeric: true, states: [] }];
+    const hass = { callWS: vi.fn(async () => ({ values })) } as unknown as HomeAssistant;
+    expect(await liveValues(hass, [{ entity_id: "sensor.a" }])).toEqual(values);
+  });
+
+  it("reads the state of the entry, and null when the call fails", async () => {
+    const ok = { callWS: vi.fn(async () => ({ config_entry: { state: "loaded" } })) } as unknown as HomeAssistant;
+    expect(await entryState(ok, "e1")).toBe("loaded");
+    expect(ok.callWS).toHaveBeenCalledWith({ type: "config_entries/get_single", entry_id: "e1" });
+    const bad = { callWS: vi.fn(async () => Promise.reject(new Error("no"))) } as unknown as HomeAssistant;
+    expect(await entryState(bad, "e1")).toBeNull();
+  });
+
+  it("reads the code of a rejected call", () => {
+    expect(errorCode({ code: "conflict", message: "m" })).toBe("conflict");
+    expect(errorCode(new Error("x"))).toBeUndefined();
+    expect(errorCode(null)).toBeUndefined();
   });
 });
 

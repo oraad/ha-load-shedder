@@ -19,6 +19,7 @@ from custom_components.load_shedder.config_flow_handler.validators.load import (
     build_tuning,
     check_load,
     load_defaults,
+    next_order_in,
     value_kinds,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import SourceInvalid
@@ -52,6 +53,9 @@ def _load(entity_id: str = "switch.a", **overrides: Any) -> dict[str, Any]:
         "order": 1,
         "action": {"kind": "turn_off"},
         "rated_w": 900,
+        "surge_factor": 1.0,
+        "min_on_s": 0,
+        "min_off_s": 0,
         **overrides,
     }
 
@@ -315,3 +319,17 @@ def test_changed_keys() -> None:
 def test_is_blank(value: Any, blank: bool) -> None:
     """None, empty text and an empty list are blank; zero and false are values."""
     assert is_blank(value) is blank
+
+
+def test_next_order_skips_malformed_loads() -> None:
+    """A load that is no mapping, or has no numeric order, does not count."""
+    loads: dict[str, Any] = {
+        "a": {"tier_id": "t1", "order": 3},
+        "b": {"tier_id": "t1"},
+        "c": {"tier_id": "t1", "order": "x"},
+        "d": {"tier_id": "t1", "order": True},
+        "e": None,
+        "f": {"tier_id": "t2", "order": 9},
+    }
+    assert next_order_in(loads, "t1") == 4
+    assert next_order_in(loads, "t1", skip="a") == 1

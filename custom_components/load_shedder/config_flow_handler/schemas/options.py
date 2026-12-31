@@ -5,6 +5,7 @@ from typing import Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.limits import OPTION_LIMITS
 from custom_components.load_shedder.config_flow_handler.validators.options import SECTION_ADVANCED, SECTION_HOUSE_LOAD
 from custom_components.load_shedder.const import (
     DEFAULT_BATTERY_FLOOR_PCT,
@@ -17,24 +18,12 @@ from custom_components.load_shedder.const import (
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from .fields import number_of
+
 __all__ = ["options_schema"]
 
 DURATION_CHOICES = ("15", "30", "60", "120", "240")
 HOUSE_LOAD_MODES = ("none", "measured", "derived", "sum_of_loads")
-
-
-def _number(
-    minimum: float, maximum: float, unit: str, step: float = 1, mode: selector.NumberSelectorMode | None = None
-) -> selector.NumberSelector:
-    return selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=minimum,
-            max=maximum,
-            step=step,
-            unit_of_measurement=unit,
-            mode=mode or selector.NumberSelectorMode.BOX,
-        )
-    )
 
 
 def _durations() -> selector.SelectSelector:
@@ -59,13 +48,17 @@ def options_schema(current: Mapping[str, Any], *, has_battery: bool, default_nom
     house = current.get("house_load") or {}
     fields: dict[Any, Any] = {
         probatio.Optional("monitor_only", default=current.get("monitor_only", True)): selector.BooleanSelector(),
-        probatio.Optional("margin_w", default=current.get("margin_w", DEFAULT_MARGIN_W)): _number(0, 100000, "W"),
-        probatio.Optional("nominal_v", default=current.get("nominal_v", default_nominal_v)): _number(50, 500, "V"),
+        probatio.Optional("margin_w", default=current.get("margin_w", DEFAULT_MARGIN_W)): number_of(
+            OPTION_LIMITS["margin_w"]
+        ),
+        probatio.Optional("nominal_v", default=current.get("nominal_v", default_nominal_v)): number_of(
+            OPTION_LIMITS["nominal_v"]
+        ),
     }
     if has_battery:
         fields[
             probatio.Optional("battery_floor_pct", default=current.get("battery_floor_pct", DEFAULT_BATTERY_FLOOR_PCT))
-        ] = _number(0, 100, "%", mode=selector.NumberSelectorMode.SLIDER)
+        ] = number_of(OPTION_LIMITS["battery_floor_pct"], selector.NumberSelectorMode.SLIDER)
     entity_marker = probatio.Optional(
         "entity_id", description={"suggested_value": house.get("entity_id")} if house.get("entity_id") else None
     )
@@ -101,17 +94,17 @@ def options_schema(current: Mapping[str, Any], *, has_battery: bool, default_nom
                     {
                         probatio.Optional(
                             "restore_gap_s", default=current.get("restore_gap_s", DEFAULT_RESTORE_GAP_S)
-                        ): _number(0, 3600, "s"),
-                        probatio.Optional("settle_s", default=current.get("settle_s", DEFAULT_SETTLE_S)): _number(
-                            0, 600, "s"
+                        ): number_of(OPTION_LIMITS["restore_gap_s"]),
+                        probatio.Optional("settle_s", default=current.get("settle_s", DEFAULT_SETTLE_S)): number_of(
+                            OPTION_LIMITS["settle_s"]
                         ),
                         probatio.Optional(
                             "slow_sensor_warn_s", default=current.get("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)
-                        ): _number(1, 600, "s"),
+                        ): number_of(OPTION_LIMITS["slow_sensor_warn_s"]),
                         probatio.Optional(
                             "notify_rate_limit_s",
                             default=current.get("notify_rate_limit_s", DEFAULT_NOTIFY_RATE_LIMIT_S),
-                        ): _number(0, 86400, "s"),
+                        ): number_of(OPTION_LIMITS["notify_rate_limit_s"]),
                     }
                 ),
                 {"collapsed": True},

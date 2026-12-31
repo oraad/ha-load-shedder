@@ -9,7 +9,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.load_shedder.config_flow_handler.handler import async_selector_label
 from custom_components.load_shedder.config_flow_handler.load_flow import LoadSubentryFlow
-from custom_components.load_shedder.config_flow_handler.schemas.load import action_form
+from custom_components.load_shedder.config_flow_handler.schemas.load import action_form, action_schema, value_spec
 from custom_components.load_shedder.config_flow_handler.validators.load import LOAD_PAGE_OF
 from custom_components.load_shedder.const import DOMAIN, SUBENTRY_LOAD
 from custom_components.load_shedder.data import parse_entry
@@ -515,8 +515,8 @@ async def test_load_edit_every_error_page_is_shown(hass: HomeAssistant) -> None:
         shown = dict(flow._show_page(page, {"base": "x"}))  # noqa: SLF001 - the page table is the contract
         assert shown["step_id"] == page, page
         assert shown["type"] is FlowResultType.FORM
-    with pytest.raises(ValueError, match="edit_advanced"):
-        flow._show_page("edit_advanced")  # noqa: SLF001
+    with pytest.raises(ValueError, match="edit_nowhere"):
+        flow._show_page("edit_nowhere")  # noqa: SLF001
 
 
 async def test_load_edit_menu_entries(hass: HomeAssistant) -> None:
@@ -931,3 +931,44 @@ async def test_load_edit_advanced_cleared_related_removes_key(hass: HomeAssistan
 
     assert "related_entities" not in entry.subentries["load1"].data
     assert parse_entry(entry).loads["load1"].related_entities == ()
+
+
+def test_value_spec_matches_selector() -> None:
+    """The spec the server sends is the one the flow's selector is built from."""
+    attributes = {"min": 0, "max": 10, "step": 0.5}
+    spec = value_spec("set_number", attributes)
+    config = action_schema(["set_number"], attributes, {}).schema["set_number"].config  # type: ignore[union-attr]
+    assert spec == {"min": 0, "max": 10, "step": 0.5}
+    assert (config["min"], config["max"], config["step"]) == (spec["min"], spec["max"], spec["step"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "attributes", "expected"),
+    [
+        ("set_hvac_mode", {"hvac_modes": None}, {"options": []}),
+        ("set_preset", {"preset_modes": 5}, {"options": []}),
+        ("set_option", {"options": "eco"}, {"options": []}),
+        ("set_hvac_mode", {"hvac_modes": ("off", "cool")}, {"options": ["off", "cool"]}),
+        ("set_temperature", {"min_temp": "cold", "max_temp": True}, {"min": -1000000, "max": 1000000, "step": "any"}),
+        ("set_number", {"min": None, "max": 5, "step": True}, {"min": -1000000, "max": 5, "step": "any"}),
+        ("set_number", {"step": "x"}, {"min": -1000000, "max": 1000000, "step": "any"}),
+    ],
+)
+def test_value_spec_ignores_odd_attributes(kind: str, attributes: dict[str, Any], expected: dict[str, Any]) -> None:
+    """An attribute of the wrong type counts as absent."""
+    assert value_spec(kind, attributes) == expected
+
+
+async def test_load_edit_save_sends_an_out_of_range_tuning_back_to_its_page(hass: HomeAssistant) -> None:
+    """A stored tuning value outside its limit shows the Advanced page with the error; Save does not crash."""
+    entry = load_site(load_sub("load1", AC))
+    entry.add_to_hass(hass)
+    flow = _direct_flow(hass, entry)
+    await flow.async_step_reconfigure()
+    flow._draft["surge_factor"] = 25  # noqa: SLF001
+
+    result = await flow.async_step_save()
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "edit_advanced"
+    assert result["errors"] == {"surge_factor": "out_of_range"}

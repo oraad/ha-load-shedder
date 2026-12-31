@@ -1,12 +1,13 @@
 """The Edit menu of a load: one page per topic, kept in a draft that only Save writes."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 import copy
 from typing import Any
 
 from custom_components.load_shedder.const import RESTORABLE_DOMAINS, SUBENTRY_LOAD, SUBENTRY_TIER
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import ATTR_FRIENDLY_NAME
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import SelectOptionDict
 
@@ -25,6 +26,7 @@ from .validators.load import (
     build_tuning,
     check_load,
     load_defaults,
+    next_order_in,
 )
 from .validators.site import load_entities
 from .validators.source import SourceInvalid
@@ -34,6 +36,41 @@ _POWER_FIELDS = (*_POWER_KEYS, "rated_w")
 # Keys older loads may lack, with the value a missing key means; the Advanced page writes one only when it differs.
 _TUNING_FIELDS = ("surge_factor", "min_on_s", "min_off_s", "related_entities", "override_allowed")
 _ABSENT_DEFAULTS: dict[str, Any] = {"related_entities": [], "override_allowed": True}
+
+
+def device_suggestions(hass: HomeAssistant, entity_id: str, used: Collection[str]) -> tuple[str | None, list[str]]:
+    """
+    Propose a power sensor and related entities from the target's device.
+
+    Related entities are only those the actuator can restore, minus every entity in ``used``.
+
+    Returns:
+        The device's first power sensor and its restorable siblings in registry order; ``(None, [])`` when the
+        target has no device.
+
+    """
+    registry = er.async_get(hass)
+    target = registry.async_get(entity_id)
+    if target is None or target.device_id is None:
+        return None, []
+    siblings = [
+        sibling
+        for sibling in er.async_entries_for_device(registry, target.device_id)
+        if sibling.entity_id != target.entity_id
+    ]
+    power = next(
+        (
+            sibling.entity_id
+            for sibling in siblings
+            if sibling.domain == "sensor" and (sibling.device_class or sibling.original_device_class) == "power"
+        ),
+        None,
+    )
+    return power, [
+        sibling.entity_id
+        for sibling in siblings
+        if sibling.domain in RESTORABLE_DOMAINS and sibling.entity_id not in used
+    ]
 
 
 class LoadEditMixin(ConfigSubentryFlow):
@@ -85,52 +122,15 @@ class LoadEditMixin(ConfigSubentryFlow):
         return other_sites_load_entities(self.hass, entry.entry_id) | load_entities(own, skip=self._own_id())
 
     def _next_order(self, tier_id: str) -> int:
-        own_id = self._own_id()
-        orders = [
-            int(sub.data["order"])
-            for sub in self._get_entry().get_subentries_of_type(SUBENTRY_LOAD)
-            if sub.data["tier_id"] == tier_id and sub.subentry_id != own_id
-        ]
-        return max(orders, default=0) + 1
+        loads = {sub.subentry_id: sub.data for sub in self._get_entry().get_subentries_of_type(SUBENTRY_LOAD)}
+        return next_order_in(loads, tier_id, skip=self._own_id())
 
     def _entity_now(self, entity_id: str) -> str:
         target = self.hass.states.get(entity_id)
         return NO_VALUE if target is None else target.state
 
     def _device_suggestions(self, entity_id: str) -> tuple[str | None, list[str]]:
-        """
-        Propose a power sensor and related entities from the target's device.
-
-        Related entities are only those the actuator can restore, minus every target another load manages.
-
-        Returns:
-            The device's first power sensor and its restorable siblings in registry order; ``(None, [])`` when the
-            target has no device.
-
-        """
-        registry = er.async_get(self.hass)
-        target = registry.async_get(entity_id)
-        if target is None or target.device_id is None:
-            return None, []
-        siblings = [
-            sibling
-            for sibling in er.async_entries_for_device(registry, target.device_id)
-            if sibling.entity_id != target.entity_id
-        ]
-        power = next(
-            (
-                sibling.entity_id
-                for sibling in siblings
-                if sibling.domain == "sensor" and (sibling.device_class or sibling.original_device_class) == "power"
-            ),
-            None,
-        )
-        used = self._used_entities()
-        return power, [
-            sibling.entity_id
-            for sibling in siblings
-            if sibling.domain in RESTORABLE_DOMAINS and sibling.entity_id not in used
-        ]
+        return device_suggestions(self.hass, entity_id, self._used_entities())
 
     def _names_text(self, entity_ids: Sequence[str]) -> str:
         """
@@ -210,6 +210,8 @@ class LoadEditMixin(ConfigSubentryFlow):
                 return self._action_form(None, errors)
             case "edit_power":
                 return self._power_form(None, errors)
+            case "edit_advanced":
+                return self._tuning_form(errors)
             case _:
                 msg = f"No page {page} to show again"
                 raise ValueError(msg)
@@ -372,8 +374,11 @@ class LoadEditMixin(ConfigSubentryFlow):
                 absent_defaults=_ABSENT_DEFAULTS,
             )
             return await self.async_step_reconfigure()
+        return self._tuning_form(None)
+
+    def _tuning_form(self, errors: dict[str, str] | None) -> SubentryFlowResult:
         shown = load_defaults(self._draft["entity_id"].partition(".")[0]) | self._draft
-        return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown))
+        return self.async_show_form(step_id="edit_advanced", data_schema=tuning_schema(shown), errors=errors or {})
 
     # --- save --------------------------------------------------------------------------------------------------------
 
@@ -386,11 +391,13 @@ class LoadEditMixin(ConfigSubentryFlow):
 
         """
         draft = self._draft
+        state = self.hass.states.get(str(draft.get("entity_id")))
         try:
             check_load(
                 draft,
                 tier_ids={option["value"] for option in self._tier_options()},
                 used_entities=self._used_entities(),
+                attributes={} if state is None else state.attributes,
             )
         except SourceInvalid as err:
             return self._show_page(LOAD_PAGE_OF[err.field], {err.field: err.key})

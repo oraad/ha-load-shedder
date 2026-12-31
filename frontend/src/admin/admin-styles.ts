@@ -28,6 +28,14 @@ export const adminStyles = [
     .ls-result-blocks {
       font-weight: 700;
     }
+    a {
+      display: inline-flex;
+      align-items: center;
+      box-sizing: border-box;
+      min-block-size: 48px;
+      min-inline-size: 48px;
+      padding-inline: 8px;
+    }
     select {
       box-sizing: border-box;
       min-block-size: 48px;

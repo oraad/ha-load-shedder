@@ -3,6 +3,10 @@ import "./load-shedder-admin-panel";
 import { adminLoad, overview, record } from "./fixtures.test-util";
 import type { AdminOverview, AdminSite, TraceEvent } from "./ws";
 import type { HomeAssistant } from "../types/hass";
+import { siteConfig } from "./settings/config.test-util";
+import { removeItem } from "./settings/operations";
+import { setPath } from "./settings/working-copy";
+import { physicalDeclarations } from "../lib/css-guard.test-util";
 
 type Panel = HTMLElement & {
   shadowRoot: ShadowRoot;
@@ -30,6 +34,15 @@ interface Options {
   subscribeFails?: number;
 }
 
+/** What the mocked configuration commands answer; tests change it between steps. */
+interface ConfigMock {
+  revision: string;
+  getError: unknown;
+  saveError: unknown;
+  entryState: string;
+  validateErrors: Record<string, Record<string, string>>;
+}
+
 const SITES: AdminSite[] = [
   { entry_id: "e1", name: "Home" },
   { entry_id: "e2", name: "Zeta" },
@@ -41,6 +54,13 @@ function build(options: Options = {}) {
   const calls: Array<[string, string, unknown, unknown]> = [];
   const listeners = new Map<string, Set<() => void>>();
   let failures = options.subscribeFails ?? 0;
+  const mock: ConfigMock = {
+    revision: "rev1",
+    getError: undefined,
+    saveError: undefined,
+    entryState: "setup_retry",
+    validateErrors: {},
+  };
   const hass = {
     states: {},
     entities: {},
@@ -59,6 +79,18 @@ function build(options: Options = {}) {
         if (options.exportError) throw { code: "x", message: "no export" };
         return { format: "load_shedder", version: 1, entry: { id: message.entry_id }, subentries: [] };
       }
+      if (message.type === "load_shedder/admin/config/get") {
+        if (mock.getError !== undefined) throw mock.getError;
+        return siteConfig({ revision: mock.revision });
+      }
+      if (message.type === "load_shedder/admin/config/validate") {
+        return { errors: mock.validateErrors, context: siteConfig().context };
+      }
+      if (message.type === "load_shedder/admin/config/save") {
+        if (mock.saveError !== undefined) throw mock.saveError;
+        return { saved: true, revision: "rev2" };
+      }
+      if (message.type === "config_entries/get_single") return { config_entry: { state: mock.entryState } };
       throw new Error(`unexpected ${message.type}`);
     },
     connection: {
@@ -91,6 +123,7 @@ function build(options: Options = {}) {
   const open = () => subs.filter((s) => s.unsubscribe.mock.calls.length === 0);
   return {
     hass,
+    mock,
     subs,
     messages,
     calls,
@@ -615,5 +648,283 @@ describe("layout and language", () => {
     expect(el.getAttribute("dir")).toBe("rtl");
     const ltr = await mkLive(build({ language: "fr" }));
     expect(ltr.getAttribute("dir")).toBe("ltr");
+  });
+});
+
+describe("settings", () => {
+  const settings = (el: Panel) =>
+    root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & {
+      draft: { working: { options: Record<string, unknown> } };
+      resetKey: unknown;
+    };
+  const bar = (el: Panel) => root(el).querySelector("ls-admin-change-bar") as HTMLElement | null;
+  const barText = (el: Panel) => bar(el)?.shadowRoot?.textContent ?? "";
+  /** The change bar keeps its buttons in its own shadow root. */
+  async function pressBar(el: Panel, label: RegExp): Promise<void> {
+    const b = [...bar(el)!.shadowRoot!.querySelectorAll("button")].find((x) => label.test(x.textContent!.trim()));
+    expect(b, `bar button ${label}`).toBeDefined();
+    b!.click();
+    await settle(el);
+  }
+  async function openSettings(fx: Fx): Promise<Panel> {
+    const el = await mkLive(fx);
+    await press(el, /^Settings/);
+    await settle(el);
+    return el;
+  }
+  /** Edit like the Settings element does: fire `ls-draft-change` with the draft changed. */
+  async function edit(el: Panel, value = 300): Promise<void> {
+    const node = settings(el);
+    const draft = node.draft as unknown as { working: { options: Record<string, unknown> } };
+    const next = {
+      ...draft,
+      working: { ...draft.working, options: setPath(draft.working.options, "margin_w", value) },
+    };
+    node.dispatchEvent(new CustomEvent("ls-draft-change", { detail: { draft: next }, bubbles: true, composed: true }));
+    await settle(el);
+  }
+
+  it("opens the Settings tab with no change bar while clean", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    expect(settings(el)).not.toBeNull();
+    expect(bar(el)).toBeNull();
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+  });
+
+  it("tab switch keeps the working copy", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    expect(barText(el)).toContain("1 change");
+    await press(el, /^Overview/);
+    expect(confirm(el).open).toBe(false);
+    await press(el, /^Settings/);
+    expect(settings(el).draft.working.options["margin_w"]).toBe(300);
+    expect(barText(el)).toContain("1 change");
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+  });
+
+  it("passes the generation as resetKey and makes the body inert only while busy", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    const key = settings(el).resetKey;
+    expect(typeof key).toBe("number");
+    await edit(el);
+    expect(settings(el).resetKey).toBe(key);
+    expect(settings(el).hasAttribute("inert")).toBe(false);
+  });
+
+  it("site switch asks when dirty", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    expect(confirm(el).open).toBe(true);
+    expect(select.value).toBe("e1");
+    await answer(el, "ls-cancel");
+    expect(fx.subs.some((s) => s.entryId === "e2")).toBe(false);
+    expect(sessionStorage.getItem("load_shedder.admin.draft.e1")).not.toBeNull();
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    await answer(el, "ls-confirm");
+    expect(fx.overviewSub("e2")).toBeDefined();
+    expect(sessionStorage.getItem("load_shedder.admin.draft.e1")).toBeNull();
+  });
+
+  it("site switch while clean does not ask", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    expect(confirm(el).open).toBe(false);
+    expect(fx.overviewSub("e2")).toBeDefined();
+    expect(fx.messages.some((m) => m.type.endsWith("config/get") && m.entry_id === "e2")).toBe(true);
+  });
+
+  it("Discard asks, then drops the edits", async () => {
+    const el = await openSettings(build());
+    await edit(el);
+    await pressBar(el, /^Discard/);
+    expect(confirm(el).open).toBe(true);
+    await answer(el, "ls-confirm");
+    expect(bar(el)).toBeNull();
+    expect(settings(el).draft.working.options["margin_w"]).toBe(100);
+  });
+
+  it("beforeunload only while dirty", async () => {
+    const el = await openSettings(build());
+    const fire = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(fire()).toBe(false);
+    await edit(el);
+    expect(fire()).toBe(true);
+    await pressBar(el, /^Discard/);
+    await answer(el, "ls-confirm");
+    expect(fire()).toBe(false);
+    await edit(el);
+    el.remove();
+    expect(fire()).toBe(false);
+  });
+
+  it("leaving asks while dirty, then navigates", async () => {
+    const el = await openSettings(build());
+    const located = vi.fn();
+    const push = vi.spyOn(window.history, "pushState").mockImplementation(() => undefined);
+    window.addEventListener("location-changed", located);
+    await edit(el);
+    settings(el).dispatchEvent(
+      new CustomEvent("ls-leave", { detail: { href: "/config/x" }, bubbles: true, composed: true })
+    );
+    await settle(el);
+    expect(confirm(el).open).toBe(true);
+    expect(confirm(el).getAttribute("body") ?? (confirm(el) as unknown as { body: string }).body).toContain(
+      "stay in this browser tab"
+    );
+    expect(located).not.toHaveBeenCalled();
+    await answer(el, "ls-confirm");
+    expect(push).toHaveBeenCalledWith(null, "", "/config/x");
+    expect(located).toHaveBeenCalledTimes(1);
+    window.removeEventListener("location-changed", located);
+  });
+
+  it("save with removal confirms and lists the names", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    const node = settings(el) as unknown as { draft: Parameters<typeof removeItem>[0] };
+    const next = removeItem(node.draft, "l1");
+    settings(el).dispatchEvent(
+      new CustomEvent("ls-draft-change", { detail: { draft: next }, bubbles: true, composed: true })
+    );
+    await settle(el);
+    await pressBar(el, /^Save/);
+    expect(confirm(el).open).toBe(true);
+    expect((confirm(el) as unknown as { body: string }).body).toContain("Boiler");
+    expect(fx.messages.some((m) => m.type.endsWith("config/save"))).toBe(false);
+    await answer(el, "ls-confirm");
+    expect(fx.messages.some((m) => m.type.endsWith("config/save"))).toBe(true);
+  });
+
+  it("Save without removal saves at once", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    await pressBar(el, /^Save/);
+    expect(confirm(el).open).toBe(false);
+    expect(fx.messages.filter((m) => m.type.endsWith("config/save"))).toHaveLength(1);
+  });
+
+  it("disables Save while a validate answer says there are problems and shows the count", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { options: { margin_w: "too_low" } };
+    vi.useFakeTimers();
+    const el = await openSettings(fx);
+    await edit(el);
+    await vi.advanceTimersByTimeAsync(600);
+    await settle(el);
+    expect(barText(el)).toContain("1 problem");
+    expect(
+      [...bar(el)!.shadowRoot!.querySelectorAll("button")].find((b) => /^Save/.test(b.textContent!.trim()))!.disabled
+    ).toBe(true);
+  });
+
+  it("banner when the site does not come back", async () => {
+    vi.useFakeTimers();
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    fx.mock.getError = { code: "not_found", message: "gone" };
+    await pressBar(el, /^Save/);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await settle(el);
+    const banner = allBanners(el).find((b) => b.text.includes("has not come back"));
+    expect(banner?.text).toContain("Waiting to retry setup");
+    expect(root(el).querySelector('a[href="/config/integrations/integration/load_shedder"]')).not.toBeNull();
+  });
+
+  it("says it is reloading between Save and the refetch, and stops once the notice shows", async () => {
+    vi.useFakeTimers();
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    fx.mock.getError = { code: "not_found", message: "gone" };
+    await pressBar(el, /^Save/);
+    expect(settings(el)).toBeNull();
+    expect(allBanners(el).some((b) => b.text === "Saved. Reloading the site…")).toBe(true);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await settle(el);
+    expect(allBanners(el).some((b) => b.text === "Saved. Reloading the site…")).toBe(false);
+    expect(allBanners(el).some((b) => b.text.includes("has not come back"))).toBe(true);
+  });
+
+  it("earlier problems notice", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { options: { margin_w: "too_low" } };
+    const el = await openSettings(fx);
+    expect(text(el)).toContain("problems saved earlier");
+  });
+
+  it("shows a banner, not an unhandled rejection, when the first open fails", async () => {
+    vi.useFakeTimers();
+    const fx = build();
+    fx.mock.getError = { code: "unknown_error", message: "boom" };
+    const el = await openSettings(fx);
+    expect(text(el)).toContain("could not be read");
+    fx.mock.getError = undefined;
+    await vi.advanceTimersByTimeAsync(5500);
+    await settle(el);
+    expect(settings(el)).not.toBeNull();
+    expect(text(el)).not.toContain("could not be read");
+  });
+
+  it("overview revision triggers refetch", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    fx.mock.revision = "rev9";
+    fx.overviewSub().emit(overview({ revision: "rev9" }));
+    await settle(el);
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(2);
+  });
+
+  it("a conflict stays visible with Reload after Keep my edits", async () => {
+    const fx = build();
+    const el = await openSettings(fx);
+    await edit(el);
+    fx.overviewSub().emit(overview({ revision: "rev9" }));
+    await settle(el);
+    expect(barText(el)).toContain("changed somewhere else");
+    const inBar = (label: RegExp) =>
+      [...bar(el)!.shadowRoot!.querySelectorAll("button")].find((b) => label.test(b.textContent!))!;
+    inBar(/Keep my edits/).click();
+    await settle(el);
+    expect(barText(el)).toContain("changed somewhere else");
+    expect(inBar(/Reload/)).toBeDefined();
+    expect(inBar(/Keep my edits/)).toBeUndefined();
+    inBar(/Reload/).click();
+    await settle(el);
+    expect(bar(el)).toBeNull();
+  });
+
+  it("renders under ar with dir rtl and no physical CSS", async () => {
+    const el = await mkLive(build({ language: "ar" }));
+    await press(el, /^الإعدادات/);
+    await edit(el);
+    expect(el.getAttribute("dir")).toBe("rtl");
+    expect(bar(el)).not.toBeNull();
+    const css = (
+      customElements.get("load-shedder-admin-panel") as unknown as { styles: Array<{ cssText: string }> }
+    ).styles
+      .map((s) => s.cssText)
+      .join("\n");
+    expect(physicalDeclarations(css)).toEqual([]);
   });
 });
