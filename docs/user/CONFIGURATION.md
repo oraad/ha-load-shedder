@@ -1,6 +1,6 @@
 # Configuration Reference
 
-All settings live in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Sources, input groups, tiers and loads are sub-entries added with the buttons on the integration card. Site settings are under **Configure**. Site options, tiers and loads can also be edited on the **Settings** tab of the admin page (see the README's _Admin panel_ section), with one **Save** for all changes. Nothing here is an entity, and household users cannot reach it.
+All settings live in admin screens: **Settings** → **Devices & services** → **Load Shedder**. Sources, input groups, tiers and loads are sub-entries added with the buttons on the integration card. Site settings are under **Configure**. Site options, tiers, loads, sources and input groups can also be edited on the **Settings** tab of the admin page (see [Settings tab: sources and input groups](#settings-tab-sources-and-input-groups) and the README's _Admin panel_ section), with one **Save** for all changes. Nothing here is an entity, and household users cannot reach it.
 
 Order: sources → (input groups) → tiers → loads.
 
@@ -112,6 +112,18 @@ Available on a generator with a start output. A generator started by hand or by 
 | Household may start it | Off by default. Lets non-admin users start and stop it with `load_shedder.generator_start` / `generator_stop`. Quiet hours, run times, rest and failures still apply. The household card's Start/Stop buttons depend on this switch, administrators included; administrators can still use the actions from Developer tools or automations. |
 
 Failures (failed start, run, or stop) raise a notification and a repair issue. The generator is not started again until you clear it: repair flow, **Clear failed start** button (disabled by default) or `load_shedder.clear_failed_start`. The inverter's own low-battery generator start stays in firmware and works without Home Assistant.
+
+### Settings tab: sources and input groups
+
+The **Settings** tab of the admin page edits sources and input groups next to tiers and loads. Nothing is stored until the one **Save**, and every change is checked by Load Shedder as you go.
+
+- **Add a source.** **+ Add power source** asks for the kind, then shows the sensors suggested for it, the breaker size and (grid or generator) "Shares an inverter input with". For a generator, "Load Shedder can start it" reveals the start output. Choose **Work out roles** and the check view lists each sensor with the role it was taken as (power flow, line presence, state of charge and so on) and its live reading. **Reverse direction** flips a sensor with the wrong sign, and notes explain what was ignored or what could not be told apart. Change the sensors and the roles are marked stale until you work them out again. **Add to changes** puts the source on the pending list; **Save** writes it.
+- **Edit a source.** Open a row to see the same topics as the Edit menu above (name and sensors, shared input, breaker limit, generator control, advanced), with live values beside each sensor.
+- **Shared input.** A source can stay alone, join an existing input group, or form a new one with another source. A new group asks which sensor shows the shared input is live. Where a group has an automatic transfer switch, the editor asks which source is connected in each state of the position sensor.
+- **Remove a source.** Removing a source that is still allowed in tiers or a member of an input group lists where it is used and takes it out of them. If a group would be left with one source, the group is removed too, and the prompt says so.
+- **Input groups.** **+ Add input group** takes a name, at least two sources, the input sensor, the **Manual** or **Automatic transfer switch** mode, the preferred source for that mode and an optional switch position sensor. Open a row to change any of them.
+
+Sources and groups that Load Shedder rejects show the reason beside the field, and **Save** stays off until every change is valid.
 
 ## Input groups
 
