@@ -35,6 +35,50 @@
     "tolerant_incomplete",
     "value_required"
   ],
+  "input_group": {
+    "input_present.entity_id": {
+      "domains": [
+        "sensor",
+        "binary_sensor"
+      ]
+    },
+    "input_present.max_age_s": {
+      "default": 120,
+      "max": 86400,
+      "min": 1,
+      "step": 1,
+      "unit": "s"
+    },
+    "input_present.on_states": {
+      "default": [
+        "on"
+      ]
+    },
+    "input_present.threshold": {
+      "max": 1000000,
+      "min": 0,
+      "step": "any"
+    },
+    "members": {
+      "multiple": true
+    },
+    "mode": {
+      "choices": [
+        "manual",
+        "ats"
+      ],
+      "default": "manual"
+    },
+    "name": {},
+    "position.entity_id": {
+      "domains": [
+        "sensor",
+        "select",
+        "binary_sensor"
+      ]
+    },
+    "preferred": {}
+  },
   "load": {
     "current_entity": {
       "device_class": [
@@ -297,6 +341,271 @@
       25,
       40
     ]
+  },
+  "source": {
+    "battery.capacity_kwh": {
+      "max": 100000,
+      "min": 0.1,
+      "step": "any",
+      "unit": "kWh"
+    },
+    "battery.inverter_limit_w": {
+      "max": 10000000,
+      "min": 1,
+      "step": "any",
+      "unit": "W"
+    },
+    "battery.inverter_output_entity": {
+      "device_class": [
+        "power"
+      ],
+      "domains": [
+        "sensor"
+      ]
+    },
+    "battery.power_sign": {
+      "choices": [
+        1,
+        -1
+      ],
+      "default": 1
+    },
+    "cap.inverter_enforced": {
+      "default": false
+    },
+    "cap.inverter_limit_entity": {
+      "domains": [
+        "number",
+        "sensor"
+      ]
+    },
+    "cap.max_current_a": {
+      "max": 10000,
+      "min": 0.1,
+      "step": "any",
+      "unit": "A"
+    },
+    "cap.max_power_w": {
+      "max": 10000000,
+      "min": 1,
+      "step": "any",
+      "unit": "W"
+    },
+    "cap.profile": {
+      "choices": [
+        "strict",
+        "tolerant"
+      ],
+      "default": "strict"
+    },
+    "cap.target_pct": {
+      "default": 90,
+      "max": 100,
+      "min": 1,
+      "step": 1,
+      "unit": "%"
+    },
+    "cap.tolerant_duration_s": {
+      "max": 86400,
+      "min": 1,
+      "step": "any",
+      "unit": "s"
+    },
+    "cap.tolerant_over_pct": {
+      "max": 100,
+      "min": 1,
+      "step": "any",
+      "unit": "%"
+    },
+    "evidence:hint.entity_id": {
+      "domains": [
+        "sensor",
+        "select",
+        "binary_sensor"
+      ]
+    },
+    "evidence:line_live.max_age_s": {
+      "default": 120,
+      "max": 86400,
+      "min": 1,
+      "step": 1,
+      "unit": "s"
+    },
+    "evidence:line_live.on_states": {
+      "default": [
+        "on"
+      ]
+    },
+    "evidence:line_live.threshold": {
+      "max": 1000000,
+      "min": 0,
+      "step": "any"
+    },
+    "flow.max_age_s": {
+      "default": 120,
+      "max": 86400,
+      "min": 1,
+      "step": 1,
+      "unit": "s"
+    },
+    "flow.sign": {
+      "choices": [
+        1,
+        -1
+      ],
+      "default": 1
+    },
+    "flow.threshold": {
+      "max": 1000000,
+      "min": 0,
+      "step": "any"
+    },
+    "generator.cooldown_s": {
+      "default": 180,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.fail_start_s": {
+      "default": 90,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.fail_stop_s": {
+      "default": 300,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.household_may_start": {
+      "default": false
+    },
+    "generator.max_run_s": {
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.min_run_s": {
+      "default": 1800,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.output_entity": {
+      "domains": [
+        "switch",
+        "input_boolean",
+        "button",
+        "input_button",
+        "script"
+      ]
+    },
+    "generator.output_mode": {
+      "choices": [
+        "hold",
+        "pulse"
+      ],
+      "default": "hold"
+    },
+    "generator.quiet_end": {},
+    "generator.quiet_start": {},
+    "generator.quiet_start_load_above_w": {
+      "max": 10000000,
+      "min": 0,
+      "step": "any",
+      "unit": "W"
+    },
+    "generator.quiet_start_soc_below": {
+      "max": 100,
+      "min": 0,
+      "step": "any",
+      "unit": "%"
+    },
+    "generator.rest_s": {
+      "default": 0,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "generator.start_load_above_w": {
+      "max": 10000000,
+      "min": 0,
+      "step": "any",
+      "unit": "W"
+    },
+    "generator.start_permission_entity": {
+      "domains": [
+        "binary_sensor",
+        "input_boolean",
+        "switch"
+      ]
+    },
+    "generator.start_soc_below": {
+      "max": 100,
+      "min": 0,
+      "step": "any",
+      "unit": "%"
+    },
+    "generator.starting": {
+      "domains": [
+        "sensor",
+        "select",
+        "binary_sensor"
+      ]
+    },
+    "generator.stop_load_below_w": {
+      "max": 10000000,
+      "min": 0,
+      "step": "any",
+      "unit": "W"
+    },
+    "generator.stop_soc_above": {
+      "max": 100,
+      "min": 0,
+      "step": "any",
+      "unit": "%"
+    },
+    "generator.stop_when_source_available": {},
+    "generator.warmup_s": {
+      "default": 60,
+      "max": 604800,
+      "min": 0,
+      "step": 1,
+      "unit": "s"
+    },
+    "sensors": {
+      "domains": [
+        "sensor",
+        "binary_sensor",
+        "select"
+      ],
+      "multiple": true
+    },
+    "voltage.min_v": {
+      "max": 500,
+      "min": 10,
+      "step": "any",
+      "unit": "V"
+    },
+    "voltage.nominal_v": {
+      "max": 500,
+      "min": 50,
+      "step": "any",
+      "unit": "V"
+    },
+    "voltage.pf_estimate": {
+      "default": 0.85,
+      "max": 1,
+      "min": 0.1,
+      "step": 0.01
+    }
   },
   "tier": {
     "allowed_sources": {
