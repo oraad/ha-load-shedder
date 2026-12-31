@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from custom_components.load_shedder.const import DEFAULT_CAP_PROFILE, DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
+from custom_components.load_shedder.const import DEFAULT_SLOW_SENSOR_WARN_S, SUBENTRY_SOURCE
 from custom_components.load_shedder.utils.texts import async_load_texts, common_texts
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigSubentryFlow, SubentryFlowResult
 from homeassistant.const import CONF_NAME
@@ -12,8 +12,8 @@ from .handler import Suggestion
 from .live import NO_VALUE, async_update_interval_s, format_number, live_text, summed_power_text
 from .schemas.source import check_schema
 from .site import site_nominal_v, source_of_kind, subentry_data
+from .source_infer import SharedPlan, async_is_slow_sensor, sensor_rows
 from .validators.edit_rule import apply_page
-from .validators.roles import SharedSplit
 from .validators.site import battery_ids, voltage_only
 from .validators.source import BATTERY, has_evidence
 
@@ -37,14 +37,8 @@ class SourceFlowBase(ConfigSubentryFlow):
         self._shared_id: str | None = None
         self._shared_prompted = False
         self._shared_prefill: str | None = None
-        self._source_id = ""
-        self._split: SharedSplit | None = None
-        self._other_data: dict[str, Any] = {}
         self._other_title = ""
-        self._input_present: dict[str, Any] | None = None
-        self._position: dict[str, Any] | None = None
-        self._group_data: dict[str, Any] | None = None
-        self._joined_group: str | None = None
+        self._shared: SharedPlan | None = None
 
     @property
     def _reconfiguring(self) -> bool:
@@ -100,34 +94,7 @@ class SourceFlowBase(ConfigSubentryFlow):
             Tuples of entity id, role slug and sign; a sensor appears once, under its first role.
 
         """
-        data = self._data if data is None else data
-        battery = data.get("battery") or {}
-        voltage = data.get("voltage") or {}
-        flow = data.get("flow") or {}
-        rows: list[tuple[str | None, str, int]] = [(flow.get("entity_id"), "flow", flow.get("sign", 1))]
-        rows += [
-            (
-                item["entity_id"],
-                "line_voltage" if item["role"] == "line_live" and "threshold" in item else item["role"],
-                1,
-            )
-            for item in data.get("evidence", ())
-        ]
-        rows += [(voltage.get("voltage_entity"), "voltage", 1), (voltage.get("current_entity"), "current", 1)]
-        rows += [
-            (battery.get("soc_entity"), "soc", 1),
-            (battery.get("voltage_entity"), "battery_voltage", 1),
-            (battery.get("power_entity"), "battery_power", battery.get("power_sign", 1)),
-            (battery.get("capacity_entity"), "capacity", 1),
-        ]
-        rows += [(entity_id, "solar", 1) for entity_id in data.get("solar_entities", ())]
-        seen: set[str] = set()
-        found: list[tuple[str, str, int]] = []
-        for entity_id, role, sign in rows:
-            if entity_id and entity_id not in seen:
-                seen.add(entity_id)
-                found.append((entity_id, role, sign))
-        return found
+        return sensor_rows(self._data if data is None else data)
 
     def _found_text(self, texts: Mapping[str, str]) -> str:
         """
@@ -168,7 +135,7 @@ class SourceFlowBase(ConfigSubentryFlow):
             The sentence, or nothing.
 
         """
-        if self._split is None or (has_evidence(self._data) and has_evidence(self._other_data)):
+        if self._shared is None or (has_evidence(self._data) and has_evidence(self._shared.other_data)):
             return []
         text = texts.get("note_cannot_tell_apart", "")
         return [text.replace("{first}", self._other_title).replace("{second}", str(self._data.get(CONF_NAME, "")))]
@@ -229,14 +196,9 @@ class SourceFlowBase(ConfigSubentryFlow):
             True the first time the sensor updates slower than the site's warning limit.
 
         """
-        flow = self._data.get("flow")
-        if self._slow_warned or cap is None or flow is None:
+        if self._slow_warned:
             return False
-        if cap.get("profile", DEFAULT_CAP_PROFILE) != "strict" or cap.get("inverter_enforced", False):
-            return False
-        interval = await async_update_interval_s(self.hass, flow["entity_id"])
-        warn_s = self._site_option("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S)
-        self._slow_warned = interval is not None and interval > warn_s
+        self._slow_warned = await async_is_slow_sensor(self.hass, self._get_entry(), {**self._data, "cap": cap})
         return self._slow_warned
 
     async def _show_check(self, errors: dict[str, str] | None = None) -> SubentryFlowResult:

@@ -23,6 +23,7 @@ from .schemas.input_group import (
 )
 from .schemas.source import position_map_schema
 from .site import external_options, site_nominal_v, subentry_data
+from .source_infer import default_input_present
 from .validators.edit_rule import apply_page, changed_keys, is_blank
 from .validators.roles import line_live_threshold, position_hits
 from .validators.site import existing_members, taken_members
@@ -89,13 +90,7 @@ class InputGroupSubentryFlow(ConfigSubentryFlow):
 
         """
         entity_id = user_input.get("input_entity")
-        present: dict[str, Any] = {}
-        if entity_id:
-            present["entity_id"] = entity_id
-            if is_numeric_entity(self.hass, entity_id):
-                present["threshold"] = line_live_threshold(site_nominal_v(self.hass, entry))
-            else:
-                present["on_states"] = ["on"]
+        present = default_input_present(self.hass, entry, entity_id) if entity_id else {}
         return validate_group(
             {**user_input, "input_present": present},
             is_numeric=lambda entity_id: is_numeric_entity(self.hass, entity_id),
