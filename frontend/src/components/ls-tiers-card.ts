@@ -1,6 +1,6 @@
 import { LitElement, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
-import { tierLoads, type SiteView } from "../lib/hass-model";
+import { refusingLoadNames, tierLoads, type SiteView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
 import type { FeedSite } from "../panel/ws";
 import { define, fire } from "./events";
@@ -54,15 +54,11 @@ export class LsTiersCard extends LitElement {
     return html`<ls-card heading=${t("tiers.title")}>
       ${site.tiers.map((tier) => {
         const feedTier = this.feed?.tiers.find((f) => f.id === tier.subentryId);
-        const refusing =
-          feedTier === undefined
-            ? []
-            : (this.feed?.loads ?? []).filter((l) => feedTier.load_ids.includes(l.id) && !l.override_allowed).map((l) => l.name);
         return html`<ls-tier-row
           .tier=${tier}
           .feedTier=${feedTier}
           .loads=${tierLoads(site.loads, tier, feedTier)}
-          .refusing=${refusing}
+          .refusing=${refusingLoadNames(site.loads, this.feed, feedTier)}
           .t=${t}
           .lang=${this.lang}
           .now=${this.now}

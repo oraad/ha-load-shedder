@@ -1,6 +1,6 @@
 /** The household view of the Load Shedder entities; the only place that reads Home Assistant registries. */
 
-import type { FeedTier } from "../panel/ws";
+import type { FeedSite, FeedTier } from "../panel/ws";
 import type { HassDeviceRegistryEntry, HassEntity, HomeAssistant } from "../types/hass";
 
 export type LoadState =
@@ -274,4 +274,13 @@ export function tierLoads(loads: LoadView[], tier: TierView, feedTier: FeedTier 
   return feedTier.load_ids
     .map((id) => loads.find((l) => l.subentryId === id))
     .filter((l): l is LoadView => l !== undefined);
+}
+
+/** Names (as in the device list) of the tier's loads that refuse a manual override, in the feed tier's order. */
+export function refusingLoadNames(loads: LoadView[], feed: FeedSite | undefined, feedTier: FeedTier | undefined): string[] {
+  if (feed === undefined || feedTier === undefined) return [];
+  return feedTier.load_ids
+    .filter((id) => feed.loads.some((l) => l.id === id && !l.override_allowed))
+    .map((id) => loads.find((l) => l.subentryId === id)?.name)
+    .filter((name): name is string => name !== undefined);
 }

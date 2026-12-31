@@ -113,11 +113,12 @@ describe("ls-shedding-card", () => {
       }),
     });
     expect(text(el)).toContain("Supply: Battery");
-    expect(text(el)).toContain("2 tiers switched off");
+    expect(text(el)).toContain("Tiers switched off: 2");
     expect(text(el)).toContain("Monitor only");
+    expect(q(el, '[role="status"]')!.textContent).toContain("Monitor only");
   });
-  it("says 1 tier switched off, and nothing when none is", async () => {
-    expect(text(await mk({ site: site({ pause: PAUSE, tiers: [tier({ state: "switched_off" })] }) }))).toContain("1 tier switched off");
+  it("counts one tier the same way, and says nothing when none is off", async () => {
+    expect(text(await mk({ site: site({ pause: PAUSE, tiers: [tier({ state: "switched_off" })] }) }))).toContain("Tiers switched off: 1");
     expect(text(await mk())).not.toContain("switched off");
   });
   it("shows Unavailable for an empty supply", async () => {
@@ -157,6 +158,16 @@ describe("ls-shedding-card", () => {
   it("has no pause control when the site has no pause select or it is unavailable", async () => {
     expect(q(await mk({ site: site() }), "ls-segmented")).toBeNull();
     expect(q(await mk({ site: site({ pause: { ...PAUSE, available: false, current: "" } }) }), "ls-switch")).toBeNull();
+  });
+  it("explains an unavailable or empty pause instead of hiding it", async () => {
+    for (const pause of [{ ...PAUSE, available: false, current: "" }, { ...PAUSE, options: [] }]) {
+      const el = await mk({ site: site({ pause }) });
+      expect(q(el, ".pause-unavailable")!.textContent).toContain("Pausing isn't available right now");
+      expect(q(el, ".pause-unavailable ha-icon")).not.toBeNull();
+      expect(q(el, "ls-switch")).toBeNull();
+    }
+    expect(q(await mk({ site: site() }), ".pause-unavailable")).toBeNull();
+    expect(q(await mk({ showPause: false, site: site({ pause: { ...PAUSE, available: false } }) }), ".pause-unavailable")).toBeNull();
   });
   it("shows only the generators the household may start, when asked", async () => {
     const s = site({ pause: PAUSE, generators: [generator(), generator({ deviceId: "g2", mayStart: false })] });

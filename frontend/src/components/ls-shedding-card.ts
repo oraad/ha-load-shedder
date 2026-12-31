@@ -108,7 +108,7 @@ export class LsSheddingCard extends LitElement {
     const t = this.t;
     const parts = [`${t("supply.title")}: ${site.supplyText === "" ? t("common.unavailable") : site.supplyText}`];
     const off = site.tiers.filter((tier) => tier.state === "switched_off").length;
-    if (off > 0) parts.push(off === 1 ? t("shedding.tiers_off_one") : t("shedding.tiers_off", { n: off }));
+    if (off > 0) parts.push(t("shedding.tiers_off", { n: off }));
     return html`<div class="line strong">${renderIcon(site.supplyText === "" ? "mdi:alert-circle-outline" : "mdi:flash")}<span>${parts.join(" · ")}</span></div>`;
   }
 
@@ -143,6 +143,7 @@ export class LsSheddingCard extends LitElement {
     const t = this.t;
     const pause = site.pause !== undefined && site.pause.available && site.pause.options.length > 0 ? site.pause : undefined;
     const control = this.showPause ? pause : undefined;
+    const pauseMissing = this.showPause && site.pause !== undefined && pause === undefined;
     const runtime = site.batteryRuntimeH === undefined ? undefined : runtimeText(site.batteryRuntimeH, t);
     const generators = this.showGenerators ? site.generators.filter((g) => g.mayStart) : [];
     return html`<ls-card heading=${t("shedding.title")}>
@@ -160,7 +161,7 @@ export class LsSheddingCard extends LitElement {
         }
       </div>
       <div class="stack">
-        ${site.monitorOnly ? html`<div class="line">${renderIcon("mdi:information-outline")}<span>${t("supply.monitor_only")}</span></div>` : nothing}
+        ${site.monitorOnly ? html`<div class="line" role="status">${renderIcon("mdi:information-outline")}<span>${t("supply.monitor_only")}</span></div>` : nothing}
         ${this._meter()}
         ${
           runtime === undefined
@@ -177,6 +178,11 @@ export class LsSheddingCard extends LitElement {
                   @ls-segmented-change=${(e: CustomEvent<{ value: string }>) => this._choose(control, e.detail.value)}
                 ></ls-segmented>
                 ${this._pausedLine(control)}`
+        }
+        ${
+          pauseMissing
+            ? html`<div class="line pause-unavailable">${renderIcon("mdi:pause-circle-outline")}<span>${t("shedding.pause_unavailable")}</span></div>`
+            : nothing
         }
         ${this.error === undefined ? nothing : html`<ls-alert tone="error" text=${this.error === "" ? t("common.error_generic") : t("common.error", { message: this.error })}></ls-alert>`}
         ${generators.map((g) => html`<ls-generator-controls .generator=${g} .t=${t}></ls-generator-controls>`)}

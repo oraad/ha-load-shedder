@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntity, HomeAssistant } from "../types/hass";
-import type { FeedTier } from "../panel/ws";
-import { discoverSites, tierLoads, type LoadView, type TierView } from "./hass-model";
+import type { FeedSite, FeedTier } from "../panel/ws";
+import { discoverSites, refusingLoadNames, tierLoads, type LoadView, type TierView } from "./hass-model";
 
 interface Fixture {
   hass: HomeAssistant;
@@ -424,5 +424,25 @@ describe("tierLoads", () => {
   });
   it("matches level and name without a feed", () => {
     expect(tierLoads(loads, tier, undefined).map((l) => l.subentryId)).toEqual(["a", "c"]);
+  });
+});
+
+describe("refusingLoadNames", () => {
+  const mkLoad = (subentryId: string, name: string): LoadView => ({ deviceId: subentryId, subentryId, name }) as LoadView;
+  const loads = [mkLoad("a", "Heater entity"), mkLoad("b", "Pump"), mkLoad("c", "Fan")];
+  const feed = {
+    loads: [
+      { id: "a", name: "Feed heater", override_allowed: false },
+      { id: "b", name: "Pump", override_allowed: true },
+      { id: "c", name: "Fan", override_allowed: false },
+      { id: "x", name: "Gone", override_allowed: false },
+    ],
+  } as unknown as FeedSite;
+  it("names the refusing loads of the tier by their device names, in feed order", () => {
+    expect(refusingLoadNames(loads, feed, { load_ids: ["c", "a", "b", "x"] } as FeedTier)).toEqual(["Fan", "Heater entity"]);
+  });
+  it("is empty without a feed or a feed tier", () => {
+    expect(refusingLoadNames(loads, undefined, { load_ids: ["a"] } as FeedTier)).toEqual([]);
+    expect(refusingLoadNames(loads, feed, undefined)).toEqual([]);
   });
 });

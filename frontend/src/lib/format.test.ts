@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../i18n";
-import { formatEta, overrideLabel, timeOfDay } from "./format";
+import { formatEta, timeUntil, overrideLabel, timeOfDay } from "./format";
 
 const en = createTranslator("en").lang;
 const now = new Date("2026-12-19T12:00:00Z");
@@ -99,5 +99,20 @@ describe("overrideLabel", () => {
     const ar = createTranslator("ar").t;
     expect(overrideLabel("keep_off", ar)).not.toBe("Keep off");
     expect(overrideLabel("keep_on_60", ar)).toContain("1");
+  });
+});
+
+describe("timeUntil", () => {
+  const { t } = createTranslator("en");
+  const now = new Date("2026-12-19T12:00:00Z");
+  it("is the bare duration, rounded up", () => {
+    expect(timeUntil("2026-12-19T12:12:00Z", now, t)).toBe("12 min");
+    expect(timeUntil("2026-12-19T12:00:10Z", now, t)).toBe("1 min");
+    expect(timeUntil("2026-12-19T14:05:00Z", now, t)).toBe("2 h 5 min");
+  });
+  it("is empty for undefined, past or invalid input", () => {
+    expect(timeUntil(undefined, now, t)).toBe("");
+    expect(timeUntil("2026-12-19T11:00:00Z", now, t)).toBe("");
+    expect(timeUntil("nope", now, t)).toBe("");
   });
 });

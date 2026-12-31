@@ -33,6 +33,13 @@ export function duration(minutes: number, t: Translate): string {
   return t("duration.hour_min", { h: hours, m: rest });
 }
 
+/** Time until `iso` as a bare duration ("12 min"); empty for past, now or invalid input. */
+export function timeUntil(iso: string | undefined, now: Date, t: Translate): string {
+  if (iso === undefined) return "";
+  const seconds = (Date.parse(iso) - now.getTime()) / 1000;
+  return seconds > 0 ? duration(Math.ceil(seconds / 60), t) : "";
+}
+
 /**
  * Time until `iso` as a relative phrase ("in 12 min", "in 2 h 5 min"); empty for past, now or invalid input.
  * The units are the bundle's own, as in the option labels; Intl only supplies the opening words.

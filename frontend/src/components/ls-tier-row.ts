@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
-import { formatEta } from "../lib/format";
+import { timeUntil } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import type { LoadView, TierState, TierView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
@@ -97,7 +97,7 @@ export class LsTierRow extends LitElement {
     if (tier === undefined) return nothing;
     const t = this.t;
     const feedTier = this.feedTier;
-    const eta = tier.state === "switched_off" ? formatEta(feedTier?.eta ?? undefined, this.now, this.lang, t) : "";
+    const eta = tier.state === "switched_off" ? timeUntil(feedTier?.eta ?? undefined, this.now, t) : "";
     const reason = tier.state === "switched_off" ? (feedTier?.reason_text ?? "") : "";
     const names = this.loads.map((l) => l.name).join(", ");
     const panelId = `loads-${tier.deviceId}`;
@@ -129,7 +129,7 @@ export class LsTierRow extends LitElement {
       <div class="note">${t("tiers.help")}</div>
       ${feedTier === undefined || feedTier.band_text === "" ? nothing : html`<div class="note band">${feedTier.band_text}</div>`}
       ${reason === "" ? nothing : html`<div class="note">${reason}</div>`}
-      ${eta === "" ? nothing : html`<div class="note">${t("load.back", { eta })}</div>`}
+      ${eta === "" ? nothing : html`<div class="note">${t("tiers.back", { eta })}</div>`}
       ${names === "" ? nothing : html`<div class="note">${names}</div>`}
       ${
         !tier.enabled && this.refusing.length > 0

@@ -68,7 +68,7 @@ describe("ls-tier-row", () => {
       feedTier: feedTier({ state: "switched_off", reason_text: "Battery low", eta: "2026-12-19T12:12:00Z" }),
     });
     expect(text(el)).toContain("Battery low");
-    expect(text(el)).toContain("Back in 12 min");
+    expect(text(el)).toContain("Back in about 12 min");
     expect(text(await mk({ feedTier: feedTier({ reason_text: "Battery low" }) }))).not.toContain("Battery low");
   });
   it("lists the device names", async () => {
@@ -76,9 +76,9 @@ describe("ls-tier-row", () => {
   });
   it("names the loads that are still switched off when needed, only when the tier switch is off", async () => {
     const off = await mk({ tier: tier({ enabled: false, state: "overload_only" }), refusing: ["Heater", "Pump"] });
-    expect(text(off)).toContain("Heater, Pump still switched off when needed");
-    expect(text(await mk({ refusing: ["Heater"] }))).not.toContain("still switched off when needed");
-    expect(text(await mk({ tier: tier({ enabled: false, state: "overload_only" }) }))).not.toContain("still switched off when needed");
+    expect(text(off)).toContain("Still switched off when needed: Heater, Pump");
+    expect(text(await mk({ refusing: ["Heater"] }))).not.toContain("Still switched off when needed");
+    expect(text(await mk({ tier: tier({ enabled: false, state: "overload_only" }) }))).not.toContain("Still switched off when needed");
   });
   it("is a disclosure that shows one load row per load", async () => {
     const el = await mk({ loads: [load({ name: "A" }), load({ deviceId: "d2", name: "B" })] });

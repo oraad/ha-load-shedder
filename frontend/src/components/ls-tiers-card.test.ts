@@ -20,7 +20,7 @@ describe("ls-tiers-card", () => {
   it("gives each row its feed tier and the loads of the tier", async () => {
     const s = site({
       tiers: [tier()],
-      loads: [load({ subentryId: "l1", name: "A", tierLevel: 1, tierName: "Comfort" }), load({ subentryId: "l2", name: "B", tierLevel: 2, tierName: "Other" })],
+      loads: [load({ subentryId: "l1", name: "A entity", tierLevel: 1, tierName: "Comfort" }), load({ subentryId: "l2", name: "B", tierLevel: 2, tierName: "Other" })],
     });
     const feed = {
       loads: [{ id: "l1", name: "A", tier: "Comfort", tier_level: 1, state: "on", override_allowed: false }],
@@ -28,8 +28,8 @@ describe("ls-tiers-card", () => {
     } as unknown as FeedSite;
     const row = q(await mk({ site: s, feed }), "ls-tier-row")!;
     expect(row.feedTier.id).toBe("tier-1");
-    expect(row.loads.map((l: { name: string }) => l.name)).toEqual(["A"]);
-    expect(row.refusing).toEqual(["A"]);
+    expect(row.loads.map((l: { name: string }) => l.name)).toEqual(["A entity"]);
+    expect(row.refusing).toEqual(["A entity"]);
   });
   it("has no refusing list without a feed", async () => {
     expect(q(await mk({ site: site({ tiers: [tier()] }) }), "ls-tier-row")!.refusing).toEqual([]);
