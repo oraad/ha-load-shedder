@@ -20,6 +20,8 @@ const SENSOR_KEYS = ["flow", "evidence", "voltage", "battery", "solar_entities"]
 const REVERSIBLE_ROLES = ["flow", "battery_power"];
 
 const sensorsSpec = (defaults.source as unknown as Record<string, JsonField>)["sensors"] ?? {};
+const isRecord = (value: unknown): value is Item =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
 /**
@@ -100,7 +102,6 @@ export class LsAdminSourceSensors extends LitElement {
   private applied: string[] | null = null;
   private lastBase = "";
   private lastReset: unknown;
-  private signs: Record<string, 1 | -1> = {};
   private seq = 0;
 
   constructor() {
@@ -134,7 +135,6 @@ export class LsAdminSourceSensors extends LitElement {
     this.errorSensor = null;
     this.failed = false;
     this.stateMap = {};
-    this.signs = {};
     this.applied = null;
     this.seq++;
   }
@@ -175,7 +175,6 @@ export class LsAdminSourceSensors extends LitElement {
       source_id: env.id,
       current: env.item,
       ...(group === undefined ? {} : { group }),
-      ...(Object.keys(this.signs).length === 0 ? {} : { signs: this.signs }),
       ...(Object.keys(this.stateMap).length === 0 ? {} : { state_map: this.stateMap }),
     };
     const mine = ++this.seq;
@@ -225,13 +224,37 @@ export class LsAdminSourceSensors extends LitElement {
     this.errorSensor = null;
     this.failed = false;
     this.stateMap = {};
-    this.signs = {};
   }
 
+  /**
+   * Set the direction of a flow or battery power sensor as the edit flow does, with no server call: -1 when reversed,
+   * 1 when normal, except that a key the stored section never had stays unwritten, so a round trip sends nothing.
+   */
   private onReverse(e: CustomEvent<ReverseDetail>): void {
     e.stopPropagation();
-    this.signs = { ...this.signs, [e.detail.entity_id]: e.detail.sign };
-    void this.run();
+    const { entity_id: id, sign } = e.detail;
+    const item = this.env.item;
+    const flow = item["flow"];
+    const battery = item["battery"];
+    let key: "flow" | "battery";
+    let field: "sign" | "power_sign";
+    let identity: string[];
+    if (isRecord(flow) && flow["entity_id"] === id) {
+      [key, field, identity] = ["flow", "sign", ["entity_id"]];
+    } else if (isRecord(battery) && battery["power_entity"] === id) {
+      [key, field, identity] = ["battery", "power_sign", ["soc_entity", "voltage_entity", "power_entity"]];
+    } else {
+      return;
+    }
+    const section = item[key] as Item;
+    const stored = this.env.draft.stored.sources[this.env.id]?.[key];
+    const original = isRecord(stored) && identity.every((name) => stored[name] === section[name]) ? stored : section;
+    const next: Item = { ...section, [field]: sign };
+    if (sign === 1 && !(field in original)) delete next[field];
+    if (this.answer !== null) {
+      this.answer = { ...this.answer, roles: this.answer.roles.map((r) => (r.entity_id === id ? { ...r, sign } : r)) };
+    }
+    fire<PieceUpdateDetail>(this, "ls-piece-update", { key, value: next });
   }
 
   private onStateMap(e: CustomEvent<PieceUpdateDetail>): void {

@@ -6,7 +6,8 @@ import type { InferSourceAnswer, Item } from "../ws";
 import { ctx, siteConfig } from "./config.test-util";
 import type { EditorEnv } from "./fields/types";
 import "./ls-admin-source-sensors";
-import { startDraft } from "./working-copy";
+import { sourceSensors } from "./summaries";
+import { buildChanges, startDraft } from "./working-copy";
 
 type El = HTMLElement & { updateComplete: Promise<boolean>; env: EditorEnv };
 type Msg = { type: string } & Record<string, unknown>;
@@ -224,28 +225,72 @@ describe("ls-admin-source-sensors", () => {
     heard.stop();
   });
 
-  it("reversing a flow sensor re-asks with signs and stages flow.sign -1", async () => {
-    const reversed = { ...(GRID["flow"] as Item), sign: -1 };
-    const { env, callWS } = setup((msg) =>
-      "signs" in msg
-        ? answer({
-            data: { ...GRID, flow: reversed },
-            roles: [{ entity_id: "sensor.grid_w", role: "flow", sign: -1, text: "-300 W" }],
-          })
-        : answer({ roles: [{ entity_id: "sensor.grid_w", role: "flow", sign: 1, text: "300 W" }] })
-    );
-    const el = await mountIt(env);
-    await choose(el, ["sensor.grid_w"]);
-    await workOut(el);
-    const heard = listen("ls-piece-update");
-    const roles = el.shadowRoot!.querySelector<HTMLElement>("ls-admin-roles")!;
-    roles.dispatchEvent(
-      new CustomEvent("ls-reverse", { detail: { entity_id: "sensor.grid_w", sign: -1 }, bubbles: true })
-    );
-    await flush(el);
-    expect(callWS.mock.calls[1]![0]).toMatchObject({ signs: { "sensor.grid_w": -1 } });
-    expect(heard.seen.map((e) => e.detail)).toEqual([{ key: "flow", value: reversed }]);
-    heard.stop();
+  describe("reversing a direction", () => {
+    const roleOf = (id: string, role: string, sign: 1 | -1) => ({ entity_id: id, role, sign, text: "1 W" });
+
+    async function reverseSetup(item: Item, roles: ReturnType<typeof roleOf>[]) {
+      const { env, callWS } = setup(() => answer({ roles }), item);
+      env.draft.stored.sources["grid"] = item;
+      const el = await mountIt(env);
+      await choose(el, [...sourceSensors(item).map((s) => s.entity_id), "sensor.extra"]);
+      await workOut(el);
+      callWS.mockClear();
+      const staged: Item[] = [];
+      el.addEventListener("ls-piece-update", (e) => {
+        const { key, value } = (e as CustomEvent<{ key: string; value: Item }>).detail;
+        staged.push({ key, value });
+        env.draft.working.sources["grid"] = { ...env.draft.working.sources["grid"]!, [key]: value };
+        el.env = { ...env, item: env.draft.working.sources["grid"]! };
+      });
+      const reverse = async (id: string, sign: 1 | -1): Promise<void> => {
+        el.shadowRoot!.querySelector("ls-admin-roles")!.dispatchEvent(
+          new CustomEvent("ls-reverse", { detail: { entity_id: id, sign }, bubbles: true })
+        );
+        await el.updateComplete;
+      };
+      return { env, el, callWS, staged, reverse };
+    }
+    const plainFlow: Item = { ...GRID, flow: { entity_id: "sensor.grid_w", role: "flow", threshold: 50 } };
+
+    it("stages flow.sign -1 for a stored flow without a sign, and a round trip sends nothing", async () => {
+      const { env, callWS, staged, reverse } = await reverseSetup(plainFlow, [roleOf("sensor.grid_w", "flow", 1)]);
+      await reverse("sensor.grid_w", -1);
+      expect(staged).toEqual([{ key: "flow", value: { ...(plainFlow["flow"] as Item), sign: -1 } }]);
+      await reverse("sensor.grid_w", 1);
+      expect(staged[1]).toEqual({ key: "flow", value: plainFlow["flow"] });
+      const refs = [{ key: "flow" }];
+      expect(buildChanges(env.draft, () => refs, (id) => id)).toEqual({ items: [] });
+      expect(callWS).not.toHaveBeenCalled();
+    });
+
+    it("writes sign 1 explicitly when the stored flow had sign -1", async () => {
+      const stored: Item = { ...GRID, flow: { entity_id: "sensor.grid_w", role: "flow", sign: -1 } };
+      const { staged, reverse, callWS } = await reverseSetup(stored, [roleOf("sensor.grid_w", "flow", -1)]);
+      await reverse("sensor.grid_w", 1);
+      expect(staged).toEqual([{ key: "flow", value: { entity_id: "sensor.grid_w", role: "flow", sign: 1 } }]);
+      expect(callWS).not.toHaveBeenCalled();
+    });
+
+    it("does the same for the battery power sign", async () => {
+      const battery: Item = { kind: "battery", name: "Battery", battery: { soc_entity: "sensor.soc", power_entity: "sensor.bp" } };
+      const { staged, reverse, callWS } = await reverseSetup(battery, [roleOf("sensor.bp", "battery_power", 1)]);
+      await reverse("sensor.bp", -1);
+      await reverse("sensor.bp", 1);
+      expect(staged).toEqual([
+        { key: "battery", value: { soc_entity: "sensor.soc", power_entity: "sensor.bp", power_sign: -1 } },
+        { key: "battery", value: { soc_entity: "sensor.soc", power_entity: "sensor.bp" } },
+      ]);
+      expect(callWS).not.toHaveBeenCalled();
+    });
+
+    it("shows the toggle as pressed after reversing", async () => {
+      const { el, reverse } = await reverseSetup(plainFlow, [roleOf("sensor.grid_w", "flow", 1)]);
+      await reverse("sensor.grid_w", -1);
+      await el.updateComplete;
+      const roles = el.shadowRoot!.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>("ls-admin-roles")!;
+      await roles.updateComplete;
+      expect(roles.shadowRoot!.querySelector("button")!.getAttribute("aria-pressed")).toBe("true");
+    });
   });
 
   it("shows the notes and warnings of the answer in words", async () => {
