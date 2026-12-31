@@ -208,6 +208,16 @@ describe("buildChanges", () => {
     expect(d.working.loads["l1"]?.["entity_id"]).toBe("switch.gone");
   });
 
+  it("sends the kind of a new source, which no field edits", () => {
+    const d = draft();
+    d.added["s1"] = "source";
+    d.working.sources["s1"] = { kind: "generator", name: "Generator 2" };
+    const sourceFields = (type: ItemType | "options", item: Item): FieldRef[] =>
+      type === "source" ? [{ key: "name" }] : fieldsOf(type, item);
+    const [add] = buildChanges(d, sourceFields, nameOf).items;
+    expect(add).toEqual({ op: "add", type: "source", id: "s1", data: { name: "Generator 2", kind: "generator" } });
+  });
+
   it("fills a blank name of a new load, and a blanked saved name that refills to the stored one", () => {
     const d = draft();
     d.added["n1"] = "load";

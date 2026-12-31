@@ -274,7 +274,9 @@ export function buildChanges(draft: Draft, fieldsOf: FieldsOf, nameOf: (entityId
       if (draft.removed.has(id)) continue;
       const item = withFilledName(draft, type, raw, nameOf);
       if (id in draft.added) {
-        adds.push({ op: "add", type, id, data: newData(fieldsOf(type, item), item) });
+        const data = newData(fieldsOf(type, item), item);
+        if (type === "source" && typeof item["kind"] === "string") data["kind"] = item["kind"];
+        adds.push({ op: "add", type, id, data });
         continue;
       }
       const { set, unset } = patchOf(fieldsOf(type, item), draft.stored[kind][id], item);
