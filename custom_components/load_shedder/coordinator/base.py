@@ -17,6 +17,7 @@ from custom_components.load_shedder.coordinator.actuator import Actuator, Foreig
 from custom_components.load_shedder.coordinator.alerts import AlertTracker
 from custom_components.load_shedder.coordinator.engine import Engine
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, PlannedAction
+from custom_components.load_shedder.coordinator.freshness import report_log
 from custom_components.load_shedder.coordinator.generator import RequestRole
 from custom_components.load_shedder.coordinator.generator_output import GeneratorOutput
 from custom_components.load_shedder.coordinator.notify import SITE, Level, Notifier
@@ -26,10 +27,22 @@ from custom_components.load_shedder.coordinator.store import DecisionStore, Runt
 from custom_components.load_shedder.data import SiteConfig
 from custom_components.load_shedder.repairs import async_reconcile_issues, async_sync_issues, desired_issues
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    EventStateReportedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.debounce import Debouncer
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -116,7 +129,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self.site = config
         self.store = store
         self.runtime = data
-        self.engine = Engine(config, data, decisions)
+        self.engine = Engine(config, data, decisions, reports=report_log(hass, config_entry.entry_id))
         self.decision_store = DecisionStore(hass, config_entry.entry_id)
         self._decisions_saved = self.engine.decisions_version
         self.actuator = Actuator(
@@ -186,6 +199,7 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
             async_track_state_change_event(
                 self.hass, sorted(referenced_entities(self.site)), self._async_state_changed
             ),
+            async_track_state_report_event(self.hass, self.engine.freshness_entities(), self._async_state_reported),
             async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=TIMER_TICK_S)),
             async_at_started(self.hass, self._async_hass_started),
         ]
@@ -230,11 +244,19 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
 
     @callback
     def _async_state_changed(self, event: Event[EventStateChangedData]) -> None:
+        new_state = event.data["new_state"]
+        if new_state is not None:
+            self.engine.note_report(event.data["entity_id"], new_state.last_reported)
         load_id = self._loads_by_entity.get(event.data["entity_id"])
         if load_id is not None:
             self._note_state_event(load_id, event)
             self._route_foreign_change(load_id, event)
         self._debouncer.async_schedule_call()
+
+    @callback
+    def _async_state_reported(self, event: Event[EventStateReportedData]) -> None:
+        """Learn a sensor's report rate from an unchanged report; the 10 s timer picks the reading up."""
+        self.engine.note_report(event.data["entity_id"], event.data["last_reported"])
 
     def _note_state_event(self, load_id: str, event: Event[EventStateChangedData]) -> None:
         """

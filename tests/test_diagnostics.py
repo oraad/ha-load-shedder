@@ -86,6 +86,8 @@ async def test_diagnostics_content(hass: HomeAssistant, freezer: FrozenDateTimeF
     assert result["fights"] == []
     assert isinstance(result["snapshot"]["decisions"], list)
     assert result["coordinator"]["last_update_success"] is True
+    assert result["freshness"]["sensor.grid_w"]["window_s"] == 120  # two quick reports never narrow the default
+    assert "switch.l1" not in result["freshness"]
 
 
 async def test_diagnostics_lists_decisions_and_snapshots(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

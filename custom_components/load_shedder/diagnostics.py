@@ -90,6 +90,7 @@ async def async_get_config_entry_diagnostics(
         "inputs": inputs,
         "runtime": async_redact_data(_plain(coordinator.runtime), TO_REDACT),
         "snapshot": async_redact_data(snapshot, TO_REDACT),
+        "freshness": coordinator.engine.freshness(),
         "fights": sorted(coordinator.fights),
         "coordinator": {
             "last_update_success": coordinator.last_update_success,

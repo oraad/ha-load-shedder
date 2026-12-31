@@ -50,6 +50,7 @@ from custom_components.load_shedder.coordinator.evidence import (
     evaluate_evidence,
     source_presence,
 )
+from custom_components.load_shedder.coordinator.freshness import ReportLog
 from custom_components.load_shedder.coordinator.generator import (
     GenAlarm,
     GeneratorController,
@@ -218,16 +219,43 @@ def _parse_time(value: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _aged_inputs(config: SiteConfig) -> dict[str, float]:
+    """Return each input whose reading ages out (flow sensors, numeric presence inputs) with its maximum age."""
+    aged: dict[str, float] = {}
+
+    def add(spec: EvidenceSpec | None) -> None:
+        if spec is None:
+            return
+        if spec.role == "flow" or (spec.role == "line_live" and spec.threshold is not None):
+            aged[spec.entity_id] = max(aged.get(spec.entity_id, 0.0), spec.max_age_s)
+
+    for source in config.sources.values():
+        add(source.flow)
+        for spec in source.evidence:
+            add(spec)
+    for group in config.groups.values():
+        add(group.input_present)
+    return aged
+
+
 class Engine:
     """Own the stateful pieces of the decision logic and run one evaluation at a time."""
 
-    def __init__(self, config: SiteConfig, data: RuntimeData, decisions: Sequence[dict[str, Any]] = ()) -> None:
-        """Rebuild every owned piece from the persisted runtime data and the stored decision log."""
+    def __init__(
+        self,
+        config: SiteConfig,
+        data: RuntimeData,
+        decisions: Sequence[dict[str, Any]] = (),
+        reports: ReportLog | None = None,
+    ) -> None:
+        """Rebuild every owned piece from the persisted runtime data, the stored decision log and the report log."""
         self._config = config
         self._data = data
         self._tiers = {tier.id: tier for tier in config.tiers}
         self._estimator = FlowEstimator()
         self._flags: dict[str, DebouncedFlag] = {}
+        self._reports = ReportLog() if reports is None else reports
+        self._aged = _aged_inputs(config)
         self._lockouts = LockoutTracker.restore(data.lockouts)
         self._scheduler = RestoreScheduler.restore(data.restore_scheduler)
         self._overrides = OverrideManager(data)
@@ -507,6 +535,26 @@ class Engine:
     # Evaluation
     # ---------------------------------------------------------------------------------------------------------------
 
+    def note_report(self, entity_id: str, ts: datetime) -> None:
+        """Record that an input whose age matters reported, changed or not; other entities are ignored."""
+        if entity_id in self._aged:
+            self._reports.record(entity_id, ts)
+
+    def freshness_entities(self) -> list[str]:
+        """Return the inputs whose readings age out, sorted."""
+        return sorted(self._aged)
+
+    def freshness(self) -> dict[str, dict[str, float | None]]:
+        """Return each aged input's learned cadence and freshness window for its own maximum age, for diagnostics."""
+        return self._reports.describe(self._aged)
+
+    def update_interval_s(self, source_id: str) -> float | None:
+        """Return the median seconds between a source's readings: its flow sensor's reports, else the estimator's."""
+        source = self._config.sources.get(source_id)
+        if source is not None and source.flow is not None:
+            return self._reports.median_s(source.flow.entity_id)
+        return self._estimator.update_interval_s(source_id)
+
     def evaluate(
         self, states: StateView, now: datetime, local_now: datetime
     ) -> tuple[EngineSnapshot, list[PlannedAction]]:
@@ -535,7 +583,11 @@ class Engine:
     # --- 1-2: evidence, groups, supply ---------------------------------------------------------------------------
 
     def _signal(self, owner: str, spec: EvidenceSpec, ctx: _Context) -> bool | str | None:
-        value = evaluate_evidence(spec, ctx.states(spec.entity_id), ctx.now)
+        state = ctx.states(spec.entity_id)
+        if state is not None:
+            self.note_report(spec.entity_id, state.last_reported)
+        window = self._reports.window_s(spec.entity_id, spec.max_age_s)
+        value = evaluate_evidence(spec, state, ctx.now, max_age_s=window)
         if isinstance(value, str):
             return value
         flag = self._flags.setdefault(f"{owner}|{spec.role}|{spec.entity_id}", DebouncedFlag())
@@ -649,7 +701,10 @@ class Engine:
             if source.kind not in ("grid", "generator"):
                 continue
             if source.flow is not None:
-                reading = read_flow(source.flow, states(source.flow.entity_id))
+                flow_state = states(source.flow.entity_id)
+                if flow_state is not None:
+                    self.note_report(source.flow.entity_id, flow_state.last_reported)
+                reading = read_flow(source.flow, flow_state)
                 if reading is not None:
                     self._feed(sid, reading.watts, reading.amps, reading.ts)
             elif source.cap is not None and house_w is not None:
@@ -699,7 +754,7 @@ class Engine:
     def _max_age_for(self, source_id: str) -> float:
         source = self._config.sources.get(source_id)
         if source is not None and source.flow is not None:
-            return source.flow.max_age_s
+            return self._reports.window_s(source.flow.entity_id, source.flow.max_age_s)
         return DEFAULT_EVIDENCE_MAX_AGE_S
 
     def _compute_headroom(self, ctx: _Context) -> None:
@@ -1019,7 +1074,7 @@ class Engine:
             source,
             ctx.now,
             self._config.site.restore_gap_s,
-            self._estimator.update_interval_s(source),
+            self.update_interval_s(source),
             flow.last_reading,
             measured=source in self._own_flow,
         )
