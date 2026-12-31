@@ -201,26 +201,23 @@ describe("ws", () => {
 });
 
 describe("panel", () => {
-  it("renders the loads grouped by feed tier, ordered by tier level", async () => {
+  it("renders exactly one shedding card and one tiers card, and no recent list", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
     fx.push(feed());
     await settle(el);
-    const headings = [...root(el).querySelectorAll("h3")].map((h) => h.textContent!.trim());
-    expect(headings).toEqual(["Tier: Essential", "Tier: Comfort"]);
-    const names = [...root(el).querySelectorAll("ls-load-row")].map(
-      (r) => (r as unknown as { load: { name: string } }).load.name
-    );
-    expect(names).toEqual(["Fan", "Boiler"]);
-    expect(text(el)).not.toContain("Entity tier");
+    expect(root(el).querySelectorAll("ls-shedding-card")).toHaveLength(1);
+    expect(root(el).querySelectorAll("ls-tiers-card")).toHaveLength(1);
+    expect(root(el).querySelectorAll("li, h2, h3")).toHaveLength(0);
+    expect(root(el).querySelector("ls-load-row")).toBeNull();
+    expect(text(el)).not.toContain("Recent actions");
   });
 
   it("renders from the entities alone with a connecting note before the feed arrives", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
     const shedding = root(el).querySelector("ls-shedding-card")!;
     expect(shedding).not.toBeNull();
     expect(shedding.shadowRoot!.querySelector("ls-segmented")).not.toBeNull();
@@ -231,22 +228,88 @@ describe("panel", () => {
     expect(text(el)).not.toContain("Connecting");
   });
 
-  it("lists the recent actions newest first, or an empty state", async () => {
-    const fx = build();
-    site(fx.hass, "s1", "Home");
+  it("passes the feed site, the admin flag and the language to the cards", async () => {
+    const fx = build("fr");
+    site(fx.hass, "s1", "Home", false);
+    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+    fx.hass.user = { id: "u", is_admin: true };
     const el = await mk(fx);
     fx.push(feed());
     await settle(el);
-    const items = [...root(el).querySelectorAll("li")].map((li) => li.textContent!);
-    expect(items).toHaveLength(2);
-    expect(items[0]).toContain("Boiler: newest action");
-    expect(items[1]).toContain("Fan: older action");
-    const payload = feed();
-    payload.sites[0]!.recent = [];
-    fx.push(payload);
+    const tiers = root(el).querySelector("ls-tiers-card") as unknown as {
+      isAdmin: boolean;
+      lang: string;
+      feed: unknown;
+    };
+    expect(tiers.isAdmin).toBe(true);
+    expect(tiers.lang).toBe("fr");
+    expect(tiers.feed).toBeDefined();
+  });
+
+  it("calls switch.turn_off for a tier switch toggle", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    root(el)
+      .querySelector("ls-tiers-card")!
+      .dispatchEvent(
+        new CustomEvent("ls-switch-toggle", {
+          detail: { entityId: "switch.s1_t", on: false },
+          bubbles: true,
+          composed: true,
+        })
+      );
     await settle(el);
-    expect(root(el).querySelectorAll("li")).toHaveLength(0);
-    expect(text(el)).toContain("No recent actions");
+    expect(fx.calls).toEqual([["switch", "turn_off", {}, { entity_id: "switch.s1_t" }, false]]);
+  });
+
+  it("navigates to the admin panel of the site from the empty tiers state", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home", false);
+    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
+    fx.hass.user = { id: "u", is_admin: true };
+    const el = await mk(fx);
+    fx.push(feed());
+    await settle(el);
+    const seen: Event[] = [];
+    window.addEventListener("location-changed", (e) => seen.push(e), { once: true });
+    root(el)
+      .querySelector("ls-tiers-card")!
+      .dispatchEvent(new CustomEvent("ls-open-admin", { detail: {}, bubbles: true, composed: true }));
+    expect(window.location.pathname + window.location.search).toBe("/load-shedder-admin?config_entry=e1");
+    expect(seen).toHaveLength(1);
+  });
+
+  it("shows an action failure of a tier switch in the shedding card", async () => {
+    const fx = build();
+    site(fx.hass, "s1", "Home");
+    const el = await mk(fx);
+    fx.hass.callService = async () => {
+      throw { code: "x", message: "Denied" };
+    };
+    root(el)
+      .querySelector("ls-tiers-card")!
+      .dispatchEvent(
+        new CustomEvent("ls-switch-toggle", {
+          detail: { entityId: "switch.s1_t", on: true },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    await settle(el);
+    const alert = root(el).querySelector("ls-shedding-card")!.shadowRoot!.querySelector("ls-alert")!;
+    expect(alert.getAttribute("text")).toBe("The action failed: Denied");
+  });
+
+  it("still shows an action failure when no site can be shown", async () => {
+    const fx = build();
+    const el = await mk(fx);
+    const controller = (el as unknown as { _actions: { error: string | undefined } })._actions;
+    controller.error = "Denied";
+    (el as unknown as { requestUpdate(): void }).requestUpdate();
+    await settle(el);
+    expect(root(el).querySelector("ls-alert")!.getAttribute("text")).toBe("The action failed: Denied");
+    expect(root(el).querySelector("ls-shedding-card")).toBeNull();
   });
 
   it("shows a reload banner when the build differs, and the button reloads", async () => {
@@ -305,7 +368,7 @@ describe("panel", () => {
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
     expect(text(el)).toContain("Connection lost");
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+    expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
     expect(fx.subscribes).toBe(1);
     await vi.advanceTimersByTimeAsync(1000);
     expect(fx.subscribes).toBe(2);
@@ -344,7 +407,7 @@ describe("panel", () => {
     const fx = build("en", { versionError: true });
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+    expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
     expect(text(el)).not.toContain("Reload this page");
   });
 
@@ -377,11 +440,11 @@ describe("panel", () => {
     await settle(el);
     const select = root(el).querySelector("select") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent!.trim())).toEqual(["Alpha", "Beta"]);
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+    expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
     select.value = select.options[1]!.value;
     select.dispatchEvent(new Event("change"));
     await settle(el);
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(0);
+    expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
   });
 
   it("sets dir from the language", async () => {
@@ -406,21 +469,24 @@ describe("panel", () => {
     expect(header.shadowRoot!.textContent).toContain("Monitor only");
   });
 
+  const pause = async (el: Panel, option: string) => {
+    const seg = root(el).querySelector("ls-shedding-card")!.shadowRoot!.querySelector("ls-segmented")!;
+    seg.dispatchEvent(new CustomEvent("ls-segmented-change", { detail: { value: option } }));
+    await settle(el);
+  };
+
   it("calls the same services as the card and shows an action failure", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
-    const row = root(el).querySelector("ls-load-row")!;
-    [...row.shadowRoot!.querySelectorAll("button")].find((b) => /Keep off/.test(b.textContent!))!.click();
-    await settle(el);
+    await pause(el, "pause_60");
     expect(fx.calls).toEqual([
-      ["select", "select_option", { option: "keep_off" }, { entity_id: "select.s1_boiler_override" }, false],
+      ["select", "select_option", { option: "pause_60" }, { entity_id: "select.s1_pause" }, false],
     ]);
     fx.hass.callService = async () => {
       throw { code: "x", message: "Denied" };
     };
-    [...row.shadowRoot!.querySelectorAll("button")].find((b) => /Keep off/.test(b.textContent!))!.click();
-    await settle(el);
+    await pause(el, "pause_60");
     const alert = root(el).querySelector("ls-shedding-card")!.shadowRoot!.querySelector("ls-alert")!;
     expect(alert.getAttribute("text")).toBe("The action failed: Denied");
   });
@@ -432,26 +498,13 @@ describe("panel", () => {
     const el = await mk(fx);
     fx.push(feed());
     await settle(el);
-    const row = [...root(el).querySelectorAll("ls-load-row")].find(
-      (r) => (r as unknown as { load: { name: string } }).load.name === "Boiler"
-    )!;
-    [...row.shadowRoot!.querySelectorAll("button")].find((b) => /Keep off/.test(b.textContent!))!.click();
-    await settle(el);
+    await pause(el, "pause_60");
     await vi.advanceTimersByTimeAsync(60000);
     const allowed = new Set(["load_shedder/status", "load_shedder/subscribe_status", "load_shedder/version"]);
     expect(fx.messages.length).toBeGreaterThan(0);
     expect(fx.messages.every((m) => allowed.has(m.type))).toBe(true);
     expect(fx.calls.every(([domain]) => domain === "select")).toBe(true);
   });
-
-  /** A second load on a site, with ids as the registry has them. */
-  function addLoad(h: HomeAssistant, siteId: string, key: string, name: string, attrs = {}) {
-    dev(h, `${siteId}_${key}`, name, siteId);
-    h.devices[`${siteId}_${key}`]!.identifiers = [["load_shedder", `sub_${siteId}_${key}`]];
-    ent(h, `sensor.${siteId}_${key}_status`, `${siteId}_${key}`, "status", "on", attrs);
-  }
-  const names = (el: Panel) =>
-    [...root(el).querySelectorAll("ls-load-row")].map((r) => (r as unknown as { load: { name: string } }).load.name);
 
   describe("admin link", () => {
     const link = (el: Panel) => root(el).querySelector("a.ls-admin-link") as HTMLAnchorElement | null;
@@ -506,28 +559,7 @@ describe("panel", () => {
     });
   });
 
-  it("groups two same-named loads by their ids, and a renamed load by the feed tier", async () => {
-    const fx = build();
-    site(fx.hass, "s1", "Home", false);
-    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-    addLoad(fx.hass, "s1", "a", "Heater", { tier: "Entity", tier_level: 9 });
-    addLoad(fx.hass, "s1", "b", "Heater", { tier: "Entity", tier_level: 9 });
-    addLoad(fx.hass, "s1", "c", "Renamed by user", { tier: "Entity", tier_level: 9 });
-    const el = await mk(fx);
-    const payload = feed();
-    payload.sites[0]!.loads = [
-      { id: "sub_s1_a", name: "Heater", tier: "Essential", tier_level: 1, state: "on", override_allowed: true },
-      { id: "sub_s1_b", name: "Heater", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
-      { id: "sub_s1_c", name: "Original name", tier: "Luxury", tier_level: 3, state: "on", override_allowed: true },
-    ];
-    fx.push(payload);
-    await settle(el);
-    const headings = [...root(el).querySelectorAll("h3")].map((h) => h.textContent!.trim());
-    expect(headings).toEqual(["Tier: Essential", "Tier: Comfort", "Tier: Luxury"]);
-    expect(names(el)).toHaveLength(3);
-  });
-
-  it("shows the recent actions of the site with the same entry id, not of the same name", async () => {
+  it("hands each site the feed site with the same entry id, not the one with the same name", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home", false);
     site(fx.hass, "s2", "Home", false);
@@ -537,70 +569,32 @@ describe("panel", () => {
     const el = await mk(fx);
     const payload = feed();
     payload.sites = [
-      {
-        ...payload.sites[0]!,
-        entry_id: "e2",
-        name: "Home",
-        recent: [{ time: "2026-12-19T08:00:00+00:00", text: "second site" }],
-      },
-      {
-        ...payload.sites[0]!,
-        entry_id: "e1",
-        name: "Home",
-        recent: [{ time: "2026-12-19T07:00:00+00:00", text: "first site" }],
-      },
+      { ...payload.sites[0]!, entry_id: "e2", name: "Home" },
+      { ...payload.sites[0]!, entry_id: "e1", name: "Other" },
     ];
     fx.push(payload);
     await settle(el);
+    const fed = () => (root(el).querySelector("ls-tiers-card") as unknown as { feed?: { entry_id: string } }).feed;
     const select = root(el).querySelector("select") as HTMLSelectElement;
-    const labels = [...select.options].map((o) => o.textContent!.trim());
-    expect(labels).toEqual(["Cottage", "Home"]);
-    select.value = select.options[1]!.value; // "Home" = e1
+    expect([...select.options].map((o) => o.textContent!.trim())).toEqual(["Cottage", "Home"]);
+    select.value = select.options[1]!.value; // "Home" = e1 although the feed calls e1 "Other"
     select.dispatchEvent(new Event("change"));
     await settle(el);
-    expect(text(el)).toContain("first site");
-    expect(text(el)).not.toContain("second site");
-    select.value = select.options[0]!.value; // "Cottage" = e2 although the feed calls it "Home"
+    expect(fed()?.entry_id).toBe("e1");
+    select.value = select.options[0]!.value; // "Cottage" = e2
     select.dispatchEvent(new Event("change"));
     await settle(el);
-    expect(text(el)).toContain("second site");
-    expect(text(el)).not.toContain("first site");
+    expect(fed()?.entry_id).toBe("e2");
   });
 
-  it("does not let a name match override an id match", async () => {
-    const fx = build();
-    site(fx.hass, "s1", "Home", false);
-    fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-    const el = await mk(fx);
-    const payload = feed();
-    payload.sites = [
-      {
-        ...payload.sites[0]!,
-        entry_id: "e9",
-        name: "Home",
-        recent: [{ time: "2026-12-19T08:00:00+00:00", text: "wrong" }],
-      },
-      {
-        ...payload.sites[0]!,
-        entry_id: "e1",
-        name: "Other",
-        recent: [{ time: "2026-12-19T07:00:00+00:00", text: "right" }],
-      },
-    ];
-    fx.push(payload);
-    await settle(el);
-    expect(text(el)).toContain("right");
-    expect(text(el)).not.toContain("wrong");
-  });
-
-  it("survives a feed site without loads or recent arrays", async () => {
+  it("survives a feed site without loads or tier arrays", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
     fx.push({ version: "1.0.0", sites: [{ entry_id: "e1", name: "Home" }, null, 5] } as unknown as StatusPayload);
     await settle(el);
-    expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
-    expect(text(el)).toContain("No recent actions");
+    expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
+    expect(root(el).querySelector("ls-shedding-card")).not.toBeNull();
   });
 
   it("reads the build id once per mount, and again after each resubscribe", async () => {
@@ -654,125 +648,6 @@ describe("panel", () => {
     expect(el.route).toEqual({ path: "" });
   });
 
-  describe("feed hardening", () => {
-    const rows = (el: Panel) =>
-      [...root(el).querySelectorAll("li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim());
-    it("falls back to the entity tier when the feed tier level is not a finite number", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home", false);
-      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-      addLoad(fx.hass, "s1", "a", "Heater", { tier: "Entity A", tier_level: 4 });
-      addLoad(fx.hass, "s1", "b", "Kettle", { tier: "Entity B", tier_level: 5 });
-      addLoad(fx.hass, "s1", "c", "Toaster", { tier: "Entity C", tier_level: 6 });
-      const el = await mk(fx);
-      const payload = feed();
-      payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Heater", tier: "Feed A", tier_level: "2" as unknown as number, state: "on", override_allowed: true },
-        { id: "sub_s1_b", name: "Kettle", tier: "Feed B", tier_level: Number.NaN, state: "on", override_allowed: true },
-        { id: "sub_s1_c", name: "Toaster", tier: "Feed C", tier_level: 1, state: "on", override_allowed: true },
-      ];
-      fx.push(payload);
-      await settle(el);
-      const headings = [...root(el).querySelectorAll("h3")].map((h) => h.textContent!.trim());
-      expect(headings).toEqual(["Tier: Feed C", "Tier: Feed A", "Tier: Feed B"]);
-      expect(names(el)).toEqual(["Toaster", "Heater", "Kettle"]);
-    });
-    it("drops recent items whose text or time is not a string", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home");
-      const el = await mk(fx);
-      const payload = feed();
-      payload.sites[0]!.recent = [
-        { time: "2026-12-19T10:30:00+00:00", text: "kept" },
-        { time: "2026-12-19T10:30:00+00:00", text: 5 as unknown as string },
-        { time: 1234 as unknown as string, text: "no time" },
-        { text: "missing time" } as unknown as { time: string; text: string },
-        { time: "2026-12-19T10:30:00+00:00", text: { a: 1 } as unknown as string },
-      ];
-      fx.push(payload);
-      await settle(el);
-      expect(rows(el)).toHaveLength(1);
-      expect(rows(el)[0]).toContain("kept");
-      expect(text(el)).not.toContain("[object Object]");
-    });
-    it("says recent actions are not available yet when the feed lacks the site, not that there are none", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home", false);
-      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-      const el = await mk(fx);
-      expect(text(el)).toContain("Recent actions are not available yet");
-      const payload = feed();
-      payload.sites[0]!.entry_id = "e7";
-      payload.sites[0]!.name = "Elsewhere";
-      fx.push(payload);
-      await settle(el);
-      expect(text(el)).toContain("Recent actions are not available yet");
-      expect(text(el)).not.toContain("No recent actions");
-      payload.sites[0]!.entry_id = "e1";
-      payload.sites[0]!.recent = [];
-      fx.push(payload);
-      await settle(el);
-      expect(text(el)).toContain("No recent actions");
-      expect(text(el)).not.toContain("not available yet");
-    });
-    it("translates the not-available note", async () => {
-      for (const lang of ["ar", "fr"]) {
-        const fx = build(lang);
-        site(fx.hass, "s1", "Home");
-        const el = await mk(fx);
-        const note = createTranslator(lang).t("recent.unavailable");
-        expect(note).not.toBe("recent.unavailable");
-        expect(note).not.toBe(createTranslator("en").t("recent.unavailable"));
-        expect(text(el)).toContain(note);
-      }
-    });
-  });
-
-  describe("unavailable loads", () => {
-    it("keeps a load whose status is unavailable last within its group", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home", false);
-      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-      addLoad(fx.hass, "s1", "a", "Aaa gone", { tier: "Comfort", tier_level: 2 });
-      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
-      addLoad(fx.hass, "s1", "b", "Zzz fine", { tier: "Comfort", tier_level: 2 });
-      const el = await mk(fx);
-      const payload = feed();
-      payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Aaa gone", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
-        { id: "sub_s1_b", name: "Zzz fine", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
-      ];
-      fx.push(payload);
-      await settle(el);
-      expect(names(el)).toEqual(["Zzz fine", "Aaa gone"]);
-    });
-    it("keeps a fully offline tier in its place when the feed knows its level", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home", false);
-      fx.hass.devices["s1"]!.identifiers = [["load_shedder", "e1"]];
-      addLoad(fx.hass, "s1", "a", "Gone", {});
-      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
-      addLoad(fx.hass, "s1", "b", "Fine", { tier: "Luxury", tier_level: 3 });
-      const el = await mk(fx);
-      const payload = feed();
-      payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Gone", tier: "Essential", tier_level: 1, state: "on", override_allowed: true },
-        { id: "sub_s1_b", name: "Fine", tier: "Luxury", tier_level: 3, state: "on", override_allowed: true },
-      ];
-      fx.push(payload);
-      await settle(el);
-      expect(names(el)).toEqual(["Gone", "Fine"]);
-    });
-    it("does not put an unavailable load of unknown tier in front of the tiers", async () => {
-      const fx = build();
-      site(fx.hass, "s1", "Home");
-      addLoad(fx.hass, "s1", "a", "Aaa gone", {});
-      fx.hass.states["sensor.s1_a_status"]!.state = "unavailable";
-      const el = await mk(fx);
-      expect(names(el)[names(el).length - 1]).toBe("Aaa gone");
-    });
-  });
-
   describe("connection loss", () => {
     it("shows the connection-lost banner while the socket is down and resubscribes itself when it is ready", async () => {
       const fx = build();
@@ -784,7 +659,7 @@ describe("panel", () => {
       fx.emit("disconnected");
       await settle(el);
       expect(text(el)).toContain("Connection lost");
-      expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+      expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
       fx.emit("ready");
       await settle(el);
       expect(fx.subscribes).toBe(2);
@@ -841,7 +716,7 @@ describe("panel", () => {
       await settle(el);
       fx.push(feed());
       await settle(el);
-      expect(root(el).querySelectorAll("li")).toHaveLength(2);
+      expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
     });
     it("does not break when ending the old subscription fails", async () => {
       const fx = build();
@@ -883,7 +758,7 @@ describe("panel", () => {
       delete (fx.hass.connection as { addEventListener?: unknown }).addEventListener;
       delete (fx.hass.connection as { removeEventListener?: unknown }).removeEventListener;
       const el = await mk(fx);
-      expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
+      expect(root(el).querySelector("ls-tiers-card")).not.toBeNull();
       el.remove();
     });
   });

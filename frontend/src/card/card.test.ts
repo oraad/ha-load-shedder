@@ -56,6 +56,8 @@ function site(h: HomeAssistant, id: string, name: string, extra = true) {
   ent(h, `select.${id}_boiler_override`, `${id}_boiler`, "override", "automatic", {
     options: ["automatic", "keep_on_60", "keep_off"],
   });
+  dev(h, `${id}_tier`, "Comfort", id);
+  ent(h, `switch.${id}_tier`, `${id}_tier`, "tier_shedding", "on", { tier_level: 1, tier_state: "on" });
   dev(h, `${id}_gen`, "Genset", id);
   ent(h, `sensor.${id}_gen_state`, `${id}_gen`, "generator_state", "idle", { household_may_start: true });
 }
@@ -70,7 +72,18 @@ async function mk(hass: HomeAssistant, config: Record<string, unknown> = {}): Pr
 }
 const root = (el: Card) => el.shadowRoot;
 const text = (el: Card) => root(el).textContent!;
-const rows = (el: Card) => [...root(el).querySelectorAll("ls-load-row")] as HTMLElement[];
+/** The load rows inside the tier rows; each tier row is opened first. */
+const rows = (el: Card): HTMLElement[] => {
+  const tierRows = [...(root(el).querySelector("ls-tiers-card")?.shadowRoot?.querySelectorAll("ls-tier-row") ?? [])];
+  for (const row of tierRows) {
+    const head = row.shadowRoot!.querySelector("button.head") as HTMLButtonElement;
+    if (head.getAttribute("aria-expanded") !== "true") head.click();
+    (row as unknown as { performUpdate(): void }).performUpdate();
+  }
+  const loadRows = tierRows.flatMap((row) => [...row.shadowRoot!.querySelectorAll("ls-load-row")] as HTMLElement[]);
+  for (const row of loadRows) (row as unknown as { performUpdate(): void }).performUpdate();
+  return loadRows;
+};
 const banners = (el: Card) =>
   [...root(el).querySelectorAll("ls-banner")] as Array<HTMLElement & { text: string; kind: string }>;
 const click = (host: Element, label: RegExp) => {
@@ -89,11 +102,12 @@ afterEach(() => {
 });
 
 describe("household card", () => {
-  it("renders the shedding card, load rows and generator", async () => {
+  it("renders the shedding card, the tiers card and the generator", async () => {
     const { hass } = build();
     site(hass, "s1", "Home");
     const el = await mk(hass);
     expect(root(el).querySelector("ls-shedding-card")).not.toBeNull();
+    expect(root(el).querySelectorAll("ls-tiers-card")).toHaveLength(1);
     expect(rows(el)).toHaveLength(1);
     expect(root(el).querySelector("ls-generator-controls")).not.toBeNull();
     expect(text(el)).toContain("Home");
@@ -158,15 +172,28 @@ describe("household card", () => {
     expect(shedding.shadowRoot!.querySelector("ls-segmented")).toBeNull();
   });
 
-  it("calls select.select_option for an override with the entity target", async () => {
+  it("hides the tiers card when show_tiers is false", async () => {
+    const { hass } = build();
+    site(hass, "s1", "Home");
+    expect(root(await mk(hass, { show_tiers: false })).querySelector("ls-tiers-card")).toBeNull();
+    expect(root(await mk(hass, { show_tiers: true })).querySelector("ls-tiers-card")).not.toBeNull();
+  });
+
+  it("calls switch.turn_on for a tier switch toggle", async () => {
     const { hass, calls } = build();
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(rows(el)[0]!, /Turn on now/);
+    root(el)
+      .querySelector("ls-tiers-card")!
+      .dispatchEvent(
+        new CustomEvent("ls-switch-toggle", {
+          detail: { entityId: "switch.s1_t", on: true },
+          bubbles: true,
+          composed: true,
+        })
+      );
     await tick(el);
-    expect(calls).toEqual([
-      ["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.s1_boiler_override" }, false],
-    ]);
+    expect(calls).toEqual([["switch", "turn_on", {}, { entity_id: "switch.s1_t" }, false]]);
   });
 
   it("calls select.select_option for pause", async () => {
@@ -348,7 +375,11 @@ describe("household card", () => {
     it("re-renders when a relevant state object changes", async () => {
       const { el, spy, next } = await setup();
       el.hass = next((h) => {
-        h.states["sensor.s1_boiler_status"] = { entity_id: "sensor.s1_boiler_status", state: "on", attributes: {} };
+        h.states["sensor.s1_boiler_status"] = {
+          entity_id: "sensor.s1_boiler_status",
+          state: "on",
+          attributes: { tier: "Comfort", tier_level: 1 },
+        };
       });
       await el.updateComplete;
       expect(spy).toHaveBeenCalledTimes(1);
@@ -443,16 +474,20 @@ describe("household card", () => {
       expect(el.getCardSize()).toBe(5);
       el.setConfig({ type: "x", show_generators: false, show_pause: false });
       expect(el.getCardSize()).toBe(3);
+      el.setConfig({ type: "x", show_generators: false, show_pause: false, show_tiers: false });
+      expect(el.getCardSize()).toBe(2);
       const empty = await mk(build().hass);
       expect(empty.getCardSize()).toBe(2);
     });
     it("has the config form", () => {
       const form = ctor().getConfigForm();
-      expect(form.schema.map((s) => s.name)).toEqual(["site", "title", "show_generators", "show_pause"]);
+      expect(form.schema.map((s) => s.name)).toEqual(["site", "title", "show_generators", "show_pause", "show_tiers"]);
       expect(form.schema[0]!.selector).toEqual({ device: { filter: { integration: "load_shedder" } } });
       expect(form.schema[1]!.selector).toEqual({ text: {} });
       expect(form.schema[2]!.selector).toEqual({ boolean: {} });
+      expect(form.schema[4]!.selector).toEqual({ boolean: {} });
       expect(form.computeLabel!({ name: "show_pause" })).toBe("Show pause control");
+      expect(form.computeLabel!({ name: "show_tiers" })).toBe("Show tiers");
     });
     it("rejects a config that is not an object", () => {
       const el = document.createElement("load-shedder-household-card") as Card;
