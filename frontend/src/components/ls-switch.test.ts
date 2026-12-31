@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { LsSwitch } from "./ls-switch";
+import { physicalDeclarations } from "../lib/css-guard.test-util";
+import { listen, mount } from "./helpers.test-util";
+
+type El = HTMLElement & { shadowRoot: ShadowRoot; checked: boolean; updateComplete: Promise<boolean> };
+const sw = (el: El) => el.shadowRoot.querySelector("button")!;
+
+describe("ls-switch", () => {
+  it("mirrors checked and labels the switch", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "Comfort" });
+    expect(sw(el).getAttribute("role")).toBe("switch");
+    expect(sw(el).getAttribute("aria-checked")).toBe("true");
+    const id = sw(el).getAttribute("aria-labelledby")!;
+    expect(el.shadowRoot.getElementById(id)!.textContent).toContain("Comfort");
+    el.checked = false;
+    await el.updateComplete;
+    expect(sw(el).getAttribute("aria-checked")).toBe("false");
+  });
+  it.each([[true], [false]])("click asks for the opposite of %s without flipping itself", async (checked) => {
+    const el = await mount<El>("ls-switch", { checked, label: "x" });
+    const l = listen("ls-switch-change");
+    sw(el).click();
+    l.stop();
+    expect(l.seen.map((e) => e.detail)).toEqual([{ checked: !checked }]);
+    await el.updateComplete;
+    expect(el.checked).toBe(checked);
+    expect(sw(el).getAttribute("aria-checked")).toBe(String(checked));
+  });
+  it("is a native button, so Space and Enter activate it as a click", async () => {
+    const el = await mount<El>("ls-switch", { checked: false, label: "x" });
+    expect(sw(el).tagName).toBe("BUTTON");
+    expect(sw(el).getAttribute("type")).toBe("button");
+  });
+  it("fires nothing while disabled", async () => {
+    const el = await mount<El>("ls-switch", { checked: false, label: "x", disabled: true });
+    const l = listen("ls-switch-change");
+    sw(el).click();
+    sw(el).dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    l.stop();
+    expect(sw(el).disabled).toBe(true);
+    expect(l.seen).toEqual([]);
+  });
+  it("uses logical CSS only", () => {
+    expect(physicalDeclarations(LsSwitch.styles.cssText)).toEqual([]);
+  });
+});
