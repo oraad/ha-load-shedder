@@ -121,8 +121,8 @@ function feed(over: Partial<StatusPayload> = {}): StatusPayload {
         name: "Home",
         monitor_only: false,
         loads: [
-          { id: "l1", name: "Boiler", tier: "Comfort", tier_level: 2, state: "shed" },
-          { id: "l2", name: "Fan", tier: "Essential", tier_level: 1, state: "on" },
+          { id: "l1", name: "Boiler", tier: "Comfort", tier_level: 2, state: "shed", override_allowed: true },
+          { id: "l2", name: "Fan", tier: "Essential", tier_level: 1, state: "on", override_allowed: true },
         ],
         tiers: [],
         limit_pct: null,
@@ -221,9 +221,10 @@ describe("panel", () => {
     site(fx.hass, "s1", "Home");
     const el = await mk(fx);
     expect(root(el).querySelectorAll("ls-load-row")).toHaveLength(2);
-    expect(root(el).querySelector("ls-supply-header")).not.toBeNull();
-    expect(root(el).querySelector("ls-pause-control")).not.toBeNull();
-    expect(root(el).querySelector("ls-generator-controls")).not.toBeNull();
+    const shedding = root(el).querySelector("ls-shedding-card")!;
+    expect(shedding).not.toBeNull();
+    expect(shedding.shadowRoot!.querySelector("ls-segmented")).not.toBeNull();
+    expect(shedding.shadowRoot!.querySelector("ls-generator-controls")).not.toBeNull();
     expect(text(el)).toContain("Connecting");
     fx.push(feed());
     await settle(el);
@@ -392,7 +393,7 @@ describe("panel", () => {
     expect(en.getAttribute("dir")).toBe("ltr");
   });
 
-  it("shows the monitor-only notice through the supply header", async () => {
+  it("shows the monitor-only notice through the shedding card", async () => {
     const fx = build();
     site(fx.hass, "s1", "Home");
     fx.hass.states["sensor.s1_supply"] = {
@@ -401,7 +402,7 @@ describe("panel", () => {
       attributes: { monitor_only: true },
     };
     const el = await mk(fx);
-    const header = root(el).querySelector("ls-supply-header")!;
+    const header = root(el).querySelector("ls-shedding-card")!;
     expect(header.shadowRoot!.textContent).toContain("Monitor only");
   });
 
@@ -420,7 +421,8 @@ describe("panel", () => {
     };
     [...row.shadowRoot!.querySelectorAll("button")].find((b) => /Keep off/.test(b.textContent!))!.click();
     await settle(el);
-    expect(text(el)).toContain("The action failed: Denied");
+    const alert = root(el).querySelector("ls-shedding-card")!.shadowRoot!.querySelector("ls-alert")!;
+    expect(alert.getAttribute("text")).toBe("The action failed: Denied");
   });
 
   it("only ever issues the three read-only websocket types", async () => {
@@ -514,9 +516,9 @@ describe("panel", () => {
     const el = await mk(fx);
     const payload = feed();
     payload.sites[0]!.loads = [
-      { id: "sub_s1_a", name: "Heater", tier: "Essential", tier_level: 1, state: "on" },
-      { id: "sub_s1_b", name: "Heater", tier: "Comfort", tier_level: 2, state: "on" },
-      { id: "sub_s1_c", name: "Original name", tier: "Luxury", tier_level: 3, state: "on" },
+      { id: "sub_s1_a", name: "Heater", tier: "Essential", tier_level: 1, state: "on", override_allowed: true },
+      { id: "sub_s1_b", name: "Heater", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
+      { id: "sub_s1_c", name: "Original name", tier: "Luxury", tier_level: 3, state: "on", override_allowed: true },
     ];
     fx.push(payload);
     await settle(el);
@@ -665,9 +667,9 @@ describe("panel", () => {
       const el = await mk(fx);
       const payload = feed();
       payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Heater", tier: "Feed A", tier_level: "2" as unknown as number, state: "on" },
-        { id: "sub_s1_b", name: "Kettle", tier: "Feed B", tier_level: Number.NaN, state: "on" },
-        { id: "sub_s1_c", name: "Toaster", tier: "Feed C", tier_level: 1, state: "on" },
+        { id: "sub_s1_a", name: "Heater", tier: "Feed A", tier_level: "2" as unknown as number, state: "on", override_allowed: true },
+        { id: "sub_s1_b", name: "Kettle", tier: "Feed B", tier_level: Number.NaN, state: "on", override_allowed: true },
+        { id: "sub_s1_c", name: "Toaster", tier: "Feed C", tier_level: 1, state: "on", override_allowed: true },
       ];
       fx.push(payload);
       await settle(el);
@@ -737,8 +739,8 @@ describe("panel", () => {
       const el = await mk(fx);
       const payload = feed();
       payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Aaa gone", tier: "Comfort", tier_level: 2, state: "on" },
-        { id: "sub_s1_b", name: "Zzz fine", tier: "Comfort", tier_level: 2, state: "on" },
+        { id: "sub_s1_a", name: "Aaa gone", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
+        { id: "sub_s1_b", name: "Zzz fine", tier: "Comfort", tier_level: 2, state: "on", override_allowed: true },
       ];
       fx.push(payload);
       await settle(el);
@@ -754,8 +756,8 @@ describe("panel", () => {
       const el = await mk(fx);
       const payload = feed();
       payload.sites[0]!.loads = [
-        { id: "sub_s1_a", name: "Gone", tier: "Essential", tier_level: 1, state: "on" },
-        { id: "sub_s1_b", name: "Fine", tier: "Luxury", tier_level: 3, state: "on" },
+        { id: "sub_s1_a", name: "Gone", tier: "Essential", tier_level: 1, state: "on", override_allowed: true },
+        { id: "sub_s1_b", name: "Fine", tier: "Luxury", tier_level: 3, state: "on", override_allowed: true },
       ];
       fx.push(payload);
       await settle(el);
@@ -938,5 +940,19 @@ describe("normaliseSite tiers", () => {
     expect(ok).toMatchObject({ limit_pct: 85, pause_open_ended: true, paused_until: "2026-12-19T10:00:00+00:00" });
     const bad = normaliseSite({ limit_pct: "85", pause_open_ended: "yes", paused_until: 5 });
     expect(bad).toMatchObject({ limit_pct: null, pause_open_ended: false, paused_until: null });
+  });
+});
+
+describe("normaliseSite override_allowed", () => {
+  it("keeps a boolean and defaults to true when malformed", () => {
+    const site = normaliseSite({
+      loads: [
+        { id: "a", override_allowed: false },
+        { id: "b", override_allowed: true },
+        { id: "c", override_allowed: "no" },
+        { id: "d" },
+      ],
+    });
+    expect(site.loads.map((l) => l.override_allowed)).toEqual([false, true, true, true]);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntity, HomeAssistant } from "../types/hass";
-import { discoverSites } from "./hass-model";
+import type { FeedTier } from "../panel/ws";
+import { discoverSites, tierLoads, type LoadView, type TierView } from "./hass-model";
 
 interface Fixture {
   hass: HomeAssistant;
@@ -409,5 +410,19 @@ describe("discoverSites tiers", () => {
     const f = fixture();
     house(f);
     expect(discoverSites(f.hass)[0]?.tiers).toEqual([]);
+  });
+});
+
+describe("tierLoads", () => {
+  const mkLoad = (subentryId: string, tierLevel: number, tierName: string): LoadView =>
+    ({ deviceId: subentryId, subentryId, name: subentryId, tierLevel, tierName }) as LoadView;
+  const tier = { level: 1, name: "Comfort" } as TierView;
+  const loads = [mkLoad("a", 1, "Comfort"), mkLoad("b", 2, "Extras"), mkLoad("c", 1, "Comfort"), mkLoad("d", 1, "Other")];
+  it("follows the feed tier's load ids, in feed order", () => {
+    const feedTier = { load_ids: ["c", "a", "zzz"] } as FeedTier;
+    expect(tierLoads(loads, tier, feedTier).map((l) => l.subentryId)).toEqual(["c", "a"]);
+  });
+  it("matches level and name without a feed", () => {
+    expect(tierLoads(loads, tier, undefined).map((l) => l.subentryId)).toEqual(["a", "c"]);
   });
 });

@@ -1,5 +1,5 @@
 import { createTranslator } from "../i18n";
-import type { GeneratorView, LoadView, SelectView, SiteView } from "../lib/hass-model";
+import type { GeneratorView, LoadView, SelectView, SiteView, TierView } from "../lib/hass-model";
 
 export const en = createTranslator("en");
 
@@ -39,6 +39,20 @@ export function load(over: Partial<LoadView> = {}): LoadView {
 
 export function generator(over: Partial<GeneratorView> = {}): GeneratorView {
   return { deviceId: "g1", name: "Generator", stateEntityId: "sensor.gen", state: "idle", mayStart: true, ...over };
+}
+
+export function tier(over: Partial<TierView> = {}): TierView {
+  return {
+    deviceId: "t1",
+    subentryId: "tier-1",
+    name: "Comfort",
+    level: 1,
+    switchEntityId: "switch.comfort",
+    enabled: true,
+    available: true,
+    state: "on",
+    ...over,
+  };
 }
 
 export function site(over: Partial<SiteView> = {}): SiteView {

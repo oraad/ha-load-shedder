@@ -89,13 +89,12 @@ afterEach(() => {
 });
 
 describe("household card", () => {
-  it("renders the supply header, load rows, pause control and generator", async () => {
+  it("renders the shedding card, load rows and generator", async () => {
     const { hass } = build();
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    expect(root(el).querySelector("ls-supply-header")).not.toBeNull();
+    expect(root(el).querySelector("ls-shedding-card")).not.toBeNull();
     expect(rows(el)).toHaveLength(1);
-    expect(root(el).querySelector("ls-pause-control")).not.toBeNull();
     expect(root(el).querySelector("ls-generator-controls")).not.toBeNull();
     expect(text(el)).toContain("Home");
   });
@@ -155,7 +154,8 @@ describe("household card", () => {
     site(hass, "s1", "Home");
     const el = await mk(hass, { show_generators: false, show_pause: false });
     expect(root(el).querySelector("ls-generator-controls")).toBeNull();
-    expect(root(el).querySelector("ls-pause-control")).toBeNull();
+    const shedding = root(el).querySelector("ls-shedding-card")!;
+    expect(shedding.shadowRoot!.querySelector("ls-segmented")).toBeNull();
   });
 
   it("calls select.select_option for an override with the entity target", async () => {
@@ -173,7 +173,8 @@ describe("household card", () => {
     const { hass, calls } = build();
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click(root(el).querySelector("ls-pause-control")!, /Pause 1 h/);
+    const seg = root(el).querySelector("ls-shedding-card")!.shadowRoot!.querySelector("ls-segmented")!;
+    seg.dispatchEvent(new CustomEvent("ls-segmented-change", { detail: { value: "pause_60" } }));
     await tick(el);
     expect(calls).toEqual([
       ["select", "select_option", { option: "pause_60" }, { entity_id: "select.s1_pause" }, false],
@@ -351,7 +352,7 @@ describe("household card", () => {
       });
       await el.updateComplete;
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(rows(el)[0]!.shadowRoot!.textContent).toContain("On");
+      expect(rows(el)[0]!.shadowRoot!.querySelector("ls-status-pill")!.getAttribute("label")).toBe("On");
     });
     it("re-renders when the language changes", async () => {
       const { el, spy, next } = await setup();

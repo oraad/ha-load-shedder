@@ -4,8 +4,7 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import "../components/ls-banner";
 import "../components/ls-generator-controls";
 import "../components/ls-load-row";
-import "../components/ls-pause-control";
-import "../components/ls-supply-header";
+import "../components/ls-shedding-card";
 import { define, type GeneratorRequestDetail, type SelectOptionDetail } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
 import { haCardAvailable } from "../lib/ha-elements";
@@ -165,19 +164,19 @@ export class LoadShedderHouseholdCard extends LitElement {
       >
         <div class="ls-title">${this._config.title ?? site.name}</div>
         ${hint}${error}
-        <ls-supply-header .site=${site} .t=${t}></ls-supply-header>
+        <ls-shedding-card
+          .site=${site}
+          .t=${t}
+          .lang=${lang}
+          .now=${this._actions.now}
+          .showPause=${this._showPause()}
+          .showGenerators=${false}
+        ></ls-shedding-card>
         <div class="ls-section ls-grid">
           ${site.loads.map(
             (load) => html`<ls-load-row .load=${load} .now=${this._actions.now} .t=${t} .lang=${lang}></ls-load-row>`
           )}
         </div>
-        ${
-          this._showPause() && site.pause !== undefined
-            ? html`<div class="ls-section">
-                <ls-pause-control .pause=${site.pause} .t=${t}></ls-pause-control>
-              </div>`
-            : nothing
-        }
         ${
           this._showGenerators() && site.generators.length > 0
             ? html`<div class="ls-section ls-grid">

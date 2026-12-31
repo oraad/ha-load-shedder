@@ -5,6 +5,8 @@ import { renderIcon } from "../lib/ha-elements";
 import type { LoadState, LoadView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
 import { define, fire, type SelectOptionDetail } from "./events";
+import "./ls-status-pill";
+import type { LsTone } from "./ls-status-pill";
 
 const STATE_ICONS: Record<LoadState, string> = {
   on: "mdi:power-plug",
@@ -15,6 +17,17 @@ const STATE_ICONS: Record<LoadState, string> = {
   unmanaged: "mdi:information-outline",
   undetermined: "mdi:help-circle",
   unavailable: "mdi:alert-circle-outline",
+};
+
+const STATE_TONES: Record<LoadState, LsTone> = {
+  on: "ok",
+  shed: "warning",
+  restoring: "neutral",
+  override: "ok",
+  locked_out: "error",
+  unmanaged: "neutral",
+  undetermined: "neutral",
+  unavailable: "neutral",
 };
 
 export class LsLoadRow extends LitElement {
@@ -85,9 +98,11 @@ export class LsLoadRow extends LitElement {
     return html`
       <div class="ls-row">
         <span class="ls-grow"><strong>${load.name}</strong></span>
-        <span class="ls-state ls-state-${load.state}"
-          >${renderIcon(STATE_ICONS[load.state] ?? "mdi:help-circle")}<span>${t(`state.${load.state}`)}</span></span
-        >
+        <ls-status-pill
+          tone=${STATE_TONES[load.state] ?? "neutral"}
+          icon=${STATE_ICONS[load.state] ?? "mdi:help-circle"}
+          label=${t(`state.${load.state}`)}
+        ></ls-status-pill>
       </div>
       ${load.reasonText === "" ? nothing : html`<div class="ls-text ls-secondary">${load.reasonText}</div>`}
       ${eta === "" ? nothing : html`<div class="ls-text ls-secondary">${t("load.back", { eta })}</div>`}

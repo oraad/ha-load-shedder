@@ -1,9 +1,12 @@
 import { LitElement, html, nothing } from "lit";
 import type { Translate } from "../i18n";
-import { renderIcon } from "../lib/ha-elements";
 import type { GeneratorView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
 import { define, fire, type GeneratorRequestDetail } from "./events";
+import "./ls-status-pill";
+import type { LsTone } from "./ls-status-pill";
+
+const STATE_TONES: Record<string, LsTone> = { running: "ok", failed: "error", unavailable: "neutral" };
 
 const STATE_ICONS: Record<string, string> = {
   idle: "mdi:generator-stationary",
@@ -44,9 +47,11 @@ export class LsGeneratorControls extends LitElement {
     return html`
       <div class="ls-row">
         <span class="ls-grow">${generator.name}</span>
-        <span class="ls-state"
-          >${renderIcon(STATE_ICONS[generator.state] ?? "mdi:help-circle")}<span>${label}</span></span
-        >
+        <ls-status-pill
+          tone=${STATE_TONES[generator.state] ?? "neutral"}
+          icon=${STATE_ICONS[generator.state] ?? "mdi:help-circle"}
+          label=${label}
+        ></ls-status-pill>
       </div>
       ${
         generator.mayStart

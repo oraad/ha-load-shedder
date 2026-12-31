@@ -9,6 +9,8 @@ export interface FeedLoad {
   /** 0 for a load whose tier was removed. */
   tier_level: number;
   state: string;
+  /** The household may use "Turn on now" on this load; a tier switch does not override a refusal. */
+  override_allowed: boolean;
 }
 
 export interface FeedTier {

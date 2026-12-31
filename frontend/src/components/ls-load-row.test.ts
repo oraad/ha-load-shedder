@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LoadState, LoadView } from "../lib/hass-model";
 import "./ls-load-row";
 import { createTranslator } from "../i18n";
-import { en, iconNames, listen, load, mount, select, stubHaIcon } from "./helpers.test-util";
+import { en, listen, load, mount, select, stubHaIcon } from "./helpers.test-util";
 
 stubHaIcon();
 
@@ -31,25 +31,27 @@ const buttons = (el: HTMLElement) => [...el.shadowRoot!.querySelectorAll("button
 const labels = (el: HTMLElement) => buttons(el).map((b) => b.textContent!.trim());
 
 describe("ls-load-row", () => {
+  const pill = (el: HTMLElement) => el.shadowRoot!.querySelector("ls-status-pill") as (HTMLElement & { label: string; icon: string; tone: string }) | null;
   it.each(STATES)("shows a text label and an icon for state %s", async (state) => {
-    const el = await row({ state, available: state !== "unavailable" });
-    const stateEl = el.shadowRoot!.querySelector(`.ls-state.ls-state-${state}`);
-    expect(stateEl).not.toBeNull();
-    expect(stateEl!.textContent).toContain(en.t(`state.${state}`));
-    expect(stateEl!.querySelector(".ls-icon")).not.toBeNull();
+    const p = pill(await row({ state, available: state !== "unavailable" }));
+    expect(p).not.toBeNull();
+    expect(p!.label).toBe(en.t(`state.${state}`));
+    expect(p!.icon).toMatch(/^mdi:/);
   });
   it("uses a different mdi icon per state", async () => {
     const icons = new Set<string>();
-    for (const state of STATES) {
-      const names = iconNames(await row({ state, available: state !== "unavailable" }));
-      expect(names[0]).toMatch(/^mdi:/);
-      icons.add(names[0]!);
-    }
+    for (const state of STATES) icons.add(pill(await row({ state, available: state !== "unavailable" }))!.icon);
     expect(icons.size).toBe(STATES.length);
+  });
+  it("tones the pill by state", async () => {
+    expect(pill(await row({ state: "on" }))!.tone).toBe("ok");
+    expect(pill(await row({ state: "shed" }))!.tone).toBe("warning");
+    expect(pill(await row({ state: "locked_out" }))!.tone).toBe("error");
+    expect(pill(await row({ state: "unmanaged" }))!.tone).toBe("neutral");
   });
   it("falls back to a help icon for an unknown state", async () => {
     const el = await row({ state: "bogus" });
-    expect(iconNames(el)[0]).toBe("mdi:help-circle");
+    expect(pill(el)!.icon).toBe("mdi:help-circle");
   });
   it("shows name, reason and ETA", async () => {
     const el = await row({
@@ -105,7 +107,7 @@ describe("ls-load-row", () => {
   it("shows no buttons without an override select", async () => {
     const el = await row({ override: undefined });
     expect(buttons(el)).toHaveLength(0);
-    expect(el.shadowRoot!.textContent).toContain("On");
+    expect(pill(el)!.label).toBe("On");
   });
   it("shows no buttons when the override select is unavailable or has no options", async () => {
     expect(buttons(await row({ override: select({ available: false, current: "" }) }))).toHaveLength(0);
@@ -114,7 +116,7 @@ describe("ls-load-row", () => {
   it("shows unavailable text and no buttons for an unavailable load", async () => {
     const el = await row({ state: "unavailable", available: false, reasonText: "", override: select() });
     expect(buttons(el)).toHaveLength(0);
-    expect(el.shadowRoot!.textContent).toContain("Unavailable");
+    expect(pill(el)!.label).toBe("Unavailable");
     expect(el.shadowRoot!.textContent).toContain("Water heater");
   });
   it("never throws without props", async () => {

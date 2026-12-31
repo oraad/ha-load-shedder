@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import "./ls-generator-controls";
-import { en, generator, iconNames, listen, mount, stubHaIcon } from "./helpers.test-util";
+import { en, generator, listen, mount, stubHaIcon } from "./helpers.test-util";
 
 stubHaIcon();
 
 type El = HTMLElement & { shadowRoot: ShadowRoot };
 const mk = (g: unknown) => mount<El>("ls-generator-controls", { generator: g, t: en.t });
+const pill = (el: El) => el.shadowRoot.querySelector("ls-status-pill") as HTMLElement & { label: string; icon: string };
 const buttons = (el: El) => [...el.shadowRoot.querySelectorAll("button")];
 
 describe("ls-generator-controls", () => {
@@ -13,12 +14,12 @@ describe("ls-generator-controls", () => {
     "shows text and icon for state %s",
     async (state) => {
       const el = await mk(generator({ state, mayStart: false }));
-      expect(el.shadowRoot.textContent).toContain(en.t(`generator.state.${state}`));
-      expect(iconNames(el)[0]).toMatch(/^mdi:/);
+      expect(pill(el).label).toBe(en.t(`generator.state.${state}`));
+      expect(pill(el).icon).toMatch(/^mdi:/);
     }
   );
   it("uses the help icon for an unknown state", async () => {
-    expect(iconNames(await mk(generator({ state: "weird", mayStart: false })))[0]).toBe("mdi:help-circle");
+    expect(pill(await mk(generator({ state: "weird", mayStart: false }))).icon).toBe("mdi:help-circle");
   });
   it("names each button after the generator", async () => {
     const el = await mk(generator({ name: "Garage set" }));
@@ -28,7 +29,7 @@ describe("ls-generator-controls", () => {
     ]);
   });
   it("shows an unknown state as its raw text", async () => {
-    expect((await mk(generator({ state: "weird", mayStart: false }))).shadowRoot.textContent).toContain("weird");
+    expect(pill(await mk(generator({ state: "weird", mayStart: false }))).label).toBe("weird");
   });
   it("shows name", async () => {
     expect((await mk(generator())).shadowRoot.textContent).toContain("Generator");

@@ -4,8 +4,7 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import "../components/ls-banner";
 import "../components/ls-generator-controls";
 import "../components/ls-load-row";
-import "../components/ls-pause-control";
-import "../components/ls-supply-header";
+import "../components/ls-shedding-card";
 import { define, fire, type GeneratorRequestDetail, type SelectOptionDetail } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
 import { timeOfDay } from "../lib/format";
@@ -36,6 +35,7 @@ function normaliseLoad(load: Record<string, unknown>): Record<string, unknown> {
   const clean = { ...load };
   if (typeof clean["tier_level"] !== "number" || !Number.isFinite(clean["tier_level"])) delete clean["tier_level"];
   if (!isString(clean["tier"])) delete clean["tier"];
+  if (typeof clean["override_allowed"] !== "boolean") clean["override_allowed"] = true;
   return clean;
 }
 
@@ -445,14 +445,6 @@ export class LoadShedderHouseholdPanel extends LitElement {
       }
       ${this._lost ? html`<ls-banner kind="warning" .text=${t("banner.connection_lost")}></ls-banner>` : nothing}
       ${
-        this._actions.error === undefined
-          ? nothing
-          : html`<ls-banner
-              kind="warning"
-              .text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
-            ></ls-banner>`
-      }
-      ${
         this._feed === undefined && !this._lost
           ? html`<ls-banner kind="info" .text=${t("panel.connecting")}></ls-banner>`
           : nothing
@@ -480,17 +472,14 @@ export class LoadShedderHouseholdPanel extends LitElement {
         @ls-generator-request=${(e: CustomEvent<GeneratorRequestDetail>) => this._actions.onGenerator(e)}
       >
         ${this._banners()}
-        <ls-supply-header .site=${site} .t=${t}></ls-supply-header>
-        ${site.pause === undefined ? nothing : html`<ls-pause-control .pause=${site.pause} .t=${t}></ls-pause-control>`}
-        ${
-          site.generators.length === 0
-            ? nothing
-            : html`<div class="ls-grid">
-                ${site.generators.map(
-                  (generator) => html`<ls-generator-controls .generator=${generator} .t=${t}></ls-generator-controls>`
-                )}
-              </div>`
-        }
+        <ls-shedding-card
+          .site=${site}
+          .feed=${feed}
+          .t=${t}
+          .lang=${lang}
+          .now=${this._actions.now}
+          .error=${this._actions.error}
+        ></ls-shedding-card>
         <h2>${t("loads.title")}</h2>
         ${site.loads.length === 0 ? html`<div class="ls-secondary">${t("loads.empty")}</div>` : nothing}
         ${groups.map(

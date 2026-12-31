@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../i18n";
-import { formatEta, overrideLabel, pauseLabel, timeOfDay } from "./format";
+import { formatEta, overrideLabel, timeOfDay } from "./format";
 
 const en = createTranslator("en").lang;
 const now = new Date("2026-12-19T12:00:00Z");
@@ -79,7 +79,7 @@ describe("timeOfDay", () => {
   });
 });
 
-describe("overrideLabel and pauseLabel", () => {
+describe("overrideLabel", () => {
   const { t } = createTranslator("en");
   it("labels keep_on durations", () => {
     expect(overrideLabel("keep_on_60", t)).toBe("Keep on 1 h");
@@ -94,13 +94,6 @@ describe("overrideLabel and pauseLabel", () => {
   it("returns an unknown option unchanged", () => {
     expect(overrideLabel("keep_on_x", t)).toBe("keep_on_x");
     expect(overrideLabel("surprise", t)).toBe("surprise");
-  });
-  it("labels pause options", () => {
-    expect(pauseLabel("pause_60", t)).toBe("Pause 1 h");
-    expect(pauseLabel("pause_15", t)).toBe("Pause 15 min");
-    expect(pauseLabel("automatic", t)).toBe("Resume");
-    expect(pauseLabel("other", t)).toBe("other");
-    expect(pauseLabel("pause_until_resumed", t)).toBe("Off until turned back on");
   });
   it("is localised", () => {
     const ar = createTranslator("ar").t;

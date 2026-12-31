@@ -1,5 +1,6 @@
 /** The household view of the Load Shedder entities; the only place that reads Home Assistant registries. */
 
+import type { FeedTier } from "../panel/ws";
 import type { HassDeviceRegistryEntry, HassEntity, HomeAssistant } from "../types/hass";
 
 export type LoadState =
@@ -262,4 +263,15 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
     );
   }
   return [...sites.values()].sort(byName);
+}
+
+/**
+ * The loads shown under a tier: with the feed tier, the loads it lists, in its order; without a feed, the loads whose
+ * tier level and name match the tier's own.
+ */
+export function tierLoads(loads: LoadView[], tier: TierView, feedTier: FeedTier | undefined): LoadView[] {
+  if (feedTier === undefined) return loads.filter((l) => l.tierLevel === tier.level && l.tierName === tier.name);
+  return feedTier.load_ids
+    .map((id) => loads.find((l) => l.subentryId === id))
+    .filter((l): l is LoadView => l !== undefined);
 }
