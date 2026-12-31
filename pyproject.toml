@@ -61,6 +61,9 @@ filterwarnings = [
     # backoff, pinned by Core through aiogithubapi for the frontend, calls a helper Python 3.14 deprecates; it fires
     # on import of homeassistant.components.frontend, before any test runs.
     "ignore:'asyncio\\.iscoroutinefunction' is deprecated:DeprecationWarning:backoff\\..*",
+    # acme, pinned by Core through hass-nabucasa, reads cryptography's deprecated DSA names on import; with Core 2027.1
+    # it fires when pytest-homeassistant loads its plugins, before any test runs.
+    "ignore:DSA is deprecated:cryptography.utils.CryptographyDeprecationWarning:acme\\..*",
 ]
 
 [tool.coverage.run]
