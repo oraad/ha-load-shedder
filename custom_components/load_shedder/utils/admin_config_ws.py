@@ -27,7 +27,12 @@ from custom_components.load_shedder.config_flow_handler.site_save import (
     plan_site_writes,
     revision_of,
 )
-from custom_components.load_shedder.config_flow_handler.source_infer import InferRequest, async_infer_source, refused
+from custom_components.load_shedder.config_flow_handler.source_infer import (
+    InferRequest,
+    async_infer_source,
+    default_input_present,
+    refused,
+)
 from custom_components.load_shedder.config_flow_handler.staging import KINDS, stage_changes
 from custom_components.load_shedder.config_flow_handler.validators.load import (
     LOAD_DOMAINS,
@@ -36,6 +41,7 @@ from custom_components.load_shedder.config_flow_handler.validators.load import (
     next_order_in,
     value_kinds,
 )
+from custom_components.load_shedder.config_flow_handler.validators.roles import position_hits
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
     SiteErrors,
@@ -45,7 +51,7 @@ from custom_components.load_shedder.config_flow_handler.validators.site import (
     existing_members,
     load_entities,
 )
-from custom_components.load_shedder.config_flow_handler.validators.source import BATTERY, STATUS_VALUES
+from custom_components.load_shedder.config_flow_handler.validators.source import BATTERY, EXTERNAL_KINDS, STATUS_VALUES
 from custom_components.load_shedder.config_flow_handler.validators.tier import TIER_PRESETS, preset_band
 from custom_components.load_shedder.const import DOMAIN, LOGGER
 from custom_components.load_shedder.data import nominal_voltage_for_country
@@ -68,6 +74,7 @@ __all__ = [
     "staged_site",
     "ws_config_get",
     "ws_config_import",
+    "ws_config_infer_group",
     "ws_config_infer_source",
     "ws_config_save",
     "ws_config_suggest_load",
@@ -475,6 +482,39 @@ async def ws_config_infer_source(
     connection.send_result(msg["id"], await async_infer_source(hass, entry, InferRequest(**fields)))
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "load_shedder/admin/config/infer_group",
+        **_ENTRY,
+        probatio.Required("members"): [
+            {probatio.Required("id"): _ID, probatio.Required("kind"): probatio.In(EXTERNAL_KINDS)}
+        ],
+        probatio.Optional("input_entity"): str,
+        probatio.Optional("position_entity"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_config_infer_group(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Work out an input group's default input evidence and its position sensor's states and state-to-member map."""
+    if (entry := entry_or_error(hass, connection, msg)) is None:
+        return
+    input_entity = msg.get("input_entity")
+    position_entity = msg.get("position_entity")
+    position = None
+    if position_entity:
+        states = states_of(hass, position_entity)
+        kinds = {member["id"]: member["kind"] for member in msg["members"]}
+        position = {"entity_id": position_entity, "states": states, "map": position_hits(states, kinds)}
+    connection.send_result(
+        msg["id"],
+        {
+            "input_present": default_input_present(hass, entry, input_entity) if input_entity else None,
+            "position": position,
+        },
+    )
+
+
 @callback
 def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     """Register the administrator configuration commands."""
@@ -486,3 +526,4 @@ def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_config_suggest_load)
     websocket_api.async_register_command(hass, ws_config_suggest_source)
     websocket_api.async_register_command(hass, ws_config_infer_source)
+    websocket_api.async_register_command(hass, ws_config_infer_group)

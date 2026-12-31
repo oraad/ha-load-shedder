@@ -36,6 +36,10 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
         "config/infer_source",
         {"entry_id": ENTRY_ID, "kind": "grid", "name": "Grid", "entity_ids": [], "source_id": "S1"},
     ),
+    (
+        "config/infer_group",
+        {"entry_id": ENTRY_ID, "members": [{"id": "grid1", "kind": "grid"}]},
+    ),
     ("live_values", {"entities": [{"entity_id": "sensor.grid_w"}]}),
 ]
 
@@ -1348,3 +1352,82 @@ async def test_source_commands_unknown_entry(
     reply = await client.receive_json()
 
     assert reply["error"]["code"] == "not_found"
+
+
+async def _infer_group(client: Any, **extra: Any) -> dict[str, Any]:
+    request = {
+        "type": "load_shedder/admin/config/infer_group",
+        "entry_id": ENTRY_ID,
+        "members": [{"id": "grid1", "kind": "grid"}, {"id": "gen1", "kind": "generator"}],
+        **extra,
+    }
+    await client.send_json_auto_id(request)
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    return reply["result"]
+
+
+async def test_infer_group_input_numeric(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A voltage sensor gets half the site's nominal voltage as its threshold."""
+    await _site(hass)
+    hass.states.async_set("sensor.input_v", "230", {"unit_of_measurement": "V"})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, input_entity="sensor.input_v")
+
+    assert result["input_present"]["entity_id"] == "sensor.input_v"
+    assert result["input_present"]["threshold"] == 115.0
+    assert result["position"] is None
+
+
+async def test_infer_group_input_binary(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A binary sensor counts as present while it is on."""
+    await _site(hass)
+    hass.states.async_set("binary_sensor.input", "on")
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, input_entity="binary_sensor.input")
+
+    assert result["input_present"]["on_states"] == ["on"]
+
+
+async def test_infer_group_position_hits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The states of a position sensor map to the member of the matching kind."""
+    await _site(hass)
+    hass.states.async_set("select.ats", "Grid", {"options": ["Grid", "Generator"]})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(client, position_entity="select.ats")
+
+    assert result["input_present"] is None
+    assert result["position"] == {
+        "entity_id": "select.ats",
+        "states": ["Grid", "Generator"],
+        "map": {"Grid": "grid1", "Generator": "gen1"},
+    }
+
+
+async def test_infer_group_same_kind_members(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Two members of one kind make every state ambiguous, so nothing is mapped."""
+    await _site(hass)
+    hass.states.async_set("select.ats", "Grid", {"options": ["Grid", "Generator"]})
+    client = await hass_ws_client(hass)
+
+    result = await _infer_group(
+        client,
+        members=[{"id": "grid1", "kind": "grid"}, {"id": "grid2", "kind": "grid"}],
+        position_entity="select.ats",
+    )
+
+    assert result["position"]["states"] == ["Grid", "Generator"]
+    assert result["position"]["map"] == {}
+
+
+async def test_infer_group_unknown_entry(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """An unknown site is not found."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "load_shedder/admin/config/infer_group", "entry_id": "nope", "members": []})
+
+    assert (await client.receive_json())["error"]["code"] == "not_found"
