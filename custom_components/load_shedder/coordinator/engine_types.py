@@ -66,6 +66,7 @@ class EngineSnapshot:
     decisions: deque[dict[str, Any]]
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
     paused_until: datetime | None = None
+    paused_open_ended: bool = False
     flow_w: dict[str, float | None] = field(default_factory=dict)
     active_headroom: ActiveHeadroom | None = None
     house_w: float | None = None

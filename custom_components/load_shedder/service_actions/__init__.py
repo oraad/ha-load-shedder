@@ -21,7 +21,7 @@ OVERRIDE_SCHEMA = cv.make_entity_service_schema(
     }
 )
 TARGET_SCHEMA = cv.make_entity_service_schema({})
-PAUSE_SCHEMA = probatio.Schema({**ENTRY, probatio.Required("duration"): cv.positive_time_period})
+PAUSE_SCHEMA = probatio.Schema({**ENTRY, probatio.Optional("duration"): cv.positive_time_period})
 ENTRY_SCHEMA = probatio.Schema(ENTRY)
 MONITOR_ONLY_SCHEMA = probatio.Schema({**ENTRY, probatio.Required("enabled"): cv.boolean})
 

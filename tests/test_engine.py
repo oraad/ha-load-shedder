@@ -1016,10 +1016,39 @@ def test_pause_resume_and_expiry() -> None:
     engine.set_pause(10, at(0))
     _, actions = run(engine, world, 1)
     assert actions == []
-    assert engine.set_pause(None, at(2)) == "granted"
+    engine.resume()
     assert data.pause_until is None
     _, actions = run(engine, world, 3)
     assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+
+
+def test_open_pause_holds_until_resumed() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    assert engine.set_pause("until_resumed", at(0)) == "granted"
+    snapshot, actions = run(engine, world, 10_000)
+    assert actions == []
+    assert snapshot.paused_until is None
+    assert snapshot.paused_open_ended is True
+    engine.resume()
+    snapshot, actions = run(engine, world, 10_001)
+    assert snapshot.paused_open_ended is False
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+
+
+def test_open_pause_survives_restart() -> None:
+    engine, _, data = make()
+    engine.set_pause("until_resumed", at(0))
+    engine.dump_runtime()
+    again, world, _ = make(data=RuntimeData.from_json(data.to_json()))
+    snapshot, _ = run(again, world, 10_000)
+    assert snapshot.paused_open_ended is True
+
+
+def test_open_pause_refused_at_battery_floor() -> None:
+    engine, world, _ = _floor_engine()
+    world.put("sensor.soc", 19, "%", at(1))
+    run(engine, world, 1)
+    assert engine.set_pause("until_resumed", at(1)) == "refused_floor"
 
 
 # --- snapshot figures and persistence --------------------------------------------------------------------------------

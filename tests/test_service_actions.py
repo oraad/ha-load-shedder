@@ -263,6 +263,21 @@ async def test_pause_and_resume_actions(hass: HomeAssistant) -> None:
     assert raised.value.translation_key == "refused_floor"
 
 
+async def test_pause_without_duration_is_until_resumed(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A pause with no duration lasts until it is resumed, and a household user may ask for it."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    user = await _household_user(hass)
+    await _call(hass, "pause", {"config_entry_id": ENTRY_ID}, user.id)
+    freezer.tick(2)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await _yield()
+    assert coordinator.data.paused_open_ended is True
+    assert coordinator.data.paused_until is None
+    assert coordinator.runtime.pause_until == "open"
+    await _call(hass, "resume", {"config_entry_id": ENTRY_ID})
+    assert coordinator.runtime.pause_until is None
+
+
 async def test_site_actions_need_a_loaded_entry(hass: HomeAssistant) -> None:
     """A not-loaded entry gives entry_not_loaded; an unknown one gives invalid_target."""
     await _setup(hass, _entry([_grid(), _tier(), _load()]))
@@ -410,22 +425,22 @@ async def test_household_actions_pass_the_caller(hass: HomeAssistant) -> None:
     with (
         patch.object(coordinator, "async_clear_override", AsyncMock()) as clear,
         patch.object(coordinator, "async_set_pause", AsyncMock(return_value="granted")) as pause,
+        patch.object(coordinator, "async_resume", AsyncMock()) as resume,
     ):
         await _call(hass, "clear_override", {"device_id": _device_id(hass, "l1")}, user.id)
         await _call(hass, "pause", {"config_entry_id": ENTRY_ID, "duration": {"minutes": 10}}, user.id)
         await _call(hass, "resume", {"config_entry_id": ENTRY_ID}, user.id)
     clear.assert_awaited_once_with("l1", user_id=user.id)
-    assert [(c.args, c.kwargs) for c in pause.await_args_list] == [
-        ((10,), {"user_id": user.id}),
-        ((None,), {"user_id": user.id}),
-    ]
+    pause.assert_awaited_once_with(10, user_id=user.id)
+    resume.assert_awaited_once_with(user_id=user.id)
 
 
 async def test_coordinator_requests_accept_the_caller(hass: HomeAssistant) -> None:
     """Every coordinator request takes the caller's user id."""
     coordinator = await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
     await coordinator.async_clear_override("l1", user_id="u1")
-    await coordinator.async_set_pause(None, user_id="u1")
+    await coordinator.async_set_pause("until_resumed", user_id="u1")
+    await coordinator.async_resume(user_id="u1")
     await coordinator.async_clear_lockout("l1", user_id="u1")
     await coordinator.async_clear_failed_start("gen", user_id="u1")
     await coordinator.async_release_all(user_id="u1")

@@ -21,7 +21,7 @@ from custom_components.load_shedder.coordinator.freshness import report_log
 from custom_components.load_shedder.coordinator.generator import RequestRole
 from custom_components.load_shedder.coordinator.generator_output import GeneratorOutput
 from custom_components.load_shedder.coordinator.notify import SITE, Level, Notifier
-from custom_components.load_shedder.coordinator.overrides import OverrideMode
+from custom_components.load_shedder.coordinator.overrides import OverrideMode, PauseLength
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.coordinator.store import DecisionStore, RuntimeData, RuntimeStore
 from custom_components.load_shedder.data import SiteConfig
@@ -565,20 +565,27 @@ class LoadShedderCoordinator(DataUpdateCoordinator[EngineSnapshot]):
         self._fire("override_cleared", load_id=load_id, user_id=user_id)
         self._changed()
 
-    async def async_set_pause(self, minutes: int | None, *, user_id: str | None = None) -> str:
+    async def async_set_pause(self, length: PauseLength, *, user_id: str | None = None) -> str:
         """
-        Pause shedding for some minutes, or resume with None.
+        Pause shedding for some minutes, or until resumed.
 
         Returns:
             ``granted`` or ``refused_floor``.
 
         """
-        LOGGER.debug("Pause set to %s minutes by user %s", minutes, user_id)
-        result = self.engine.set_pause(minutes, dt_util.utcnow())
+        LOGGER.debug("Pause set to %s by user %s", length, user_id)
+        result = self.engine.set_pause(length, dt_util.utcnow())
         if result == "granted":
-            self._fire("resume" if minutes is None else "pause", user_id=user_id)
+            self._fire("pause", user_id=user_id)
         self._changed()
         return result
+
+    async def async_resume(self, *, user_id: str | None = None) -> None:
+        """End the household pause."""
+        LOGGER.debug("Pause ended by user %s", user_id)
+        self.engine.resume()
+        self._fire("resume", user_id=user_id)
+        self._changed()
 
     async def async_generator_request(
         self, source_id: str, kind: Literal["start", "stop"], role: RequestRole, user_id: str | None

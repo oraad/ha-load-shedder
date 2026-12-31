@@ -11,6 +11,9 @@ _LOGGER = logging.getLogger(__name__)
 
 type OverrideMode = Literal["keep_on", "keep_off"]
 type SetResult = Literal["granted", "refused_locked", "refused_not_allowed", "refused_floor"]
+type PauseLength = int | Literal["until_resumed"]
+
+_OPEN_PAUSE = "open"
 
 
 @dataclass(slots=True)
@@ -102,14 +105,20 @@ class OverrideManager:
             del self._data.overrides[load_id]
         return ended
 
-    def set_pause(self, until: datetime | None) -> None:
-        """Pause shedding until a time, or clear the pause with None."""
-        self._data.pause_until = None if until is None else until.isoformat()
+    def set_pause(self, until: datetime | Literal["open"]) -> None:
+        """Pause shedding until a time, or until it is cleared with ``"open"``."""
+        self._data.pause_until = until if isinstance(until, str) else until.isoformat()
+
+    def clear_pause(self) -> None:
+        """End the household pause."""
+        self._data.pause_until = None
 
     def paused(self, now: datetime) -> bool:
         """Return whether the household pause is in force; an expired pause is cleared."""
         if self._data.pause_until is None:
             return False
+        if self._data.pause_until == _OPEN_PAUSE:
+            return True
         try:
             until = _parse_until(self._data.pause_until)
         except (TypeError, ValueError) as err:
@@ -123,9 +132,13 @@ class OverrideManager:
 
     def pause_end(self, now: datetime) -> datetime | None:
         """Return when the household pause ends, or None when none is in force."""
-        if not self.paused(now) or self._data.pause_until is None:
+        if not self.paused(now) or self._data.pause_until in {None, _OPEN_PAUSE}:
             return None
         return _parse_until(self._data.pause_until)
+
+    def pause_open_ended(self, now: datetime) -> bool:
+        """Return whether the household pause lasts until it is turned back on."""
+        return self.paused(now) and self._data.pause_until == _OPEN_PAUSE
 
     def end_all(self) -> list[str]:
         """End every override and the pause (battery floor); return the load ids that had an override."""

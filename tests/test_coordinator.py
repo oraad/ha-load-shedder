@@ -745,7 +745,11 @@ async def test_override_pause_and_release_requests(
     assert coordinator.runtime.overrides == {}
     assert await coordinator.async_set_pause(15) == "granted"
     assert coordinator.runtime.pause_until is not None
-    assert await coordinator.async_set_pause(None) == "granted"
+    await coordinator.async_resume()
+    assert coordinator.runtime.pause_until is None
+    assert await coordinator.async_set_pause("until_resumed") == "granted"
+    assert coordinator.runtime.pause_until == "open"
+    await coordinator.async_resume()
     assert coordinator.runtime.pause_until is None
     await coordinator.async_clear_lockout("l1")
     await coordinator.async_clear_failed_start("gen")

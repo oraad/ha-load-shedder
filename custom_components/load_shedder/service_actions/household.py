@@ -5,6 +5,7 @@ from math import ceil
 from typing import Any
 
 from custom_components.load_shedder.const import DOMAIN
+from custom_components.load_shedder.coordinator.overrides import PauseLength
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 
@@ -77,15 +78,18 @@ async def async_clear_override(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 async def async_pause(hass: HomeAssistant, call: ServiceCall) -> None:
-    """Pause shedding for a while."""
+    """Pause shedding for a while, or until resumed when no duration is given."""
     coordinator = resolve_entry(hass, call.data["config_entry_id"])
-    minutes = _minutes(call.data["duration"])
-    await _check_duration(hass, call, minutes, coordinator.site.site.pause_durations_min)
-    result = await coordinator.async_set_pause(minutes, user_id=call.context.user_id)
+    duration: timedelta | None = call.data.get("duration")
+    length: PauseLength = "until_resumed"
+    if duration is not None:
+        length = _minutes(duration)
+        await _check_duration(hass, call, length, coordinator.site.site.pause_durations_min)
+    result = await coordinator.async_set_pause(length, user_id=call.context.user_id)
     if result != "granted":
         _refuse(result)
 
 
 async def async_resume(hass: HomeAssistant, call: ServiceCall) -> None:
     """End a pause."""
-    await resolve_entry(hass, call.data["config_entry_id"]).async_set_pause(None, user_id=call.context.user_id)
+    await resolve_entry(hass, call.data["config_entry_id"]).async_resume(user_id=call.context.user_id)

@@ -318,11 +318,15 @@
         "state": {
           "automatic": "Automatic",
           "pause_60": "Pause for 1 hour",
-          "pause_120": "Pause for 2 hours"
+          "pause_120": "Pause for 2 hours",
+          "pause_until_resumed": "Paused until turned back on"
         },
         "state_attributes": {
           "paused_until": {
             "name": "Paused until"
+          },
+          "paused_open_ended": {
+            "name": "Paused until turned back on"
           }
         }
       },
@@ -1387,7 +1391,7 @@
     },
     "pause": {
       "name": "Pause shedding",
-      "description": "Stop shedding loads for a while. Refused while the battery is at its floor.",
+      "description": "Stop shedding loads for a while, or until resumed. Refused while the battery is at its floor.",
       "fields": {
         "config_entry_id": {
           "name": "Site",
@@ -1395,7 +1399,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "How long shedding stays paused."
+          "description": "How long shedding stays paused. Leave it empty to pause until resumed."
         }
       }
     },

@@ -65,7 +65,7 @@ from custom_components.load_shedder.coordinator.guard import (
     guard_should_shed,
     select_sheds,
 )
-from custom_components.load_shedder.coordinator.overrides import OverrideManager, OverrideMode
+from custom_components.load_shedder.coordinator.overrides import OverrideManager, OverrideMode, PauseLength
 from custom_components.load_shedder.coordinator.policy import (
     PolicyInputs,
     TierDecision,
@@ -417,12 +417,16 @@ class Engine:
         self._overrides.clear(load_id)
         self._end_request(load_id)
 
-    def set_pause(self, minutes: int | None, now: datetime) -> str:
-        """Pause shedding for some minutes, or resume with None; refused while the battery floor holds."""
-        if minutes is not None and self._floor_active:
+    def set_pause(self, length: PauseLength, now: datetime) -> str:
+        """Pause shedding for some minutes or until resumed; refused while the battery floor holds."""
+        if self._floor_active:
             return "refused_floor"
-        self._overrides.set_pause(None if minutes is None else now + timedelta(minutes=minutes))
+        self._overrides.set_pause("open" if length == "until_resumed" else now + timedelta(minutes=length))
         return "granted"
+
+    def resume(self) -> None:
+        """End the household pause."""
+        self._overrides.clear_pause()
 
     def generator_request(
         self, source_id: str, kind: Literal["start", "stop"], role: RequestRole, now: datetime
@@ -1169,6 +1173,7 @@ class Engine:
             surplus_w=solar_surplus_w(solar_w(self._config, ctx.states), ctx.house_w),
             shed_level=max(blocked, default=0),
             paused_until=self._overrides.pause_end(ctx.now),
+            paused_open_ended=self._overrides.pause_open_ended(ctx.now),
             flow_w=self._fresh_flows(ctx),
             active_headroom=_active_headroom(ctx.active),
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),

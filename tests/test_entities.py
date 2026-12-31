@@ -678,7 +678,7 @@ async def test_pause_select(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     entity_id = _entity(hass, "select", None, "pause")
     state = hass.states.get(entity_id)
     assert state is not None
-    assert state.attributes["options"] == ["automatic", "pause_60", "pause_120"]
+    assert state.attributes["options"] == ["automatic", "pause_60", "pause_120", "pause_until_resumed"]
     assert state.state == "automatic"
 
     await _select(hass, entity_id, "pause_120")
@@ -693,6 +693,27 @@ async def test_pause_select(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     assert coordinator.runtime.pause_until is None
     await _evaluate(hass, freezer)
     assert hass.states.get(entity_id).state == "automatic"  # type: ignore[union-attr]
+
+
+async def test_pause_select_offers_until_resumed(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The last pause option lasts until resumed and shows no end time."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "select", None, "pause")
+    await _select(hass, entity_id, "pause_until_resumed")
+    assert coordinator.runtime.pause_until == "open"
+    await _evaluate(hass, freezer)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "pause_until_resumed"
+    assert state.attributes["paused_until"] is None
+    assert state.attributes["paused_open_ended"] is True
+
+    await _select(hass, entity_id, "automatic")
+    await _evaluate(hass, freezer)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "automatic"
+    assert state.attributes["paused_open_ended"] is False
 
 
 async def test_pause_refusal_raises_translated_error(hass: HomeAssistant) -> None:

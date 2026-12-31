@@ -157,7 +157,7 @@ async def test_pause_resume_and_generator_requests_fire_events(hass: HomeAssista
     events = record_events(hass, EVENT_ACTION)
     coordinator = await setup(hass, entry([capped_grid(), gen(), tier(), load()]))
     await coordinator.async_set_pause(60, user_id="user-3")
-    await coordinator.async_set_pause(None, user_id="user-3")
+    await coordinator.async_resume(user_id="user-3")
     assert await coordinator.async_generator_request("gen", "start", "admin", "user-3") == "accepted"
     await yield_loop()
     kinds = [(event.data["kind"], event.data.get("reason")) for event in events]
