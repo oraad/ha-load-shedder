@@ -3,11 +3,13 @@ The steps of adding or editing a power source, without a flow: infer roles, shar
 
 The source flow calls them one step at a time; a caller that has every answer up front calls them in the same order:
 ``infer_new_sensors``, ``sharing_candidate``, ``start_shared``, ``set_shared_input`` when ``needs_input``,
-``position_question`` and ``set_position``, ``finish_group``, ``apply_status_answers``, ``generator_section``.
+``position_question`` and ``set_position``, ``finish_group``, ``apply_status_answers``, ``generator_section``. After
+``start_shared`` the caller works on ``plan.data`` and ``plan.unmatched_states``, never on the answer it started from:
+the status answers and the generator section go into ``plan.data``. ``async_infer_source`` does all of this in one call.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from custom_components.load_shedder.const import (
@@ -24,8 +26,9 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .groups import group_sensors, strip_group_sensors
-from .live import async_update_interval_s, describe_entity, is_numeric_entity
-from .site import site_nominal_v
+from .live import async_update_interval_s, describe_entity, is_numeric_entity, live_text
+from .site import site_nominal_v, subentry_data
+from .staging import SERVER_OWNED
 from .validators.roles import (
     SharedSplit,
     drop_line_live,
@@ -38,6 +41,7 @@ from .validators.roles import (
     restore_status,
     split_shared,
 )
+from .validators.site import battery_ids
 from .validators.source import (
     EXTERNAL_KINDS,
     HOLD_DOMAINS,
@@ -45,6 +49,7 @@ from .validators.source import (
     build_generator,
     build_voltage,
     check_name,
+    has_evidence,
     validate_group,
 )
 
@@ -355,6 +360,9 @@ def position_question(hass: HomeAssistant, entry: ConfigEntry, plan: SharedPlan)
 
     A sensor without states becomes the position with no map. A joined group that has a position keeps it.
 
+    Side effects:
+        Sets ``plan.position`` when the position sensor has no states, since there is nothing to ask.
+
     Returns:
         The states, the members and the member each state names; None when there is nothing to ask.
 
@@ -386,8 +394,8 @@ def finish_group(
     """
     Build the group from the shared input evidence and the position.
 
-    A new group is named after the other source and the new one. ``group_id`` is the id a new group will get; the
-    members of that group are not counted as taken by another group.
+    A new group is named after the other source and the new one. ``group_id`` is the id a new group will get and must
+    be a fresh id: it only keeps that id out of the check that no member is taken by another group.
 
     Raises:
         SourceInvalid: The group is invalid.
@@ -495,3 +503,288 @@ async def async_is_slow_sensor(hass: HomeAssistant, entry: ConfigEntry, data: Ma
     interval = await async_update_interval_s(hass, flow["entity_id"])
     warn_s = float(entry.options.get("slow_sensor_warn_s", DEFAULT_SLOW_SENSOR_WARN_S))
     return interval is not None and interval > warn_s
+
+
+NO_SHARING: Final = "none"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InferRequest:
+    """
+    Every answer the admin panel has for a source, sent in one go; a missing answer is asked for.
+
+    ``current`` is the stored data of a source being edited, and ``group`` the data of the group it is in; without
+    ``current`` the source is new. ``shared_with`` is the id of the source to share an input with, or ``"none"`` to keep
+    the new source apart; ``position_map`` and ``state_map`` map states to a member id and to a status value.
+    """
+
+    kind: str
+    name: str
+    entity_ids: Sequence[str]
+    source_id: str
+    group_id: str | None = None
+    signs: Mapping[str, int] = field(default_factory=dict)
+    capacity_kwh: float | None = None
+    breaker_a: float | None = None
+    shared_with: str | None = None
+    can_start: bool = False
+    output_entity: str | None = None
+    household_may_start: bool = False
+    input_entity: str | None = None
+    position_map: Mapping[str, str] | None = None
+    state_map: Mapping[str, str] = field(default_factory=dict)
+    current: Mapping[str, Any] | None = None
+    group: Mapping[str, Any] | None = None
+
+
+@dataclass(slots=True)
+class _Progress:
+    """The answer worked out so far; ``asks`` stops the chain at the first question."""
+
+    data: dict[str, Any]
+    unmatched: tuple[str, ...]
+    notes: list[str]
+    asks: list[str] = field(default_factory=list)
+    candidate: ConfigSubentry | None = None
+    position: dict[str, Any] | None = None
+    items: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def refused(field_name: str, key: str, sensor: str | None = None) -> dict[str, Any]:
+    """
+    Answer a request that cannot be worked out.
+
+    Returns:
+        The error by field and the sensor that caused it.
+
+    """
+    return {"errors": {field_name: key}, "sensor": sensor}
+
+
+async def async_infer_source(hass: HomeAssistant, entry: ConfigEntry, request: InferRequest) -> dict[str, Any]:
+    """
+    Work out a new or edited source from the panel's answers, as the source flow would, without writing anything.
+
+    A new source runs the flow's steps in order: infer the sensors, offer a source to share with, the shared input
+    sensor, the position map, the group, the status answers, the generator's output. The first answer missing stops
+    there; ``asks`` names it, plus ``state_map`` when unrecognised states are already known.
+
+    Returns:
+        ``errors`` and ``sensor`` when the answers cannot be used; otherwise the source ``data`` (never ``group_id``),
+        its sensors' ``roles`` with live readings, ``unmatched_states``, ``notes``, ``warnings``, ``asks``, the
+        ``shared_candidate``, the ``position`` question, and the ``items`` that change the group and the other source.
+
+    """
+    try:
+        if request.current is not None:
+            progress = _edit(hass, entry, request, request.current)
+        else:
+            progress = _add(hass, entry, request)
+    except SourceInvalid as err:
+        return refused(err.field, err.key, err.sensor)
+    if not progress.asks and await async_is_slow_sensor(hass, entry, progress.data):
+        progress.warnings.append("slow_sensor")
+    data = {key: value for key, value in progress.data.items() if key not in SERVER_OWNED}
+    candidate = progress.candidate
+    return {
+        "data": data,
+        "roles": [
+            {"entity_id": entity_id, "role": role, "sign": sign, "text": live_text(hass, entity_id, sign)}
+            for entity_id, role, sign in sensor_rows(data)
+        ],
+        "unmatched_states": list(progress.unmatched),
+        "notes": progress.notes,
+        "warnings": progress.warnings,
+        "asks": progress.asks,
+        "shared_candidate": None if candidate is None else {"id": candidate.subentry_id, "name": candidate.title},
+        "position": progress.position,
+        "items": progress.items,
+    }
+
+
+def _edit(hass: HomeAssistant, entry: ConfigEntry, request: InferRequest, current: Mapping[str, Any]) -> _Progress:
+    answer = infer_changed_sensors(
+        hass,
+        entry,
+        request.kind,
+        name=request.name,
+        entity_ids=request.entity_ids,
+        current=current,
+        group=request.group,
+        member=request.group is not None,
+    )
+    progress = _Progress(answer.data, answer.unmatched_states, list(answer.notes))
+    _status(progress, request)
+    return progress
+
+
+def _status(progress: _Progress, request: InferRequest) -> bool:
+    """
+    Apply the answers for the unrecognised states, or ask for them.
+
+    Returns:
+        True when every unrecognised state has an answer.
+
+    """
+    if not progress.unmatched:
+        return True
+    if not set(progress.unmatched) <= request.state_map.keys():
+        progress.asks.append("state_map")
+        return False
+    apply_status_answers(progress.data, {state: request.state_map[state] for state in progress.unmatched})
+    return True
+
+
+def _ask(progress: _Progress, question: str) -> _Progress:
+    """
+    Stop at a missing answer; the unrecognised states already known are asked for too.
+
+    Returns:
+        The progress.
+
+    """
+    progress.asks.append(question)
+    if progress.unmatched:
+        progress.asks.append("state_map")
+    return progress
+
+
+def _shared_id(entry: ConfigEntry, request: InferRequest) -> str | None:
+    """
+    Read the source the new one shares an input with.
+
+    Returns:
+        Its id; None when the source is kept apart, not asked yet, or not a grid or generator.
+
+    Raises:
+        SourceInvalid: The id is not a grid or generator source of this site.
+
+    """
+    shared = request.shared_with
+    if request.kind not in EXTERNAL_KINDS or shared is None or shared == NO_SHARING:
+        return None
+    if not _is_external(entry, shared):
+        raise SourceInvalid("invalid_format", "shared_with")
+    return shared
+
+
+def _add(hass: HomeAssistant, entry: ConfigEntry, request: InferRequest) -> _Progress:
+    kind = request.kind
+    if kind == "battery" and battery_ids(subentry_data(entry, SUBENTRY_SOURCE)):
+        raise SourceInvalid("battery_exists")
+    shared = _shared_id(entry, request)
+    answer = infer_new_sensors(
+        hass,
+        entry,
+        kind,
+        name=request.name,
+        entity_ids=request.entity_ids,
+        signs=request.signs,
+        capacity_kwh=request.capacity_kwh,
+        breaker_a=request.breaker_a,
+        shared=shared is not None,
+    )
+    progress = _Progress(answer.data, answer.unmatched_states, list(answer.notes))
+    if kind in EXTERNAL_KINDS and request.shared_with is None:
+        if (candidate := sharing_candidate(entry, answer.data)) is not None:
+            progress.candidate = candidate
+            return _ask(progress, "shared_with")
+    if shared is not None and not _share(hass, entry, request, answer, progress, shared):
+        return progress
+    if not _status(progress, request):
+        return progress
+    if kind == "generator":
+        if request.can_start and not request.output_entity:
+            return _ask(progress, "output_entity")
+        output = request.output_entity if request.can_start else None
+        progress.data["generator"] = generator_section(output, request.household_may_start)
+    return progress
+
+
+def _share(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    request: InferRequest,
+    answer: SensorAnswer,
+    progress: _Progress,
+    shared: str,
+) -> bool:
+    """
+    Move the shared sensors into a group and work out the writes to the group and the other source.
+
+    Returns:
+        True when the group is complete; False when an answer is missing.
+
+    Raises:
+        SourceInvalid: A new group has no id from the page, or the group is invalid.
+
+    """
+    plan = start_shared(entry, answer, source_id=request.source_id, other_id=shared)
+    progress.data, progress.unmatched = plan.data, plan.unmatched_states
+    if needs_input(plan):
+        if not request.input_entity:
+            _ask(progress, "input_entity")
+            return False
+        set_shared_input(hass, entry, plan, request.input_entity)
+    if (question := position_question(hass, entry, plan)) is not None:
+        progress.position = {
+            "entity_id": question.entity_id,
+            "states": list(question.states),
+            "map": dict(question.hits if request.position_map is None else request.position_map),
+            "members": [{"id": member, "name": title} for member, (title, _kind) in question.members.items()],
+        }
+        if request.position_map is None:
+            _ask(progress, "position_map")
+            return False
+        set_position(plan, question.entity_id, request.position_map)
+    new_group = request.group_id if plan.joined_group is None else None
+    if plan.joined_group is None and not new_group:
+        raise SourceInvalid("invalid_format")
+    try:
+        finish_group(hass, entry, plan, name=plan.data[CONF_NAME], group_id=new_group)
+    except SourceInvalid as err:
+        raise SourceInvalid(err.key) from err
+    progress.data = plan.data
+    if not (has_evidence(plan.data) and has_evidence(plan.other_data)):
+        progress.notes.append("cannot_tell_apart")
+    progress.items = _group_items(entry, plan, new_group)
+    return True
+
+
+def _patch(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Describe how an item changes as the top-level keys to set and to remove; the server's own keys are left out.
+
+    Returns:
+        ``set`` and ``unset``.
+
+    """
+    return {
+        "set": {
+            key: value
+            for key, value in after.items()
+            if key not in SERVER_OWNED and (key not in before or before[key] != value)
+        },
+        "unset": [key for key in before if key not in after and key not in SERVER_OWNED],
+    }
+
+
+def _group_items(entry: ConfigEntry, plan: SharedPlan, new_group: str | None) -> list[dict[str, Any]]:
+    """
+    List the changes that put the new source in its group: the group added or updated, the other source updated.
+
+    Returns:
+        The change items, the group first.
+
+    """
+    group_data = dict(plan.group_data or {})
+    if plan.joined_group is None:
+        items: list[dict[str, Any]] = [{"op": "add", "type": SUBENTRY_INPUT_GROUP, "id": new_group, "data": group_data}]
+    else:
+        stored = entry.subentries[plan.joined_group].data
+        items = [{"op": "update", "id": plan.joined_group, **_patch(stored, group_data)}]
+    other = _patch(entry.subentries[plan.other_id].data, plan.other_data)
+    if other["set"] or other["unset"]:
+        items.append({"op": "update", "id": plan.other_id, **other})
+    return items
