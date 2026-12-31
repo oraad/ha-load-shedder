@@ -33,3 +33,25 @@ export function parseNumber(text: string, lang: Lang): number | null | "invalid"
 export function formatNumber(value: number, lang: Lang): string {
   return new Intl.NumberFormat(LOCALE[lang], { useGrouping: false, maximumFractionDigits: 6 }).format(value);
 }
+
+/** Parse typed `H:M` or `H:M:S` (ASCII or Arabic-Indic digits, 24 h) to `"HH:MM:SS"`: `null` when blank, `"invalid"` otherwise. */
+export function parseTime(text: string, lang: Lang): string | null | "invalid" {
+  void lang;
+  const s = asciiDigits(text).replace(/[\s  ؜‎‏]/g, "");
+  if (s === "") return null;
+  const m = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(s);
+  if (m === null) return "invalid";
+  const [h, min, sec] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  if (h > 23 || min > 59 || sec > 59) return "invalid";
+  const two = (n: number): string => String(n).padStart(2, "0");
+  return `${two(h)}:${two(min)}:${two(sec)}`;
+}
+
+/** Display a stored `"HH:MM:SS"` as `HH:MM` (24 h) in the user's digits; blank for anything else. */
+export function formatTime(value: unknown, lang: Lang): string {
+  if (typeof value !== "string") return "";
+  const m = /^(\d{2}):(\d{2})/.exec(value);
+  if (m === null) return "";
+  const digits = new Intl.NumberFormat(LOCALE[lang], { useGrouping: false, minimumIntegerDigits: 2 });
+  return `${digits.format(Number(m[1]))}:${digits.format(Number(m[2]))}`;
+}

@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import { adminStyles } from "../admin-styles";
-import { formatNumber, parseNumber } from "./number-format";
+import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
 export interface FieldChoice {
   value: string;
@@ -18,7 +18,7 @@ export interface FieldPendingDetail {
 let nextId = 0;
 
 /**
- * One form control: number, text, choice or toggle, single or `multiple`. It checks nothing but whether typed text
+ * One form control: number, text, time, choice or toggle, single or `multiple`. It checks nothing but whether typed text
  * parses as a number; limits and every other rule stay on the server and arrive through `error`.
  *
  * Listen on the field itself: a removed field fires `ls-field-pending {false}` but, being detached, cannot bubble.
@@ -127,7 +127,7 @@ export class LsAdminField extends LitElement {
     `,
   ];
 
-  declare control: "number" | "text" | "choice" | "toggle";
+  declare control: "number" | "text" | "choice" | "toggle" | "time";
   declare multiple: boolean;
   declare label: string;
   declare value: unknown;
@@ -233,6 +233,19 @@ export class LsAdminField extends LitElement {
     this.emit(n);
   }
 
+  private onTimeInput(event: Event): void {
+    const text = (event.target as HTMLInputElement).value;
+    const time = parseTime(text, this.lang);
+    if (time === "invalid") {
+      this.held = text;
+      this.setPending(true);
+      return;
+    }
+    this.held = null;
+    this.setPending(false);
+    this.emit(time);
+  }
+
   private onTextInput(event: Event): void {
     const text = (event.target as HTMLInputElement).value;
     this.emit(text === "" ? null : text);
@@ -301,7 +314,8 @@ export class LsAdminField extends LitElement {
   }
 
   private get localError(): string {
-    return this.held !== null || this.addInvalid ? this.t("admin.field.not_a_number") : "";
+    if (this.held === null && !this.addInvalid) return "";
+    return this.t(this.control === "time" ? "admin.field.not_a_time" : "admin.field.not_a_number");
   }
 
   private aria(message: string) {
@@ -321,29 +335,34 @@ export class LsAdminField extends LitElement {
   private renderSingleNumberOrText(message: string): TemplateResult {
     const a = this.aria(message);
     const isNumber = this.control === "number";
+    const isTime = this.control === "time";
     const shown =
       this.held ??
       (this.value === null || this.value === undefined
         ? isNumber
           ? this.show(this.shownDefault)
           : typeof this.shownDefault === "string"
-            ? this.shownDefault
+            ? isTime
+              ? formatTime(this.shownDefault, this.lang)
+              : this.shownDefault
             : ""
         : isNumber
           ? this.show(this.value)
-          : String(this.value));
+          : isTime
+            ? formatTime(this.value, this.lang)
+            : String(this.value));
     return html`<div class="ls-row">
       <input
         id=${this.uid}
         type="text"
         class="ls-grow"
-        dir=${isNumber ? "ltr" : nothing}
-        inputmode=${isNumber ? "decimal" : nothing}
+        dir=${isNumber || isTime ? "ltr" : nothing}
+        inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
         .value=${shown}
         ?disabled=${this.disabled}
         aria-invalid=${a.invalid}
         aria-describedby=${a.described}
-        @input=${isNumber ? this.onNumberInput : this.onTextInput}
+        @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
         @blur=${this.onBlur}
       />
       ${this.unitNote()}${this.defaultNote()}
