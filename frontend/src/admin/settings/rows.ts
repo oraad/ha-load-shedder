@@ -15,6 +15,7 @@ export const HA_PATH = "/config/integrations/integration/load_shedder";
 /** What the rows read from, and call on, the Settings element. */
 export interface RowHost {
   hass: HomeAssistant;
+  entryId?: string;
   draft: Draft;
   ctx: SiteContext;
   errors: SiteErrors;
@@ -44,6 +45,12 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
       usedBy[str(load["entity_id"])] = str(load["name"]) || str(load["entity_id"]);
     }
   }
+  if (id in host.draft.working.sources) {
+    for (const [other, source] of Object.entries(host.draft.working.sources)) {
+      if (other === id || host.draft.removed.has(other)) continue;
+      for (const sensor of sourceSensors(source)) usedBy[sensor.entity_id] = str(source["name"]) || other;
+    }
+  }
   const env: EditorEnv = {
     ctx: host.ctx,
     draft: host.draft,
@@ -54,6 +61,7 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
     lang: host.lang,
     usedBy,
     resetKey: host.resetKey,
+    ...(host.entryId === undefined ? {} : { entryId: host.entryId }),
   };
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;

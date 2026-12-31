@@ -360,6 +360,7 @@ export class LsAdminSettings extends LitElement {
   private rowHost(): RowHost {
     return {
       hass: this.hass,
+      entryId: this.entryId,
       draft: this.draft,
       ctx: this.ctx,
       errors: this.errors,

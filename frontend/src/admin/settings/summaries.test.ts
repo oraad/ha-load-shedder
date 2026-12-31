@@ -55,4 +55,17 @@ describe("rowSummary", () => {
     expect(rowSummary("source", config.sources["grid"]!, ctx(), t, "en")).toContain("grid");
     expect(rowSummary("input_group", config.input_groups["g1"]!, ctx(), t, "en")).toContain("2");
   });
+
+  it("lists the voltage and current sensors and each sensor once, under its first role", () => {
+    const found = sourceSensors({
+      evidence: [{ entity_id: "sensor.v", role: "line_live" }],
+      voltage: { voltage_entity: "sensor.v", current_entity: "sensor.a" },
+      battery: { capacity_entity: "sensor.cap" },
+    });
+    expect(found).toEqual([
+      { entity_id: "sensor.v", role: "line_live" },
+      { entity_id: "sensor.a", role: "current" },
+      { entity_id: "sensor.cap", role: "capacity" },
+    ]);
+  });
 });

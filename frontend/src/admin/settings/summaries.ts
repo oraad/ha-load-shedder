@@ -13,28 +13,32 @@ const isItem = (value: unknown): value is Item => typeof value === "object" && v
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
 const signOf = (value: unknown): { sign?: 1 | -1 } => (value === 1 || value === -1 ? { sign: value } : {});
 
-/** The sensors of a source: its evidence, its flow, the battery's own and the solar ones, each with its role. */
+/** The sensors of a source, each once under its first role: evidence, flow, voltage, the battery's own and solar. */
 export function sourceSensors(source: Item): SourceSensor[] {
   const found: SourceSensor[] = [];
+  const add = (id: string | undefined, role: string, extra: { sign?: 1 | -1 } = {}): void => {
+    if (id !== undefined && !found.some((sensor) => sensor.entity_id === id)) found.push({ entity_id: id, ...extra, role });
+  };
   const evidence = Array.isArray(source["evidence"]) ? source["evidence"] : [];
   for (const entry of evidence) {
-    const id = isItem(entry) ? text(entry["entity_id"]) : undefined;
-    if (id !== undefined) found.push({ entity_id: id, role: text((entry as Item)["role"]) ?? "evidence" });
+    if (isItem(entry)) add(text(entry["entity_id"]), text(entry["role"]) ?? "evidence");
   }
   const flow = source["flow"];
-  const flowId = isItem(flow) ? text(flow["entity_id"]) : undefined;
-  if (isItem(flow) && flowId !== undefined) found.push({ entity_id: flowId, ...signOf(flow["sign"]), role: "flow" });
+  if (isItem(flow)) add(text(flow["entity_id"]), "flow", signOf(flow["sign"]));
+  const voltage = source["voltage"];
+  if (isItem(voltage)) {
+    add(text(voltage["voltage_entity"]), "voltage");
+    add(text(voltage["current_entity"]), "current");
+  }
   const battery = source["battery"];
   if (isItem(battery)) {
-    const soc = text(battery["soc_entity"]);
-    const voltage = text(battery["voltage_entity"]);
-    const power = text(battery["power_entity"]);
-    if (soc !== undefined) found.push({ entity_id: soc, role: "soc" });
-    if (voltage !== undefined) found.push({ entity_id: voltage, role: "voltage" });
-    if (power !== undefined) found.push({ entity_id: power, ...signOf(battery["power_sign"]), role: "power" });
+    add(text(battery["soc_entity"]), "soc");
+    add(text(battery["voltage_entity"]), "voltage");
+    add(text(battery["power_entity"]), "power", signOf(battery["power_sign"]));
+    add(text(battery["capacity_entity"]), "capacity");
   }
   const solar = Array.isArray(source["solar_entities"]) ? source["solar_entities"] : [];
-  for (const id of solar) if (typeof id === "string" && id !== "") found.push({ entity_id: id, role: "solar" });
+  for (const id of solar) add(text(id), "solar");
   return found;
 }
 

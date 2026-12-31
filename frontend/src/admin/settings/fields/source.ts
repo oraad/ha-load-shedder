@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import "../../controls/ls-admin-entity-picker";
 import defaults from "../defaults.json";
+import "../ls-admin-source-sensors";
 import "../ls-admin-state-map";
 import { getPath, isBlank } from "../working-copy";
 import { choicesOf, filterOf, numberSpec, type JsonField } from "./spec";
@@ -69,8 +70,14 @@ const sensorsPiece = (refs: string[]): SpecialPiece => ({
   key: "sensors",
   errorKeys: SENSOR_ERRORS,
   refs,
-  visible: () => false,
-  render: () => nothing,
+  render: (env, update) =>
+    html`<ls-admin-source-sensors
+      .env=${env}
+      @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
+        e.stopPropagation();
+        update(e.detail.key, e.detail.value);
+      }}
+    ></ls-admin-source-sensors>`,
 });
 
 const SHARED: SpecialPiece = {
@@ -127,7 +134,8 @@ const STARTING: SpecialPiece = {
         @ls-field-change=${(e: CustomEvent<{ value: unknown }>) => {
           e.stopPropagation();
           const next = e.detail.value;
-          update("generator.starting", isBlank(next) ? null : { ...current, entity_id: next, role: "status" });
+          const { state_map: _stale, ...rest } = current;
+          update("generator.starting", isBlank(next) ? null : { ...rest, entity_id: next, role: "status" });
         }}
       ></ls-admin-entity-picker>
       ${
@@ -247,6 +255,8 @@ const external = (): FieldDescriptor[] => {
     ...number(path, "advanced", { ...advanced, visible: has(path) }),
     errorKeys: [path, "line_live", "evidence"],
   });
+  const voltage = (path: string, also: string[]): FieldDescriptor =>
+    number(path, "advanced", { ...advanced, visible: (_c, item) => present(item, "voltage"), errorKeys: [path, ...also] });
   return [
     number("flow.threshold", "advanced", { ...advanced, visible: onFlow }),
     sign("flow.sign", onFlow),
@@ -268,10 +278,10 @@ const external = (): FieldDescriptor[] => {
       visible: has("evidence:line_live.entity_id"),
       errorKeys: ["evidence:line_live.max_age_s", "line_live", "evidence"],
     }),
-    entity("evidence:hint.entity_id", "advanced", { ...advanced, errorKeys: ["hint", "evidence:hint.entity_id"] }),
-    number("voltage.nominal_v", "advanced", { ...advanced, visible: (_c, item) => present(item, "voltage") }),
-    number("voltage.min_v", "advanced", { ...advanced, visible: (_c, item) => present(item, "voltage") }),
-    number("voltage.pf_estimate", "advanced", { ...advanced, visible: (_c, item) => present(item, "voltage") }),
+    entity("evidence:hint.entity_id", "advanced", { ...advanced, errorKeys: ["evidence:hint.entity_id"] }),
+    voltage("voltage.nominal_v", []),
+    voltage("voltage.min_v", ["voltage"]),
+    voltage("voltage.pf_estimate", []),
   ];
 };
 

@@ -5,8 +5,10 @@ import type { HomeAssistant } from "../../../types/hass";
 import type { Item, ItemType } from "../../ws";
 import { ctx, siteConfig } from "../config.test-util";
 import "../ls-admin-item-editor";
-import { startDraft } from "../working-copy";
+import { errorKeysOf, placeErrors } from "../errors";
+import { buildChanges, setPath, startDraft } from "../working-copy";
 import { fieldsOf, fieldRefs } from "./index";
+import { isVisible } from "./types";
 import type { EditorEnv } from "./types";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
@@ -421,5 +423,80 @@ describe("source and input group lists", () => {
       expect(refs).not.toContain("input_present");
       expect(refs).not.toContain("input_present.on_states");
     });
+  });
+});
+
+describe("source diffs, error routing and the starting sensor", () => {
+  const nameOf = (entityId: string): string => entityId;
+  const refsOf = (type: ItemType | "options", item: Item) => fieldRefs(type, item, ctx());
+  const draftWith = (item: Item) => startDraft({ ...siteConfig(), sources: { s1: item }, input_groups: {} });
+
+  it.each(Object.keys(SOURCES))("an unedited %s source sends nothing", (name) => {
+    expect(buildChanges(draftWith(SOURCES[name]!), refsOf, nameOf)).toEqual({ items: [] });
+  });
+
+  it("editing the flow threshold sends the whole flow section once, and never a group", () => {
+    const draft = draftWith(SOURCES["invertedGrid"]!);
+    draft.working.sources["s1"] = setPath(draft.working.sources["s1"]!, "flow.threshold", 300);
+    const changes = buildChanges(draft, refsOf, nameOf);
+    expect(changes.items).toEqual([
+      {
+        op: "update",
+        id: "s1",
+        set: { flow: { ...(SOURCES["invertedGrid"]!["flow"] as Item), threshold: 300 } },
+        unset: [],
+      },
+    ]);
+    expect(JSON.stringify(changes)).not.toContain("group_id");
+  });
+
+  function place(item: Item, errors: Record<string, string>) {
+    const list = fieldsOf("source", item);
+    const env = envOf("source", "s1", item);
+    const entries = [
+      ...list.fields.map((f) => ({ label: f.key, errorKeys: errorKeysOf(f), visible: isVisible(f, ctx(), item) })),
+      ...(list.special ?? []).map((p) => ({
+        label: p.key,
+        errorKeys: p.errorKeys,
+        visible: p.visible === undefined || p.visible(env),
+      })),
+    ];
+    const { byField, top } = placeErrors(errors, entries);
+    return { where: [...byField.keys()].map((i) => entries[i]!.label), top };
+  }
+
+  it("a hint error lands on the hint state map, not the hint picker", () => {
+    const item: Item = {
+      ...SOURCES["invertedGrid"]!,
+      evidence: [{ entity_id: "sensor.h", role: "hint", state_map: { x: "off" } }],
+    };
+    expect(place(item, { hint: "invalid_state_map" })).toEqual({ where: ["evidence:hint.state_map"], top: [] });
+  });
+
+  it("the nominal voltage error lands on nominal_v, and min_v above nominal on min_v", () => {
+    const item = SOURCES["statusGrid"]!;
+    expect(place(item, { "voltage.nominal_v": "out_of_range" }).where).toEqual(["voltage.nominal_v"]);
+    expect(place(item, { voltage: "min_v_above_nominal" }).where).toEqual(["voltage.min_v"]);
+  });
+
+  it("the sensors error lands on the sensors piece", () => {
+    expect(place(SOURCES["invertedGrid"]!, { sensors: "evidence_required" })).toEqual({
+      where: ["sensors"],
+      top: [],
+    });
+    expect(place(SOURCES["battery"]!, { sensors: "battery_level_required" }).where).toEqual(["sensors"]);
+  });
+
+  it("changing the starting sensor drops the old state map", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const picker = [
+      ...el.shadowRoot!.querySelectorAll<HTMLElement & { value: unknown }>("ls-admin-entity-picker"),
+    ].find((p) => p.value === "sensor.gen_state")!;
+    const seen: unknown[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    picker.dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: "sensor.other" }, bubbles: true }));
+    expect(seen).toEqual([
+      { id: "s1", key: "generator.starting", value: { entity_id: "sensor.other", role: "status" } },
+    ]);
   });
 });

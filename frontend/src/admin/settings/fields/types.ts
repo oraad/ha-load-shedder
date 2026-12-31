@@ -21,6 +21,8 @@ export interface EditorEnv {
   usedBy?: Record<string, string>;
   /** The draft generation: a field that holds typed text drops it when this changes (Discard). */
   resetKey?: unknown;
+  /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
+  entryId?: string;
 }
 
 export interface FieldChoiceSpec {
