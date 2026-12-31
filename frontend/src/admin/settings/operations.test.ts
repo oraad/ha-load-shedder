@@ -1,21 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { ctx, siteConfig } from "./config.test-util";
 import {
+  addGroup,
   addLoad,
+  addSource,
   addTier,
   applySuggestion,
   discard,
+  formGroup,
+  joinGroup,
+  leaveGroup,
   moveTier,
   removeItem,
   reorderTiers,
   restore,
   revertItem,
   serialise,
+  sourceDependants,
   tierDependants,
   undoRemoval,
 } from "./operations";
 import { startDraft } from "./working-copy";
-import type { LoadSuggestion } from "../ws";
+import type { InferSourceAnswer, LoadSuggestion } from "../ws";
 
 const threeTiers = () =>
   startDraft(
@@ -224,5 +230,185 @@ describe("operations", () => {
     expect(restore(config, "{")).toBeNull();
     expect(restore(config, '{"v":9}')).toBeNull();
     expect(restore(config, null)).toBeNull();
+  });
+});
+
+const inferred = (over: Partial<InferSourceAnswer> = {}): InferSourceAnswer => ({
+  data: { kind: "generator", name: "Gen 2", evidence: [{ entity_id: "sensor.gen2", role: "status" }] },
+  roles: [],
+  unmatched_states: [],
+  notes: [],
+  warnings: [],
+  asks: [],
+  shared_candidate: null,
+  position: null,
+  items: [],
+  ...over,
+});
+
+describe("sources and input groups", () => {
+  it("startDraft keeps sources and groups apart from the stored copy", () => {
+    const config = siteConfig();
+    const draft = startDraft(config);
+    expect(draft.working.sources).toEqual(config.sources);
+    expect(draft.working.input_groups).toEqual(config.input_groups);
+    expect(draft.working.sources).not.toBe(config.sources);
+    expect(draft.addedWith).toEqual({});
+  });
+
+  it("addSource stages a source without items", () => {
+    const draft = startDraft(siteConfig());
+    const next = addSource(draft, "s1", inferred());
+    expect(next.working.sources["s1"]).toEqual(inferred().data);
+    expect(next.added["s1"]).toBe("source");
+    expect(next.addedWith).toEqual({});
+    expect(draft.working.sources["s1"]).toBeUndefined();
+  });
+
+  it("addSource with a new group stages the group and the other source's change", () => {
+    const draft = startDraft(siteConfig({ input_groups: {} }));
+    const group = {
+      name: "Grid / Gen 2",
+      members: ["grid", "s1"],
+      mode: "manual",
+      input_present: { entity_id: "binary_sensor.input", role: "line_live" },
+    };
+    const next = addSource(
+      draft,
+      "s1",
+      inferred({
+        items: [
+          { op: "add", type: "input_group", id: "ng", data: group },
+          { op: "update", id: "grid", set: { "cap.max_power_w": 2000, name: "Mains" }, unset: ["flow"] },
+        ],
+      })
+    );
+    expect(next.working.input_groups["ng"]).toEqual(group);
+    expect(next.added["ng"]).toBe("input_group");
+    expect(next.working.sources["grid"]).toEqual({
+      kind: "grid",
+      name: "Mains",
+      evidence: [{ entity_id: "sensor.grid_status", role: "status" }],
+      cap: { max_power_w: 2000, max_current_a: null },
+    });
+    expect(next.addedWith["s1"]?.before).toEqual({ ng: null, grid: draft.working.sources["grid"] });
+    expect(draft.working.sources["grid"]).toEqual(siteConfig().sources["grid"]);
+  });
+
+  it("removing an added shared source restores its bundle", () => {
+    const draft = startDraft(siteConfig());
+    const next = addSource(
+      draft,
+      "s1",
+      inferred({
+        items: [
+          { op: "update", id: "g1", set: { members: ["grid", "gen", "s1"] }, unset: [] },
+          { op: "add", type: "input_group", id: "ng", data: { name: "X", members: ["battery", "s1"] } },
+          { op: "update", id: "battery", set: { name: "Bat" }, unset: [] },
+        ],
+      })
+    );
+    const removed = removeItem(next, "s1");
+    expect(removed.working).toEqual(draft.working);
+    expect(removed.added).toEqual(draft.added);
+    expect(removed.addedWith).toEqual({});
+    expect(removed.removed.size).toBe(0);
+
+    const reverted = revertItem(next, "s1");
+    expect(reverted.working).toEqual(draft.working);
+    expect(reverted.added).toEqual({});
+    expect(reverted.addedWith).toEqual({});
+  });
+
+  it("addGroup, joinGroup, leaveGroup and formGroup edit members", () => {
+    const draft = startDraft(siteConfig({ input_groups: {} }));
+    const added = addGroup(draft, "n1", { name: "", members: [] });
+    expect(added.added["n1"]).toBe("input_group");
+    const joined = joinGroup(joinGroup(added, "n1", "grid"), "n1", "grid");
+    expect(joined.working.input_groups["n1"]?.["members"]).toEqual(["grid"]);
+    expect(leaveGroup(joined, "n1", "grid").working.input_groups["n1"]?.["members"]).toEqual([]);
+    expect(added.working.input_groups["n1"]?.["members"]).toEqual([]);
+    const input = { entity_id: "binary_sensor.in", role: "line_live" };
+    const formed = formGroup(draft, "n2", "grid", "gen", input, "Grid / Gen");
+    expect(formed.working.input_groups["n2"]).toEqual({
+      name: "Grid / Gen",
+      members: ["grid", "gen"],
+      mode: "manual",
+      input_present: input,
+    });
+    expect(formed.added["n2"]).toBe("input_group");
+    expect(joinGroup(draft, "missing", "grid")).toBe(draft);
+  });
+
+  it("lists a source's dependants", () => {
+    const draft = startDraft(siteConfig());
+    expect(sourceDependants(draft, "grid")).toEqual({ tiers: ["t1", "t2"], groups: ["g1"], dissolving: ["g1"] });
+    expect(sourceDependants(draft, "battery")).toEqual({ tiers: [], groups: [], dissolving: [] });
+    const three = joinGroup(draft, "g1", "battery");
+    expect(sourceDependants(three, "grid").dissolving).toEqual([]);
+    const gone = removeItem(draft, "t2");
+    expect(sourceDependants(gone, "grid").tiers).toEqual(["t1"]);
+  });
+
+  it("remove source takes it out of tiers and groups, and undo restores it", () => {
+    const draft = startDraft(siteConfig());
+    const next = removeItem(draft, "grid", { removeGroups: [] });
+    expect(next.removed.has("grid")).toBe(true);
+    expect(next.working.tiers["t1"]?.["allowed_sources"]).toEqual(["gen"]);
+    expect(next.working.tiers["t2"]?.["allowed_sources"]).toEqual([]);
+    expect(next.working.input_groups["g1"]?.["members"]).toEqual(["gen"]);
+    const undone = undoRemoval(next, "grid");
+    expect(undone.working).toEqual(draft.working);
+    expect(undone.removed.size).toBe(0);
+    expect(undone.removalSets).toEqual({});
+  });
+
+  it("remove source with removeGroups drops the dissolving group", () => {
+    const draft = startDraft(siteConfig());
+    const next = removeItem(draft, "grid", { removeGroups: ["g1"] });
+    expect([...next.removed].sort()).toEqual(["g1", "grid"]);
+    const undone = undoRemoval(next, "grid");
+    expect(undone.working).toEqual(draft.working);
+    expect(undone.removed.size).toBe(0);
+    const added = addGroup(draft, "n1", { name: "N", members: ["grid", "gen"] });
+    const dropped = removeItem(added, "grid", { removeGroups: ["n1"] });
+    expect(dropped.working.input_groups["n1"]).toBeUndefined();
+    expect(dropped.added["n1"]).toBeUndefined();
+  });
+
+  it("revert of a stored source or group puts it back", () => {
+    const draft = startDraft(siteConfig());
+    const edited = leaveGroup(draft, "g1", "gen");
+    expect(revertItem(edited, "g1").working.input_groups["g1"]).toEqual(siteConfig().input_groups["g1"]);
+    const added = addGroup(draft, "n1", { name: "N", members: [] });
+    expect(revertItem(added, "n1").working.input_groups["n1"]).toBeUndefined();
+  });
+
+  it("restore round-trips sources, groups and bundles", () => {
+    const config = siteConfig();
+    const draft = addSource(
+      startDraft(config),
+      "s1",
+      inferred({ items: [{ op: "update", id: "g1", set: { members: ["grid", "gen", "s1"] }, unset: [] }] })
+    );
+    expect(restore(config, serialise(draft))).toEqual({ draft });
+  });
+
+  it("a v1 sessionStorage draft is dropped", () => {
+    const config = siteConfig();
+    const draft = startDraft(config);
+    const v1 = JSON.stringify({
+      v: 1,
+      base_revision: config.revision,
+      working: { options: draft.working.options, tiers: draft.working.tiers, loads: draft.working.loads },
+      added: {},
+      removed: [],
+      removalSets: {},
+    });
+    expect(restore(config, v1)).toBeNull();
+    const parsed = JSON.parse(serialise(draft)) as Record<string, unknown>;
+    expect(parsed["v"]).toBe(2);
+    delete parsed["addedWith"];
+    expect(restore(config, JSON.stringify(parsed))).toBeNull();
   });
 });

@@ -19,7 +19,7 @@ import {
 } from "../ws";
 import { fieldRefs } from "./fields/index";
 import { discard, restore, serialise } from "./operations";
-import { buildChanges, startDraft, type Draft } from "./working-copy";
+import { buildChanges, EDITED_KINDS, kindOf, startDraft, type Draft } from "./working-copy";
 
 export type Notice =
   "none" | "conflict" | "save_failed" | "not_loaded" | "load_failed" | "not_back" | "restore" | "restore_stale";
@@ -365,8 +365,9 @@ export class SettingsController {
         names.push(String(change.data["name"] ?? change.id));
         continue;
       }
-      const item = draft.working.tiers[change.id] ?? draft.working.loads[change.id];
-      const stored = draft.stored.tiers[change.id] ?? draft.stored.loads[change.id];
+      const kind = kindOf(draft, change.id) ?? EDITED_KINDS.find(([, k]) => change.id in draft.stored[k])?.[1];
+      const item = kind === undefined ? undefined : draft.working[kind][change.id];
+      const stored = kind === undefined ? undefined : draft.stored[kind][change.id];
       const name = change.op === "remove" ? stored?.["name"] : item?.["name"];
       names.push(typeof name === "string" && name !== "" ? name : change.id);
     }

@@ -3,24 +3,68 @@
  * draft's round trip through `sessionStorage`. Each returns a new `Draft` and never changes its input.
  */
 
-import type { Item, ItemType, LoadSuggestion, SiteConfig, SiteContext } from "../ws";
-import { newId, setPath, startDraft, type Draft, type RemovalSet } from "./working-copy";
+import type { InferSourceAnswer, Item, ItemChange, LoadSuggestion, SiteConfig, SiteContext } from "../ws";
+import {
+  EDITED_KINDS,
+  kindOf,
+  newId,
+  setPath,
+  startDraft,
+  type Bundle,
+  type Draft,
+  type ItemKind,
+  type RemovalSet,
+} from "./working-copy";
 
-const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 function copy(draft: Draft): Draft {
   return {
     stored: draft.stored,
     working: {
       options: draft.working.options,
+      sources: { ...draft.working.sources },
+      input_groups: { ...draft.working.input_groups },
       tiers: { ...draft.working.tiers },
       loads: { ...draft.working.loads },
     },
     added: { ...draft.added },
     removed: new Set(draft.removed),
     removalSets: { ...draft.removalSets },
+    addedWith: { ...draft.addedWith },
   };
 }
+
+/** Deletes an added item from `next` (working copy, `added`, its bundle); a stored one is left alone. */
+function dropAdded(next: Draft, id: string): void {
+  const kind = kindOf(next, id);
+  if (kind !== undefined) delete next.working[kind][id];
+  delete next.added[id];
+  delete next.addedWith[id];
+}
+
+/** Puts back the working copies of `before` in `next`; `null` drops an item that did not exist. */
+function putBack(next: Draft, before: Record<string, Item | null>): void {
+  for (const [id, item] of Object.entries(before)) {
+    if (item === null) {
+      dropAdded(next, id);
+      continue;
+    }
+    const kind = kindOf(next, id);
+    if (kind !== undefined) next.working[kind][id] = structuredClone(item);
+  }
+}
+
+/** Applies a server `update`: each key is `"key"` or `"section.key"`, as staging reads it. */
+function patched(item: Item, change: Extract<ItemChange, { op: "update" }>): Item {
+  let next = item;
+  for (const [key, value] of Object.entries(change.set)) next = setPath(next, key, value);
+  for (const key of change.unset) next = setPath(next, key, null);
+  return next;
+}
+
+const members = (group: Item | undefined): string[] =>
+  Array.isArray(group?.["members"]) ? (group["members"] as unknown[]).map(String) : [];
 
 const levelOf = (item: Item | undefined): number => (typeof item?.["level"] === "number" ? item["level"] : 0);
 
@@ -43,6 +87,96 @@ export function addLoad(draft: Draft, tierId: string): [Draft, string] {
   next.working.loads[id] = { entity_id: "", tier_id: tierId, name: "" };
   next.added[id] = "load";
   return [next, id];
+}
+
+/**
+ * Stages an added source with the changes `infer_source` returned beside it (a new group, a joined group, the other
+ * source of a shared input), and records them as the source's bundle so removing or reverting it takes them back.
+ */
+export function addSource(draft: Draft, id: string, answer: InferSourceAnswer): Draft {
+  const next = copy(draft);
+  next.working.sources[id] = structuredClone(answer.data);
+  next.added[id] = "source";
+  if (answer.items.length === 0) return next;
+  const bundle: Bundle = { items: structuredClone(answer.items), before: {} };
+  for (const change of answer.items) {
+    if (change.op === "remove") continue;
+    const kind = kindOf(next, change.id);
+    if (!(change.id in bundle.before)) {
+      bundle.before[change.id] = kind === undefined ? null : structuredClone(next.working[kind][change.id] as Item);
+    }
+    if (change.op === "add") {
+      const [, target] = EDITED_KINDS.find(([type]) => type === change.type) as (typeof EDITED_KINDS)[number];
+      next.working[target][change.id] = structuredClone(change.data);
+      next.added[change.id] = change.type;
+    } else if (kind !== undefined) {
+      next.working[kind][change.id] = patched(next.working[kind][change.id] as Item, change);
+    }
+  }
+  next.addedWith[id] = bundle;
+  return next;
+}
+
+export function addGroup(draft: Draft, id: string, data: Item): Draft {
+  const next = copy(draft);
+  next.working.input_groups[id] = structuredClone(data);
+  next.added[id] = "input_group";
+  return next;
+}
+
+function withMembers(draft: Draft, groupId: string, edit: (ids: string[]) => string[]): Draft {
+  const group = draft.working.input_groups[groupId];
+  if (group === undefined) return draft;
+  const next = copy(draft);
+  next.working.input_groups[groupId] = { ...group, members: edit(members(group)) };
+  return next;
+}
+
+/** Adds `sourceId` to the group's `members`; the server moves the sensors and sets `group_id`. */
+export function joinGroup(draft: Draft, groupId: string, sourceId: string): Draft {
+  return withMembers(draft, groupId, (ids) => (ids.includes(sourceId) ? ids : [...ids, sourceId]));
+}
+
+export function leaveGroup(draft: Draft, groupId: string, sourceId: string): Draft {
+  return withMembers(draft, groupId, (ids) => ids.filter((id) => id !== sourceId));
+}
+
+/** Stages a new manual group of `otherId` and `sourceId` that share the input `inputPresent`. */
+export function formGroup(
+  draft: Draft,
+  groupId: string,
+  otherId: string,
+  sourceId: string,
+  inputPresent: Item,
+  name: string
+): Draft {
+  return addGroup(draft, groupId, {
+    name,
+    members: [otherId, sourceId],
+    mode: "manual",
+    input_present: inputPresent,
+  });
+}
+
+/**
+ * What uses a source: the tiers that allow it, the groups it is a member of, and of those the groups left with fewer
+ * than two members without it.
+ */
+export function sourceDependants(
+  draft: Draft,
+  sourceId: string
+): { tiers: string[]; groups: string[]; dissolving: string[] } {
+  const live = (entries: [string, Item][]) => entries.filter(([id]) => !draft.removed.has(id));
+  const tiers = live(Object.entries(draft.working.tiers))
+    .filter(([, tier]) => Array.isArray(tier["allowed_sources"]) && tier["allowed_sources"].includes(sourceId))
+    .map(([id]) => id);
+  const groups = live(Object.entries(draft.working.input_groups)).filter(([, group]) =>
+    members(group).includes(sourceId)
+  );
+  const dissolving = groups
+    .filter(([, group]) => new Set(members(group).filter((id) => id !== sourceId)).size < 2)
+    .map(([id]) => id);
+  return { tiers, groups: groups.map(([id]) => id), dissolving };
 }
 
 const orderOf = (item: Item | undefined): number => (typeof item?.["order"] === "number" ? item["order"] : 0);
@@ -113,10 +247,28 @@ export function tierDependants(draft: Draft, tierId: string): string[] {
     .map(([id]) => id);
 }
 
-export function removeItem(draft: Draft, id: string, plan?: { moveTo: string } | "remove-loads"): Draft {
+/** A copy of `item` without `id` in the list at `key`. */
+const without = (item: Item, key: string, id: string): Item => ({
+  ...item,
+  [key]: (Array.isArray(item[key]) ? (item[key] as unknown[]) : []).filter((value) => value !== id),
+});
+
+/**
+ * Stages a removal and records it as one set for `undoRemoval`. A tier takes its loads along or moves them
+ * (`plan`); a source given `{removeGroups}` leaves every tier's `allowed_sources` and every group's `members`, and the
+ * listed groups go too. An added item is dropped instead; an added source with a bundle puts its `before` back.
+ */
+export type RemoveItemPlan = { moveTo: string } | "remove-loads" | { removeGroups: string[] };
+
+const isSourcePlan = (plan: RemoveItemPlan | undefined): plan is { removeGroups: string[] } =>
+  typeof plan === "object" && "removeGroups" in plan;
+
+export function removeItem(draft: Draft, id: string, plan?: RemoveItemPlan): Draft {
   const next = copy(draft);
   const set: RemovalSet = { moved: {}, removed: [id] };
-  if (id in draft.working.tiers && plan !== undefined) {
+  const bundle = draft.addedWith[id];
+  if (id in draft.added && bundle !== undefined) putBack(next, bundle.before);
+  if (id in draft.working.tiers && plan !== undefined && !isSourcePlan(plan)) {
     for (const loadId of tierDependants(draft, id)) {
       const load = draft.working.loads[loadId] as Item;
       if (plan === "remove-loads") {
@@ -127,14 +279,27 @@ export function removeItem(draft: Draft, id: string, plan?: { moveTo: string } |
       }
     }
   }
-  for (const gone of set.removed) {
-    if (gone in draft.added) {
-      delete next.working.tiers[gone];
-      delete next.working.loads[gone];
-      delete next.added[gone];
-    } else {
-      next.removed.add(gone);
+  if (id in draft.working.sources && isSourcePlan(plan)) {
+    const before: Record<string, Item> = {};
+    const { tiers, groups } = sourceDependants(next, id);
+    for (const tierId of tiers) {
+      const tier = next.working.tiers[tierId] as Item;
+      before[tierId] = tier;
+      next.working.tiers[tierId] = without(tier, "allowed_sources", id);
     }
+    for (const groupId of groups) {
+      const group = next.working.input_groups[groupId] as Item;
+      before[groupId] = group;
+      next.working.input_groups[groupId] = without(group, "members", id);
+    }
+    for (const groupId of plan.removeGroups) {
+      if (groupId in next.working.input_groups && !set.removed.includes(groupId)) set.removed.push(groupId);
+    }
+    if (Object.keys(before).length > 0) set.before = before;
+  }
+  for (const gone of set.removed) {
+    if (gone in next.added) dropAdded(next, gone);
+    else next.removed.add(gone);
   }
   next.removalSets[id] = set;
   return next;
@@ -149,24 +314,25 @@ export function undoRemoval(draft: Draft, id: string): Draft {
     const load = next.working.loads[loadId];
     if (load !== undefined) next.working.loads[loadId] = { ...load, tier_id: tierId };
   }
+  for (const [itemId, item] of Object.entries(set.before ?? {})) {
+    const kind = kindOf(next, itemId);
+    if (kind !== undefined) next.working[kind][itemId] = item;
+  }
   delete next.removalSets[id];
   return next;
 }
 
+/** Puts the stored copy back; an added item is dropped, and an added source's bundle restores what it changed. */
 export function revertItem(draft: Draft, id: string): Draft {
   const next = copy(draft);
-  const kinds: [ItemType, "tiers" | "loads"][] = [
-    ["tier", "tiers"],
-    ["load", "loads"],
-  ];
-  for (const [type, kind] of kinds) {
-    if (!(id in draft.working[kind])) continue;
-    if (draft.added[id] === type) {
-      delete next.working[kind][id];
-      delete next.added[id];
-    } else if (id in draft.stored[kind]) {
-      next.working[kind][id] = structuredClone(draft.stored[kind][id] as Item);
-    }
+  const kind: ItemKind | undefined = kindOf(draft, id);
+  if (kind === undefined) return next;
+  if (id in draft.added) {
+    const bundle = draft.addedWith[id];
+    if (bundle !== undefined) putBack(next, bundle.before);
+    dropAdded(next, id);
+  } else if (id in draft.stored[kind]) {
+    next.working[kind][id] = structuredClone(draft.stored[kind][id] as Item);
   }
   return next;
 }
@@ -183,6 +349,7 @@ export function serialise(draft: Draft): string {
     added: draft.added,
     removed: [...draft.removed],
     removalSets: draft.removalSets,
+    addedWith: draft.addedWith,
   });
 }
 
@@ -203,11 +370,14 @@ export function restore(config: SiteConfig, raw: string | null): { draft: Draft 
     typeof data["base_revision"] !== "string" ||
     !isRecord(working) ||
     !isRecord(working["options"]) ||
+    !isRecord(working["sources"]) ||
+    !isRecord(working["input_groups"]) ||
     !isRecord(working["tiers"]) ||
     !isRecord(working["loads"]) ||
     !isRecord(data["added"]) ||
     !Array.isArray(data["removed"]) ||
-    !isRecord(data["removalSets"])
+    !isRecord(data["removalSets"]) ||
+    !isRecord(data["addedWith"])
   ) {
     return null;
   }
@@ -219,6 +389,7 @@ export function restore(config: SiteConfig, raw: string | null): { draft: Draft 
       added: data["added"] as Draft["added"],
       removed: new Set(data["removed"] as string[]),
       removalSets: data["removalSets"] as Draft["removalSets"],
+      addedWith: data["addedWith"] as Draft["addedWith"],
     },
   };
 }

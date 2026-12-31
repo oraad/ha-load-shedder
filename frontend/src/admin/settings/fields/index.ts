@@ -18,6 +18,7 @@ export function fieldsOf(type: ItemType | "options", _item: Item): ItemFields {
  * needs them. A load also has `action`, which is sent whole.
  */
 export function fieldRefs(type: ItemType | "options", item: Item, ctx: SiteContext): FieldRef[] {
+  if (type === "source" || type === "input_group") return [];
   const list = fieldsOf(type, item);
   const refs: FieldRef[] = list.fields
     .filter((field) => isVisible(field, ctx, item))
