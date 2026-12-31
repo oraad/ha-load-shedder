@@ -1300,6 +1300,7 @@
     "reason_override_on": "kept on by request",
     "reason_override_off": "kept off by request",
     "reason_paused": "shedding is paused",
+    "reason_tier_switch": "load shedding is off for this tier",
     "reason_stale_hold": "readings are too old, holding as it is",
     "reason_stale_shed": "readings are too old, shedding",
     "reason_ambiguous_supply": "it is not clear which source supplies the house",

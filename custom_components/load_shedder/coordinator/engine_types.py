@@ -48,6 +48,14 @@ class ActiveHeadroom:
     cap_w: float | None
 
 
+@dataclass(frozen=True, slots=True)
+class TierSwitchOff:
+    """A tier whose household switch is off: who turned it off, and when."""
+
+    user_name: str | None
+    since: datetime
+
+
 @dataclass
 class EngineSnapshot:
     """The result of one evaluation; entities read it and nothing else."""
@@ -67,6 +75,7 @@ class EngineSnapshot:
     new_alarms: list[tuple[str, GenAlarm]] = field(default_factory=list)
     paused_until: datetime | None = None
     paused_open_ended: bool = False
+    tiers_disabled: dict[str, TierSwitchOff] = field(default_factory=dict)
     flow_w: dict[str, float | None] = field(default_factory=dict)
     active_headroom: ActiveHeadroom | None = None
     house_w: float | None = None

@@ -739,6 +739,18 @@ async def test_store_loads_an_old_document_without_owned_release_and_ignores_gar
     assert "Discarding unreadable runtime data for k (owned_release)" in caplog.text
 
 
+def test_unreadable_tier_disabled_keeps_other_sections(caplog: pytest.LogCaptureFixture) -> None:
+    """A bad ``tier_disabled`` section is dropped alone; a good one round-trips."""
+    data = RuntimeData.from_json({"tier_disabled": "garbage", "pause_until": "open"}, "k")
+    assert data.tier_disabled == {}
+    assert data.pause_until == "open"
+    assert "Discarding unreadable runtime data for k (tier_disabled)" in caplog.text
+    entry = {"user_id": "u1", "user_name": "Mia", "since": "2027-01-01T00:00:00+00:00"}
+    stored = RuntimeData(tier_disabled={"t1": entry})
+    assert RuntimeData.from_json(stored.to_json()).tier_disabled == {"t1": entry}
+    assert RuntimeData.from_json({}).tier_disabled == {}
+
+
 async def test_store_logs_non_dict_document(
     hass: HomeAssistant, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:

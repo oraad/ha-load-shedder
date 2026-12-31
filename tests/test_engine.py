@@ -1051,6 +1051,187 @@ def test_open_pause_refused_at_battery_floor() -> None:
     assert engine.set_pause("until_resumed", at(1)) == "refused_floor"
 
 
+# --- tier switches -------------------------------------------------------------------------------------------------
+
+
+def _off(engine: Engine, tier_id: str = "t1", seconds: float = 0) -> str:
+    return engine.set_tier_enabled(tier_id, False, "u1", "Mia", at(seconds))
+
+
+def _actions_logged(engine: Engine) -> list[str]:
+    return [record["action"] for record in engine.recent_decisions()]
+
+
+def test_tier_off_keeps_its_loads_on_when_policy_would_shed() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    assert _off(engine) == "granted"
+    snapshot, actions = run(engine, world)
+    assert kinds(actions) == []
+    assert snapshot.loads["l1"].state == "on"
+    assert snapshot.loads["l1"].reason.key == Reason.ON
+    assert snapshot.tiers["t1"].allowed is False
+    assert snapshot.shed_level == 1
+    assert set(snapshot.tiers_disabled) == {"t1"}
+    assert snapshot.tiers_disabled["t1"].user_name == "Mia"
+    assert snapshot.tiers_disabled["t1"].since == at(0)
+    [record] = engine.recent_decisions()
+    assert (record["action"], record["target"], record["reason"], record["outcome"]) == (
+        "tier_off",
+        "t1",
+        "tier_switch",
+        "applied",
+    )
+    assert _off(engine) == "granted"
+    assert len(engine.recent_decisions()) == 1
+
+
+def test_tier_back_on_sheds_by_policy_again() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    _off(engine)
+    run(engine, world)
+    assert engine.set_tier_enabled("t1", True, "u1", "Mia", at(1)) == "granted"
+    snapshot, actions = run(engine, world, 1)
+    assert ("shed", "l1") in kinds(actions)
+    assert snapshot.tiers_disabled == {}
+    assert _actions_logged(engine) == ["tier_off", "tier_on"]
+    assert engine.set_tier_enabled("t1", True, None, None, at(2)) == "granted"
+    assert _actions_logged(engine) == ["tier_off", "tier_on"]
+
+
+def test_unknown_tier_is_refused() -> None:
+    engine, _, _ = make()
+    assert engine.set_tier_enabled("nope", False, None, None, at(0)) == "refused_unknown_tier"
+    assert engine.set_tier_enabled("nope", True, None, None, at(0)) == "refused_unknown_tier"
+    assert len(engine.recent_decisions()) == 0
+
+
+def test_tier_off_loads_are_shed_last_on_overload() -> None:
+    engine, world, _ = make(loads=(load("l1"), load("l2", "t2", order=1)))
+    _off(engine)
+    flow(world, 1200)  # 200 W over the 1000 W cap: one 300 W load is enough
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l2")]
+    assert actions[0].reason.key == Reason.OVERLOAD
+
+    engine, world, _ = make(loads=(load("l1"), load("l2", "t2", order=1)))
+    _off(engine)
+    flow(world, 1500)  # 500 W over: both are needed, the covered one last
+    _, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l2"), ("shed", "l1")]
+
+
+def test_tier_off_does_not_cover_loads_that_refuse_overrides() -> None:
+    loads = (load("l1"), load("l2", order=1, override_allowed=False))
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)), loads=loads)
+    _off(engine)
+    snapshot, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l2")]
+    assert actions[0].reason.key == Reason.SOURCE_NOT_ALLOWED
+    assert snapshot.loads["l1"].state == "on"
+
+
+def test_tier_off_restores_its_shed_loads_paced_and_after_a_pause() -> None:
+    engine, world, _ = make(
+        tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)),
+        data=RuntimeData(shed=["l1", "l2"]),
+    )
+    engine.set_pause(60, at(0))
+    _off(engine)
+    flow(world, 100)
+    snapshot, actions = run(engine, world)
+    assert actions == []
+    assert snapshot.loads["l1"].state == "shed"
+    assert snapshot.loads["l1"].reason.key == Reason.PAUSED
+    assert snapshot.loads["l2"].reason.key == Reason.PAUSED
+
+    engine.resume()
+    flow(world, 100, 10)
+    _, actions = run(engine, world, 10)
+    assert kinds(actions) == [("restore", "l2")]
+    applied(engine, actions, 10)
+    flow(world, 100, 20)
+    snapshot, actions = run(engine, world, 20)
+    assert actions == []
+    assert snapshot.loads["l1"].reason.key == Reason.WAITING_RESTORE
+    flow(world, 100, 41)
+    _, actions = run(engine, world, 41)
+    assert kinds(actions) == [("restore", "l1")]
+
+
+def test_battery_floor_turns_tier_switches_back_on() -> None:
+    engine, world, data = _floor_engine()
+    assert _off(engine) == "granted"
+    run(engine, world)
+    world.put("sensor.soc", 19, "%", at(1))
+    snapshot, actions = run(engine, world, 1)
+    assert snapshot.tiers_disabled == {}
+    assert kinds(actions) == [("shed", "l1"), ("shed", "l2")]
+    assert actions[0].reason.key == Reason.BATTERY_FLOOR
+    [record] = [r for r in engine.recent_decisions() if r["action"] == "floor_reset"]
+    assert record["target"] == "site"
+    assert record["reason"] == "battery_floor"
+    assert record["outcome"] == "applied"
+    assert record["reason_params"] == {"overrides": 0, "pause": False, "tiers": 1}
+    assert _off(engine, seconds=2) == "refused_floor"
+    engine.dump_runtime()
+    assert data.tier_disabled == {}
+    world.put("sensor.soc", 30, "%", at(3))
+    run(engine, world, 3)
+    assert [r["action"] for r in engine.recent_decisions()].count("floor_reset") == 1
+
+
+def test_battery_floor_reset_counts_overrides_and_pause() -> None:
+    engine, world, _ = _floor_engine()
+    engine.set_override("l1", "keep_on", None, "user", at(0))
+    engine.set_pause("until_resumed", at(0))
+    run(engine, world)
+    world.put("sensor.soc", 19, "%", at(1))
+    run(engine, world, 1)
+    [record] = [r for r in engine.recent_decisions() if r["action"] == "floor_reset"]
+    assert record["reason_params"] == {"overrides": 1, "pause": True, "tiers": 0}
+
+
+def test_battery_floor_with_nothing_to_end_writes_no_record() -> None:
+    engine, world, _ = _floor_engine()
+    run(engine, world)
+    world.put("sensor.soc", 19, "%", at(1))
+    run(engine, world, 1)
+    assert "floor_reset" not in _actions_logged(engine)
+
+
+def test_tier_switch_works_in_monitor_only() -> None:
+    engine, world, _ = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2, ("battery",))), monitor_only=True)
+    assert _off(engine) == "granted"
+    snapshot, actions = run(engine, world)
+    assert kinds(actions) == [("shed", "l3")]
+    assert snapshot.loads["l1"].state == "on"
+    [record] = engine.recent_decisions()
+    assert (record["action"], record["outcome"]) == ("tier_off", "applied")
+
+
+def test_tier_disabled_survives_restart() -> None:
+    engine, _, data = make(tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)))
+    _off(engine)
+    engine.dump_runtime()
+    again, world2, _ = make(
+        tiers=(tier("t1", 1, ("battery",)), tier("t2", 2)), data=RuntimeData.from_json(data.to_json())
+    )
+    snapshot, _ = run(again, world2)
+    assert snapshot.tiers_disabled["t1"].user_name == "Mia"
+    assert snapshot.tiers_disabled["t1"].since == at(0)
+    assert snapshot.loads["l1"].state == "on"
+
+
+def test_tier_disabled_drops_removed_tier_and_unreadable_entries() -> None:
+    entry = {"user_id": None, "user_name": None, "since": at(0).isoformat()}
+    data = RuntimeData(tier_disabled={"gone": entry, "t2": {"user_id": None, "user_name": None, "since": "garbage"}})
+    engine, world, _ = make(data=data)
+    snapshot, _ = run(engine, world)
+    assert snapshot.tiers_disabled == {}
+    engine.dump_runtime()
+    assert data.tier_disabled == {}
+
+
 # --- snapshot figures and persistence --------------------------------------------------------------------------------
 
 

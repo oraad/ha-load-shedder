@@ -1300,6 +1300,7 @@
     "reason_override_on": "أُبقي مشغّلًا بناءً على طلب",
     "reason_override_off": "أُبقي متوقفًا بناءً على طلب",
     "reason_paused": "الفصل متوقف مؤقتًا",
+    "reason_tier_switch": "الفصل معطّل لهذا المستوى",
     "reason_stale_hold": "القراءات قديمة جدًا، يبقى كما هو",
     "reason_stale_shed": "القراءات قديمة جدًا، يتم الفصل",
     "reason_ambiguous_supply": "ليس واضحًا أي مصدر يغذي المنزل",
