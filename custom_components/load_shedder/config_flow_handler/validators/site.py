@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .limits import TIER_LIMITS, band_limit, check_limits
+from .limits import GROUP_LIMITS, SOURCE_BAND_KEYS, SOURCE_LIMITS, TIER_LIMITS, band_limit, check_limits
 from .load import check_load
 from .options import check_options
 from .source import (
@@ -251,7 +251,11 @@ def check_site(
         _check(
             errors,
             source_id,
-            lambda s=source, i=source_id: check_source(s, grouped=i in grouped, is_numeric=is_numeric),
+            lambda s=source, i=source_id: (
+                check_source(s, grouped=i in grouped, is_numeric=is_numeric),
+                check_limits(s, SOURCE_LIMITS),
+                check_limits(s, {key: band_limit(unit) for key in SOURCE_BAND_KEYS}),
+            ),
         )
     for source_id in batteries[1:]:
         if errors.get(source_id, {}).get("base") != INVALID_ITEM:
@@ -270,6 +274,7 @@ def check_site(
                     ),
                     taken=taken_members(site.groups, skip=i),
                 ),
+                check_limits(g, GROUP_LIMITS),
             ),
         )
 

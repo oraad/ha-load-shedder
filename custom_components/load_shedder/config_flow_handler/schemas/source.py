@@ -5,6 +5,7 @@ from typing import Any
 
 import probatio
 
+from custom_components.load_shedder.config_flow_handler.validators.limits import SOURCE_LIMITS, band_limit
 from custom_components.load_shedder.config_flow_handler.validators.source import (
     GENERATOR_TIMING_DEFAULTS_S,
     STATUS_VALUES,
@@ -21,7 +22,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
-from .fields import choice, defaulted, duration, entity, input_sensor, number, state_map, suggested
+from .fields import choice, defaulted, duration, entity, input_sensor, number_of, state_map, suggested
 from .input_group import GROUP_MODES
 
 SENSORS = "sensors"
@@ -38,7 +39,9 @@ def _section(fields: dict[Any, Any], *, collapsed: bool = False) -> section:
 
 
 def _max_age(current: Mapping[str, Any]) -> tuple[probatio.Optional, selector.NumberSelector]:
-    return defaulted("max_age_s", current.get("max_age_s"), DEFAULT_EVIDENCE_MAX_AGE_S), number(1, 86400, "s")
+    return defaulted("max_age_s", current.get("max_age_s"), DEFAULT_EVIDENCE_MAX_AGE_S), number_of(
+        SOURCE_LIMITS["flow.max_age_s"]
+    )
 
 
 def _timing(key: str, current: Mapping[str, Any], default_s: float | None) -> tuple[probatio.Optional, Any]:
@@ -65,8 +68,10 @@ def generator_schema(
     quiet = current.get("quiet_hours") or {}
     timings = current.get("timings") or {}
     stop_fields: dict[Any, Any] = {
-        suggested("stop_soc_above", stop.get("stop_soc_above")): number(0, 100, battery_unit, step="any"),
-        suggested("stop_load_below_w", stop.get("stop_load_below_w")): number(0, 10000000, "W", step="any"),
+        suggested("stop_soc_above", stop.get("stop_soc_above")): number_of(band_limit(battery_unit)),
+        suggested("stop_load_below_w", stop.get("stop_load_below_w")): number_of(
+            SOURCE_LIMITS["generator.stop_load_below_w"]
+        ),
     }
     if other_sources:
         stop_fields[suggested("stop_when_source_available", stop.get("stop_when_source_available"))] = (
@@ -95,11 +100,9 @@ def generator_schema(
             ),
             probatio.Required("start_conditions"): _section(
                 {
-                    suggested("start_soc_below", start.get("start_soc_below")): number(
-                        0, 100, battery_unit, step="any"
-                    ),
-                    suggested("start_load_above_w", start.get("start_load_above_w")): number(
-                        0, 10000000, "W", step="any"
+                    suggested("start_soc_below", start.get("start_soc_below")): number_of(band_limit(battery_unit)),
+                    suggested("start_load_above_w", start.get("start_load_above_w")): number_of(
+                        SOURCE_LIMITS["generator.start_load_above_w"]
                     ),
                     suggested("start_permission_entity", start.get("start_permission_entity")): entity(
                         ["binary_sensor", "input_boolean", "switch"]
@@ -112,11 +115,11 @@ def generator_schema(
                 {
                     suggested("quiet_start", quiet.get("quiet_start")): selector.TimeSelector(),
                     suggested("quiet_end", quiet.get("quiet_end")): selector.TimeSelector(),
-                    suggested("quiet_start_soc_below", quiet.get("quiet_start_soc_below")): number(
-                        0, 100, battery_unit, step="any"
+                    suggested("quiet_start_soc_below", quiet.get("quiet_start_soc_below")): number_of(
+                        band_limit(battery_unit)
                     ),
-                    suggested("quiet_start_load_above_w", quiet.get("quiet_start_load_above_w")): number(
-                        0, 10000000, "W", step="any"
+                    suggested("quiet_start_load_above_w", quiet.get("quiet_start_load_above_w")): number_of(
+                        SOURCE_LIMITS["generator.quiet_start_load_above_w"]
                     ),
                 },
                 collapsed=True,
@@ -148,7 +151,7 @@ def add_schema(
         suggested(SENSORS, current.get(SENSORS) or None): entity(SENSOR_DOMAINS, multiple=True),
     }
     if kind in ("grid", "generator"):
-        fields[suggested("breaker_a", current.get("breaker_a"))] = number(0.1, 10000, "A", step="any")
+        fields[suggested("breaker_a", current.get("breaker_a"))] = number_of(SOURCE_LIMITS["cap.max_current_a"])
     if kind in ("grid", "generator") and shared_options:
         fields[suggested("shared_with", current.get("shared_with"))] = selector.SelectSelector(
             selector.SelectSelectorConfig(options=list(shared_options), mode=selector.SelectSelectorMode.DROPDOWN)
@@ -192,14 +195,18 @@ def cap_schema(current: Mapping[str, Any]) -> probatio.Schema:
     """
     return probatio.Schema(
         {
-            suggested("max_current_a", current.get("max_current_a")): number(0.1, 10000, "A", step="any"),
-            suggested("max_power_w", current.get("max_power_w")): number(1, 10000000, "W", step="any"),
-            defaulted("target_pct", current.get("target_pct"), DEFAULT_CAP_TARGET_PCT): number(
-                1, 100, "%", mode=selector.NumberSelectorMode.SLIDER
+            suggested("max_current_a", current.get("max_current_a")): number_of(SOURCE_LIMITS["cap.max_current_a"]),
+            suggested("max_power_w", current.get("max_power_w")): number_of(SOURCE_LIMITS["cap.max_power_w"]),
+            defaulted("target_pct", current.get("target_pct"), DEFAULT_CAP_TARGET_PCT): number_of(
+                SOURCE_LIMITS["cap.target_pct"], selector.NumberSelectorMode.SLIDER
             ),
             defaulted("profile", current.get("profile"), DEFAULT_CAP_PROFILE): choice(list(PROFILES), "cap_profile"),
-            suggested("tolerant_over_pct", current.get("tolerant_over_pct")): number(1, 100, "%", step="any"),
-            suggested("tolerant_duration_s", current.get("tolerant_duration_s")): number(1, 86400, "s", step="any"),
+            suggested("tolerant_over_pct", current.get("tolerant_over_pct")): number_of(
+                SOURCE_LIMITS["cap.tolerant_over_pct"]
+            ),
+            suggested("tolerant_duration_s", current.get("tolerant_duration_s")): number_of(
+                SOURCE_LIMITS["cap.tolerant_duration_s"]
+            ),
             probatio.Optional(
                 "inverter_enforced", default=bool(current.get("inverter_enforced", False))
             ): selector.BooleanSelector(),
@@ -224,8 +231,12 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
         return probatio.Schema(
             {
                 defaulted("power_sign", battery.get("power_sign"), "normal"): choice(list(SIGNS), "sign"),
-                suggested("capacity_kwh", battery.get("capacity_kwh")): number(0.1, 100000, "kWh", step="any"),
-                suggested("inverter_limit_w", battery.get("inverter_limit_w")): number(1, 10000000, "W", step="any"),
+                suggested("capacity_kwh", battery.get("capacity_kwh")): number_of(
+                    SOURCE_LIMITS["battery.capacity_kwh"]
+                ),
+                suggested("inverter_limit_w", battery.get("inverter_limit_w")): number_of(
+                    SOURCE_LIMITS["battery.inverter_limit_w"]
+                ),
                 suggested("inverter_output_entity", battery.get("inverter_output_entity")): entity("sensor", "power"),
             }
         )
@@ -234,14 +245,14 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
     if flow := values.get("flow"):
         sections[probatio.Required("flow")] = _section(
             {
-                suggested("threshold", flow.get("threshold")): number(0, 1000000, step="any"),
+                suggested("threshold", flow.get("threshold")): number_of(SOURCE_LIMITS["flow.threshold"]),
                 defaulted("sign", flow["sign"], "normal"): choice(list(SIGNS), "sign"),
                 _max_age(flow)[0]: _max_age(flow)[1],
             }
         )
     if line := values.get("line_live"):
         threshold = (
-            {suggested("threshold", line.get("threshold")): number(0, 1000000, step="any")}
+            {suggested("threshold", line.get("threshold")): number_of(SOURCE_LIMITS["evidence:line_live.threshold"])}
             if line_numeric
             else {
                 defaulted("on_states", line["on_states"], ["on"]): selector.TextSelector(
@@ -256,9 +267,11 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
     voltage = values["voltage"]
     sections[probatio.Required("voltage")] = _section(
         {
-            defaulted("nominal_v", voltage["nominal_v"], nominal_v): number(50, 500, "V", step="any"),
-            defaulted("min_v", voltage["min_v"], voltage["min_v"]): number(10, 500, "V", step="any"),
-            defaulted("pf_estimate", voltage["pf_estimate"], DEFAULT_PF_AMPS_FROM_WATTS): number(0.1, 1, step=0.01),
+            defaulted("nominal_v", voltage["nominal_v"], nominal_v): number_of(SOURCE_LIMITS["voltage.nominal_v"]),
+            defaulted("min_v", voltage["min_v"], voltage["min_v"]): number_of(SOURCE_LIMITS["voltage.min_v"]),
+            defaulted("pf_estimate", voltage["pf_estimate"], DEFAULT_PF_AMPS_FROM_WATTS): number_of(
+                SOURCE_LIMITS["voltage.pf_estimate"]
+            ),
         },
         collapsed=True,
     )
