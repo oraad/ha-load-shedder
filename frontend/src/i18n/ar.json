@@ -461,6 +461,7 @@
   "admin.settings.new_source": "مصدر طاقة جديد",
   "admin.settings.new_group": "مجموعة مدخل جديدة",
   "admin.error.infer_failed": "تعذّر على Load Shedder استنتاج ذلك. حاول مرة أخرى.",
+  "admin.error.other_source_edited": "في {name} تعديلات غير محفوظة. احفظها أو تراجع عنها أولًا.",
   "admin.settings.add_group": "+ إضافة مجموعة مدخل",
   "admin.settings.shared.none": "لا يشارك مدخلاً",
   "admin.settings.shared.join": "الانضمام إلى {name}",

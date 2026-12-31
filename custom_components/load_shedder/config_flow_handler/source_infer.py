@@ -551,6 +551,9 @@ class _Progress:
     warnings: list[str] = field(default_factory=list)
 
 
+_MALFORMED = (KeyError, TypeError, AttributeError, ValueError)
+
+
 def refused(field_name: str, key: str, sensor: str | None = None) -> dict[str, Any]:
     """
     Answer a request that cannot be worked out.
@@ -576,6 +579,8 @@ async def async_infer_source(hass: HomeAssistant, entry: ConfigEntry, request: I
         ``shared_candidate``, the ``position`` question, and the ``items`` that change the group and the other source.
 
     """
+    if request.group_id is not None and request.group_id in entry.subentries:
+        return refused("base", "invalid_format")
     try:
         if request.current is not None:
             progress = _edit(hass, entry, request, request.current)
@@ -583,6 +588,10 @@ async def async_infer_source(hass: HomeAssistant, entry: ConfigEntry, request: I
             progress = _add(hass, entry, request)
     except SourceInvalid as err:
         return refused(err.field, err.key, err.sensor)
+    except _MALFORMED:
+        if request.current is None:
+            raise
+        return refused("base", "invalid_format")
     if not progress.asks and await async_is_slow_sensor(hass, entry, progress.data):
         progress.warnings.append("slow_sensor")
     data = {key: value for key, value in progress.data.items() if key not in SERVER_OWNED}

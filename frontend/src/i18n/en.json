@@ -461,6 +461,7 @@
   "admin.settings.new_source": "New power source",
   "admin.settings.new_group": "New input group",
   "admin.error.infer_failed": "Load Shedder could not work this out. Try again.",
+  "admin.error.other_source_edited": "{name} has unsaved changes — save or revert them first.",
   "admin.settings.add_group": "+ Add input group",
   "admin.settings.shared.none": "Does not share an input",
   "admin.settings.shared.join": "Join {name}",

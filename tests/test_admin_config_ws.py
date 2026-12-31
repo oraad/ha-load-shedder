@@ -1258,6 +1258,43 @@ async def test_infer_edit_keeps_tuned_sensor(hass: HomeAssistant, hass_ws_client
     assert result["items"] == []
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": "x"}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": [1]}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"evidence": [{"entity_id": MAINS_LIVE}]}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {"flow": "x"}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {}, "group": {"input_present": 5}},
+        {"kind": "grid", "name": "Grid", "entity_ids": [MAINS_W], "current": {}, "group": {"position": "x"}},
+        {"kind": "battery", "name": "Battery", "entity_ids": ["sensor.soc"], "current": {"battery": "x"}},
+    ],
+)
+async def test_infer_edit_malformed_current_is_refused(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, extra: dict[str, Any]
+) -> None:
+    """A malformed stored source or group in an edit is refused as a whole, never an error reply."""
+    await _source_site(hass)
+    hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%", "device_class": "battery"})
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, **extra)
+
+    assert result == {"errors": {"base": "invalid_format"}, "sensor": None}
+
+
+async def test_infer_source_existing_group_id_is_refused(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A group id the site already has cannot name a new group."""
+    await _source_site(hass)
+    client = await hass_ws_client(hass)
+
+    result = await _infer(client, shared_with="grid1", input_entity=MAINS_LIVE, group_id="grid1")
+
+    assert result == {"errors": {"base": "invalid_format"}, "sensor": None}
+
+
 async def test_validate_remove_preferred_member(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
     """Removing the preferred member of an ATS group, from the group and the site, leaves the group valid."""
     parts = [

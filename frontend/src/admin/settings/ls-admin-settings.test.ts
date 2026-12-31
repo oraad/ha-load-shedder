@@ -7,9 +7,9 @@ import type { LoadSuggestion, SiteErrors } from "../ws";
 import { ctx, siteConfig } from "./config.test-util";
 import { LsAdminSettings } from "./ls-admin-settings";
 import type { InferSourceAnswer } from "../ws";
-import { changeCount } from "./working-copy";
+import { buildChanges, changeCount } from "./working-copy";
 import { fieldRefs } from "./fields/index";
-import { addLoad, addSource, addTier, removeItem } from "./operations";
+import { addLoad, addSource, addTier, formGroup, leaveGroup, removeItem } from "./operations";
 import { startDraft, type Draft } from "./working-copy";
 
 type Settings = LsAdminSettings & { updateComplete: Promise<boolean>; draft: Draft };
@@ -800,6 +800,128 @@ describe("ls-admin-settings", () => {
       itemChange(editorOf(el, "S9"), "S9", "name", "Renamed");
       await el.updateComplete;
       expect(el.draft.working.sources["S9"]?.["name"]).toBe("Renamed");
+    });
+  });
+
+  describe("staged sources and groups reach Save as the admin left them", () => {
+    const answer = (over: Partial<InferSourceAnswer> = {}): InferSourceAnswer => ({
+      data: { kind: "generator", name: "Backup", flow: { entity_id: "sensor.gen_power", role: "flow", sign: 1 } },
+      roles: [],
+      unmatched_states: [],
+      notes: [],
+      warnings: [],
+      asks: [],
+      shared_candidate: null,
+      position: null,
+      items: [],
+      ...over,
+    });
+    const changesOf = (el: Settings) =>
+      buildChanges(
+        el.draft,
+        (type, item) => fieldRefs(type, item, ctx()),
+        (entity) => entity
+      );
+    const panel = (el: Settings) =>
+      root(el).querySelector("ls-admin-source-add") as (HTMLElement & { updateComplete: Promise<boolean> }) | null;
+    const stage = (el: Settings, id: string, a: InferSourceAnswer): void =>
+      void panel(el)!.dispatchEvent(
+        new CustomEvent("ls-source-staged", { detail: { id, answer: a }, bubbles: true, composed: true })
+      );
+    async function openPanel(el: Settings): Promise<void> {
+      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      await el.updateComplete;
+    }
+    function sourceHass(infer: (msg: Record<string, unknown>) => unknown, shared: Record<string, string> = {}) {
+      const callWS = vi.fn(async (msg: { type: string } & Record<string, unknown>) => {
+        if (msg.type.endsWith("suggest_source")) {
+          return {
+            name: "Backup",
+            entity_ids: ["sensor.gen_power"],
+            signs: {},
+            shared_with: shared,
+            capacity_kwh: null,
+          };
+        }
+        if (msg.type.endsWith("infer_source")) return infer(msg);
+        return { values: [] };
+      });
+      return { hass: { callWS, states: {}, entities: {}, devices: {} } as unknown as HomeAssistant, callWS };
+    }
+    const infers = (callWS: ReturnType<typeof vi.fn>) =>
+      callWS.mock.calls
+        .map((c) => c[0] as { type: string } & Record<string, unknown>)
+        .filter((m) => m.type.endsWith("infer_source"));
+    async function chooseGenerator(el: Settings): Promise<void> {
+      await openPanel(el);
+      const p = panel(el)!;
+      await p.updateComplete;
+      p.shadowRoot!.querySelector<HTMLInputElement>("input[name=kind][value=generator]")!.click();
+      await settle(el);
+      await settle(el);
+    }
+
+    it("removing an added source drops the group formed by hand that it leaves with one member", async () => {
+      const apart = startDraft(siteConfig({ input_groups: {} }));
+      const input = { entity_id: "binary_sensor.input", role: "line_live" };
+      const formed = formGroup(addSource(apart, "s1", answer()), "hg", "grid", "s1", input, "Grid / Backup");
+      const { el } = await mountSettings({}, formed);
+      expect(changesOf(el).items.map((c) => c.id)).toContain("hg");
+      await menu(el, "s1", "remove");
+      expect(changesOf(el)).toEqual({ items: [] });
+    });
+
+    it("a joined group keeps a staged leave, and an answer over an unsaved edit stages nothing", async () => {
+      const { el } = await mountSettings({}, leaveGroup(startDraft(siteConfig()), "g1", "gen"));
+      await openPanel(el);
+      const join = { op: "update" as const, id: "g1", set: { members: ["grid", "gen", "S9"] }, unset: [] };
+      stage(el, "S9", answer({ items: [join] }));
+      await settle(el);
+      const g1 = changesOf(el).items.find((c) => c.id === "g1");
+      expect(g1).toEqual({ op: "update", id: "g1", set: { members: ["grid", "S9"] }, unset: [] });
+
+      const edited = startDraft(siteConfig());
+      edited.working.sources["grid"] = { ...edited.working.sources["grid"], evidence: [] };
+      document.body.innerHTML = "";
+      const again = (await mountSettings({}, edited)).el;
+      const before = changesOf(again);
+      await openPanel(again);
+      const touch = { op: "update" as const, id: "grid", set: { evidence: [{ role: "status" }] }, unset: [] };
+      stage(again, "S9", answer({ items: [touch] }));
+      await settle(again);
+      expect(changesOf(again)).toEqual(before);
+      expect(panel(again)).not.toBeNull();
+    });
+
+    it("a candidate staged for removal is not shared with, and nothing pairs with it", async () => {
+      const removed = removeItem(startDraft(siteConfig({ input_groups: {} })), "grid");
+      const { hass, callWS } = sourceHass((msg) =>
+        msg["shared_with"] === undefined
+          ? answer({ asks: ["shared_with"], shared_candidate: { id: "grid", name: "Grid" } })
+          : answer()
+      );
+      const { el } = await mountSettings({ hass }, removed);
+      await chooseGenerator(el);
+      expect(infers(callWS).at(-1)).toMatchObject({ shared_with: "none" });
+      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=add-to-changes]")!.click();
+      await settle(el);
+      const items = changesOf(el).items;
+      expect(items.filter((c) => c.op === "add").map((c) => (c as { type: string }).type)).toEqual(["source"]);
+      expect(items).toContainEqual({ op: "remove", id: "grid" });
+    });
+
+    it("a second added source cannot share with a stored source already paired with the first", async () => {
+      const apart = startDraft(siteConfig({ input_groups: {} }));
+      const pair = { op: "add" as const, type: "input_group" as const, id: "hg", data: { members: ["grid", "s0"] } };
+      const first = addSource(apart, "s0", answer({ items: [{ ...pair, data: { ...pair.data, name: "Grid / A" } }] }));
+      const { hass, callWS } = sourceHass(() => answer(), { "sensor.gen_power": "grid" });
+      const { el } = await mountSettings({ hass }, first);
+      await chooseGenerator(el);
+      expect(infers(callWS)[0]).not.toHaveProperty("shared_with");
+      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=add-to-changes]")!.click();
+      await settle(el);
+      const groups = changesOf(el).items.filter((c) => c.op === "add" && c.type === "input_group");
+      expect(groups.map((c) => c.id)).toEqual(["hg"]);
     });
   });
 

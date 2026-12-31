@@ -126,8 +126,14 @@ async def _parity(
     kind: str,
     steps: list[Step],
     request: dict[str, Any],
-) -> None:
-    """Add the same source through the flow on one site and through the panel commands on an identical one."""
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """
+    Add the same source through the flow on one site and through the panel commands on an identical one.
+
+    Returns:
+        The panel's suggestion and what both sites stored, by subentry id.
+
+    """
     flow_entry = _site(FLOW_SITE, base)
     flow_entry.add_to_hass(hass)
     panel_entry = _site(ENTRY_ID, base)
@@ -168,6 +174,7 @@ async def _parity(
     assert NEW_SOURCE in stored
     assert (NEW_GROUP in stored) == any(item["op"] == "add" for item in answer["items"])
     assert _stored(panel_entry, base_ids) == stored
+    return suggestion, stored
 
 
 def _member_named(name: str) -> Callable[[dict[str, Any]], str]:
@@ -221,7 +228,7 @@ async def test_parity_grid_from_energy_inverted(hass: HomeAssistant, hass_ws_cli
     await set_energy_sources(hass, [{"type": "grid", "power_config": {"stat_rate_inverted": GRID_POWER}}])
     sensors = [GRID_POWER, MAINS]
 
-    await _parity(
+    suggestion, stored = await _parity(
         hass,
         hass_ws_client,
         [],
@@ -229,6 +236,9 @@ async def test_parity_grid_from_energy_inverted(hass: HomeAssistant, hass_ws_cli
         [{CONF_NAME: "Grid", "sensors": sensors}, {}],
         {"name": "Grid", "entity_ids": sensors},
     )
+
+    assert suggestion["signs"] == {GRID_POWER: -1}
+    assert stored[NEW_SOURCE][2]["flow"]["sign"] == -1
 
 
 async def test_parity_battery(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:

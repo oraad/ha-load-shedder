@@ -461,6 +461,7 @@
   "admin.settings.new_source": "Nouvelle source d'énergie",
   "admin.settings.new_group": "Nouveau groupe d'entrée",
   "admin.error.infer_failed": "Load Shedder n'a pas pu le déterminer. Réessayez.",
+  "admin.error.other_source_edited": "{name} a des modifications non enregistrées : enregistrez-les ou annulez-les d'abord.",
   "admin.settings.add_group": "+ Ajouter un groupe d'entrée",
   "admin.settings.shared.none": "Ne partage pas d'entrée",
   "admin.settings.shared.join": "Rejoindre {name}",

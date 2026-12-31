@@ -26,6 +26,7 @@ import {
   removeItem,
   revertItem,
   sourceDependants,
+  stagingConflict,
   tierDependants,
   undoRemoval,
 } from "./operations";
@@ -418,6 +419,7 @@ export class LsAdminSettings extends LitElement {
   private onSourceStaged(event: CustomEvent<SourceStagedDetail>): void {
     event.stopPropagation();
     const { id, answer } = event.detail;
+    if (stagingConflict(this.draft, answer) !== undefined) return;
     this.addingSource = false;
     this.openRows = new Set(this.openRows).add(id);
     this.commit(addSource(this.draft, id, answer));

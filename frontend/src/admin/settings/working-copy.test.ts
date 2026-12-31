@@ -402,6 +402,21 @@ describe("sources and input groups", () => {
     ]);
   });
 
+  it("a group name falls back to a member's stored name when its working name is blank, then to its id", () => {
+    const d = startDraft(
+      siteConfig({
+        sources: { grid: { kind: "grid", name: "Grid" }, gen: { kind: "generator" } },
+        input_groups: {},
+      })
+    );
+    d.working.sources["grid"] = { kind: "grid", name: "" };
+    d.added["n1"] = "input_group";
+    d.working.input_groups["n1"] = { name: "", members: ["grid", "gen"] };
+    expect(buildChanges(d, withSources, nameOf).items.filter((c) => c.op === "add")).toEqual([
+      { op: "add", type: "input_group", id: "n1", data: { name: "Grid / gen", members: ["grid", "gen"] } },
+    ]);
+  });
+
   it("never sends a group_id of a source", () => {
     const d = draft();
     d.working.sources["grid"] = setPath(d.working.sources["grid"] ?? {}, "group_id", "g9");

@@ -215,7 +215,7 @@ const fieldsToSend = (fields: FieldRef[]): FieldRef[] => fields.filter((field) =
 
 /**
  * A blank name is filled before it is compared or sent: a load's with its target's name, a group's with its members'
- * names joined by " / ".
+ * names joined by " / " (a member's blank working name falls back to its stored name, then its id).
  */
 function withFilledName(
   draft: Draft,
@@ -226,9 +226,11 @@ function withFilledName(
   if (!isBlank(item["name"])) return item;
   if (type === "load" && typeof item["entity_id"] === "string") return { ...item, name: nameOf(item["entity_id"]) };
   if (type === "input_group" && Array.isArray(item["members"]) && item["members"].length > 0) {
+    const named = (name: unknown): name is string => typeof name === "string" && name.trim() !== "";
     const names = (item["members"] as unknown[]).map((id) => {
-      const name = draft.working.sources[String(id)]?.["name"];
-      return typeof name === "string" && name !== "" ? name : String(id);
+      const working = draft.working.sources[String(id)]?.["name"];
+      const stored = draft.stored.sources[String(id)]?.["name"];
+      return named(working) ? working : named(stored) ? stored : String(id);
     });
     return { ...item, name: names.join(" / ") };
   }

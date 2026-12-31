@@ -384,6 +384,20 @@ describe("ls-admin-source-sensors", () => {
     expect(picker(el).value).toEqual(["sensor.grid_status", "sensor.grid_w", "sensor.v"]);
   });
 
+  it("a reset while a request is pending clears busy, so Work out roles is enabled", async () => {
+    const { env } = setup(() => new Promise(() => undefined));
+    const el = await mountIt(env);
+    await choose(el, ["sensor.x"]);
+    button(el, "work-out")!.click();
+    await el.updateComplete;
+    expect(button(el, "work-out")!.disabled).toBe(true);
+    el.env = { ...env, resetKey: 1 };
+    await el.updateComplete;
+    expect((el as unknown as { busy: boolean }).busy).toBe(false);
+    await choose(el, ["sensor.y"]);
+    expect(button(el, "work-out")!.disabled).toBe(false);
+  });
+
   it("renders in Arabic", async () => {
     const { env } = setup(() => answer());
     const el = await mountIt({ ...env, t: createTranslator("ar").t, lang: "ar" });

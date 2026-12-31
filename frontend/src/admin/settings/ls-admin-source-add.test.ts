@@ -5,6 +5,7 @@ import type { InferSourceAnswer, SourceSuggestion } from "../ws";
 import { ctx, siteConfig } from "./config.test-util";
 import { LsAdminSourceAdd } from "./ls-admin-source-add";
 import { physicalDeclarations } from "../../lib/css-guard.test-util";
+import { addSource, formGroup, leaveGroup } from "./operations";
 import { startDraft } from "./working-copy";
 
 type El = HTMLElement & { updateComplete: Promise<boolean> };
@@ -88,13 +89,35 @@ describe("ls-admin-source-add", () => {
       "generator",
       "solar",
     ]);
+    const bare = siteConfig();
+    delete bare.sources["battery"];
     const { props: none } = setup(
       router(() => answer()),
-      { ctx: ctx({ has_battery: false }) }
+      { draft: startDraft(bare) }
     );
     document.body.innerHTML = "";
     const again = await mount<El>("ls-admin-source-add", none);
     expect(kind(again, "battery")).not.toBeNull();
+  });
+
+  it("follows the working copy for Battery: a staged one hides it, one staged for removal shows it", async () => {
+    const kinds = (el: El) => [...root(el).querySelectorAll<HTMLInputElement>("input[name=kind]")].map((i) => i.value);
+    const removed = startDraft(siteConfig());
+    removed.removed.add("battery");
+    const { props } = setup(
+      router(() => answer()),
+      { draft: removed }
+    );
+    expect(kinds(await mount<El>("ls-admin-source-add", props))).toContain("battery");
+    document.body.innerHTML = "";
+    const bare = siteConfig();
+    delete bare.sources["battery"];
+    const staged = addSource(startDraft(bare), "b1", answer({ data: { kind: "battery", name: "Pack" } }));
+    const { props: withStaged } = setup(
+      router(() => answer()),
+      { draft: staged, ctx: ctx({ has_battery: false }) }
+    );
+    expect(kinds(await mount<El>("ls-admin-source-add", withStaged))).not.toContain("battery");
   });
 
   it("choosing Generator asks for a suggestion, fills name and sensors, and works out roles once", async () => {
@@ -221,6 +244,61 @@ describe("ls-admin-source-add", () => {
     const el = await mount<El>("ls-admin-source-add", props);
     await choose(el, "generator");
     expect([...select(el).options].map((o) => o.value)).toEqual(["none", "grid"]);
+  });
+
+  it("does not offer a source whose group membership is staged to change", async () => {
+    const left = leaveGroup(startDraft(siteConfig()), "g1", "gen");
+    const { props } = setup(
+      router(() => answer()),
+      { draft: left }
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect([...select(el).options].map((o) => o.value)).toEqual(["none", "grid"]);
+    document.body.innerHTML = "";
+    const apart = startDraft(siteConfig({ input_groups: {} }));
+    const formed = formGroup(addSource(apart, "s0", answer()), "hg", "grid", "s0", {}, "Grid / S0");
+    const { props: inAdded } = setup(
+      router(() => answer()),
+      { draft: formed }
+    );
+    const again = await mount<El>("ls-admin-source-add", inAdded);
+    await choose(again, "generator");
+    expect([...select(again).options].map((o) => o.value)).toEqual(["none", "gen"]);
+  });
+
+  it("a candidate the select does not offer is answered with Does not share", async () => {
+    const draft = startDraft(siteConfig());
+    draft.removed.add("grid");
+    const { props, callWS } = setup(router(candidateAnswer), { draft });
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const calls = inferCalls(callWS);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ shared_with: "none" });
+    expect(calls[1]).not.toHaveProperty("group_id");
+    expect(select(el).value).toBe("none");
+  });
+
+  it("refuses to stage over another source's unsaved edit and says which", async () => {
+    const draft = startDraft(siteConfig());
+    draft.working.sources["grid"] = { ...draft.working.sources["grid"], evidence: [] };
+    const touching = answer({
+      items: [{ op: "update", id: "grid", set: { evidence: [{ entity_id: "sensor.x", role: "status" }] }, unset: [] }],
+    });
+    const { props } = setup(
+      router(() => touching),
+      { draft }
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const staged = listen("ls-source-staged");
+    addButton(el).click();
+    await flush(el);
+    expect(staged.seen).toHaveLength(0);
+    expect(root(el).textContent).toContain("has unsaved changes");
+    expect(root(el).textContent).toContain("\u2068Grid\u2069");
+    staged.stop();
   });
 
   it("is prefilled from the suggestion and the first request carries it with a group id", async () => {

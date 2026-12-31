@@ -138,6 +138,7 @@ export class LsAdminSourceSensors extends LitElement {
     this.failed = false;
     this.stateMap = {};
     this.applied = null;
+    this.busy = false;
     this.seq++;
   }
 

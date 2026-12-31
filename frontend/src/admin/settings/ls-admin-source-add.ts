@@ -16,13 +16,15 @@ import {
 } from "../ws";
 import defaults from "./defaults.json";
 import { errorText } from "./errors";
+import { isolate } from "./isolate";
+import { stagingConflict } from "./operations";
 import { filterOf, type JsonField } from "./fields/spec";
 import "./ls-admin-roles";
 import type { ReverseDetail } from "./ls-admin-roles";
 import "./ls-admin-state-map";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
 import { usedByOf } from "./rows";
-import { newId, type Draft } from "./working-copy";
+import { kindOf, newId, type Draft } from "./working-copy";
 
 export interface SourceStagedDetail {
   id: string;
@@ -36,6 +38,18 @@ const NO_SHARING = "none";
 
 const sensorsSpec = (defaults.source as unknown as Record<string, JsonField>)["sensors"] ?? {};
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
+const named = (name: unknown): name is string => typeof name === "string" && name !== "";
+
+/** The groups `sourceId` is a member of, in the working copy (without groups staged for removal) or the stored one. */
+function groupsOf(draft: Draft, sourceId: string, stored: boolean): string[] {
+  const groups = stored ? draft.stored.input_groups : draft.working.input_groups;
+  return Object.entries(groups)
+    .filter(([id, group]) => {
+      if (!stored && draft.removed.has(id)) return false;
+      return Array.isArray(group["members"]) && group["members"].includes(sourceId);
+    })
+    .map(([id]) => id);
+}
 
 /**
  * The panel for adding a power source: pick a kind, the server suggests a name and sensors and works out their roles,
@@ -69,6 +83,7 @@ export class LsAdminSourceAdd extends LitElement {
     failed: { state: true },
     busy: { state: true },
     applied: { state: true },
+    conflict: { state: true },
   };
   static override styles = [
     ...adminStyles,
@@ -178,6 +193,7 @@ export class LsAdminSourceAdd extends LitElement {
   declare failed: boolean;
   declare busy: boolean;
   declare applied: string[] | null;
+  declare conflict: string | null;
   private capacity: number | null = null;
   private readonly sourceId = newId();
   private groupId: string | undefined;
@@ -204,6 +220,11 @@ export class LsAdminSourceAdd extends LitElement {
     this.failed = false;
     this.busy = false;
     this.applied = null;
+    this.conflict = null;
+  }
+
+  protected override willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("draft")) this.conflict = null;
   }
 
   protected override firstUpdated(): void {
@@ -211,18 +232,27 @@ export class LsAdminSourceAdd extends LitElement {
   }
 
   private get kinds(): SourceKind[] {
-    return KINDS.filter((kind) => kind !== "battery" || !this.ctx.has_battery);
+    const battery = Object.entries(this.draft.working.sources).some(
+      ([id, item]) => item["kind"] === "battery" && !this.draft.removed.has(id)
+    );
+    return KINDS.filter((kind) => kind !== "battery" || !battery);
   }
 
   private get usedBy(): Record<string, string> {
     return usedByOf(this.draft, this.sourceId, true);
   }
 
+  /**
+   * The stored grid and generator sources the new one may share an input with: not staged for removal, and not in a
+   * group other than the one they are stored in (an added group, or one they joined or left on this page).
+   */
   private get shareOptions(): { id: string; name: string }[] {
     if (!this.external) return [];
-    return Object.entries(this.draft.stored.sources)
-      .filter(([id, item]) => (item["kind"] === "grid" || item["kind"] === "generator") && !this.draft.removed.has(id))
-      .map(([id, item]) => ({ id, name: typeof item["name"] === "string" && item["name"] !== "" ? item["name"] : id }));
+    const { draft } = this;
+    return Object.entries(draft.stored.sources)
+      .filter(([id, item]) => (item["kind"] === "grid" || item["kind"] === "generator") && !draft.removed.has(id))
+      .filter(([id]) => sameList(groupsOf(draft, id, false), groupsOf(draft, id, true)))
+      .map(([id, item]) => ({ id, name: named(item["name"]) ? item["name"] : id }));
   }
 
   private get stale(): boolean {
@@ -257,6 +287,7 @@ export class LsAdminSourceAdd extends LitElement {
     this.failed = false;
     this.busy = false;
     this.applied = null;
+    this.conflict = null;
     this.capacity = null;
     this.groupId = undefined;
   }
@@ -328,6 +359,7 @@ export class LsAdminSourceAdd extends LitElement {
     const sensors = this.sensors;
     this.busy = true;
     this.failed = false;
+    this.conflict = null;
     this.asked = this.name;
     try {
       const result = await inferSource(this.hass, this.entryId, this.request());
@@ -345,8 +377,12 @@ export class LsAdminSourceAdd extends LitElement {
       this.answer = result;
       const candidate = result.shared_candidate;
       if (candidate !== null && this.sharedWith === undefined) {
-        this.sharedWith = candidate.id;
-        this.groupId ??= newId();
+        if (this.shareOptions.some((option) => option.id === candidate.id)) {
+          this.sharedWith = candidate.id;
+          this.groupId ??= newId();
+        } else {
+          this.sharedWith = NO_SHARING;
+        }
         await this.run();
       }
     } catch {
@@ -453,7 +489,21 @@ export class LsAdminSourceAdd extends LitElement {
   private stage(): void {
     const answer = this.answer;
     if (!this.ready || answer === null) return;
+    const conflict = stagingConflict(this.draft, answer);
+    if (conflict !== undefined) {
+      this.conflict = conflict;
+      return;
+    }
     fire<SourceStagedDetail>(this, "ls-source-staged", { id: this.sourceId, answer });
+  }
+
+  /** The name of the item a refused staging names: its working name, else its stored name, else its id. */
+  private nameOfItem(id: string): string {
+    const kind = kindOf(this.draft, id);
+    if (kind === undefined) return id;
+    const working = this.draft.working[kind][id]?.["name"];
+    const stored = this.draft.stored[kind][id]?.["name"];
+    return named(working) ? working : named(stored) ? stored : id;
   }
 
   private noteText(key: string): string | undefined {
@@ -689,6 +739,13 @@ export class LsAdminSourceAdd extends LitElement {
             ${errorText(t, code)}${this.errorSensor === null ? nothing : html` <bdi>${this.errorSensor}</bdi>`}
           </div>`
       )}
+      ${
+        this.conflict === null
+          ? nothing
+          : html`<div class="ls-error" role="alert">
+              ${t("admin.error.other_source_edited", { name: isolate(this.nameOfItem(this.conflict)) })}
+            </div>`
+      }
       ${
         this.failed || (answer !== null && !this.stale && this.stuck(answer))
           ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>`

@@ -101,11 +101,17 @@ function undoBundle(next: Draft, sourceId: string, bundle: Bundle): void {
   }
 }
 
-/** Drops an added source: its bundle is taken back, its id leaves every tier and group, and it goes. */
+/**
+ * Drops an added source: its bundle is taken back, its id leaves every tier and group, an added group it was in that
+ * is left with fewer than two members goes too, and the source goes.
+ */
 function unstageSource(next: Draft, sourceId: string): void {
   const bundle = next.addedWith[sourceId];
   if (bundle !== undefined) undoBundle(next, sourceId, bundle);
-  pullSource(next, sourceId);
+  for (const itemId of Object.keys(pullSource(next, sourceId))) {
+    const group = next.working.input_groups[itemId];
+    if (group !== undefined && itemId in next.added && new Set(members(group)).size < 2) dropAdded(next, itemId);
+  }
   dropAdded(next, sourceId);
 }
 
@@ -143,11 +149,40 @@ export function addLoad(draft: Draft, tierId: string): [Draft, string] {
   return [next, id];
 }
 
+/** The keys an update writes on an item, without a group's `members`, which staging merges instead. */
+const writtenKeys = (kind: ItemKind, change: Extract<ItemChange, { op: "update" }>): string[] =>
+  [...Object.keys(change.set), ...change.unset].filter((key) => kind !== "input_groups" || key !== "members");
+
+/**
+ * The first item an `infer_source` answer would change that the admin has staged a change on: it is staged for
+ * removal, or a key the answer writes on it already differs from the stored value.
+ *
+ * Returns:
+ *   Its id, or `undefined` when the answer can be staged without overwriting anything.
+ */
+export function stagingConflict(draft: Draft, answer: InferSourceAnswer): string | undefined {
+  for (const change of answer.items) {
+    if (change.op !== "update") continue;
+    if (draft.removed.has(change.id)) return change.id;
+    const kind = kindOf(draft, change.id);
+    const stored = kind === undefined ? undefined : draft.stored[kind][change.id];
+    if (kind === undefined || stored === undefined) continue;
+    const working = draft.working[kind][change.id] as Item;
+    if (writtenKeys(kind, change).some((key) => !sameValue(getPath(working, key), getPath(stored, key)))) {
+      return change.id;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Stages an added source with the changes `infer_source` returned beside it (a new group, a joined group, the other
  * source of a shared input), and records them as the source's bundle so removing or reverting it takes them back.
+ * A joined group gets the source's id added to its working `members`, so the admin's staged joins and leaves stay.
+ * An answer that `stagingConflict` refuses stages nothing: the same draft comes back.
  */
 export function addSource(draft: Draft, id: string, answer: InferSourceAnswer): Draft {
+  if (stagingConflict(draft, answer) !== undefined) return draft;
   const next = copy(draft);
   next.working.sources[id] = structuredClone(answer.data);
   next.added[id] = "source";
@@ -163,11 +198,19 @@ export function addSource(draft: Draft, id: string, answer: InferSourceAnswer): 
     const kind = kindOf(next, change.id);
     if (change.op === "remove" || kind === undefined) continue;
     const before = next.working[kind][change.id] as Item;
-    const after = patched(before, change);
+    const written = writtenKeys(kind, change);
+    let after = patched(before, {
+      op: "update",
+      id: change.id,
+      set: Object.fromEntries(Object.entries(change.set).filter(([key]) => written.includes(key))),
+      unset: change.unset.filter((key) => written.includes(key)),
+    });
+    if (kind === "input_groups" && "members" in change.set && !members(after).includes(id)) {
+      after = { ...after, members: [...members(after), id] };
+    }
     next.working[kind][change.id] = after;
     const keys = (bundle.keys[change.id] ??= {});
-    for (const key of [...Object.keys(change.set), ...change.unset]) {
-      if (key === "members") continue;
+    for (const key of written) {
       const seen = keys[key];
       const entry: BundleKey = {};
       const was = seen === undefined ? getPath(before, key) : seen.before;
