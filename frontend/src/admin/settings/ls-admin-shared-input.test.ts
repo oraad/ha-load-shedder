@@ -31,12 +31,17 @@ const withGen2 = () => {
   draft.working.sources["gen2"] = { kind: "generator", name: "Gen 2", evidence: [] };
   return draft;
 };
-const noGroups = () => draftOf({ input_groups: {} });
+const noGroups = () => {
+  const draft = draftOf({ input_groups: {} });
+  draft.working.sources["grid"] = { ...draft.working.sources["grid"]!, name: "Mains" };
+  draft.working.sources["gen"] = { ...draft.working.sources["gen"]!, name: "Backup" };
+  return draft;
+};
 
 describe("ls-admin-shared-input", () => {
   it("joining a group stages its members with the source", async () => {
     const { el, heard } = await setup("gen2", withGen2());
-    expect(labels(el)).toEqual(["Does not share an input", "Join Inverter"]);
+    expect(labels(el)).toEqual(["Does not share an input", "Join \u2068Inverter\u2069"]);
     await choose(el, "join:g1");
     const draft = heard.seen[0]!.detail.draft as Draft;
     expect(draft.working.input_groups["g1"]!["members"]).toEqual(["grid", "gen", "gen2"]);
@@ -78,7 +83,7 @@ describe("ls-admin-shared-input", () => {
 
   it("forming asks for the input sensor, then stages a new group named after the kinds", async () => {
     const { el, heard, callWS } = await setup("gen", noGroups());
-    expect(labels(el)).toEqual(["Does not share an input", "Share with Grid"]);
+    expect(labels(el)).toEqual(["Does not share an input", "Share with \u2068Mains\u2069"]);
     await choose(el, "form:grid");
     expect(heard.seen).toEqual([]);
     await pickEntity(el, picker(el), "binary_sensor.input");
@@ -90,7 +95,7 @@ describe("ls-admin-shared-input", () => {
     const [id, group] = Object.entries(draft.working.input_groups)[0]!;
     expect(draft.added[id]).toBe("input_group");
     expect(group).toEqual({
-      name: "Grid / Generator",
+      name: "Mains / Backup",
       members: ["grid", "gen"],
       mode: "manual",
       input_present: present,
@@ -116,6 +121,27 @@ describe("ls-admin-shared-input", () => {
       "Load Shedder could not work this out. Try again."
     );
     heard.stop();
+  });
+
+  it("drops an answer whose other source was grouped or removed meanwhile", async () => {
+    for (const change of ["group", "remove"] as const) {
+      document.body.innerHTML = "";
+      const late = deferred<unknown>();
+      const { el, heard } = await setup("gen", noGroups(), () => late.promise);
+      await choose(el, "form:grid");
+      await pickEntity(el, picker(el), "binary_sensor.a");
+      const draft = (el as unknown as { env: { draft: Draft } }).env.draft;
+      if (change === "group") {
+        draft.working.input_groups["other"] = { name: "Other", members: ["grid", "solar"] };
+      } else {
+        draft.removed.add("grid");
+      }
+      late.resolve(answer({ input_present: present }));
+      await flush(el);
+      expect(heard.seen).toEqual([]);
+      expect(picker(el)).toBeNull();
+      heard.stop();
+    }
   });
 
   it("choosing something else cancels a pending answer", async () => {

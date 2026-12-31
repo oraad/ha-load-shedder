@@ -65,13 +65,31 @@ describe("ls-admin-group-position", () => {
     const boxes = selects(el);
     expect(boxes.map((s) => s.dataset["state"])).toEqual(["street", "neighbour"]);
     expect(boxes.map((s) => s.value)).toEqual(["", ""]);
-    expect([...boxes[0]!.options].slice(1).map((o) => o.textContent!.trim())).toEqual(["Street", "Neighbour"]);
+    expect([...boxes[0]!.options].slice(1).map((o) => o.textContent!.trim())).toEqual(["\u2068Street\u2069", "\u2068Neighbour\u2069"]);
     heard.seen.length = 0;
     boxes[0]!.value = "a";
     boxes[0]!.dispatchEvent(new Event("change"));
     expect(heard.seen.map((e) => e.detail)).toEqual([
       { key: "position", value: { entity_id: "select.pos", role: "position", state_map: { street: "a" } } },
     ]);
+    heard.stop();
+  });
+
+  it("asks once for the states of a stored position sensor and stages nothing", async () => {
+    const draft = twoGrids().draft;
+    const group = { ...draft.working.input_groups["g"]!, position: { entity_id: "select.pos", role: "position" } };
+    const { hass, callWS } = groupSetup(() =>
+      answer({ position: { entity_id: "select.pos", states: ["street", "neighbour"], map: {} } })
+    );
+    const heard = listen("ls-piece-update");
+    const el = await mount<El>("ls-admin-group-position", { env: envOf(hass, draft, "g", group) });
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
+    expect(selects(el).map((s) => s.dataset["state"])).toEqual(["street", "neighbour"]);
+    expect(heard.seen).toEqual([]);
+    (el as unknown as { env: unknown }).env = envOf(hass, draft, "g", { ...group });
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
     heard.stop();
   });
 

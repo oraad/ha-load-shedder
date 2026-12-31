@@ -9,6 +9,7 @@ import { externalMembers, memberIds, nameOf } from "./group-members";
 import "./ls-admin-state-map";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
 
+const isolate = (name: string): string => `\u2068${name}\u2069`;
 const POSITION_DOMAINS = ["sensor", "select", "binary_sensor"];
 
 const isRecord = (value: unknown): value is Item =>
@@ -53,6 +54,7 @@ export class LsAdminGroupPosition extends LitElement {
   declare failed: boolean;
   private seq = 0;
   private lastReset: unknown;
+  private asked: string | null = null;
 
   constructor() {
     super();
@@ -66,9 +68,35 @@ export class LsAdminGroupPosition extends LitElement {
     if (this.lastReset !== this.env.resetKey) {
       this.lastReset = this.env.resetKey;
       this.seq++;
+      this.asked = null;
       this.states = null;
       this.busy = false;
       this.failed = false;
+    }
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    if (!changed.has("env") || this.env === undefined) return;
+    const entity = this.position === null ? null : String(this.position["entity_id"]);
+    if (entity === null || entity === this.asked || this.states?.entity === entity) return;
+    void this.learn(entity);
+  }
+
+  /** Asks once for the states of a stored position sensor so its map can be edited; nothing is staged. */
+  private async learn(entity: string): Promise<void> {
+    const { env } = this;
+    if (env.entryId === undefined) return;
+    this.asked = entity;
+    const mine = ++this.seq;
+    try {
+      const answer = await inferGroup(env.hass, env.entryId, {
+        members: externalMembers(env.draft, env.item),
+        position_entity: entity,
+      });
+      if (mine !== this.seq || answer.position === null) return;
+      this.states = { entity, list: answer.position.states };
+    } catch {
+      return;
     }
   }
 
@@ -135,7 +163,7 @@ export class LsAdminGroupPosition extends LitElement {
     const entity = position === null ? null : String(position["entity_id"]);
     const known = this.states !== null && this.states.entity === entity ? this.states.list : [];
     const map = isRecord(position?.["state_map"]) ? (position["state_map"] as Record<string, string>) : null;
-    const choices = memberIds(env.item).map((id) => ({ value: id, label: nameOf(id, env.draft.working.sources[id]) }));
+    const choices = memberIds(env.item).map((id) => ({ value: id, label: isolate(nameOf(id, env.draft.working.sources[id])) }));
     return html`<ls-admin-entity-picker
         .hass=${env.hass}
         .filter=${{ domains: POSITION_DOMAINS }}

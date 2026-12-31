@@ -10,6 +10,7 @@ import { formGroup, joinGroup, leaveGroup, removeItem } from "./operations";
 import { newId, type Draft } from "./working-copy";
 
 const NONE = "none";
+const isolate = (name: string): string => `\u2068${name}\u2069`;
 const INPUT_DOMAINS = ["sensor", "binary_sensor"];
 const EXTERNAL = ["grid", "generator"];
 
@@ -124,29 +125,25 @@ export class LsAdminSharedInput extends LitElement {
     return this.live.find(([, group]) => memberIds(group).includes(this.env.id))?.[0];
   }
 
-  private kindLabel(id: string): string {
-    return this.env.t(`admin.field.choice.source_kind.${String(this.env.draft.working.sources[id]?.["kind"])}`);
-  }
-
   private options(): { value: string; label: string }[] {
     const { env } = this;
     const out = [{ value: NONE, label: env.t("admin.settings.shared.none") }];
     const own = this.own;
     const sources = env.draft.working.sources;
-    const names = (ids: string[]): string => ids.map((id) => nameOf(id, sources[id])).join(", ");
+    const names = (ids: string[]): string => ids.map((id) => isolate(nameOf(id, sources[id]))).join(", ");
     if (own !== undefined) {
       const others = memberIds(env.draft.working.input_groups[own]).filter((id) => id !== env.id);
       out.push({ value: `join:${own}`, label: env.t("admin.settings.shared.form", { name: names(others) }) });
       return out;
     }
     for (const [id, group] of this.live) {
-      out.push({ value: `join:${id}`, label: env.t("admin.settings.shared.join", { name: nameOf(id, group) }) });
+      out.push({ value: `join:${id}`, label: env.t("admin.settings.shared.join", { name: isolate(nameOf(id, group)) }) });
     }
     const grouped = new Set(this.live.flatMap(([, group]) => memberIds(group)));
     for (const [id, source] of Object.entries(sources)) {
       if (id === env.id || env.draft.removed.has(id) || grouped.has(id)) continue;
       if (!EXTERNAL.includes(String(source["kind"]))) continue;
-      out.push({ value: `form:${id}`, label: env.t("admin.settings.shared.form", { name: nameOf(id, source) }) });
+      out.push({ value: `form:${id}`, label: env.t("admin.settings.shared.form", { name: isolate(nameOf(id, source)) }) });
     }
     return out;
   }
@@ -190,6 +187,19 @@ export class LsAdminSharedInput extends LitElement {
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>("select")?.focus());
   }
 
+  /** Whether `other` can still form a group with this source: it exists, is not removed, and neither is grouped. */
+  private eligible(other: string): boolean {
+    const { draft, id } = this.env;
+    const grouped = new Set(this.live.flatMap(([, group]) => memberIds(group)));
+    return (
+      other in draft.working.sources &&
+      !draft.removed.has(other) &&
+      !draft.removed.has(id) &&
+      !grouped.has(other) &&
+      !grouped.has(id)
+    );
+  }
+
   private async onInput(event: CustomEvent<{ value: unknown }>): Promise<void> {
     event.stopPropagation();
     const mine = ++this.seq;
@@ -210,8 +220,12 @@ export class LsAdminSharedInput extends LitElement {
         this.failed = true;
         return;
       }
-      const ordered = [other, env.id].sort((a, b) => Number(this.kind(a) !== "grid") - Number(this.kind(b) !== "grid"));
-      const name = ordered.map((id) => this.kindLabel(id)).join(" / ");
+      if (!this.eligible(other)) {
+        this.forming = null;
+        return;
+      }
+      const sources = this.env.draft.working.sources;
+      const name = `${nameOf(other, sources[other])} / ${nameOf(env.id, sources[env.id])}`;
       this.forming = null;
       this.commit(formGroup(this.env.draft, newId(), other, env.id, answer.input_present, name));
     } catch {
@@ -219,10 +233,6 @@ export class LsAdminSharedInput extends LitElement {
       this.busy = false;
       this.failed = true;
     }
-  }
-
-  private kind(id: string): string {
-    return String(this.env.draft.working.sources[id]?.["kind"]);
   }
 
   private get value(): string {
