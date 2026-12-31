@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from custom_components.load_shedder.coordinator.engine import Engine, EngineSnapshot, LoadStatus, PlannedAction
+from custom_components.load_shedder.coordinator.freshness import ReportLog
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.store import RuntimeData
 from custom_components.load_shedder.data import (
@@ -126,6 +127,7 @@ def make(
     decisions: list[dict[str, Any]] | None = None,
     house: HouseLoadSpec = HouseLoadSpec("none"),
     grid_status: str = "connected",
+    reports: ReportLog | None = None,
     **site: Any,
 ) -> tuple[Engine, World, RuntimeData]:
     sources = (grid(),) if sources is None else sources
@@ -145,7 +147,7 @@ def make(
         if source.kind == "grid":
             world.put(f"sensor.{source.id}_status", grid_status)
     data = RuntimeData() if data is None else data
-    return Engine(config, data, decisions or ()), world, data
+    return Engine(config, data, decisions or (), reports=reports), world, data
 
 
 def run(engine: Engine, world: World, seconds: float = 0) -> tuple[EngineSnapshot, list[PlannedAction]]:
@@ -1546,3 +1548,83 @@ def test_a_load_with_a_restore_planned_is_not_marked_not_responding() -> None:
     snapshot, actions = run(engine, world, 180)
     assert kinds(actions) == [("restore", "l1")]
     assert snapshot.not_responding == []
+
+
+# --- freshness learned from the report rate ------------------------------------------------------------------------
+
+
+def _slow_generator() -> SourceSpec:
+    return SourceSpec(
+        id="gen",
+        kind="generator",
+        name="gen",
+        evidence=(EvidenceSpec("sensor.gen_v", "line_live", threshold=110, max_age_s=120),),
+        generator=GeneratorSpec(starting=None, warmup_s=60, output_entity=None),
+    )
+
+
+def test_engine_judges_evidence_by_learned_window() -> None:
+    """A generator voltage reported every 180 s stays fresh 150 s after a report, and goes unknown past 450 s."""
+    engine, world, _ = make(sources=(grid(), _slow_generator()), loads=(), tiers=())
+    for second in (0, 180, 360, 540):
+        world.put("sensor.gen_v", 234, "V", at(second))
+        engine.note_report("sensor.gen_v", at(second))
+        run(engine, world, second)
+        run(engine, world, second + 40)
+    snapshot, _ = run(engine, world, 540 + 150)
+    assert snapshot.presences["gen"].available is True
+    snapshot, _ = run(engine, world, 540 + 460)
+    assert snapshot.presences["gen"].available is None
+
+
+def test_flow_estimate_uses_learned_window() -> None:
+    """A grid flow reported every 180 s is still fresh 150 s after the last report."""
+    engine, world, _ = make(
+        sources=(
+            grid(flow=False, cap_w=None),
+            replace(grid(), id="g2", flow=EvidenceSpec("sensor.g2_w", "flow", max_age_s=120)),
+        ),
+        loads=(),
+        tiers=(),
+    )
+    world.put("sensor.g2_status", "connected")
+    for second in (0, 180, 360, 540):
+        world.put("sensor.g2_w", 500, "W", at(second))
+        engine.note_report("sensor.g2_w", at(second))
+        run(engine, world, second)
+    snapshot, _ = run(engine, world, 540 + 150)
+    assert snapshot.flow_w["g2"] == 500
+
+
+def test_freshness_lists_only_aged_inputs_with_their_own_age() -> None:
+    """Diagnostics list the inputs whose age matters, each with its own configured maximum age."""
+    gen = replace(
+        _slow_generator(),
+        evidence=(EvidenceSpec("sensor.gen_v", "line_live", threshold=110, max_age_s=300),),
+    )
+    engine, _, _ = make(sources=(grid(), gen))
+    engine.note_report("sensor.gen_v", at(0))
+    engine.note_report("switch.l1", at(0))
+    engine.note_report("switch.l1", at(5))
+    freshness = engine.freshness()
+    assert freshness["sensor.gen_v"] == {"median_s": None, "peak_gap_s": None, "window_s": 300}
+    assert "switch.l1" not in freshness
+    assert "sensor.grid_status" not in freshness  # a status input never ages
+    assert set(engine.freshness_entities()) == {"sensor.gen_v", "sensor.grid_w"}
+
+
+def test_update_interval_follows_flow_reports() -> None:
+    """A source's update interval is its flow sensor's report cadence, the same one freshness uses."""
+    engine, _, _ = make()
+    for second in (0, 7, 14):
+        engine.note_report("sensor.grid_w", at(second))
+    assert engine.update_interval_s("grid") == 7.0
+
+
+def test_engine_keeps_a_report_log_it_is_given() -> None:
+    """A report log handed in (kept across a reload) is used as it is."""
+    log = ReportLog()
+    for second in (0, 180):
+        log.record("sensor.gen_v", at(second))
+    engine, _, _ = make(sources=(grid(), _slow_generator()), reports=log)
+    assert engine.freshness()["sensor.gen_v"]["window_s"] == 450.0

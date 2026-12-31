@@ -19,6 +19,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import DOMAIN, LOGGER, SIGNAL_SITES_CHANGED, SUBENTRY_INPUT_GROUP
 from .coordinator import LoadShedderCoordinator
+from .coordinator.freshness import forget_report_log
 from .coordinator.still_shed import async_dismiss_still_shed, async_notify_still_shed
 from .coordinator.store import DecisionStore, RuntimeStore
 from .data import LoadShedderRuntime, parse_entry
@@ -182,6 +183,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: LoadShedderConfigEntry)
     """Report the loads still shed, then delete the runtime store; no load is written."""
     _async_unregister_frontend_if_unused(hass, entry)
     async_dispatcher_send(hass, SIGNAL_SITES_CHANGED, entry.entry_id)
+    forget_report_log(hass, entry.entry_id)
     store = RuntimeStore(hass, entry.entry_id)
     await async_notify_still_shed(hass, entry, await store.async_load())
     await store.async_remove()

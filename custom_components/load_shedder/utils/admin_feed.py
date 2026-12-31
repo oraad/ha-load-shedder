@@ -70,8 +70,8 @@ def _entity_id(hass: HomeAssistant, entry: LoadShedderConfigEntry, subentry_id: 
 
 
 def _update_interval_s(coordinator: LoadShedderCoordinator, source_id: str) -> float | None:
-    """Return the median seconds between readings of a source; the estimator is the only place that keeps it."""
-    return coordinator.engine._estimator.update_interval_s(source_id)  # noqa: SLF001
+    """Return the median seconds between readings of a source."""
+    return coordinator.engine.update_interval_s(source_id)
 
 
 def _sources(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:

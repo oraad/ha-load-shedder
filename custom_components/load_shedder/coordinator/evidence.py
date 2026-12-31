@@ -40,13 +40,16 @@ def _read_numeric(spec: EvidenceSpec, state: State) -> float | None:
     return value * spec.sign if math.isfinite(value) else None
 
 
-def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) -> bool | str | None:
+def evaluate_evidence(
+    spec: EvidenceSpec, state: State | None, now: datetime, max_age_s: float | None = None
+) -> bool | str | None:
     """
     Evaluate one evidence entity; missing, unreadable or (for numeric readings) stale input is None.
 
     Binary and state-mapped evidence is pushed on change, so it never ages out: only ``unavailable`` or
-    ``unknown`` makes it unreadable. The maximum age applies to numeric readings. A status state its map does not
-    list is read as a common status word ("Running", "on grid").
+    ``unknown`` makes it unreadable. The maximum age applies to numeric readings: ``max_age_s`` when given (the
+    window learned from the sensor's report rate), else the configured one. A status state its map does not list is
+    read as a common status word ("Running", "on grid").
     """
     if state is None:
         return None
@@ -61,7 +64,7 @@ def evaluate_evidence(spec: EvidenceSpec, state: State | None, now: datetime) ->
             return mapped if mapped in _STATUS_VALUES else None
         return state.state if state.state in _STATUS_VALUES else status_word(state.state)
     if spec.role in ("flow", "line_live") and spec.threshold is not None:
-        if (now - state.last_reported).total_seconds() > spec.max_age_s:
+        if (now - state.last_reported).total_seconds() > (spec.max_age_s if max_age_s is None else max_age_s):
             return None
         value = _read_numeric(spec, state)
         return None if value is None else value >= spec.threshold

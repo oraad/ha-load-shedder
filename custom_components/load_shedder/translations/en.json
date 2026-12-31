@@ -723,7 +723,7 @@
               "data_description": {
                 "threshold": "Leave empty for 50 W or 0.2 A, chosen by the sensor's unit.",
                 "sign": "Choose \"Reversed\" when the sensor shows negative numbers while this source supplies power.",
-                "max_age_s": "Seconds without a new reading after which the power or current value counts as stale and is no longer trusted."
+                "max_age_s": "Until Load Shedder has learned how often this sensor reports, the power or current value counts as stale after this many seconds without a new reading. After that it follows the sensor: 2.5 times its usual gap, between 1 second and 15 minutes. It goes below this value only after an hour of steady reports, and a quiet spell never stretches it past this value."
               }
             },
             "line_live": {
@@ -737,7 +737,7 @@
               "data_description": {
                 "threshold": "Required for a voltage sensor: the line counts as live above this value.",
                 "on_states": "For a binary or text sensor: the states that mean the line is live.",
-                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
+                "max_age_s": "For a voltage sensor: until Load Shedder has learned how often it reports, its value counts as stale after this many seconds without a new reading. After that it follows the sensor: 2.5 times its usual gap, between 1 second and 15 minutes. It goes below this value only after an hour of steady reports, and a quiet spell never stretches it past this value. An on/off sensor reports each change, so it never goes stale."
               }
             },
             "hint": {
@@ -875,7 +875,7 @@
                 "entity_id": "A voltage sensor or a binary sensor.",
                 "threshold": "Required for a voltage sensor.",
                 "on_states": "For a binary or text sensor: the states that mean power is present.",
-                "max_age_s": "For a voltage sensor: seconds without a new reading after which its value counts as stale. An on/off sensor reports each change, so it never goes stale."
+                "max_age_s": "For a voltage sensor: until Load Shedder has learned how often it reports, its value counts as stale after this many seconds without a new reading. After that it follows the sensor: 2.5 times its usual gap, between 1 second and 15 minutes. It goes below this value only after an hour of steady reports, and a quiet spell never stretches it past this value. An on/off sensor reports each change, so it never goes stale."
               }
             }
           }

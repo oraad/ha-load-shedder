@@ -723,7 +723,7 @@
               "data_description": {
                 "threshold": "Laissez vide pour 50 W ou 0,2 A, selon l'unité du capteur.",
                 "sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant que cette source alimente l'installation.",
-                "max_age_s": "Secondes sans nouvelle mesure après lesquelles la valeur de puissance ou de courant est considérée comme périmée et n'est plus prise en compte."
+                "max_age_s": "Tant que Load Shedder n'a pas appris à quel rythme ce capteur envoie ses mesures, la valeur de puissance ou de courant est considérée comme périmée après ce nombre de secondes sans nouvelle mesure. Ensuite, le délai suit le capteur : 2,5 fois son intervalle habituel, entre 1 seconde et 15 minutes. Il ne descend sous cette valeur qu'après une heure de mesures régulières, et une période calme ne le prolonge jamais au-delà de cette valeur."
               }
             },
             "line_live": {
@@ -737,7 +737,7 @@
               "data_description": {
                 "threshold": "Obligatoire pour un capteur de tension : la ligne est considérée sous tension au-dessus de cette valeur.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la ligne est sous tension.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
+                "max_age_s": "Pour un capteur de tension : tant que Load Shedder n'a pas appris à quel rythme il envoie ses mesures, sa valeur est considérée comme périmée après ce nombre de secondes sans nouvelle mesure. Ensuite, le délai suit le capteur : 2,5 fois son intervalle habituel, entre 1 seconde et 15 minutes. Il ne descend sous cette valeur qu'après une heure de mesures régulières, et une période calme ne le prolonge jamais au-delà de cette valeur. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             },
             "hint": {
@@ -875,7 +875,7 @@
                 "entity_id": "Un capteur de tension ou un capteur binaire.",
                 "threshold": "Obligatoire pour un capteur de tension.",
                 "on_states": "Pour un capteur binaire ou textuel : les états qui signifient que la tension est présente.",
-                "max_age_s": "Pour un capteur de tension : secondes sans nouvelle mesure après lesquelles sa valeur est considérée comme périmée. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
+                "max_age_s": "Pour un capteur de tension : tant que Load Shedder n'a pas appris à quel rythme il envoie ses mesures, sa valeur est considérée comme périmée après ce nombre de secondes sans nouvelle mesure. Ensuite, le délai suit le capteur : 2,5 fois son intervalle habituel, entre 1 seconde et 15 minutes. Il ne descend sous cette valeur qu'après une heure de mesures régulières, et une période calme ne le prolonge jamais au-delà de cette valeur. Un capteur marche/arrêt signale chaque changement : sa mesure n'est jamais périmée."
               }
             }
           }

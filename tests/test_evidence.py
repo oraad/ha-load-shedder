@@ -215,3 +215,31 @@ def test_fresh_last_reported_is_not_stale() -> None:
     state = State("binary_sensor.x", "on", {}, last_changed=old, last_updated=old, last_reported=NOW)
     spec = EvidenceSpec("binary_sensor.x", "line_live", max_age_s=120)
     assert evaluate_evidence(spec, state, NOW) is True
+
+
+def test_window_override_keeps_slow_reading_fresh() -> None:
+    """A learned window wider than the configured age keeps a slow sensor's reading fresh."""
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=110, max_age_s=120)
+    state = _state("234.3", "V", age_s=150)
+    assert evaluate_evidence(spec, state, NOW) is None
+    assert evaluate_evidence(spec, state, NOW, max_age_s=450) is True
+
+
+def test_window_override_can_be_narrower() -> None:
+    """A learned window narrower than the configured age makes a reading stale sooner."""
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=110, max_age_s=120)
+    state = _state("234.3", "V", age_s=10)
+    assert evaluate_evidence(spec, state, NOW) is True
+    assert evaluate_evidence(spec, state, NOW, max_age_s=5) is None
+
+
+def test_unavailable_report_is_not_fresh_evidence() -> None:
+    """A fresh unavailable write is no reading at all."""
+    spec = EvidenceSpec("sensor.x", "line_live", threshold=110)
+    assert evaluate_evidence(spec, _state("unavailable", "V"), NOW, max_age_s=450) is None
+
+
+def test_on_off_evidence_ignores_window() -> None:
+    """An on/off line-live input is never stale by age, whatever the window."""
+    spec = EvidenceSpec("sensor.x", "line_live", on_states=("on",))
+    assert evaluate_evidence(spec, _state("on", age_s=7200), NOW, max_age_s=1) is True
