@@ -32,7 +32,7 @@ const ROUTES = {
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
   // The 3a pages (admin-pr3a-v1): the section pages, and the empty sections of frame 5 (setup has no tiers and no loads,
   // blank has no sources at all).
-  sources: { query: { section: "sources" }, states: ["running", "blank"] },
+  sources: { query: { section: "sources" }, states: ["running", "setup", "blank"] },
   tiers: { query: { section: "tiers" }, states: ["running", "setup"] },
   loads: { query: { section: "loads" }, states: ["running", "setup"] },
   // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
@@ -213,7 +213,7 @@ async function stage(page, errors, name, lang) {
   await tier.fill("Comfort rooms");
   await tier.blur();
   await openSection(page, "sources");
-  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click();
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-lrow-main').first().click();
   await page.waitForTimeout(200);
   // The Grid's "Maximum power" (its label, by language) is set to a negative number: the mock validate rejects it.
   const source = page
@@ -235,7 +235,8 @@ async function stage(page, errors, name, lang) {
   // en: "2 changes · 1 problem"; ar: "2 تغييرات · مشكلة واحدة": two changes and a problem part after the "·".
   if (!bar.text.startsWith("2 ") || bar.problem === "" || !bar.text.includes("·"))
     errors.push(`${name}: the change bar must show two changes and one problem: "${bar.text}"`);
-  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click(); // collapse again
+  await page.goBack(); // back to the list: the Grid's row now carries its Problem pill
+  await page.waitForTimeout(250);
 }
 
 /** Crop the two mockups by element bounding boxes (they are HTML fragments, so stable selectors are few). */

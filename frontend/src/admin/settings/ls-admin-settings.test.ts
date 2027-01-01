@@ -11,6 +11,7 @@ import { buildChanges, changeCount } from "./working-copy";
 import { fieldRefs } from "./fields/index";
 import { addLoad, addSource, addTier, formGroup, leaveGroup, removeItem } from "./operations";
 import { startDraft, type Draft } from "./working-copy";
+import { overview as makeOverview, source as makeSource } from "../fixtures.test-util";
 
 type Settings = LsAdminSettings & { updateComplete: Promise<boolean>; draft: Draft };
 
@@ -142,6 +143,96 @@ describe("ls-admin-settings", () => {
       expect(await el.openRow("grid")).toBe(false);
       expect(await el.openRow("nope")).toBe(false);
       expect(root(el).querySelector('[data-row="grid"]')).toBeNull();
+    });
+  });
+
+  describe("sources page", () => {
+    const ov = () =>
+      makeOverview({
+        sources: [
+          makeSource({ id: "gen", name: "Gen", kind: "generator", flow_w: 545 }),
+          makeSource({ id: "battery", name: "Battery", kind: "battery", flow_w: null }),
+          makeSource({ id: "grid", name: "Grid", kind: "grid", available: false, flow_w: null }),
+        ],
+        battery: { soc: 78, runtime_h: null },
+        generators: [{ id: "gen", name: "Gen", state: "running", entity_id: "sensor.gen_state" }],
+      });
+    const rowsIn = (el: Settings, section: string) =>
+      [...root(el).querySelectorAll<HTMLElement>(`[data-section=${section}] .ls-lrow`)].map((r) => r.dataset["row"]);
+    const line = (el: Settings, id: string) => row(el, id).querySelector(".ls-lrow-line")!.textContent!.trim();
+
+    it("sources page lists power sources and input groups", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov() });
+      expect(root(el).querySelector("[data-section=sources] h3")!.textContent).toBe("Power sources");
+      expect(rowsIn(el, "sources")).toEqual(["gen", "battery", "grid", "solar"]);
+      expect(rowsIn(el, "input_groups")).toEqual(["g1"]);
+      expect(root(el).querySelector("[data-section=input_groups]")!.textContent).toContain(
+        "Sources that reach the house through the same inverter input."
+      );
+      expect(line(el, "g1")).toBe("Grid · Gen");
+      expect(root(el).querySelector("[data-action=add-source]")).not.toBeNull();
+      expect(root(el).querySelector("[data-action=add-group]")).not.toBeNull();
+    });
+
+    it("a live source line has sensors and state", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov() });
+      expect(line(el, "gen")).toBe("1 sensor · Running · 545 W");
+      expect(line(el, "grid")).toBe("2 sensors · Not live");
+      expect(row(el, "grid").querySelector(".ls-lrow-icon.ls-off")).not.toBeNull();
+      expect(row(el, "gen").querySelector(".ls-lrow-icon.ls-off")).toBeNull();
+    });
+
+    it("an unsaved source line has sensors only", async () => {
+      const draft = addSource(startDraft(siteConfig()), "S9", {
+        data: { kind: "solar", name: "Roof", evidence: [{ entity_id: "sensor.r", role: "flow" }] }, items: [],
+      } as never);
+      const { el } = await mountSettings({ section: "sources", overview: ov() }, draft);
+      expect(rowsIn(el, "sources").at(-1)).toBe("S9");
+      expect(line(el, "S9")).toBe("1 sensor");
+      expect(row(el, "S9").querySelector(".ls-lrow-icon.ls-off")).not.toBeNull();
+    });
+
+    it("Add power source opens the add flow on the page", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov() });
+      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      await el.updateComplete;
+      expect(root(el).querySelector("[data-section=sources] > ls-admin-source-add")).not.toBeNull();
+    });
+
+    it("no sources shows the empty state", async () => {
+      const config = siteConfig({ sources: {}, input_groups: {}, tiers: {}, loads: {} });
+      const { el } = await mountSettings({ section: "sources" }, startDraft(config));
+      const empty = root(el).querySelector("ls-empty-state") as unknown as Record<string, string>;
+      expect(empty["heading"]).toBe("No power sources yet");
+      expect(empty["text"]).toBe(
+        "Add the grid, a generator, a battery or solar so Load Shedder knows what supplies the house."
+      );
+      expect(empty["actionLabel"]).toBe("+ Add power source");
+      empty["actionLabel"] = "+ Add power source";
+      (empty as unknown as HTMLElement).dispatchEvent(new CustomEvent("ls-empty-action", { bubbles: true }));
+      await el.updateComplete;
+      expect(root(el).querySelector("ls-admin-source-add")).not.toBeNull();
+    });
+
+    it("a source problem shows the page alert", async () => {
+      const { el } = await mountSettings({
+        section: "sources",
+        overview: ov(),
+        errors: { grid: { flow: "band_incomplete" } } as SiteErrors,
+      });
+      const alerts = [...root(el).querySelectorAll("ls-alert")] as unknown as { tone: string; text: string }[];
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]!.tone).toBe("error");
+      expect(alerts[0]!.text.startsWith("Grid: ")).toBe(true);
+      expect((row(el, "grid").querySelector("ls-status-pill") as unknown as { label: string }).label).toBe("Problem");
+    });
+
+    it("clicking a source row asks the panel to open it", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov() });
+      const heard = vi.fn();
+      el.addEventListener("ls-open-item", heard);
+      row(el, "gen").querySelector<HTMLElement>(".ls-lrow-main")!.click();
+      expect((heard.mock.calls[0]![0] as CustomEvent).detail).toEqual({ id: "gen" });
     });
   });
 

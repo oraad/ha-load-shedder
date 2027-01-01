@@ -1,9 +1,13 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import "../../components/ls-alert";
+import "../../components/ls-button";
+import "../../components/ls-empty-state";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
+import { groupLine, kindIcon, sensorCount, sourceLive } from "../words";
 import { friendlyName } from "../controls/entity-search";
 import {
   suggestLoad,
@@ -13,6 +17,7 @@ import {
   type SiteContext,
   type SiteErrors,
 } from "../ws";
+import { errorText } from "./errors";
 import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
 import type { ItemChangeDetail, ItemPendingDetail, LsAdminItemEditor } from "./ls-admin-item-editor";
@@ -38,7 +43,8 @@ import {
   tierDependants,
   undoRemoval,
 } from "./operations";
-import { HA_PATH, fieldsFor, renderRow, rowEnv, type RowHost } from "./rows";
+import { HA_PATH, fieldsFor, itemTitle, renderRow, rowEnv, type RowHost } from "./rows";
+import { listRowStyles, renderListRow, type ListRow } from "./section-rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
 export type EditorSection = "sources" | "tiers" | "loads" | "options";
@@ -76,6 +82,7 @@ export class LsAdminSettings extends LitElement {
   };
   static override styles = [
     ...adminStyles,
+    listRowStyles,
     css`
       .ls-rows {
         display: grid;
@@ -724,8 +731,139 @@ export class LsAdminSettings extends LitElement {
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
       @focusout=${this.onFocusOut}
     >
-      ${shown === undefined ? this.renderSections(changed) : this.renderItemPage(shown)}
+      ${
+        shown !== undefined
+          ? this.renderItemPage(shown)
+          : this.section === "sources"
+            ? this.renderSourcesPage(changed)
+            : this.renderSections(changed)
+      }
     </div>`;
+  }
+
+  // --- the Sources page -----------------------------------------------------------------------------------------
+
+  /** Saved sources in the Overview's order, saved ones it does not list next, unsaved ones last. */
+  private sourceIds(): string[] {
+    const ids = Object.keys(this.draft.working.sources);
+    const order = (this.overview?.sources ?? []).map((s) => s.id).filter((id) => ids.includes(id));
+    const rest = ids.filter((id) => !order.includes(id));
+    return [
+      ...order,
+      ...rest.filter((id) => !(id in this.draft.added)),
+      ...rest.filter((id) => id in this.draft.added),
+    ];
+  }
+
+  private sourceRow(id: string): ListRow {
+    const { t, lang, overview, draft } = this;
+    const source = draft.working.sources[id] as Item;
+    const live = overview === undefined || id in draft.added ? undefined : sourceLive(overview, id, t, lang);
+    const row: ListRow = {
+      id,
+      type: "source",
+      icon: kindIcon(str(source["kind"])),
+      iconOff: live?.tone !== "ok",
+      name: itemTitle("source", source, t),
+      line: live === undefined ? sensorCount(source, t) : `${sensorCount(source, t)} · ${live.text}`,
+    };
+    if (live !== undefined) row.live = live;
+    return row;
+  }
+
+  private groupRow(id: string): ListRow {
+    const group = this.draft.working.input_groups[id] as Item;
+    return {
+      id,
+      type: "input_group",
+      icon: "mdi:swap-horizontal",
+      name: itemTitle("input_group", group, this.t),
+      line: groupLine(group, this.draft, this.t),
+    };
+  }
+
+  private listHost() {
+    return {
+      t: this.t,
+      lang: this.lang,
+      draft: this.draft,
+      errors: this.errors,
+      onUndo: (id: string) => this.onUndo(id),
+    };
+  }
+
+  private renderSourceAdd(): TemplateResult | typeof nothing {
+    if (!this.addingSource) return nothing;
+    return html`<ls-admin-source-add
+      .hass=${this.hass}
+      .entryId=${this.entryId}
+      .draft=${this.draft}
+      .ctx=${this.ctx}
+      .t=${this.t}
+      .lang=${this.lang}
+      @ls-source-staged=${this.onSourceStaged}
+      @ls-cancel=${(e: Event) => {
+        e.stopPropagation();
+        this.closeAdd();
+      }}
+    ></ls-admin-source-add>`;
+  }
+
+  private renderSourcesPage(changed: Set<string>): TemplateResult {
+    const { t, draft } = this;
+    const ids = this.sourceIds();
+    const host = this.listHost();
+    const alerts = ids
+      .filter((id) => !draft.removed.has(id) && Object.keys(this.errors[id] ?? {}).length > 0)
+      .map((id) => {
+        const code = Object.values(this.errors[id] ?? {})[0] ?? "";
+        const name = itemTitle("source", draft.working.sources[id] as Item, t);
+        return html`<ls-alert
+          tone="error"
+          .text=${t("admin.sources.problem", { name, message: errorText(t, code) })}
+        ></ls-alert>`;
+      });
+    const addButton = (variant: "filled" | "outlined", action: string, label: string, click: () => void) =>
+      html`<ls-button variant=${variant} data-action=${action} .label=${label} @click=${click}></ls-button>`;
+    if (ids.length === 0 && !this.addingSource) {
+      return html`<section class="ls-card" data-section="sources">
+        <ls-empty-state
+          icon="mdi:flash"
+          actionVariant="filled"
+          .heading=${t("admin.sources.empty.title")}
+          .text=${t("admin.sources.empty.text")}
+          .actionLabel=${t("admin.settings.add_source")}
+          @ls-empty-action=${() => (this.addingSource = true)}
+        ></ls-empty-state>
+      </section>`;
+    }
+    return html`
+      <div class="ls-card-stack">${alerts}</div>
+      <section class="ls-card" data-section="sources">
+        <h3>${t("admin.sources.title")}</h3>
+        ${this.renderSourceAdd()}
+        <div class="ls-lrows">
+          ${repeat(
+            ids,
+            (id) => id,
+            (id) => renderListRow(host, this.sourceRow(id), changed)
+          )}
+        </div>
+        ${addButton("filled", "add-source", t("admin.settings.add_source"), () => (this.addingSource = true))}
+      </section>
+      <section class="ls-card" data-section="input_groups">
+        <h3>${t("admin.settings.section.input_groups")}</h3>
+        <p class="ls-card-line">${t("admin.sources.groups_line")}</p>
+        <div class="ls-lrows">
+          ${repeat(
+            Object.keys(draft.working.input_groups),
+            (id) => id,
+            (id) => renderListRow(host, this.groupRow(id), changed)
+          )}
+        </div>
+        ${addButton("outlined", "add-group", t("admin.settings.add_group"), () => this.addGroupRow())}
+      </section>
+    `;
   }
 
   private renderSections(changed: Set<string>): TemplateResult {

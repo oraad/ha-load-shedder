@@ -41,3 +41,17 @@ describe("ls-empty-state", () => {
     expect(physicalDeclarations(LsEmptyState.styles.cssText)).toEqual([]);
   });
 });
+
+describe("ls-empty-state action rank", () => {
+  it("the next step is outlined unless the page asks for filled", async () => {
+    const plain = await mount<El>("ls-empty-state", { heading: "h", text: "t", actionLabel: "Go" });
+    expect((plain.shadowRoot!.querySelector("ls-button") as unknown as { variant: string }).variant).toBe("outlined");
+    const filled = await mount<El>("ls-empty-state", {
+      heading: "h",
+      text: "t",
+      actionLabel: "Go",
+      actionVariant: "filled",
+    });
+    expect((filled.shadowRoot!.querySelector("ls-button") as unknown as { variant: string }).variant).toBe("filled");
+  });
+});

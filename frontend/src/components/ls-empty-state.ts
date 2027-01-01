@@ -14,6 +14,7 @@ export class LsEmptyState extends LitElement {
     heading: { type: String },
     text: { type: String },
     actionLabel: { type: String },
+    actionVariant: { type: String },
   };
   static override styles = css`
     ${sharedStyles}
@@ -51,12 +52,15 @@ export class LsEmptyState extends LitElement {
   declare heading: string;
   declare text: string;
   declare actionLabel?: string;
+  /** How the next-step button ranks: outlined by default, filled where the page's one primary step is this. */
+  declare actionVariant: "outlined" | "filled";
 
   constructor() {
     super();
     this.variant = "nothing-yet";
     this.heading = "";
     this.text = "";
+    this.actionVariant = "outlined";
   }
 
   protected override render() {
@@ -68,7 +72,7 @@ export class LsEmptyState extends LitElement {
       <p>${this.text}</p>
       ${hasAction
         ? html`<ls-button
-            variant="outlined"
+            .variant=${this.actionVariant}
             .label=${this.actionLabel!}
             @click=${() => fire(this, "ls-empty-action", {})}
           ></ls-button>`
