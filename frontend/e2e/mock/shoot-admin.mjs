@@ -53,6 +53,8 @@ const ROUTES = {
   },
   "item-solar": { query: { section: "sources", item: "solar" }, states: ["running"], item: "solar" },
   "item-group": { query: { section: "sources", item: "g1" }, states: ["running"], item: "g1" },
+  // Frame 1: the generator only watched (control off) with a breaker size of 0, which the mock validate rejects.
+  "item-generator-watched": { query: { section: "sources", item: "gen" }, states: ["watched"], item: "gen" },
   "item-generator-control": {
     query: { section: "sources", item: "gen" },
     states: ["running"],
@@ -87,7 +89,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
     : new URLSearchParams();
   const all = process.argv.includes("--all");
   const mockupsOnly = process.argv.includes("--mockups-only");
-  for (const state of mockupsOnly ? [] : ["setup", "running", "recommended", "blank"]) {
+  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       if (def.pending && !all) {

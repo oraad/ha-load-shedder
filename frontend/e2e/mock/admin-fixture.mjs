@@ -1,7 +1,7 @@
 /**
  * The admin mockups' example data as a fake `hass` for the admin panel (runs in the browser).
  *
- * States: `setup` (admin-layout-c-v2.html), `recommended` (running with monitor only on), `running` (admin-pr2-v1.html, admin-pr3a-v1.html) and `blank` (a site with
+ * States: `setup` (admin-layout-c-v2.html), `recommended` (running with monitor only on), `watched` (running, generator control off, breaker size 0), `running` (admin-pr2-v1.html, admin-pr3a-v1.html) and `blank` (a site with
  * no sources, tiers, loads or input groups). The values are examples only; nothing
  * here is a hardware size the panel depends on.
  *
@@ -365,8 +365,13 @@ function siteConfig(state) {
     },
   };
   // `recommended` is the running site with monitor only still on: the Overview's checklist has its Recommended step open.
-  if (state === "running" || state === "recommended") {
+  if (state === "running" || state === "recommended" || state === "watched") {
     if (state === "recommended") config.options.monitor_only = true;
+    // `watched` is the running site whose generator is only watched (control off) and has a breaker size of 0 (frame 1).
+    if (state === "watched") {
+      config.sources.gen.generator.output_entity = null;
+      config.sources.gen.cap = { max_power_w: null, max_current_a: 0 };
+    }
     config.tiers = {
       t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 40, restore_above: 60 },
       t2: { name: "Kitchen", level: 2, allowed_sources: ["grid", "gen"], shed_below: 25, restore_above: 45 },
@@ -477,10 +482,16 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
       : state === "setup"
         ? setupOverview()
         : { ...runningOverview(), monitor_only: state === "recommended" };
-  const trace = state === "running" ? runningTrace() : [];
+  const trace = state === "running" || state === "watched" ? runningTrace() : [];
   const config = siteConfig(state);
   // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
-  const baseErrors = state === "setup" ? { grid: { sensors: "evidence_required" } } : {};
+  // In `watched` the generator's stored breaker size of 0 is the one problem (frame 1).
+  const baseErrors =
+    state === "setup"
+      ? { grid: { sensors: "evidence_required" } }
+      : state === "watched"
+        ? { gen: { "cap.max_current_a": "out_of_range" } }
+        : {};
 
   const answer = async (msg) => {
     calls.ws.push(msg.type);
