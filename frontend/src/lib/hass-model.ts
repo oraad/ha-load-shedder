@@ -53,6 +53,10 @@ export interface TierView {
   enabled: boolean;
   available: boolean;
   state: TierState;
+  /** Who turned the tier switch off (its `disabled_by` attribute), when known. */
+  disabledBy?: string;
+  /** When the tier switch was turned off (ISO time, its `disabled_since` attribute), when known. */
+  disabledSince?: string;
 }
 
 export interface SiteView {
@@ -208,6 +212,10 @@ function tierView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
         ? (tierState as TierState)
         : "unknown",
   };
+  const disabledBy = attributes["disabled_by"];
+  if (typeof disabledBy === "string" && disabledBy !== "") view.disabledBy = disabledBy;
+  const disabledSince = attributes["disabled_since"];
+  if (typeof disabledSince === "string" && disabledSince !== "") view.disabledSince = disabledSince;
   if (numberOrUndefined(attributes["tier_level"]) === undefined) UNKNOWN_LEVEL.add(view);
   const subentryId = integrationId(device);
   if (subentryId !== undefined) view.subentryId = subentryId;

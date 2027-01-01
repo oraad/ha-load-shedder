@@ -50,11 +50,16 @@ describe("bundles", () => {
       "generator.stop",
       "load.back",
       "load.override_unavailable",
+      "load.cancel",
+      "load.state_kept_on",
+      "load.cancel_named",
+      "load.kept_on_until",
       "banner.connection_lost",
       "banner.reload_needed",
       "banner.reload",
       "common.not_set_up",
-      "common.unavailable",
+      "load.state_kept_off",
+      "panel.title_site",
     ]) {
       expect(en, key).toHaveProperty([key]);
     }

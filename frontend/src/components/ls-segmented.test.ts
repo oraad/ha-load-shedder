@@ -25,6 +25,26 @@ describe("ls-segmented", () => {
     const el = await mount<El>("ls-segmented", { options, value: "zzz", label: "Mode" });
     expect(radios(el).map((r) => r.tabIndex)).toEqual([0, -1, -1]);
   });
+  it("marks the chosen segment as a part and tints it instead of filling it solid", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "b", label: "Mode" });
+    expect(radios(el).map((r) => r.getAttribute("part"))).toEqual(["segment", "segment selected", "segment"]);
+    const css = LsSegmented.styles.cssText.replace(/\s+/g, " ");
+    expect(css).toContain("--rgb-primary-color");
+    expect(css).toMatch(/aria-checked="true"\] \{[^}]*rgba\(var\(--rgb-primary-color/);
+    expect(css).not.toMatch(/aria-checked="true"\] \{[^}]*var\(--ls-accent-text\)/);
+  });
+  it("fills its container and colours only the chosen segment primary", () => {
+    const css = LsSegmented.styles.cssText.replace(/\s+/g, " ");
+    expect(css).not.toContain("max-inline-size");
+    expect(css).toMatch(/\.group \{[^}]*inline-size: 100%/);
+    expect(css).toMatch(/.group \{[^}]*box-sizing: border-box/);
+    expect(css).toMatch(/ button \{[^}]*color: var\(--ls-text\)/);
+    expect(css).not.toMatch(/ button \{[^}]*color: var\(--ls-accent\)/);
+    expect(css).toMatch(/aria-checked="true"\] \{[^}]*color: var\(--ls-accent\)/);
+  });
+  it("is a rounded pill of 18 px", () => {
+    expect(LsSegmented.styles.cssText.replace(/\s+/g, " ")).toMatch(/\.group \{[^}]*border-radius: 18px/);
+  });
   it("click fires the value", async () => {
     const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
     const l = listen("ls-segmented-change");

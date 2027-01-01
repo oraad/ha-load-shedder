@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Household panel mock</title>
+    <style>
+      html {
+        --primary-color: #03a9f4;
+        --rgb-primary-color: 3, 169, 244;
+        --ha-card-border-radius: 12px;
+        --error-color: #db4437;
+        --warning-color: #ffa600;
+        --success-color: #43a047;
+        --primary-background-color: #fafafa;
+        --card-background-color: #ffffff;
+        --secondary-background-color: #e5e5e5;
+        --primary-text-color: #212121;
+        --secondary-text-color: #727272;
+        --divider-color: rgba(0, 0, 0, 0.12);
+        font-family: Roboto, Noto, sans-serif;
+      }
+      html.dark {
+        --primary-background-color: #111111;
+        --card-background-color: #1c1c1c;
+        --secondary-background-color: #282828;
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --divider-color: rgba(225, 225, 225, 0.12);
+        color-scheme: dark;
+      }
+      body { margin: 0; background: var(--primary-background-color); color: var(--primary-text-color); }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import { buildFixture } from "/mock/fixture.mjs";
+      const q = new URLSearchParams(location.search);
+      const lang = q.get("lang") ?? "en";
+      const dark = q.get("theme") === "dark";
+      const width = Number(q.get("w") ?? 1280);
+      document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      // Stand-ins for Home Assistant's own elements, defined before the bundle so the panel takes its real-icon path.
+      const mdi = await import("/mdi/mdi.js");
+      class HaIcon extends HTMLElement {
+        static observedAttributes = ["icon"];
+        constructor() {
+          super();
+          this.attachShadow({ mode: "open" });
+        }
+        set icon(value) {
+          this.setAttribute("icon", value);
+        }
+        get icon() {
+          return this.getAttribute("icon") ?? "";
+        }
+        attributeChangedCallback() {
+          this.connectedCallback();
+        }
+        connectedCallback() {
+          const name = this.icon.replace(/^mdi:/, "").replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());
+          const path = mdi[`mdi${name}`] ?? "";
+          this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;vertical-align:middle;inline-size:var(--mdc-icon-size,24px);block-size:var(--mdc-icon-size,24px)}svg{fill:currentColor;inline-size:100%;block-size:100%}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+        }
+      }
+      customElements.define("ha-icon", HaIcon);
+      class HaCard extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);color:var(--primary-text-color);overflow:hidden}</style><slot></slot>`;
+        }
+      }
+      customElements.define("ha-card", HaCard);
+      const manifest = await (await fetch("/static/build-manifest.json")).json();
+      await import(`/static/${manifest.panel}`);
+      const { hass } = buildFixture({ language: lang, dark, build: manifest.build });
+      const panel = document.createElement("load-shedder-household-panel");
+      panel.narrow = width < 870;
+      panel.route = { prefix: "/load-shedder", path: "" };
+      panel.panel = { config: {} };
+      panel.hass = hass;
+      document.body.append(panel);
+      await panel.updateComplete;
+      await new Promise((r) => setTimeout(r, 400));
+      window.__ready = true;
+    </script>
+  </body>
+</html>

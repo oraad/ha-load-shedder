@@ -92,7 +92,23 @@ export class LoadShedderHouseholdPanel extends LitElement {
       :host {
         display: block;
         min-block-size: 100%;
+        container-type: inline-size;
         background: var(--primary-background-color, transparent);
+      }
+      .ls-header button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-block-size: 48px;
+        min-inline-size: 48px;
+        padding: 0;
+        color: inherit;
+        background: transparent;
+        border: 0;
+      }
+      .ls-header button:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
       }
       .ls-header {
         display: flex;
@@ -115,13 +131,16 @@ export class LoadShedderHouseholdPanel extends LitElement {
         box-sizing: border-box;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        justify-content: center;
         min-block-size: 48px;
         min-inline-size: 48px;
-        padding-inline: 12px;
         color: inherit;
         text-decoration: none;
         border-radius: var(--ls-radius);
+      }
+      .ls-admin-link:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
       }
       select {
         box-sizing: border-box;
@@ -140,6 +159,19 @@ export class LoadShedderHouseholdPanel extends LitElement {
         margin-inline: auto;
         padding-block: 16px;
         padding-inline: 16px;
+      }
+      ls-banner,
+      ls-alert {
+        grid-column: 1 / -1;
+      }
+      ls-shedding-card {
+        align-self: start;
+      }
+      @container (min-width: 870px) {
+        .ls-body {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+          align-items: start;
+        }
       }
     `,
   ];
@@ -344,7 +376,9 @@ export class LoadShedderHouseholdPanel extends LitElement {
             </button>`
           : nothing
       }
-      <div class="ls-header-title">${site?.name ?? "Load Shedder"}</div>
+      <div class="ls-header-title">
+        ${this._sites.length > 1 && site !== undefined ? t("panel.title_site", { site: site.name }) : "Load Shedder"}
+      </div>
       ${
         this._sites.length > 1
           ? html`<select
@@ -359,8 +393,8 @@ export class LoadShedderHouseholdPanel extends LitElement {
       }
       ${
         adminPath
-          ? html`<a class="ls-admin-link" href=${adminPath}>
-              ${renderIcon("mdi:cog")}<span>${t("panel.admin")}</span>
+          ? html`<a class="ls-admin-link" href=${adminPath} aria-label=${t("panel.admin")} title=${t("panel.admin")}>
+              ${renderIcon("mdi:cog")}
             </a>`
           : nothing
       }

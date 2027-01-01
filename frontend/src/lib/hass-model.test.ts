@@ -389,6 +389,20 @@ describe("discoverSites tiers", () => {
       },
     ]);
   });
+  it("reads who turned a tier off and since when, absent without the attributes", () => {
+    const f = fixture();
+    tiers(f);
+    f.hass.states["switch.comfort"] = {
+      entity_id: "switch.comfort",
+      state: "off",
+      attributes: { tier_state: "overload_only", tier_level: 2, disabled_by: "Omar", disabled_since: "2026-12-19T12:40:00+00:00" },
+    };
+    const found = discoverSites(f.hass)[0]?.tiers ?? [];
+    expect(found.find((x) => x.level === 2)).toMatchObject({ disabledBy: "Omar", disabledSince: "2026-12-19T12:40:00+00:00" });
+    const other = found.find((x) => x.level === 1)!;
+    expect(other).not.toHaveProperty("disabledBy");
+    expect(other).not.toHaveProperty("disabledSince");
+  });
   it("maps an unknown tier_state to unknown and flags an unavailable switch", () => {
     const f = fixture();
     tiers(f);

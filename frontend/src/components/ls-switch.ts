@@ -17,18 +17,21 @@ export class LsSwitch extends LitElement {
   static override styles = css`
     ${sharedStyles}
     :host {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
       flex: none;
+      block-size: 24px;
     }
     button {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: var(--ls-space-3);
       box-sizing: border-box;
       min-block-size: 48px;
       min-inline-size: 48px;
-      padding-block: var(--ls-space-2);
-      padding-inline: var(--ls-space-1);
+      margin-block: -12px;
+      padding: 0;
       font: inherit;
       color: var(--ls-text);
       background: transparent;
@@ -38,31 +41,33 @@ export class LsSwitch extends LitElement {
     .track {
       position: relative;
       flex: none;
-      inline-size: 40px;
-      block-size: 24px;
-      border-radius: 12px;
+      inline-size: 34px;
+      block-size: 14px;
+      border-radius: 7px;
       box-sizing: border-box;
-      border: 1px solid var(--ls-text-secondary);
-      background: transparent;
+      border: 0;
+      background: color-mix(in srgb, var(--ls-text) 50%, var(--ls-surface));
       transition: background 0.15s;
     }
     .thumb {
       position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: 2px;
-      inline-size: 18px;
-      block-size: 18px;
+      inset-block-start: -3px;
+      inset-inline-start: -2px;
+      inline-size: 20px;
+      block-size: 20px;
       border-radius: 50%;
-      background: var(--ls-text-secondary);
+      background: var(--switch-unchecked-button-color, #fafafa);
+      box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.3),
+        0 0 0 1px color-mix(in srgb, var(--ls-text) 50%, var(--ls-surface));
       transition: inset-inline-start 0.15s;
     }
     button[aria-checked="true"] .track {
-      background: var(--ls-accent);
-      border-color: var(--ls-accent);
+      background: var(--switch-checked-track-color, color-mix(in srgb, var(--ls-accent) 50%, transparent));
     }
     button[aria-checked="true"] .thumb {
-      background: var(--ls-accent-text);
-      inset-inline-start: 18px;
+      background: var(--switch-checked-button-color, var(--ls-accent));
+      inset-inline-start: 16px;
     }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
@@ -99,13 +104,13 @@ export class LsSwitch extends LitElement {
       type="button"
       role="switch"
       aria-checked=${this.checked ? "true" : "false"}
-      aria-labelledby=${this.accessibleLabel === "" ? "label" : nothing}
+      aria-labelledby=${this.accessibleLabel === "" && this.label !== "" ? "label" : nothing}
       aria-label=${this.accessibleLabel === "" ? nothing : this.accessibleLabel}
       ?disabled=${this.disabled}
       @click=${this._onClick}
     >
       <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-      <span id="label">${this.label}</span>
+      ${this.label === "" ? nothing : html`<span id="label">${this.label}</span>`}
     </button>`;
   }
 

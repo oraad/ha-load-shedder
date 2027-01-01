@@ -57,9 +57,22 @@ export class LsSheddingCard extends LitElement {
         gap: var(--ls-space-3);
         min-inline-size: 0;
       }
-      .head .line {
+      .head .titles {
         flex: 1 1 auto;
         min-inline-size: 0;
+      }
+      h2 {
+        margin-block: 0;
+        margin-inline: 0;
+        font-size: 16px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      .status {
+        margin-block-start: 4px;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        overflow-wrap: anywhere;
       }
       .stack {
         margin-block-start: var(--ls-space-3);
@@ -106,10 +119,10 @@ export class LsSheddingCard extends LitElement {
 
   private _status(site: SiteView) {
     const t = this.t;
-    const parts = [`${t("supply.title")}: ${site.supplyText === "" ? t("common.unavailable") : site.supplyText}`];
+    const parts = [site.supplyText === "" ? t("shedding.supply_unknown") : t("shedding.status_supply", { supply: site.supplyText })];
     const off = site.tiers.filter((tier) => tier.state === "switched_off").length;
     if (off > 0) parts.push(t("shedding.tiers_off", { n: off }));
-    return html`<div class="line strong">${renderIcon(site.supplyText === "" ? "mdi:alert-circle-outline" : "mdi:flash")}<span>${parts.join(" · ")}</span></div>`;
+    return html`<div class="status">${parts.join(" · ")}</div>`;
   }
 
   private _meter() {
@@ -118,6 +131,7 @@ export class LsSheddingCard extends LitElement {
     const pct = feed.limit_pct;
     return html`<ls-meter
       .value=${pct}
+      .warnAt=${80}
       .label=${pct === null ? this.t("shedding.limit_unknown") : this.t("shedding.limit_pct", { pct })}
       .name=${this.t("shedding.meter_name")}
     ></ls-meter>`;
@@ -146,15 +160,16 @@ export class LsSheddingCard extends LitElement {
     const pauseMissing = this.showPause && site.pause !== undefined && pause === undefined;
     const runtime = site.batteryRuntimeH === undefined ? undefined : runtimeText(site.batteryRuntimeH, t);
     const generators = this.showGenerators ? site.generators.filter((g) => g.mayStart) : [];
-    return html`<ls-card heading=${t("shedding.title")}>
+    return html`<ls-card>
       <div class="head">
-        ${this._status(site)}
+        <div class="titles"><h2>${t("shedding.title")}</h2>${this._status(site)}</div>
         ${
           control === undefined
             ? nothing
             : html`<ls-switch
                 .checked=${control.current === "automatic"}
-                .label=${t("shedding.title")}
+                .label=${""}
+                .accessibleLabel=${t("shedding.title")}
                 @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) =>
                   this._choose(control, e.detail.checked ? "automatic" : "pause_until_resumed")}
               ></ls-switch>`

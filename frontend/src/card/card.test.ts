@@ -81,7 +81,7 @@ const rows = async (el: Card): Promise<HTMLElement[]> => {
   const tierRows = [...tiers.shadowRoot!.querySelectorAll("ls-tier-row")] as Updating[];
   for (const row of tierRows) {
     await row.updateComplete;
-    const head = row.shadowRoot!.querySelector("button.head") as HTMLButtonElement;
+    const head = row.shadowRoot!.querySelector("button.devices") as HTMLButtonElement;
     if (head.getAttribute("aria-expanded") !== "true") head.click();
     await row.updateComplete;
   }
@@ -248,14 +248,14 @@ describe("household card", () => {
     const fx = build("en", new Error("not allowed"));
     site(fx.hass, "s1", "Home");
     const el = await mk(fx.hass);
-    click((await rows(el))[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("not allowed"));
     expect(err).toBeDefined();
     expect(err!.kind).toBe("error");
     expect(err!.text).toContain("The action failed");
     (fx.hass as unknown as { callService: () => Promise<void> }).callService = async () => undefined;
-    click((await rows(el))[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("not allowed"))).toBe(false);
   });
@@ -265,7 +265,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click((await rows(el))[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
     el.setConfig({ type: "custom:load-shedder-household-card", title: "Again" });
@@ -278,7 +278,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject("boom");
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click((await rows(el))[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     expect(banners(el).some((b) => b.text.includes("boom"))).toBe(true);
   });
@@ -291,7 +291,7 @@ describe("household card", () => {
     (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
     site(hass, "s1", "Home");
     const el = await mk(hass);
-    click((await rows(el))[0]!, /Keep off/);
+    click((await rows(el))[0]!, /Turn on now/);
     await tick(el);
     const err = banners(el).find((b) => b.text.includes("The action failed"));
     expect(err!.text).toBe(`The action failed: ${shown}`);
@@ -329,7 +329,7 @@ describe("household card", () => {
       (hass as unknown as { callService: () => Promise<void> }).callService = () => Promise.reject(rejection);
       site(hass, "s1", "Home");
       const el = await mk(hass);
-      click((await rows(el))[0]!, /Keep off/);
+      click((await rows(el))[0]!, /Turn on now/);
       await tick(el);
       expect(banners(el).map((b) => b.text)).toContain("The action failed");
     }
@@ -441,7 +441,7 @@ describe("household card", () => {
         calls.push(a);
       };
       el.hass = newer;
-      click((await rows(el))[0]!, /Keep off/);
+      click((await rows(el))[0]!, /Turn on now/);
       await tick(el);
       expect(calls).toHaveLength(1);
     });

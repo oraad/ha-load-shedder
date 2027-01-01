@@ -6,6 +6,7 @@ import { define } from "./events";
 export class LsCard extends LitElement {
   static override properties = {
     heading: { type: String },
+    headingNote: { type: String },
     level: { type: Number },
     _hasActions: { state: true },
   };
@@ -33,6 +34,11 @@ export class LsCard extends LitElement {
       font-weight: 600;
       overflow-wrap: anywhere;
     }
+    .note {
+      color: var(--ls-text-secondary);
+      font-size: var(--ls-font-small);
+      font-weight: 400;
+    }
     .actions {
       display: flex;
       flex-wrap: wrap;
@@ -42,6 +48,7 @@ export class LsCard extends LitElement {
   `;
 
   declare heading?: string;
+  declare headingNote?: string;
   declare level: 2 | 3;
   declare _hasActions: boolean;
 
@@ -61,7 +68,9 @@ export class LsCard extends LitElement {
 
   protected override render() {
     const text = this.heading ?? "";
-    const heading = text === "" ? nothing : this.level === 3 ? html`<h3>${text}</h3>` : html`<h2>${text}</h2>`;
+    const note = this.headingNote ?? "";
+    const inner = note === "" ? text : html`${text} <span class="note">${note}</span>`;
+    const heading = text === "" ? nothing : this.level === 3 ? html`<h3>${inner}</h3>` : html`<h2>${inner}</h2>`;
     return html`<div class="card">
       ${heading}
       <slot></slot>

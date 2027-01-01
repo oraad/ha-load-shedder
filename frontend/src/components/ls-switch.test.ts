@@ -23,6 +23,12 @@ describe("ls-switch", () => {
     expect(sw(el).hasAttribute("aria-labelledby")).toBe(false);
     expect(el.shadowRoot.textContent).toContain("Short");
   });
+  it("renders no visible text with an empty label and names the switch with accessibleLabel", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "", accessibleLabel: "Load shedding" });
+    expect(sw(el).getAttribute("aria-label")).toBe("Load shedding");
+    expect(el.shadowRoot.querySelector("#label")).toBeNull();
+    expect(sw(el).textContent!.trim()).toBe("");
+  });
   it("uses the visible label as the name without accessibleLabel", async () => {
     const el = await mount<El>("ls-switch", { checked: true, label: "Short" });
     expect(sw(el).hasAttribute("aria-label")).toBe(false);
@@ -52,5 +58,44 @@ describe("ls-switch", () => {
   });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsSwitch.styles.cssText)).toEqual([]);
+  });
+  const css = () => LsSwitch.styles.cssText;
+  const rule = (sel: string) => new RegExp(`${sel}\\s*\\{([^}]*)\\}`).exec(css())?.[1] ?? "";
+  it("draws the off state as a solid grey track with a light knob and a shadow", () => {
+    const track = rule("\\.track");
+    expect(track).toMatch(/background:\s*color-mix\(in srgb, var\(--ls-text\) 50%, var\(--ls-surface\)\)/);
+    expect(track).not.toMatch(/background:\s*transparent/);
+    expect(track).toMatch(/border:\s*0/);
+    const thumb = rule("\\.thumb");
+    expect(thumb).toMatch(/background:\s*var\(--switch-unchecked-button-color,\s*#fafafa\)/);
+    expect(thumb).toMatch(/box-shadow:\s*0 1px 2px/);
+  });
+  it("draws the on state HA-style: a light primary track and an overhanging primary knob", () => {
+    expect(css()).toMatch(
+      /aria-checked="true"\]\s*\.track\s*\{[^}]*background:\s*var\(--switch-checked-track-color,\s*color-mix\(in srgb, var\(--ls-accent\) 50%, transparent\)\)/
+    );
+    expect(css()).toMatch(
+      /aria-checked="true"\]\s*\.thumb\s*\{[^}]*background:\s*var\(--switch-checked-button-color,\s*var\(--ls-accent\)\)/
+    );
+  });
+  it("shares one geometry: a 34 x 14 track with a 20 px knob overhanging it in both states", () => {
+    const track = rule("\\.track");
+    expect(track).toMatch(/inline-size:\s*34px/);
+    expect(track).toMatch(/block-size:\s*14px/);
+    const thumb = rule("\\.thumb");
+    expect(thumb).toMatch(/inline-size:\s*20px/);
+    expect(thumb).toMatch(/block-size:\s*20px/);
+    expect(thumb).toMatch(/inset-block-start:\s*-3px/);
+    expect(thumb).toMatch(/inset-inline-start:\s*-2px/);
+    expect(css()).toMatch(/aria-checked="true"\]\s*\.thumb\s*\{[^}]*inset-inline-start:\s*16px/);
+    // Both states carry a ring so the knob stays 3:1 against the surface.
+    expect(thumb).toMatch(/0 0 0 1px color-mix\(in srgb, var\(--ls-text\) 50%, var\(--ls-surface\)\)/);
+  });
+  it("keeps a 48 px target that does not set the height of the row it sits in", () => {
+    expect(css()).toMatch(/:host\s*\{[^}]*display:\s*inline-flex[^}]*block-size:\s*24px/);
+    expect(css()).toMatch(
+      /button\s*\{[^}]*min-block-size:\s*48px[^}]*min-inline-size:\s*48px[^}]*margin-block:\s*-12px/
+    );
+    expect(css()).toMatch(/button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ls-accent\)/);
   });
 });

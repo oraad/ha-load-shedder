@@ -25,6 +25,12 @@ describe("ls-status-pill", () => {
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsStatusPill.styles.cssText)).toEqual([]);
   });
+  it("is a filled tint with no border, and keeps its icon", () => {
+    const css = LsStatusPill.styles.cssText;
+    expect(css).toMatch(/\.pill\s*\{[^}]*background:[^;]*--ls-pill-tint/);
+    expect(css).toMatch(/\.pill\s*\{[^}]*border:\s*0/);
+    expect(css).toMatch(/\.pill\s*\{[^}]*color:\s*color-mix\(in srgb, var\(--ls-pill-color\) 40%, var\(--ls-text\)\)/);
+  });
   it("breaks at word boundaries, not inside a word", () => {
     expect(LsStatusPill.styles.cssText).toMatch(/\.pill\s*\{[^}]*overflow-wrap:\s*break-word;/);
   });
