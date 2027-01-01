@@ -82,6 +82,25 @@ describe("ls-admin-setup-card", () => {
     expect(loads.textContent).toContain("4");
   });
 
+  it("Fix, Start and Turn off have distinct accessible names", async () => {
+    const el = await card(state());
+    const names = (e: El) => buttons(e).map((b) => (b as unknown as { accessibleLabel: string }).accessibleLabel);
+    expect(names(el)).toEqual(["Fix Grid", "Start: Create tiers"]);
+    const last = await card(
+      state({
+        done: 4,
+        steps: [
+          { key: "sources", done: true },
+          { key: "problems", done: true },
+          { key: "tiers", done: true },
+          { key: "loads", done: true },
+          { key: "monitor", done: false },
+        ],
+      })
+    );
+    expect(names(last)).toEqual(["Turn off monitor only"]);
+  });
+
   it("the monitor-only step reads Turn off and asks to turn it off", async () => {
     const el = await card(
       state({
@@ -101,7 +120,7 @@ describe("ls-admin-setup-card", () => {
     expect(el.shadowRoot.textContent).toContain("let Load Shedder switch devices");
     turnOff.click();
     seen.stop();
-    expect(seen.seen.map((e) => e.detail)).toEqual([{ enabled: false }]);
+    expect(seen.seen.map((e) => e.detail.enabled)).toEqual([false]);
   });
 
   it("no checklist until the site config is loaded", async () => {

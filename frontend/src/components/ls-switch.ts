@@ -114,6 +114,10 @@ export class LsSwitch extends LitElement {
     </button>`;
   }
 
+  override focus(options?: FocusOptions): void {
+    this.shadowRoot?.querySelector<HTMLElement>("button")?.focus(options);
+  }
+
   private readonly _onClick = (): void => {
     if (this.disabled) return;
     fire<SwitchChangeDetail>(this, "ls-switch-change", { checked: !this.checked });

@@ -12,6 +12,7 @@ export class LsButton extends LitElement {
     busy: { type: Boolean },
     disabled: { type: Boolean },
     label: { type: String },
+    accessibleLabel: { type: String },
     icon: { type: String },
   };
   static override styles = css`
@@ -85,6 +86,8 @@ export class LsButton extends LitElement {
   declare busy: boolean;
   declare disabled: boolean;
   declare label: string;
+  /** The accessible name when the visible label alone is not distinct (several "Fix" buttons). */
+  declare accessibleLabel: string;
   declare icon?: string;
 
   constructor() {
@@ -93,6 +96,7 @@ export class LsButton extends LitElement {
     this.busy = false;
     this.disabled = false;
     this.label = "";
+    this.accessibleLabel = "";
     this.addEventListener("click", this._guard, true);
   }
 
@@ -106,10 +110,15 @@ export class LsButton extends LitElement {
       type="button"
       class=${this.variant}
       ?disabled=${this.disabled}
+      aria-label=${this.accessibleLabel === "" ? nothing : this.accessibleLabel}
       aria-busy=${this.busy ? "true" : nothing}
     >
       ${iconPart}<span>${this.label}</span>
     </button>`;
+  }
+
+  override focus(options?: FocusOptions): void {
+    this.shadowRoot?.querySelector<HTMLElement>("button")?.focus(options);
   }
 
   private readonly _guard = (event: Event): void => {

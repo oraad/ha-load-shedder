@@ -522,5 +522,7 @@
   "admin.shedding.none": "Rien n'est délesté",
   "admin.shedding.switched_off": "Appareils délestés : {n}",
   "admin.shedding.monitor_only": "Observation seule",
-  "admin.status.monitor_only": "observation seule"
+  "admin.status.monitor_only": "observation seule",
+  "admin.setup.start_step": "Commencer : {step}",
+  "admin.setup.turn_off_monitor": "Désactiver l'observation seule"
 }

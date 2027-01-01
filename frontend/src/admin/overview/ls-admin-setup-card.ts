@@ -110,6 +110,7 @@ export class LsAdminSetupCard extends LitElement {
       <ls-button
         variant="filled"
         .label=${this.t("admin.setup.fix")}
+        .accessibleLabel=${this.t("admin.setup.fix_item", { name: problem.name })}
         @click=${() => fire(this, "ls-fix", { id: problem.id })}
       ></ls-button>
     </div>`;
@@ -124,9 +125,12 @@ export class LsAdminSetupCard extends LitElement {
       <ls-button
         variant=${primary ? "filled" : "text"}
         .label=${this.t(monitor ? "admin.setup.turn_off" : "admin.setup.start")}
-        @click=${() => {
+        .accessibleLabel=${
+          monitor ? this.t("admin.setup.turn_off_monitor") : this.t("admin.setup.start_step", { step: this.label(key) })
+        }
+        @click=${(e: Event) => {
           const section = SECTION[key];
-          if (monitor) fire(this, "ls-monitor-only", { enabled: false });
+          if (monitor) fire(this, "ls-monitor-only", { enabled: false, trigger: e.currentTarget });
           else if (section !== undefined) fire(this, "ls-navigate", { section });
         }}
       ></ls-button>

@@ -34,6 +34,9 @@ export class LsAdminSheddingCard extends LitElement {
         min-inline-size: 0;
         overflow-wrap: anywhere;
       }
+      ls-card {
+        block-size: 100%;
+      }
       ls-button.danger {
         --ls-accent: var(--ls-error);
         margin-inline-start: calc(-1 * var(--ls-space-4));
@@ -66,7 +69,7 @@ export class LsAdminSheddingCard extends LitElement {
           .accessibleLabel=${label}
           @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) => {
             e.stopPropagation();
-            fire(this, "ls-monitor-only", { enabled: e.detail.checked });
+            fire(this, "ls-monitor-only", { enabled: e.detail.checked, trigger: e.currentTarget });
           }}
         ></ls-switch>
       </div>
@@ -83,7 +86,7 @@ export class LsAdminSheddingCard extends LitElement {
                 class="danger"
                 variant="text"
                 .label=${t("admin.action.release_all")}
-                @click=${() => fire(this, "ls-release-all", undefined)}
+                @click=${(e: Event) => fire(this, "ls-release-all", { trigger: e.currentTarget })}
               ></ls-button>`
             : nothing
       }

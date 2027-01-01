@@ -549,7 +549,9 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _ask(pending: Pending, event: Event): void {
-    this._trigger = event.currentTarget as HTMLElement;
+    // A card names the control the admin used; the menu's own element is focusable itself.
+    const named = (event as CustomEvent<{ trigger?: HTMLElement } | undefined>).detail?.trigger;
+    this._trigger = named ?? (event.currentTarget as HTMLElement);
     this._pending = pending;
   }
 

@@ -21,6 +21,9 @@ export class LsAdminPowerCard extends LitElement {
         display: block;
         min-inline-size: 0;
       }
+      ls-card {
+        block-size: 100%;
+      }
       .big {
         font-size: 22px;
         font-weight: 500;

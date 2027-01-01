@@ -961,6 +961,30 @@ describe("settings", () => {
       expect(fx.calls).toEqual([["load_shedder", "release_all", { config_entry_id: "e1" }, undefined]]);
     });
 
+    it("focus returns to the card's control after confirm and after cancel", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { loads: [adminLoad({ state: "shed" })] });
+      const card = overviewEl(el).shadowRoot.querySelector("ls-admin-shedding-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const release = card.shadowRoot.querySelector("ls-button") as HTMLElement & { shadowRoot: ShadowRoot };
+      for (const reply of ["ls-confirm", "ls-cancel"] as const) {
+        release.click();
+        await settle(el);
+        await answer(el, reply);
+        await settle(el);
+        expect(release.shadowRoot.activeElement?.tagName).toBe("BUTTON");
+      }
+      const sw = card.shadowRoot.querySelector("ls-switch") as HTMLElement & { shadowRoot: ShadowRoot };
+      sw.dispatchEvent(
+        new CustomEvent("ls-switch-change", { detail: { checked: true }, bubbles: true, composed: true })
+      );
+      await settle(el);
+      await answer(el, "ls-cancel");
+      await settle(el);
+      expect(sw.shadowRoot.activeElement?.tagName).toBe("BUTTON");
+    });
+
     it("Cancel release in the card calls the action at once", async () => {
       const fx = build();
       const el = await mkLive(fx, { release_active: true });

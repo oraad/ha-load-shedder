@@ -522,5 +522,7 @@
   "admin.shedding.none": "لا شيء مفصول",
   "admin.shedding.switched_off": "أجهزة مفصولة: {n}",
   "admin.shedding.monitor_only": "المراقبة فقط",
-  "admin.status.monitor_only": "المراقبة فقط"
+  "admin.status.monitor_only": "المراقبة فقط",
+  "admin.setup.start_step": "ابدأ: {step}",
+  "admin.setup.turn_off_monitor": "إيقاف وضع المراقبة فقط"
 }

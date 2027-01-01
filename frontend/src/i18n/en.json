@@ -522,5 +522,7 @@
   "admin.shedding.none": "Nothing switched off",
   "admin.shedding.switched_off": "Devices switched off: {n}",
   "admin.shedding.monitor_only": "Monitor only",
-  "admin.status.monitor_only": "monitor only"
+  "admin.status.monitor_only": "monitor only",
+  "admin.setup.start_step": "Start: {step}",
+  "admin.setup.turn_off_monitor": "Turn off monitor only"
 }

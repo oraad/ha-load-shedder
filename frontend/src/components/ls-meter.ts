@@ -26,6 +26,9 @@ export class LsMeter extends LitElement {
       block-size: 100%;
       background: var(--ls-accent);
     }
+    .ok .fill {
+      background: var(--ls-success);
+    }
     .warning .fill {
       background: var(--ls-warning);
     }

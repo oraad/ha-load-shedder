@@ -46,7 +46,7 @@ describe("ls-admin-shedding-card", () => {
     const seen = listen("ls-monitor-only");
     sw.dispatchEvent(new CustomEvent("ls-switch-change", { detail: { checked: true }, bubbles: true, composed: true }));
     seen.stop();
-    expect(seen.seen.map((e) => e.detail)).toEqual([{ enabled: true }]);
+    expect(seen.seen.map((e) => e.detail.enabled)).toEqual([true]);
   });
 
   it("the switch reflects monitor only", async () => {
