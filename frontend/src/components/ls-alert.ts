@@ -18,6 +18,7 @@ export class LsAlert extends LitElement {
   static override properties = {
     tone: { type: String },
     text: { type: String },
+    heading: { type: String },
     actionLabel: { type: String },
   };
   static override styles = css`
@@ -26,13 +27,12 @@ export class LsAlert extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--ls-space-3);
+      gap: 10px;
       min-inline-size: 0;
-      padding-block: var(--ls-space-2);
-      padding-inline: var(--ls-space-3);
-      border: 1px solid var(--ls-alert-color);
-      border-inline-start-width: 4px;
-      border-radius: var(--ls-radius);
+      padding-block: 10px;
+      padding-inline: 12px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--ls-alert-color) 14%, var(--ls-surface));
       overflow-wrap: anywhere;
     }
     .alert .ls-icon {
@@ -54,6 +54,8 @@ export class LsAlert extends LitElement {
 
   declare tone: LsAlertTone;
   declare text: string;
+  /** Optional bold lead-in shown before the text, such as the name of the item the message is about. */
+  declare heading?: string;
   /** Label of the optional action button; it raises `ls-alert-action`. Empty: no button. */
   declare actionLabel?: string;
 
@@ -68,7 +70,11 @@ export class LsAlert extends LitElement {
     const role = this.tone === "error" || this.tone === "warning" ? "alert" : "status";
     const action = this.actionLabel ?? "";
     return html`<div class="alert ${this.tone}" role=${role}>
-      ${renderIcon(ICONS[this.tone])}<span class="ls-grow">${this.text}</span>${
+      ${renderIcon(ICONS[this.tone])}<span class="ls-grow"
+        >${
+          this.heading === undefined || this.heading === "" ? nothing : html`<b>${this.heading}</b> `
+        }${this.text}</span
+      >${
         action === ""
           ? nothing
           : html`<ls-button

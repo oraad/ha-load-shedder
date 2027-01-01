@@ -104,16 +104,8 @@ export const listRowStyles = css`
     background: var(--ls-divider);
     color: var(--ls-text-secondary);
   }
-  .ls-lrow-body {
-    flex: 1 1 auto;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--ls-space-1) var(--ls-space-2);
-    min-inline-size: 0;
-  }
   .ls-lrow-text {
-    flex: 1 1 10rem;
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
@@ -129,8 +121,10 @@ export const listRowStyles = css`
   .ls-lrow-pills {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: var(--ls-space-1);
     flex: none;
+    max-inline-size: 40%;
   }
   .ls-lrow-chev {
     flex: none;
@@ -138,9 +132,12 @@ export const listRowStyles = css`
     --mdc-icon-size: 20px;
     font-size: 20px;
   }
-  .ls-card > ls-button,
   .ls-card > .ls-lrows + ls-button {
-    margin-block-start: var(--ls-space-4);
+    margin-block-start: 0;
+  }
+  .ls-card-after {
+    display: block;
+    margin-block-end: var(--ls-space-4);
   }
   .ls-card-stack > ls-alert {
     display: block;
@@ -210,13 +207,11 @@ export function renderListRow(host: ListRowHost, row: ListRow, changed: Set<stri
     }
   </span>`;
   const body = html`<span class="ls-lrow-icon ${row.iconOff === true ? "ls-off" : ""}">${renderIcon(row.icon)}</span>
-    <span class="ls-lrow-body">
-      <span class="ls-lrow-text">
-        <span class="ls-lrow-name"><bdi>${row.name}</bdi></span>
-        <span class="ls-lrow-line" data-tone=${row.live?.tone ?? nothing}><bdi>${row.line}</bdi></span>
-      </span>
-      ${pills}
-    </span>`;
+    <span class="ls-lrow-text">
+      <span class="ls-lrow-name"><bdi>${row.name}</bdi></span>
+      <span class="ls-lrow-line" data-tone=${row.live?.tone ?? nothing}><bdi>${row.line}</bdi></span>
+    </span>
+    ${pills}`;
   if (removed) {
     return html`<div class="ls-lrow ls-removed" data-row=${row.id}>
       <span class="ls-lrow-static">${body}</span>

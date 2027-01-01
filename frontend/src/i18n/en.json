@@ -553,7 +553,7 @@
   "admin.sources.groups_line": "Sources that reach the house through the same inverter input.",
   "admin.sources.empty.title": "No power sources yet",
   "admin.sources.empty.text": "Add the grid, a generator, a battery or solar so Load Shedder knows what supplies the house.",
-  "admin.sources.problem": "{name}: {message}",
+  "admin.sources.problem": "{name}:",
   "admin.row.changed": "Changed",
   "admin.row.will_be_removed": "Will be removed",
   "admin.row.problems.one": "Problem",

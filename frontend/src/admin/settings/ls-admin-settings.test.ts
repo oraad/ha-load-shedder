@@ -184,7 +184,8 @@ describe("ls-admin-settings", () => {
 
     it("an unsaved source line has sensors only", async () => {
       const draft = addSource(startDraft(siteConfig()), "S9", {
-        data: { kind: "solar", name: "Roof", evidence: [{ entity_id: "sensor.r", role: "flow" }] }, items: [],
+        data: { kind: "solar", name: "Roof", evidence: [{ entity_id: "sensor.r", role: "flow" }] },
+        items: [],
       } as never);
       const { el } = await mountSettings({ section: "sources", overview: ov() }, draft);
       expect(rowsIn(el, "sources").at(-1)).toBe("S9");
@@ -223,8 +224,19 @@ describe("ls-admin-settings", () => {
       const alerts = [...root(el).querySelectorAll("ls-alert")] as unknown as { tone: string; text: string }[];
       expect(alerts).toHaveLength(1);
       expect(alerts[0]!.tone).toBe("error");
-      expect(alerts[0]!.text.startsWith("Grid: ")).toBe(true);
+      expect((alerts[0] as unknown as { heading: string }).heading).toBe("Grid:");
+      expect(alerts[0]!.text).not.toBe("");
       expect((row(el, "grid").querySelector("ls-status-pill") as unknown as { label: string }).label).toBe("Problem");
+    });
+
+    it("Add power source sits inside its card when wide and below it on a phone", async () => {
+      const wide = await mountSettings({ section: "sources", overview: ov() });
+      expect(root(wide.el).querySelector("[data-section=sources] [data-action=add-source]")).not.toBeNull();
+      const narrow = await mountSettings({ section: "sources", overview: ov(), narrow: true });
+      expect(root(narrow.el).querySelector("[data-section=sources] [data-action=add-source]")).toBeNull();
+      const card = root(narrow.el).querySelector("[data-section=sources]")!;
+      expect(card.nextElementSibling!.querySelector("[data-action=add-source]")).not.toBeNull();
+      expect(root(narrow.el).querySelector("[data-section=input_groups] [data-action=add-group]")).not.toBeNull();
     });
 
     it("clicking a source row asks the panel to open it", async () => {

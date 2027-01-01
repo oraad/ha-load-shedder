@@ -561,7 +561,7 @@
   "admin.sources.groups_line": "المصادر التي تصل إلى المنزل عبر مدخل العاكس نفسه.",
   "admin.sources.empty.title": "لا مصادر طاقة بعد",
   "admin.sources.empty.text": "أضف الشبكة أو المولّد أو البطارية أو الطاقة الشمسية ليعرف Load Shedder ما الذي يغذّي المنزل.",
-  "admin.sources.problem": "{name}: {message}",
+  "admin.sources.problem": "{name}:",
   "admin.row.changed": "معدّل",
   "admin.row.will_be_removed": "سيُحذف",
   "admin.row.problems.zero": "لا مشكلات",

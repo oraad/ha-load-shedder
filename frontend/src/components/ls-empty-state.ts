@@ -31,7 +31,7 @@ export class LsEmptyState extends LitElement {
       text-align: center;
     }
     .empty .ls-icon {
-      color: var(--ls-text-secondary);
+      color: var(--disabled-text-color, #9e9e9e);
       --mdc-icon-size: 48px;
       font-size: 48px;
     }
@@ -39,6 +39,9 @@ export class LsEmptyState extends LitElement {
       margin: 0;
       font-size: var(--ls-font-heading);
       font-weight: 500;
+    }
+    ls-button {
+      margin-block-start: 10px;
     }
     p {
       margin: 0;
@@ -70,13 +73,15 @@ export class LsEmptyState extends LitElement {
       ${hasIcon ? renderIcon(this.icon!) : nothing}
       <h3>${this.heading}</h3>
       <p>${this.text}</p>
-      ${hasAction
-        ? html`<ls-button
-            .variant=${this.actionVariant}
-            .label=${this.actionLabel!}
-            @click=${() => fire(this, "ls-empty-action", {})}
-          ></ls-button>`
-        : nothing}
+      ${
+        hasAction
+          ? html`<ls-button
+              .variant=${this.actionVariant}
+              .label=${this.actionLabel!}
+              @click=${() => fire(this, "ls-empty-action", {})}
+            ></ls-button>`
+          : nothing
+      }
     </div>`;
   }
 }

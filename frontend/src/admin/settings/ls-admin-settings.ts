@@ -820,11 +820,18 @@ export class LsAdminSettings extends LitElement {
         const name = itemTitle("source", draft.working.sources[id] as Item, t);
         return html`<ls-alert
           tone="error"
-          .text=${t("admin.sources.problem", { name, message: errorText(t, code) })}
+          .heading=${t("admin.sources.problem", { name })}
+          .text=${errorText(t, code)}
         ></ls-alert>`;
       });
     const addButton = (variant: "filled" | "outlined", action: string, label: string, click: () => void) =>
       html`<ls-button variant=${variant} data-action=${action} .label=${label} @click=${click}></ls-button>`;
+    const addSource = addButton(
+      "filled",
+      "add-source",
+      t("admin.settings.add_source"),
+      () => (this.addingSource = true)
+    );
     if (ids.length === 0 && !this.addingSource) {
       return html`<section class="ls-card" data-section="sources">
         <ls-empty-state
@@ -849,8 +856,9 @@ export class LsAdminSettings extends LitElement {
             (id) => renderListRow(host, this.sourceRow(id), changed)
           )}
         </div>
-        ${addButton("filled", "add-source", t("admin.settings.add_source"), () => (this.addingSource = true))}
+        ${this.narrow ? nothing : addSource}
       </section>
+      ${this.narrow ? html`<div class="ls-card-after">${addSource}</div>` : nothing}
       <section class="ls-card" data-section="input_groups">
         <h3>${t("admin.settings.section.input_groups")}</h3>
         <p class="ls-card-line">${t("admin.sources.groups_line")}</p>

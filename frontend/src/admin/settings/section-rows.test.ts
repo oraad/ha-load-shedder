@@ -43,6 +43,13 @@ describe("renderListRow", () => {
     expect((two.querySelector("ls-status-pill") as any).tone).toBe("error");
   });
 
+  it("the pills sit at the row end, after the text and before the chevron", () => {
+    const box = drawn(host({ errors: { grid: { flow: "missing" } } }));
+    const kids = [...box.querySelector(".ls-lrow-main")!.children].map((c) => c.className);
+    expect(kids.indexOf("ls-lrow-text")).toBeLessThan(kids.indexOf("ls-lrow-pills"));
+    expect(kids.indexOf("ls-lrow-pills")).toBeLessThan(kids.indexOf("ls-lrow-chev"));
+  });
+
   it("a changed row shows Changed", () => {
     const box = drawn(host(), base, new Set(["grid"]));
     expect((box.querySelector("ls-status-pill") as any).label).toBe("Changed");
