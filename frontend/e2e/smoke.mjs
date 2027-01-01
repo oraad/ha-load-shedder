@@ -647,18 +647,18 @@ try {
       check("admin: a shed load's 'why now' has at least one blocks check", blocks > 0, `blocks=${blocks}`);
       await snap(page, "admin-why-now");
 
-      await page.getByRole("tab", { name: "Trace" }).click();
-      await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
-      const records = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).count();
-      const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: /shed/i }).count();
+      await page.locator(`${ADMIN} ls-admin-nav button[data-section="activity"]`).click();
+      await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).first().waitFor({ timeout: 30000 });
+      const records = await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).count();
+      const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-row`, { hasText: /switched off/i }).count();
       check(
-        "admin: the Trace tab shows at least one shed record",
+        "admin: Activity shows at least one switched-off record",
         records > 0 && shedRecords > 0,
         `records=${records} shed=${shedRecords}`
       );
       await snap(page, "admin-trace");
-      const RELEASE_RECORD = /release|restor/i;
-      await page.getByRole("tab", { name: "Overview" }).click();
+      const RELEASE_RECORD = /turned back on|release|restor/i;
+      await page.locator(`${ADMIN} ls-admin-nav button[data-section="overview"]`).click();
       await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
 
       // Export
@@ -693,15 +693,15 @@ try {
       // Baseline taken now, after the settle: only release/restore records of the loads still shed count as Release all's effect.
       const NAMES = { water_heater: "Water heater", air_conditioner: "Air conditioner", garden_pump: "Garden pump" };
       const countRecords = async () => {
-        await page.getByRole("tab", { name: "Trace" }).click();
-        await page.locator(`${ADMIN} ls-admin-trace li.ls-item`).first().waitFor({ timeout: 30000 });
+        await page.locator(`${ADMIN} ls-admin-nav button[data-section="activity"]`).click();
+        await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).first().waitFor({ timeout: 30000 });
         let n = 0;
         for (const id of wasShed)
           n += await page
-            .locator(`${ADMIN} ls-admin-trace li.ls-item`, { hasText: RELEASE_RECORD })
+            .locator(`${ADMIN} ls-admin-trace li.ls-row`, { hasText: RELEASE_RECORD })
             .filter({ hasText: NAMES[id] })
             .count();
-        await page.getByRole("tab", { name: "Overview" }).click();
+        await page.locator(`${ADMIN} ls-admin-nav button[data-section="overview"]`).click();
         await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
         return n;
       };

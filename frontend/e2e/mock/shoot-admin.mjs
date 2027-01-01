@@ -23,6 +23,12 @@ const ROUTES = {
     click: "ls-admin-details-card button.toggle",
   },
   activity: { query: { section: "activity" }, states: ["setup", "running"] },
+  // The Failed filter hides every record of the running site: the "no results" state (the setup site shows "nothing yet").
+  "activity-none": {
+    query: { section: "activity" },
+    states: ["running"],
+    click: "ls-admin-trace ls-segmented button:nth-of-type(5)",
+  },
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
@@ -74,7 +80,14 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
 const NOW = new Date("2027-01-01T12:40:00Z");
 
 /** Tab position of a route in today's build (overview, trace, settings). */
-const TAB_INDEX = { overview: 0, "overview-why": 0, "overview-details": 0, activity: 1, "sources-dirty": 2 };
+const TAB_INDEX = {
+  overview: 0,
+  "overview-why": 0,
+  "overview-details": 0,
+  activity: 1,
+  "activity-none": 1,
+  "sources-dirty": 2,
+};
 
 /**
  * Assert the route is shown. With tabs (a build before the section navigation) the route's tab is clicked and must end

@@ -992,7 +992,11 @@ export class LoadShedderAdminPanel extends LitElement {
         ${this._settingsView()}`;
     }
     if (section === "activity") {
-      return html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`;
+      return html`<div>
+          <h2 class="ls-page-title">${t(SECTION_TITLE_KEYS[section])}</h2>
+          <div class="ls-page-intro">${t("admin.section.activity.intro")}</div>
+        </div>
+        <ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`;
     }
     return overview === undefined
       ? nothing

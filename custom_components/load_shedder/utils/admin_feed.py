@@ -331,7 +331,8 @@ def trace_records(
     Return the engine's decision records newer than ``after_seq``, oldest first, with a text in the HA language.
 
     Returns:
-        The records; a removed target keeps its id and has an empty ``target_name``.
+        The records; a removed target keeps its id and has an empty ``target_name``. ``text`` is the whole line
+        ("<target>: <message>"); ``reason_text`` is the reason alone, in words, for a second line.
 
     """
     coordinator = entry.runtime_data.coordinator
@@ -364,6 +365,7 @@ def trace_records(
                 "outcome": decision["outcome"],
                 "supply": decision.get("supply"),
                 "text": message if owner is None else f"{owner}: {message}",
+                "reason_text": reason_text(texts, decision["reason"], params),
             }
         )
     return result

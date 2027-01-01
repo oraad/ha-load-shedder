@@ -264,10 +264,18 @@ function runningOverview() {
 }
 
 function runningTrace() {
-  // Record shapes as coordinator/engine.py `_record` writes them. `text` is the detail line (the panel composes the title
-  // from the action and `target_name`). The engine records no override refusal in the trace (they go to the logbook), so
-  // the Refused row is the nearest real record: a shed whose state could not be read (`snapshot_unavailable`).
-  const rec = (seq, time, action, target, target_name, reason, outcome, text, reason_params = {}) => ({
+  // Record shapes as coordinator/engine.py `_record` and utils/admin_feed.py `trace_records` write them: `text` is the
+  // server's "<target>: <message>" line, `reason_text` the reason alone (the panel draws its title from the action and
+  // `target_name`, and the second line from `reason_text`). The engine records no override refusal in the trace (they go
+  // to the logbook), so the Refused row is the nearest real record: a shed whose state could not be read
+  // (`snapshot_unavailable`).
+  const MESSAGE = {
+    shed: "switched off",
+    restore: "turned back on",
+    gen_start: "started",
+    tier_off: "load shedding turned off",
+  };
+  const rec = (seq, time, action, target, target_name, reason, outcome, reason_text, reason_params = {}) => ({
     seq,
     time,
     action,
@@ -277,10 +285,11 @@ function runningTrace() {
     reason_params,
     outcome,
     supply: "gen",
-    text,
+    text: `${target_name}: ${MESSAGE[action]}${reason_text === "" ? "" : ` (${reason_text})`}`,
+    reason_text,
   });
   return [
-    rec(1, at(21, 15, -1), "restore", "l7", "Dryer", "on", "applied", "Enough room on the grid"),
+    rec(1, at(21, 15, -1), "restore", "l7", "Dryer", "on", "applied", "enough room on the grid"),
     rec(
       2,
       at(11, 52),
@@ -289,10 +298,10 @@ function runningTrace() {
       "Bedroom AC",
       "snapshot_unavailable",
       "snapshot_unavailable",
-      "Its state cannot be read"
+      "its state cannot be read"
     ),
-    rec(3, at(12, 10), "gen_start", "gen", "Generator", "generator_start_condition", "applied", "Grid went down"),
-    rec(4, at(12, 31), "tier_off", "t3", "Laundry", "tier_switch", "applied", "Load shedding turned off"),
+    rec(3, at(12, 10), "gen_start", "gen", "Generator", "generator_start_condition", "applied", "the grid went down"),
+    rec(4, at(12, 31), "tier_off", "t3", "Laundry", "tier_switch", "applied", "load shedding is off for this tier"),
     rec(
       5,
       at(12, 40),
@@ -301,7 +310,7 @@ function runningTrace() {
       "Water heater",
       "overload",
       "applied",
-      "The generator was over its 10 A target (10.4 A)"
+      "the generator was over its 10 A target (10.4 A)"
     ),
   ];
 }

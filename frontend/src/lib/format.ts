@@ -89,6 +89,27 @@ export function dateTimeOf(iso: string, now: Date, lang: string): string {
   }
 }
 
+/**
+ * The date of `iso` as a day heading in this language ("Thursday, 17 December", with the year when it is not this
+ * year); empty for an invalid time.
+ */
+export function dateOf(iso: string, now: Date, lang: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    ...LATIN,
+  };
+  try {
+    return new Intl.DateTimeFormat(lang, options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(date);
+  }
+}
+
 /** The minutes of an option id such as `keep_on_60`; undefined when the id has another prefix or no positive number. */
 export function minutesAfter(option: string, prefix: string): number | undefined {
   if (!option.startsWith(prefix)) return undefined;

@@ -18,6 +18,7 @@ from custom_components.load_shedder.coordinator.reasons import Reason, StatusRea
 from custom_components.load_shedder.coordinator.supply import SupplyState
 from custom_components.load_shedder.data import CapSpec
 from custom_components.load_shedder.utils.admin_feed import build_export, build_overview, trace_records
+from custom_components.load_shedder.utils.texts import common_texts, reason_text
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -491,7 +492,11 @@ async def test_trace_records_after_seq(hass: HomeAssistant, freezer: FrozenDateT
         "outcome",
         "supply",
         "text",
+        "reason_text",
     }
+    texts = common_texts(hass)
+    for item in records:
+        assert item["reason_text"] == reason_text(texts, item["reason"], item["reason_params"])
     first = records[0]["seq"]
     assert trace_records(hass, config_entry, first) == [item for item in records if item["seq"] > first]
     assert trace_records(hass, config_entry, records[-1]["seq"]) == []
@@ -562,3 +567,4 @@ async def test_trace_names_tier_and_site_records(hass: HomeAssistant) -> None:
     site_name = coordinator.site.site.name or coordinator.config_entry.title
     assert records["floor_reset"]["target_name"] == site_name
     assert records["floor_reset"]["text"].endswith("tier switches ended")
+    assert records["tier_off"]["reason_text"] == "load shedding is off for this tier"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../i18n";
-import { formatEta, timeUntil, overrideLabel, timeOfDay } from "./format";
+import { dateOf, formatEta, timeUntil, overrideLabel, timeOfDay } from "./format";
 
 const en = createTranslator("en").lang;
 const now = new Date("2026-12-19T12:00:00Z");
@@ -114,5 +114,20 @@ describe("timeUntil", () => {
     expect(timeUntil(undefined, now, t)).toBe("");
     expect(timeUntil("2026-12-19T11:00:00Z", now, t)).toBe("");
     expect(timeUntil("nope", now, t)).toBe("");
+  });
+});
+
+describe("dateOf", () => {
+  const noon = new Date(2026, 11, 17, 12, 0);
+  it("names the weekday and day, and the year only when it is not this year", () => {
+    const text = dateOf(noon.toISOString(), new Date(2026, 11, 20), "en");
+    expect(text).toContain("Thursday");
+    expect(text).toContain("17");
+    expect(text).not.toContain("2026");
+    expect(dateOf(noon.toISOString(), new Date(2027, 0, 1), "en")).toContain("2026");
+  });
+  it("uses Latin digits in Arabic and is empty for an invalid time", () => {
+    expect(dateOf(noon.toISOString(), new Date(2026, 11, 20), "ar")).toMatch(/17/);
+    expect(dateOf("nope", new Date(), "en")).toBe("");
   });
 });

@@ -107,6 +107,7 @@ export function record(over: Partial<TraceRecord> = {}): TraceRecord {
     outcome: "applied",
     supply: null,
     text: "Water heater: shed because of overload",
+    reason_text: "the supply limit was exceeded",
     ...over,
   };
 }

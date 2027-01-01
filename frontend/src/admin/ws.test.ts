@@ -66,10 +66,18 @@ describe("admin ws calls", () => {
     expect(msg).toEqual({ type: "load_shedder/admin/subscribe_trace", entry_id: "e1" });
     expect(opts).toEqual({ resubscribe: false });
     const record = { seq: 1, text: "t", time: "2026-01-01T00:00:00Z", reason_params: {} };
+    const withReason = { ...record, seq: 2, reason_text: "the supply limit was exceeded" };
     cb?.({ records: [record, 5], reset: true });
+    cb?.({ records: [withReason] });
     cb?.({ records: [], removed: true });
     cb?.({});
-    expect(seen).toEqual([{ records: [record], reset: true }, { records: [], removed: true }, { records: [] }]);
+    // An older server sends no reason_text: the second line falls back to the whole text.
+    expect(seen).toEqual([
+      { records: [{ ...record, reason_text: "t" }], reset: true },
+      { records: [withReason] },
+      { records: [], removed: true },
+      { records: [] },
+    ]);
   });
 });
 

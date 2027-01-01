@@ -126,6 +126,8 @@ export interface TraceRecord {
   outcome: string;
   supply: string | null;
   text: string;
+  /** The reason alone, in words, for a row's second line; the whole `text` when an older server sends none. */
+  reason_text: string;
 }
 
 /** One event of the trace feed: `reset` replaces the list, `removed` is the last event. */
@@ -254,6 +256,7 @@ function normaliseRecord(record: Record<string, unknown>): TraceRecord {
   return {
     ...record,
     reason_params: isObject(record["reason_params"]) ? record["reason_params"] : {},
+    reason_text: isString(record["reason_text"]) ? record["reason_text"] : record["text"],
   } as unknown as TraceRecord;
 }
 

@@ -713,6 +713,13 @@ describe("sections and the address", () => {
     expect(nav(el).variant).toBe("list");
   });
 
+  it("the Activity page has its heading and intro", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=activity");
+    const el = await mkLive(build());
+    expect(root(el).querySelector(".ls-page-title")!.textContent).toBe("Activity");
+    expect(root(el).querySelector(".ls-page-intro")!.textContent).toBe("What Load Shedder did, and why. Newest first.");
+  });
+
   it("picking a section pushes ?section=", async () => {
     window.history.replaceState(null, "", "/?config_entry=e1");
     const push = vi.spyOn(window.history, "pushState");
