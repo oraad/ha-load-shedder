@@ -53,6 +53,12 @@ type Kind = "options" | "tiers" | "loads" | "sources" | "input_groups";
 
 const levelOf = (item: Item | undefined): number => (typeof item?.["level"] === "number" ? item["level"] : 0);
 const orderOf = (item: Item | undefined): number => (typeof item?.["order"] === "number" ? item["order"] : 0);
+/** `ls-open-item`: a row tap names an item; a newly created one says so, and the panel focuses its first field. */
+export interface OpenItemDetail {
+  id: string;
+  created?: boolean;
+}
+
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** The Settings tab body. The panel owns the draft: every change is a pure operation fired as `ls-draft-change`. */
@@ -481,7 +487,7 @@ export class LsAdminSettings extends LitElement {
     if (stagingConflict(this.draft, answer) !== undefined) return;
     this.addingSource = false;
     this.commit(addSource(this.draft, id, answer));
-    fire<{ id: string }>(this, "ls-open-item", { id });
+    fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
 
   private onDraftEdit(event: CustomEvent<DraftEditDetail>): void {
@@ -492,7 +498,7 @@ export class LsAdminSettings extends LitElement {
   private addGroupRow(): void {
     const id = newId();
     this.commit(addGroup(this.draft, id, { name: "", members: [] }));
-    fire<{ id: string }>(this, "ls-open-item", { id });
+    fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
 
   private rowHost(): RowHost {
@@ -519,14 +525,14 @@ export class LsAdminSettings extends LitElement {
     if (type === "tier") {
       const [draft, id] = addTier(this.draft, this.ctx);
       this.commit(draft);
-      fire<{ id: string }>(this, "ls-open-item", { id });
+      fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
       return;
     }
     const first = this.tierIds().find((id) => !this.draft.removed.has(id));
     if (first === undefined) return;
     const [draft, id] = addLoad(this.draft, first);
     this.commit(draft);
-    fire<{ id: string }>(this, "ls-open-item", { id });
+    fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
 
   private async reveal(id: string): Promise<void> {
@@ -547,13 +553,16 @@ export class LsAdminSettings extends LitElement {
     if (id !== undefined) await this.reveal(id);
   }
 
-  /** Open and focus an item's row; `false` when the item is not on this page. */
-  async openRow(id: string): Promise<boolean> {
+  /**
+   * Open an item's row; `false` when the item is not on this page. On an item page `focus` says where focus goes:
+   * "field" to the first field with a problem, else the first field; "none" nowhere (the panel focuses the title).
+   */
+  async openRow(id: string, focus: "field" | "none" = "field"): Promise<boolean> {
     await this.updateComplete;
     const shown = this.shownItem();
     if (shown !== undefined) {
       if (shown !== id) return false;
-      await this.renderRoot.querySelector<LsAdminItemEditor>("ls-admin-item-editor")?.focusFirst();
+      if (focus === "field") await this.renderRoot.querySelector<LsAdminItemEditor>("ls-admin-item-editor")?.focusFirst();
       return true;
     }
     const present = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")].some(
@@ -582,11 +591,11 @@ export class LsAdminSettings extends LitElement {
     const { draft, t } = this;
     return html`<ls-admin-remove-prompt
       open
-      .tierName=${str(draft.working.tiers[prompt]?.["name"]) || prompt}
-      .loadNames=${tierDependants(draft, prompt).map((id) => str(draft.working.loads[id]?.["name"]) || id)}
+      .tierName=${itemTitle("tier", draft.working.tiers[prompt] ?? {}, t)}
+      .loadNames=${tierDependants(draft, prompt).map((id) => itemTitle("load", draft.working.loads[id] ?? {}, t))}
       .targets=${this.tierIds()
         .filter((id) => id !== prompt && !draft.removed.has(id))
-        .map((id) => ({ id, label: str(draft.working.tiers[id]?.["name"]) || id }))}
+        .map((id) => ({ id, label: itemTitle("tier", draft.working.tiers[id] ?? {}, t) }))}
       .t=${t}
     ></ls-admin-remove-prompt>`;
   }
@@ -939,7 +948,7 @@ export class LsAdminSettings extends LitElement {
               return html`<div class="ls-lgroup">
                 <h4 class="ls-lhead">
                   ${known ? html`<span class="ls-lvl" data-level>${levelOf(tiers[tier])}</span>` : nothing}
-                  <bdi>${known ? str(tiers[tier]?.["name"]) || tier : t("admin.load.tier_missing")}</bdi>
+                  <bdi>${known ? itemTitle("tier", tiers[tier] ?? {}, t) : t("admin.load.tier_missing")}</bdi>
                 </h4>
                 ${ids.map((id) => renderListRow(host, this.loadRow(id), changed))}
               </div>`;

@@ -1802,6 +1802,94 @@ describe("item page", () => {
     expect(header(el)).not.toBeNull();
   });
 
+  describe("focus on opening an item page", () => {
+    const titleOf = (el: Panel) => header(el)!.shadowRoot.querySelector<HTMLElement>("h2.name")!;
+    const editorOf = (el: Panel, id: string) =>
+      page(el).shadowRoot.querySelector(`[data-row="${id}"] ls-admin-item-editor`) as HTMLElement;
+
+    it("a row tap focuses the item's title", async () => {
+      const { el } = await openAt("&section=loads");
+      page(el).shadowRoot.querySelector<HTMLElement>('[data-row="l2"] .ls-lrow-main')!.click();
+      await settle(el);
+      expect(header(el)!.getAttribute("data-item")).toBe("l2");
+      expect(titleOf(el).tagName).toBe("H2");
+      expect(titleOf(el).getAttribute("tabindex")).toBe("-1");
+      expect(header(el)!.shadowRoot.activeElement).toBe(titleOf(el));
+    });
+
+    it("an address that names an item focuses the title, not a field", async () => {
+      const { el } = await openAt("&section=loads&item=l2");
+      expect(header(el)!.shadowRoot.activeElement).toBe(titleOf(el));
+    });
+
+    it("Back and Forward focus the title", async () => {
+      const { el } = await openAt("&section=loads&item=l2");
+      window.history.replaceState(null, "", "/?config_entry=e1&section=loads");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(header(el)).toBeNull();
+      window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(header(el)!.shadowRoot.activeElement).toBe(titleOf(el));
+    });
+
+    it("Fix focuses the first field with a problem", async () => {
+      const fx = build();
+      fx.mock.validateErrors = { l2: { name: "name_required" } };
+      const el = await mkLive(fx);
+      await settle(el);
+      const card = root(el).querySelector("ls-admin-overview")!.shadowRoot!.querySelector("ls-admin-setup-card")!;
+      [...card.shadowRoot!.querySelectorAll<HTMLElement & { label: string }>("ls-button")]
+        .find((b) => b.label === "Fix")!
+        .click();
+      await settle(el);
+      const editor = editorOf(el, "l2");
+      const bad = editor.shadowRoot!.querySelector<HTMLElement>("[data-invalid]")!;
+      expect(editor.shadowRoot!.activeElement).toBe(bad);
+    });
+
+    it("a new tier focuses its first field", async () => {
+      const { el } = await openAt("&section=tiers");
+      page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();
+      await settle(el);
+      const id = new URLSearchParams(location.search).get("item")!;
+      const editor = editorOf(el, id);
+      const first = editor.shadowRoot!.querySelector<HTMLElement>("ls-admin-field, ls-admin-entity-picker")!;
+      expect(editor.shadowRoot!.activeElement).toBe(first);
+    });
+  });
+
+  it("an address naming a removed item shows the section page and loses item=", async () => {
+    const { el } = await openAt("&section=loads&item=l2");
+    const h = header(el)!;
+    h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!.click();
+    await settle(el);
+    h.shadowRoot.querySelector<HTMLElement>('[data-action="remove"]')!.click();
+    await settle(el);
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(header(el)).toBeNull();
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    const undo = page(el).shadowRoot.querySelector<HTMLElement>('[data-row="l2"] [data-action="undo"]')!;
+    undo.click();
+    await settle(el);
+    expect(header(el)).toBeNull();
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+  });
+
+  it("the menu of an unsaved item has no Revert", async () => {
+    const { el } = await openAt("&section=tiers");
+    page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();
+    await settle(el);
+    const h = header(el)!;
+    h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!.click();
+    await settle(el);
+    expect(h.shadowRoot.querySelector('[data-action="revert"]')).toBeNull();
+    expect(h.shadowRoot.querySelector('[data-action="remove"]')).not.toBeNull();
+  });
+
   it("the menu's Open in Home Assistant leaves", async () => {
     const { el } = await openAt("&section=loads&item=l1");
     const h = header(el)!;

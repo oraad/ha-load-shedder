@@ -356,6 +356,35 @@ describe("ls-admin-settings", () => {
       );
     });
 
+    it("a tier with no name is titled by its fallback, never its id", async () => {
+      const [withTier, tierId] = addTier(startDraft(siteConfig()), ctx());
+      const [draft, loadId] = addLoad(withTier, tierId);
+      const { el } = await mountSettings({ section: "loads" }, draft);
+      const heads = [...root(el).querySelectorAll("[data-section=loads] h4")].map((h) => h.textContent!);
+      expect(heads.some((h) => h.includes("New tier"))).toBe(true);
+      expect(heads.some((h) => h.includes(tierId))).toBe(false);
+      const tiers = await mountSettings({ section: "tiers", item: tierId }, draft);
+      tiers.el.removeItem(tierId);
+      await settle(tiers.el);
+      const prompt = promptOf(tiers.el) as unknown as {
+        tierName: string;
+        loadNames: string[];
+        targets: { id: string; label: string }[];
+      };
+      expect(prompt.tierName).toBe("New tier");
+      expect(prompt.loadNames).toEqual(["New load"]);
+      expect(prompt.targets.length).toBeGreaterThan(0);
+      expect(loadId).not.toBe(prompt.loadNames[0]);
+      // A target that is itself blank shows its fallback too.
+      const [two, other] = addTier(draft, ctx());
+      const again = await mountSettings({ section: "tiers", item: tierId }, two);
+      again.el.removeItem(tierId);
+      await settle(again.el);
+      const labels = (promptOf(again.el) as unknown as { targets: { label: string }[] }).targets.map((x) => x.label);
+      expect(labels).toContain("New tier");
+      expect(labels).not.toContain(other);
+    });
+
     it("a load line has its state and entity id", async () => {
       const { el } = await mountSettings({ section: "loads", overview: loadsOverview(), now: 0 });
       expect(line(el, "l1")).toBe("On · switch.boiler");
@@ -509,6 +538,13 @@ describe("ls-admin-settings", () => {
       expect(editor.shadowRoot!.activeElement).toBe(first);
     });
 
+    it("openRow with focus none opens the page and leaves focus alone", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(await el.openRow("l1", "none")).toBe(true);
+      expect(editorOf(el, "l1").shadowRoot!.activeElement).toBeNull();
+    });
+
     it("openRow is false for another item", async () => {
       const { el } = await mountSettings({ section: "loads", item: "l1" });
       expect(await el.openRow("l2")).toBe(false);
@@ -568,7 +604,7 @@ describe("ls-admin-settings", () => {
       root(el).querySelector<HTMLElement>("[data-action=add-tier]")!.click();
       await el.updateComplete;
       const id = Object.keys(el.draft.added)[0]!;
-      expect(opened.seen.map((e) => e.detail)).toEqual([{ id }]);
+      expect(opened.seen.map((e) => e.detail)).toEqual([{ id, created: true }]);
       opened.stop();
     });
 
@@ -616,7 +652,7 @@ describe("ls-admin-settings", () => {
           })
         );
       await el.updateComplete;
-      expect(opened.seen.map((e) => e.detail)).toEqual([{ id: "S9" }]);
+      expect(opened.seen.map((e) => e.detail)).toEqual([{ id: "S9", created: true }]);
       opened.stop();
     });
   });
@@ -1063,7 +1099,7 @@ describe("ls-admin-settings", () => {
       const opened = listen("ls-open-item");
       stage(await openPanel(el), "S9", answer());
       await el.updateComplete;
-      expect(opened.seen.map((e) => e.detail)).toEqual([{ id: "S9" }]);
+      expect(opened.seen.map((e) => e.detail)).toEqual([{ id: "S9", created: true }]);
       opened.stop();
       expect(el.draft.added["S9"]).toBe("source");
       expect(el.draft.working.sources["S9"]?.["name"]).toBe("Backup");

@@ -85,9 +85,11 @@ export class LsAdminItemHeader extends LitElement {
         --mdc-icon-size: 20px;
       }
       .lvl {
+        inline-size: 24px;
+        block-size: 24px;
         background: var(--ls-divider);
         color: var(--ls-text-secondary);
-        font-size: 14px;
+        font-size: 12px;
         font-weight: 600;
       }
       .name {
@@ -142,6 +144,9 @@ export class LsAdminItemHeader extends LitElement {
       .item.danger {
         color: var(--ls-error);
       }
+      .name:focus {
+        outline: none;
+      }
       .item:focus-visible {
         outline-offset: -2px;
       }
@@ -180,6 +185,11 @@ export class LsAdminItemHeader extends LitElement {
   /** Focus goes to the ⋮ button, where a prompt that was cancelled returns it. */
   override focus(): void {
     this.shadowRoot?.querySelector<HTMLElement>(".trigger")?.focus();
+  }
+
+  /** Focus goes to the item's name: where opening an item page by a tap, the address or Back starts. */
+  focusTitle(): void {
+    this.shadowRoot?.querySelector<HTMLElement>("h2.name")?.focus();
   }
 
   private _entries(): Entry[] {
@@ -279,7 +289,7 @@ export class LsAdminItemHeader extends LitElement {
               ? nothing
               : html`<span class="ico">${renderIcon(this.icon)}</span>`
         }
-        <h2 class="name"><bdi>${this.name}</bdi></h2>
+        <h2 class="name" tabindex="-1"><bdi>${this.name}</bdi></h2>
         ${
           this.variant === "page" && this.pill !== undefined
             ? html`<ls-status-pill .tone=${this.pill.tone} .label=${this.pill.text}></ls-status-pill>`

@@ -31,8 +31,8 @@ import {
 import "./settings/ls-admin-change-bar";
 import "./settings/ls-admin-item-header";
 import "./settings/ls-admin-settings";
-import type { ItemKind, ItemMenuDetail } from "./settings/ls-admin-item-header";
-import type { EditorSection, LsAdminSettings } from "./settings/ls-admin-settings";
+import type { ItemKind, ItemMenuDetail, LsAdminItemHeader } from "./settings/ls-admin-item-header";
+import type { EditorSection, LsAdminSettings, OpenItemDetail } from "./settings/ls-admin-settings";
 import { HA_PATH, itemTitle } from "./settings/rows";
 import type { LsTone } from "../components/ls-status-pill";
 import { kindIcon, loadLive, sourceLive } from "./words";
@@ -239,6 +239,8 @@ export class LoadShedderAdminPanel extends LitElement {
   private _guarded = false;
   /** The address whose item row was already opened. */
   private _openedItem: string | undefined;
+  /** The next item page opened puts focus on a field (Fix, Show, a new item); otherwise on the page's title. */
+  private _fieldFocus = false;
   private readonly _onBeforeUnload = (event: BeforeUnloadEvent): void => {
     if (!this._settings.dirty) return;
     event.preventDefault();
@@ -293,6 +295,7 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** Back and forward: the address is the truth. */
   private readonly _onPopState = (): void => {
+    this._fieldFocus = false;
     this._route = readRoute(location.search);
     this._correctRoute();
     const wanted = new URLSearchParams(location.search).get("config_entry");
@@ -350,7 +353,10 @@ export class LoadShedderAdminPanel extends LitElement {
     let next: AdminRoute = { section, item: section === undefined ? undefined : item };
     if (next.item !== undefined && draft !== undefined) {
       const actual = sectionOf(draft, next.item);
-      next = actual === undefined ? { section, item: undefined } : { section: actual, item: next.item };
+      next =
+        actual === undefined || draft.removed.has(next.item)
+          ? { section, item: undefined }
+          : { section: actual, item: next.item };
     }
     if (!sectionGone && !itemStale && next.section === section && next.item === item) return;
     history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, next)}${location.hash}`);
@@ -467,7 +473,14 @@ export class LoadShedderAdminPanel extends LitElement {
     const page = this.renderRoot.querySelector<LsAdminSettings>("ls-admin-settings");
     if (page === null || this._openedItem === key) return;
     this._openedItem = key;
-    void page.openRow(item as string);
+    const field = this._fieldFocus;
+    this._fieldFocus = false;
+    void page.openRow(item as string, field ? "field" : "none").then((opened) => {
+      if (!opened || field) return;
+      const header = this.renderRoot.querySelector<LsAdminItemHeader>("ls-admin-item-header");
+      if (header === null) return;
+      void header.updateComplete.then(() => header.focusTitle());
+    });
   }
 
   private _closeSubscriptions(): void {
@@ -756,7 +769,7 @@ export class LoadShedderAdminPanel extends LitElement {
     const { working } = draft;
     const added = item in draft.added;
     const overview = this._overview;
-    const menu = { revert: true, openInHa: !added, remove: true };
+    const menu = { revert: !added, openInHa: !added, remove: true };
     const live = (found: { text: string; tone: LsTone } | undefined) => (found === undefined ? {} : { pill: found });
     if (item in working.sources) {
       const source = working.sources[item] as Item;
@@ -1083,7 +1096,7 @@ export class LoadShedderAdminPanel extends LitElement {
               @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => c.update(e.detail.draft)}
               @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
                 c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
-              @ls-open-item=${(e: CustomEvent<{ id: string }>) => this._openNewItem(e.detail.id)}
+              @ls-open-item=${(e: CustomEvent<OpenItemDetail>) => this._openNewItem(e.detail.id, e.detail.created === true)}
               @ls-item-gone=${(e: CustomEvent<{ id: string }>) => this._onItemGone(e.detail.id)}
               @ls-item-prompt-cancel=${() => this._focusItemMenu()}
             ></ls-admin-settings>`
@@ -1117,7 +1130,8 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   /** A tier, load, group or staged source was just added: its own page opens (R3). */
-  private _openNewItem(id: string): void {
+  private _openNewItem(id: string, created: boolean): void {
+    if (created) this._fieldFocus = true;
     const draft = this._settings.draft;
     const section = draft === undefined ? undefined : sectionOf(draft, id);
     if (section !== undefined) this._goTo({ section, item: id });
@@ -1136,6 +1150,7 @@ export class LoadShedderAdminPanel extends LitElement {
     const section = draft === undefined ? hint : sectionOf(draft, id);
     if (section === undefined) return;
     this._openedItem = undefined;
+    this._fieldFocus = true;
     this._goTo({ section, item: id });
     await this.updateComplete;
     this._openItem();
