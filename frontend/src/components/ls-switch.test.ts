@@ -23,6 +23,12 @@ describe("ls-switch", () => {
     expect(sw(el).hasAttribute("aria-labelledby")).toBe(false);
     expect(el.shadowRoot.textContent).toContain("Short");
   });
+  it("renders no visible text with an empty label and names the switch with accessibleLabel", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "", accessibleLabel: "Load shedding" });
+    expect(sw(el).getAttribute("aria-label")).toBe("Load shedding");
+    expect(el.shadowRoot.querySelector("#label")).toBeNull();
+    expect(sw(el).textContent!.trim()).toBe("");
+  });
   it("uses the visible label as the name without accessibleLabel", async () => {
     const el = await mount<El>("ls-switch", { checked: true, label: "Short" });
     expect(sw(el).hasAttribute("aria-label")).toBe(false);

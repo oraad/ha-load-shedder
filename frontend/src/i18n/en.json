@@ -19,6 +19,8 @@
   "shedding.off": "Off",
   "shedding.off_for": "Off {duration}",
   "shedding.tiers_off": "Tiers switched off: {n}",
+  "shedding.status_supply": "On {supply}",
+  "shedding.supply_unknown": "Supply unavailable",
   "shedding.limit_pct": "{pct} % of the limit",
   "shedding.limit_unknown": "Limit unknown",
   "shedding.meter_name": "Supply load",

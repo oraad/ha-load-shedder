@@ -37,8 +37,29 @@ const q = (el: El, sel: string) => el.shadowRoot.querySelector(sel) as (HTMLElem
 describe("ls-shedding-card", () => {
   it("has the heading and the header switch on while no pause runs", async () => {
     const el = await mk();
-    expect(q(el, "ls-card")!.getAttribute("heading")).toBe("Load shedding");
+    expect(q(el, "ls-card")!.hasAttribute("heading")).toBe(false);
+    expect(q(el, "h2")!.textContent!.trim()).toBe("Load shedding");
     expect(q(el, "ls-switch")!.checked).toBe(true);
+  });
+  it("puts the status line under the title in a secondary element, with the switch unlabelled at the end", async () => {
+    const el = await mk({ site: site({ pause: PAUSE, supplyText: "Generator", tiers: [tier({ state: "switched_off" })] }) });
+    const h2 = q(el, "h2")!;
+    const status = h2.nextElementSibling as HTMLElement;
+    expect(status.classList.contains("status")).toBe(true);
+    expect(status.textContent!.trim()).toBe("On Generator · Tiers switched off: 1");
+    expect(status.querySelector("ha-icon")).toBeNull();
+    const sw = q(el, "ls-switch")!;
+    expect(sw.label).toBe("");
+    expect(sw.accessibleLabel).toBe("Load shedding");
+    expect(h2.parentElement!.parentElement!.contains(sw)).toBe(true);
+    expect(h2.parentElement!.contains(sw)).toBe(false);
+  });
+  it("passes warnAt 80 to the meter", async () => {
+    expect(q(await mk(), "ls-meter")!.warnAt).toBe(80);
+  });
+  it("has the header with no switch when the pause is not offered", async () => {
+    const el = await mk({ showPause: false });
+    expect(q(el, "h2")!.textContent!.trim()).toBe("Load shedding");
   });
   it("switch is off while paused", async () => {
     const el = await mk({ site: site({ pause: { ...PAUSE, current: "pause_60" } }) });
@@ -111,7 +132,7 @@ describe("ls-shedding-card", () => {
         tiers: [tier({ state: "switched_off" }), tier({ deviceId: "t2", state: "on" }), tier({ deviceId: "t3", state: "switched_off" })],
       }),
     });
-    expect(text(el)).toContain("Supply: Battery");
+    expect(text(el)).toContain("On Battery · Tiers switched off: 2");
     expect(text(el)).toContain("Tiers switched off: 2");
     expect(text(el)).toContain("Monitor only");
     expect(q(el, '[role="status"]')!.textContent).toContain("Monitor only");
@@ -121,7 +142,7 @@ describe("ls-shedding-card", () => {
     expect(text(await mk())).not.toContain("switched off");
   });
   it("shows Unavailable for an empty supply", async () => {
-    expect(text(await mk({ site: site({ pause: PAUSE, supplyText: "" }) }))).toContain("Supply: Unavailable");
+    expect(text(await mk({ site: site({ pause: PAUSE, supplyText: "" }) }))).toContain("Supply unavailable");
   });
   it("shows the pause end, or that it lasts until turned back on", async () => {
     const paused = { ...PAUSE, current: "pause_60" };

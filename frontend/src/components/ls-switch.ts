@@ -99,13 +99,13 @@ export class LsSwitch extends LitElement {
       type="button"
       role="switch"
       aria-checked=${this.checked ? "true" : "false"}
-      aria-labelledby=${this.accessibleLabel === "" ? "label" : nothing}
+      aria-labelledby=${this.accessibleLabel === "" && this.label !== "" ? "label" : nothing}
       aria-label=${this.accessibleLabel === "" ? nothing : this.accessibleLabel}
       ?disabled=${this.disabled}
       @click=${this._onClick}
     >
       <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-      <span id="label">${this.label}</span>
+      ${this.label === "" ? nothing : html`<span id="label">${this.label}</span>`}
     </button>`;
   }
 

@@ -26,8 +26,8 @@ export class LsSegmented extends LitElement {
     .group {
       display: flex;
       max-inline-size: 480px;
-      border: 1px solid var(--ls-accent);
-      border-radius: var(--ls-radius);
+      border: 1px solid var(--ls-divider);
+      border-radius: 18px;
       overflow: hidden;
     }
     button {
@@ -43,15 +43,11 @@ export class LsSegmented extends LitElement {
       background: transparent;
       border: 0;
       border-radius: 0;
-      border-inline-start: 1px solid var(--ls-accent);
       cursor: pointer;
     }
-    button:first-child {
-      border-inline-start: 0;
-    }
     button[aria-checked="true"] {
-      background: var(--ls-accent);
-      color: var(--ls-accent-text);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+      color: var(--ls-accent);
     }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
@@ -84,6 +80,7 @@ export class LsSegmented extends LitElement {
         (o, i) => html`<button
           type="button"
           role="radio"
+          part=${i === selected ? "segment selected" : "segment"}
           aria-checked=${i === selected ? "true" : "false"}
           tabindex=${i === tabbable ? 0 : -1}
           ?disabled=${this.disabled}

@@ -19,6 +19,8 @@
   "shedding.off": "Désactivé",
   "shedding.off_for": "Désactivé {duration}",
   "shedding.tiers_off": "Paliers délestés : {n}",
+  "shedding.status_supply": "Sur {supply}",
+  "shedding.supply_unknown": "Alimentation indisponible",
   "shedding.limit_pct": "{pct} % de la limite",
   "shedding.limit_unknown": "Limite inconnue",
   "shedding.meter_name": "Charge de l'alimentation",

@@ -19,6 +19,8 @@
   "shedding.off": "متوقف",
   "shedding.off_for": "متوقف {duration}",
   "shedding.tiers_off": "مستويات مفصولة: {n}",
+  "shedding.status_supply": "يعمل على {supply}",
+  "shedding.supply_unknown": "التغذية غير متاحة",
   "shedding.limit_pct": "{pct} % من الحد",
   "shedding.limit_unknown": "الحد غير معروف",
   "shedding.meter_name": "حمل التغذية",
