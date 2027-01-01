@@ -1,10 +1,9 @@
-/** The administrator panel at /load-shedder-admin: overview, decision trace and the maintenance actions of one site. */
+/** The administrator panel at /load-shedder-admin: the sections of one site, reached through the navigation. */
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import "../components/ls-banner";
 import { define, fire } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
-import { timeOfDay } from "../lib/format";
 import { navigate, renderIcon } from "../lib/ha-elements";
 import { errorMessage } from "../lib/household-controller";
 import { fetchVersion } from "../panel/ws";
@@ -12,8 +11,19 @@ import type { HomeAssistant } from "../types/hass";
 import { adminStyles } from "./admin-styles";
 import "./ls-admin-confirm";
 import "./ls-admin-overview";
+import "./nav/ls-admin-menu";
+import "./nav/ls-admin-nav";
 import "./ls-admin-trace";
 import type { AdminActionDetail } from "./ls-admin-overview";
+import type { AdminMenuAction } from "./nav/ls-admin-menu";
+import {
+  SECTION_TITLE_KEYS,
+  isEditorSection,
+  readRoute,
+  routeSearch,
+  type AdminRoute,
+  type AdminSection,
+} from "./nav/admin-route";
 import "./settings/ls-admin-change-bar";
 import "./settings/ls-admin-settings";
 import type { LsAdminSettings } from "./settings/ls-admin-settings";
@@ -41,7 +51,6 @@ const OPEN_RETRY_MS = 5000;
 /** The trace the panel keeps: the backend bounds its own list, this only guards a long-open page. */
 const MAX_RECORDS = 1000;
 
-type Tab = "overview" | "trace" | "settings";
 type Pending =
   | { kind: "release_all" }
   | { kind: "monitor_only"; enabled: boolean }
@@ -75,7 +84,7 @@ export class LoadShedderAdminPanel extends LitElement {
     _selected: { state: true },
     _overview: { state: true },
     _records: { state: true },
-    _tab: { state: true },
+    _route: { state: true },
     _removed: { state: true },
     _missing: { state: true },
     _lost: { state: true },
@@ -104,8 +113,8 @@ export class LoadShedderAdminPanel extends LitElement {
       .ls-header-title {
         flex: 1 1 auto;
         min-inline-size: 0;
-        font-size: 1.2em;
-        font-weight: 600;
+        font-size: 18px;
+        font-weight: 500;
         overflow-wrap: anywhere;
       }
       .ls-body {
@@ -116,28 +125,33 @@ export class LoadShedderAdminPanel extends LitElement {
         padding-block: 16px;
         padding-inline: 16px;
       }
-      .ls-toolbar,
-      .ls-tabs,
-      .ls-status {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--ls-gap);
-      }
-      .ls-toolbar button,
-      .ls-tabs button,
       .ls-header button {
         min-block-size: 48px;
         min-inline-size: 48px;
       }
-      .ls-tabs button[aria-selected="true"] {
-        font-weight: 700;
-        border-block-end: 3px solid var(--ls-accent);
+      .ls-header .ls-icon-button {
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: inherit;
       }
-      .ls-state {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
+      :host(:dir(rtl)) .ls-back .ls-icon {
+        transform: scaleX(-1);
+      }
+      .ls-layout {
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr);
+        gap: var(--ls-gap);
+        align-items: start;
+      }
+      .ls-status-slot:empty {
+        display: none;
+      }
+      .ls-page {
+        display: grid;
+        gap: var(--ls-gap);
+        min-inline-size: 0;
       }
     `,
   ];
@@ -149,7 +163,7 @@ export class LoadShedderAdminPanel extends LitElement {
   declare _selected: string | undefined;
   declare _overview: AdminOverview | undefined;
   declare _records: TraceRecord[];
-  declare _tab: Tab;
+  declare _route: AdminRoute;
   declare _removed: boolean;
   /** The address names a site that is not loaded; the first site is shown instead. */
   declare _missing: boolean;
@@ -182,7 +196,7 @@ export class LoadShedderAdminPanel extends LitElement {
     setTimeout: (callback, ms) => setTimeout(callback, ms),
     clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   });
-  /** The site the controller is open on; one `open` per site, kept across tab switches. */
+  /** The site the controller is open on; one `open` per site, kept across section switches. */
   private _settingsFor: string | undefined;
   private _settingsRetry: ReturnType<typeof setTimeout> | undefined;
   private _guarded = false;
@@ -209,7 +223,7 @@ export class LoadShedderAdminPanel extends LitElement {
     this._selected = undefined;
     this._overview = undefined;
     this._records = [];
-    this._tab = "overview";
+    this._route = readRoute(location.search);
     this._removed = false;
     this._missing = false;
     this._lost = false;
@@ -228,12 +242,62 @@ export class LoadShedderAdminPanel extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener("popstate", this._onPopState);
     this._start();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener("popstate", this._onPopState);
     this._stop();
+  }
+
+  /** Back and forward: the address is the truth. */
+  private readonly _onPopState = (): void => {
+    this._route = readRoute(location.search);
+    this._afterRoute();
+  };
+
+  /** The section shown: a phone without a `section` shows the list (none), a wide screen shows Overview. */
+  private _section(): AdminSection | undefined {
+    return this._route.section ?? (this.narrow ? undefined : "overview");
+  }
+
+  /** Go to a section with a new history entry; `undefined` is the phone's list. */
+  private _go(section: AdminSection | undefined): void {
+    const route: AdminRoute = { section, item: undefined };
+    history.pushState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+    this._route = route;
+    this._afterRoute();
+  }
+
+  private _afterRoute(): void {
+    if (isEditorSection(this._section()) && this._selected !== undefined) this._openSettings(this._selected);
+    this._correctRoute();
+  }
+
+  /** Drop what the address names but the panel cannot show (an unknown section, an item that is gone), without a new entry. */
+  private _correctRoute(): void {
+    const params = new URLSearchParams(location.search);
+    const { section, item } = this._route;
+    const ids = this._itemIds(section);
+    const itemGone = item !== undefined && ids !== undefined && !ids.includes(item);
+    const sectionGone = params.has("section") && section === undefined;
+    const itemStale = params.has("item") && section === undefined;
+    if (!itemGone && !sectionGone && !itemStale) return;
+    const route: AdminRoute = { section, item: itemGone || section === undefined ? undefined : item };
+    history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+    this._route = route;
+  }
+
+  /** The ids an `item` may name in a section; `undefined` while that cannot be told yet. */
+  private _itemIds(section: AdminSection | undefined): string[] | undefined {
+    if (section !== "sources" && section !== "tiers" && section !== "loads")
+      return section === undefined ? undefined : [];
+    const overview = this._overview;
+    if (overview === undefined) return undefined;
+    const list = section === "sources" ? overview.sources : section === "tiers" ? overview.tiers : overview.loads;
+    return list.map((entry) => entry.id);
   }
 
   private _start(): void {
@@ -258,6 +322,7 @@ export class LoadShedderAdminPanel extends LitElement {
         this._missing = wanted !== null && named === undefined && this._sites.length > 0;
         const first = named ?? this._sites[0];
         if (first !== undefined) this._select(first.entry_id);
+        this._correctRoute();
       },
       (error: unknown) => {
         if (generation !== this._generation) return;
@@ -345,7 +410,7 @@ export class LoadShedderAdminPanel extends LitElement {
     this._removed = false;
     this._pending = undefined;
     this._closeSettings();
-    if (this._tab === "settings") this._openSettings(entryId);
+    if (isEditorSection(this._section())) this._openSettings(entryId);
     if (hass !== undefined) this._open(hass, entryId);
   }
 
@@ -410,6 +475,7 @@ export class LoadShedderAdminPanel extends LitElement {
       return;
     }
     this._overview = event;
+    this._correctRoute();
     const entry = this._selected;
     if (typeof event.revision === "string" && entry !== undefined && this._settingsFor === entry) {
       this._settings.onOverviewRevision(event.revision);
@@ -539,23 +605,40 @@ export class LoadShedderAdminPanel extends LitElement {
   private _header(): TemplateResult {
     const { t } = this._translator;
     const sites = this._sites ?? [];
+    const section = this._section();
+    const onSectionPage = this.narrow && section !== undefined;
+    const site = this._siteName();
+    const title = onSectionPage
+      ? t(SECTION_TITLE_KEYS[section])
+      : site === ""
+        ? t("admin.title")
+        : t("panel.title_site", { site });
+    const anyShed = this._overview?.loads.some((load) => load.state === "shed") ?? false;
     return html`<div class="ls-header">
       ${
-        this.narrow
+        onSectionPage
           ? html`<button
               type="button"
-              aria-label=${t("panel.menu")}
-              @click=${() => fire(this, "hass-toggle-menu", undefined)}
+              class="ls-icon-button ls-back"
+              aria-label=${t("admin.nav.back")}
+              @click=${() => this._go(undefined)}
             >
-              ${renderIcon("mdi:menu")}
+              ${renderIcon("mdi:arrow-left")}
             </button>`
-          : nothing
+          : this.narrow
+            ? html`<button
+                type="button"
+                class="ls-icon-button"
+                aria-label=${t("panel.menu")}
+                @click=${() => fire(this, "hass-toggle-menu", undefined)}
+              >
+                ${renderIcon("mdi:menu")}
+              </button>`
+            : nothing
       }
-      <div class="ls-header-title">
-        ${t("admin.title")}${this._siteName() === "" ? nothing : html` · ${this._siteName()}`}
-      </div>
+      <div class="ls-header-title">${title}</div>
       ${
-        sites.length > 1
+        sites.length > 1 && !onSectionPage
           ? html`<select
               aria-label=${t("admin.site")}
               @change=${(e: Event) => {
@@ -576,7 +659,35 @@ export class LoadShedderAdminPanel extends LitElement {
             </select>`
           : nothing
       }
+      ${
+        sites.length > 0 && this._hass?.user?.is_admin !== false
+          ? html`<ls-admin-menu
+              .anyShed=${anyShed}
+              .releaseActive=${this._overview?.release_active === true}
+              .t=${t}
+              @ls-menu=${(e: CustomEvent<{ action: AdminMenuAction }>) => this._onMenu(e)}
+            ></ls-admin-menu>`
+          : nothing
+      }
     </div>`;
+  }
+
+  private _onMenu(event: CustomEvent<{ action: AdminMenuAction }>): void {
+    const entry = this._selected;
+    switch (event.detail.action) {
+      case "export":
+        void this._export();
+        return;
+      case "release_all":
+        this._ask({ kind: "release_all" }, event);
+        return;
+      case "cancel_release":
+        if (entry !== undefined) void this._service("cancel_release", { config_entry_id: entry });
+        return;
+      case "open_in_ha":
+        this._leave(HA_PATH, event);
+        return;
+    }
   }
 
   private _banners(): TemplateResult {
@@ -597,69 +708,7 @@ export class LoadShedderAdminPanel extends LitElement {
       ${this._error === undefined ? nothing : html`<ls-banner kind="warning" .text=${this._error}></ls-banner>`}
       ${this._removed ? html`<ls-banner kind="warning" .text=${t("admin.banner.removed")}></ls-banner>` : nothing}
       ${this._missing ? html`<ls-banner kind="warning" .text=${t("admin.banner.site_not_loaded")}></ls-banner>` : nothing}
-      ${
-        this._overview?.monitor_only === true
-          ? html`<ls-banner kind="info" .text=${t("admin.banner.monitor_only")}></ls-banner>`
-          : nothing
-      }
     `;
-  }
-
-  private _statusLine(overview: AdminOverview): TemplateResult {
-    const { t, lang } = this._translator;
-    const chip = (icon: string, label: string): TemplateResult =>
-      html`<span class="ls-state">${renderIcon(icon)}<span>${label}</span></span>`;
-    return html`<div class="ls-status">
-      ${
-        overview.overload
-          ? chip("mdi:alert-circle-outline", t("admin.status.overload"))
-          : chip("mdi:check-circle", t("admin.status.no_overload"))
-      }
-      ${chip("mdi:stairs-down", t("admin.status.shed_level", { level: overview.shed_level }))}
-      ${
-        overview.paused_until === null || overview.paused_until === undefined
-          ? nothing
-          : chip("mdi:pause-circle", t("admin.status.paused_until", { time: timeOfDay(overview.paused_until, lang) }))
-      }
-      ${overview.release_active ? chip("mdi:clock-outline", t("admin.status.release_active")) : nothing}
-    </div>`;
-  }
-
-  private _toolbar(overview: AdminOverview): TemplateResult {
-    const { t } = this._translator;
-    const anyShed = overview.loads.some((load) => load.state === "shed");
-    const monitor = overview.monitor_only;
-    return html`<div class="ls-toolbar">
-      <button
-        type="button"
-        role="switch"
-        aria-checked=${monitor ? "true" : "false"}
-        @click=${(e: Event) => this._ask({ kind: "monitor_only", enabled: !monitor }, e)}
-      >
-        ${renderIcon(monitor ? "mdi:toggle-switch" : "mdi:toggle-switch-off-outline")}
-        ${t("admin.toolbar.monitor_only")}: ${monitor ? t("admin.toolbar.on") : t("admin.toolbar.off")}
-      </button>
-      ${
-        overview.release_active
-          ? html`<button
-              type="button"
-              @click=${() => void this._service("cancel_release", { config_entry_id: overview.entry_id })}
-            >
-              ${renderIcon("mdi:close-circle-outline")} ${t("admin.action.cancel_release")}
-            </button>`
-          : html`<button
-                type="button"
-                ?disabled=${!anyShed}
-                @click=${(e: Event) => this._ask({ kind: "release_all" }, e)}
-              >
-                ${renderIcon("mdi:power-plug")} ${t("admin.action.release_all")}
-              </button>
-              ${anyShed ? nothing : html`<span class="ls-secondary">${t("admin.release.none_shed")}</span>`}`
-      }
-      <button type="button" @click=${() => void this._export()}>
-        ${renderIcon("mdi:download")} ${t("admin.action.export")}
-      </button>
-    </div>`;
   }
 
   private _confirm(): TemplateResult {
@@ -704,26 +753,6 @@ export class LoadShedderAdminPanel extends LitElement {
     ></ls-admin-confirm>`;
   }
 
-  private _tabs(): TemplateResult {
-    const { t } = this._translator;
-    const tab = (id: Tab, label: string): TemplateResult =>
-      html`<button
-        type="button"
-        role="tab"
-        aria-selected=${this._tab === id ? "true" : "false"}
-        @click=${() => {
-          this._tab = id;
-          if (id === "settings" && this._selected !== undefined) this._openSettings(this._selected);
-        }}
-      >
-        ${label}
-      </button>`;
-    return html`<div class="ls-tabs" role="tablist">
-      ${tab("overview", t("admin.tab.overview"))} ${tab("trace", t("admin.tab.trace"))}
-      ${tab("settings", t("admin.tab.settings"))}
-    </div>`;
-  }
-
   private _settingsBanners(): TemplateResult {
     const { t } = this._translator;
     const c = this._settings;
@@ -765,7 +794,6 @@ export class LoadShedderAdminPanel extends LitElement {
     const entry = this._selected;
     const draft = c.draft;
     const ctx = c.ctx;
-    const problems = Object.values(c.errors).reduce((n, fields) => n + Object.keys(fields).length, 0);
     return html`
       ${this._settingsBanners()}
       ${
@@ -796,6 +824,16 @@ export class LoadShedderAdminPanel extends LitElement {
               @ls-leave=${(e: CustomEvent<{ href: string }>) => this._leave(e.detail.href)}
             ></ls-admin-settings>`
       }
+    `;
+  }
+
+  /** The change bar stays at the bottom of every page while there are changes. */
+  private _changeBar(): TemplateResult | typeof nothing {
+    const { t } = this._translator;
+    const c = this._settings;
+    const draft = c.draft;
+    const problems = Object.values(c.errors).reduce((n, fields) => n + Object.keys(fields).length, 0);
+    return html`
       ${
         draft !== undefined && (c.dirty || c.inConflict)
           ? html`<ls-admin-change-bar
@@ -821,31 +859,54 @@ export class LoadShedderAdminPanel extends LitElement {
     `;
   }
 
-  private _content(): TemplateResult {
+  /** The page of a section. Overview and Activity show the live feeds; the others the whole editor for now. */
+  private _page(section: AdminSection): TemplateResult | typeof nothing {
     const { t, lang } = this._translator;
+    const overview = this._overview;
+    if (isEditorSection(section)) return this._settingsView();
+    if (section === "activity") {
+      return html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`;
+    }
+    return overview === undefined
+      ? nothing
+      : html`<ls-admin-overview
+          .overview=${overview}
+          .now=${this._now}
+          .t=${t}
+          .lang=${lang}
+          @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
+        ></ls-admin-overview>`;
+  }
+
+  private _nav(variant: "side" | "list"): TemplateResult {
+    return html`<ls-admin-nav
+      .current=${this._section()}
+      .badges=${{}}
+      .variant=${variant}
+      .t=${this._translator.t}
+      @ls-navigate=${(e: CustomEvent<{ section: AdminSection }>) => this._go(e.detail.section)}
+    ></ls-admin-nav>`;
+  }
+
+  private _content(): TemplateResult {
+    const { t } = this._translator;
     const sites = this._sites;
     if (sites === undefined) return html`<ls-banner kind="info" .text=${t("admin.sites_loading")}></ls-banner>`;
     if (sites.length === 0) return html`<ls-banner kind="info" .text=${t("admin.sites_empty")}></ls-banner>`;
-    const overview = this._overview;
-    return html`
-      ${overview === undefined ? nothing : this._statusLine(overview)}
-      ${overview === undefined ? nothing : this._toolbar(overview)} ${this._confirm()} ${this._tabs()}
-      ${
-        this._tab === "settings"
-          ? this._settingsView()
-          : this._tab === "overview"
-            ? overview === undefined
-              ? nothing
-              : html`<ls-admin-overview
-                  .overview=${overview}
-                  .now=${this._now}
-                  .t=${t}
-                  .lang=${lang}
-                  @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
-                ></ls-admin-overview>`
-            : html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`
-      }
-    `;
+    const section = this._section();
+    const layout =
+      section === undefined
+        ? html`<div class="ls-page">
+            <div class="ls-status-slot"></div>
+            ${this._nav("list")}
+          </div>`
+        : this.narrow
+          ? html`<div class="ls-page">${this._page(section)}</div>`
+          : html`<div class="ls-layout">
+              ${this._nav("side")}
+              <div class="ls-page">${this._page(section)}</div>
+            </div>`;
+    return html`${this._confirm()} ${layout} ${this._changeBar()}`;
   }
 
   protected override render() {

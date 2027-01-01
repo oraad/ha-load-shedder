@@ -17,6 +17,14 @@ const ROUTES = {
   overview: { query: { section: "overview" }, states: ["setup", "running"] },
   activity: { query: { section: "activity" }, states: ["setup", "running"] },
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
+  // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
+  menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
+};
+
+/** The section titles the panel shows, by language (the top bar names the section on a narrow section page). */
+const TITLES = {
+  en: { overview: "Overview", activity: "Activity", sources: "Sources" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر" },
 };
 
 export async function runAdmin({ browser, base, out, watch, errors }) {
@@ -37,7 +45,8 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             for (const [k, v] of pass) query.set(k, v);
             await page.goto(`${base}/admin.html?${query}`);
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
-            await navigateByTab(page, route, lang, name, def);
+            await navigateByTab(page, route, lang, name, def, width);
+            if (def.openMenu) await openMenu(page, name);
             if (route === "sources-dirty") await stage(page, errors, name);
             await page.waitForTimeout(250);
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
@@ -57,11 +66,13 @@ const NOW = new Date("2027-01-01T12:40:00Z");
 const TAB_INDEX = { overview: 0, activity: 1, "sources-dirty": 2 };
 
 /**
- * Show the route and assert it is shown. With tabs (a build without `section` handling) the route's tab is clicked and
- * must end up selected. Without tabs, a route with a `section` needs a visible `[aria-current="page"]` marker with
- * text (the navigation's current item). Anything else throws: a shot of the wrong page is worse than none.
+ * Assert the route is shown. With tabs (a build before the section navigation) the route's tab is clicked and must end
+ * up selected. Without tabs, a route with a `section` needs a visible `[aria-current="page"]` item (the navigation's
+ * current row); on a narrow section page the navigation is not on screen, so the top bar must show the back button and
+ * the section's title instead. The `list` route needs the visible list with no current row. Anything else throws: a
+ * shot of the wrong page is worse than none.
  */
-async function navigateByTab(page, route, lang, name, def) {
+async function navigateByTab(page, route, lang, name, def, width) {
   const tabs = page.locator('[role="tab"]');
   if ((await tabs.count()) > 0) {
     const index = TAB_INDEX[route];
@@ -75,13 +86,38 @@ async function navigateByTab(page, route, lang, name, def) {
       throw new Error(`${name}: the ${route} tab is not selected`);
     return;
   }
-  if (def.query.section === undefined) return;
+  const narrow = width < 870; // the mock page's narrow breakpoint (admin.html)
+  if (def.query.section === undefined) {
+    if (!narrow) return;
+    const rows = page.locator("ls-admin-nav button[data-section]");
+    if ((await rows.count()) !== 6 || !(await rows.first().isVisible()))
+      throw new Error(`${name}: the list route does not show the list of six sections`);
+    return;
+  }
+  if (narrow) {
+    const title = (await page.locator(".ls-header-title").first().innerText()).trim();
+    const back = page.locator(".ls-header .ls-back");
+    if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
+      throw new Error(
+        `${name}: route section=${def.query.section} is not shown: top bar reads "${title}", expected "${TITLES[lang]?.[def.query.section]}" with a back button`
+      );
+    return;
+  }
   const marker = page.locator('[aria-current="page"]').first();
   const text = (await marker.count()) > 0 && (await marker.isVisible()) ? (await marker.innerText()).trim() : "";
   if (text === "")
     throw new Error(
       `${name}: route section=${def.query.section} is not shown: the build has neither tabs nor a visible [aria-current="page"] item`
     );
+}
+
+/** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */
+async function openMenu(page, name) {
+  await page.locator('ls-admin-menu button[aria-haspopup="menu"]').first().click();
+  const items = page.locator('ls-admin-menu [role="menuitem"]');
+  await page.waitForTimeout(150);
+  if ((await items.count()) !== 3 || !(await items.first().isVisible()))
+    throw new Error(`${name}: the ⋮ menu did not open with its three entries`);
 }
 
 /**

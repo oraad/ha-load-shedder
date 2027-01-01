@@ -176,6 +176,29 @@ async function press(el: Panel, label: RegExp): Promise<void> {
   b!.click();
   await settle(el);
 }
+/** Pick a section in the navigation list. */
+async function go(el: Panel, section: string): Promise<void> {
+  const nav = root(el).querySelector("ls-admin-nav")!;
+  const row = nav.shadowRoot!.querySelector<HTMLElement>(`[data-section="${section}"]`);
+  expect(row, `nav row ${section}`).not.toBeNull();
+  row!.click();
+  await settle(el);
+}
+const menuEl = (el: Panel) => root(el).querySelector("ls-admin-menu") as HTMLElement & { shadowRoot: ShadowRoot };
+const menuTrigger = (el: Panel) =>
+  menuEl(el).shadowRoot.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
+const menuItem = (el: Panel, label: RegExp) =>
+  [...menuEl(el).shadowRoot.querySelectorAll<HTMLElement>("[role=menuitem]")].find((i) => label.test(i.textContent!));
+/** Open the ⋮ menu and choose an entry. */
+async function pressMenu(el: Panel, label: RegExp): Promise<void> {
+  menuTrigger(el).focus();
+  menuTrigger(el).click();
+  await settle(el);
+  const item = menuItem(el, label);
+  expect(item, `menu item ${label}`).toBeDefined();
+  item!.click();
+  await settle(el);
+}
 const confirm = (el: Panel) => root(el).querySelector("ls-admin-confirm") as unknown as HTMLElement & { open: boolean };
 async function answer(el: Panel, event: "ls-confirm" | "ls-cancel"): Promise<void> {
   confirm(el).dispatchEvent(new CustomEvent(event, { bubbles: true, composed: true }));
@@ -229,7 +252,7 @@ describe("site and subscriptions", () => {
   it("does not repeat the trace after a reconnect, however the backend sends the first event", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
     fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
     await settle(el);
@@ -245,7 +268,7 @@ describe("site and subscriptions", () => {
     vi.useFakeTimers();
     const fx = build({ subscribeFails: 1 });
     const el = await mk(fx);
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
     const stale = fx.subs.find((s) => s.type.endsWith("subscribe_trace"))!;
     stale.emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
@@ -299,10 +322,12 @@ describe("site and subscriptions", () => {
   });
 
   it("uses only load_shedder/admin/* and load_shedder/version websocket types", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Export/);
-    await press(el, /Release all/);
+    await pressMenu(el, /Export/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     for (const m of fx.messages) expect(m.type).toMatch(/^load_shedder\/(admin\/|version$)/);
   });
@@ -316,14 +341,11 @@ describe("site and subscriptions", () => {
 });
 
 describe("overview and trace feeds", () => {
-  it("renders the overview, the status line and the trace tab", async () => {
+  it("renders the overview and the activity page", async () => {
     const fx = build();
     const el = await mkLive(fx, { overload: true, shed_level: 2, paused_until: "2026-12-20T14:30:00+00:00" });
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
-    expect(text(el)).toContain("Overload");
-    expect(text(el)).toContain("Shed level 2");
-    expect(text(el)).toContain("Paused until");
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: unknown[] };
     expect(trace).not.toBeNull();
     expect(root(el).querySelector("ls-admin-overview")).toBeNull();
@@ -336,10 +358,13 @@ describe("overview and trace feeds", () => {
     expect(trace.records.map((r) => (r as { seq: number }).seq)).toEqual([9]);
   });
 
-  it("shows the monitor-only banner and a no-overload status", async () => {
-    const el = await mkLive(build(), { monitor_only: true });
-    expect(text(el)).toContain("Monitor only is on");
-    expect(text(el)).toContain("No overload");
+  it("no tab row and no status chips", async () => {
+    const el = await mkLive(build(), { monitor_only: true, overload: true, shed_level: 2 });
+    expect(root(el).querySelector("[role=tab], [role=tablist]")).toBeNull();
+    expect(root(el).querySelector(".ls-status, .ls-toolbar")).toBeNull();
+    expect(text(el)).not.toContain("Shed level");
+    expect(text(el)).not.toContain("Monitor only is on");
+    expect(root(el).querySelector("[role=switch]")).toBeNull();
   });
 
   it("keeps rendering when a reload changes the overview (monitor_only flips)", async () => {
@@ -349,7 +374,6 @@ describe("overview and trace feeds", () => {
     sub.emit(overview({ monitor_only: true }));
     await settle(el);
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
-    expect(text(el)).toContain("Monitor only is on");
     sub.emit(overview({ monitor_only: false, loads: [] }));
     await settle(el);
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
@@ -372,7 +396,7 @@ describe("overview and trace feeds", () => {
 
   it("shows the error text when rendering fails", async () => {
     const el = await mkLive(build());
-    (el as unknown as { _toolbar: () => never })._toolbar = () => {
+    (el as unknown as { _content: () => never })._content = () => {
       throw new Error("boom");
     };
     (el as unknown as { requestUpdate(): void }).requestUpdate();
@@ -381,11 +405,11 @@ describe("overview and trace feeds", () => {
   });
 });
 
-describe("toolbar actions", () => {
+describe("menu actions", () => {
   it("Release all asks first and calls the action once", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     expect(confirm(el).open).toBe(true);
     expect(fx.calls).toEqual([]);
     await answer(el, "ls-confirm");
@@ -396,47 +420,62 @@ describe("toolbar actions", () => {
   it("cancelling the confirmation calls nothing and returns focus to the button", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-cancel");
     expect(fx.calls).toEqual([]);
-    expect(root(el).activeElement).toBe(button(el, /Release all/));
+    expect(menuEl(el).shadowRoot.activeElement).toBe(menuTrigger(el));
   });
 
   it("returns focus to the button after a confirmation too", async () => {
     const el = await mkLive(build());
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
-    expect(root(el).activeElement).toBe(button(el, /Release all/));
+    expect(menuEl(el).shadowRoot.activeElement).toBe(menuTrigger(el));
   });
 
-  it("disables Release all with a hint when no load is shed", async () => {
-    const el = await mkLive(build(), {
+  it("disables Release all in the menu when no load is shed", async () => {
+    const fx = build();
+    const el = await mkLive(fx, {
       loads: [adminLoad({ state: "on" }), adminLoad({ id: "l3", state: "locked_out" })],
     });
-    expect((button(el, /Release all/) as HTMLButtonElement).disabled).toBe(true);
-    expect(text(el)).toContain("No load is shed");
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Release all/)!.getAttribute("aria-disabled")).toBe("true");
+    menuItem(el, /Release all/)!.click();
+    await settle(el);
+    expect(confirm(el).open).toBe(false);
   });
 
   it("shows Cancel release instead of Release all while a release is active", async () => {
     const fx = build();
     const el = await mkLive(fx, { release_active: true });
-    expect(button(el, /Release all/)).toBeUndefined();
-    expect(text(el)).toContain("Release in progress");
-    await press(el, /Cancel release/);
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Release all/)).toBeUndefined();
+    menuItem(el, /Cancel release/)!.click();
+    await settle(el);
     expect(fx.calls).toEqual([["load_shedder", "cancel_release", { config_entry_id: "e1" }, undefined]]);
   });
 
   it("hides Cancel release while no release is active", async () => {
     const el = await mkLive(build());
-    expect(button(el, /Cancel release/)).toBeUndefined();
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Cancel release/)).toBeUndefined();
   });
 
-  it("the monitor-only switch confirms, then calls the action with the new value", async () => {
+  // The toolbar button is gone; Task 5 wires "Turn off" and the Shedding card to this path. Until then it has no
+  // button, so the confirmation is asked for the way those buttons will.
+  it("the monitor-only confirmation still calls the action with the new value", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    const toggle = root(el).querySelector("[role=switch]") as HTMLElement;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    await press(el, /Monitor only/);
+    const ask = (enabled: boolean) =>
+      (el as unknown as { _ask(p: unknown, e: unknown): void })._ask(
+        { kind: "monitor_only", enabled },
+        { currentTarget: document.body }
+      );
+    ask(true);
+    await settle(el);
     expect(confirm(el).open).toBe(true);
     expect(fx.calls).toEqual([]);
     await answer(el, "ls-confirm");
@@ -446,9 +485,9 @@ describe("toolbar actions", () => {
     // The entry reloads: the same subscription goes on and the panel does not tear down.
     fx.overviewSub().emit(overview({ monitor_only: true }));
     await settle(el);
-    expect((root(el).querySelector("[role=switch]") as HTMLElement).getAttribute("aria-checked")).toBe("true");
     expect(fx.subs.filter((s) => s.unsubscribe.mock.calls.length > 0)).toEqual([]);
-    await press(el, /Monitor only/);
+    ask(false);
+    await settle(el);
     await answer(el, "ls-confirm");
     expect(fx.calls[1]).toEqual([
       "load_shedder",
@@ -478,7 +517,7 @@ describe("toolbar actions", () => {
   it("shows a service rejection as a banner and never throws", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("denied here");
   });
@@ -486,11 +525,11 @@ describe("toolbar actions", () => {
   it("clears the error banner after a later success", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("denied here");
     fx.hass.callService = async () => undefined;
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).not.toContain("denied here");
   });
@@ -498,7 +537,7 @@ describe("toolbar actions", () => {
   it("shows a generic error text for a rejection without a message", async () => {
     const fx = build({ serviceError: {} });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("The action failed");
   });
@@ -528,7 +567,7 @@ describe("export", () => {
     const dl = stubDownload();
     const fx = build({ sites: [{ entry_id: "e1", name: "  My Home #1! " }] });
     const el = await mkLive(fx, { entry_id: "e1", name: "My Home #1!" });
-    await press(el, /Export/);
+    await pressMenu(el, /Export/);
     await settle(el);
     expect(dl.names).toEqual(["load-shedder-my-home-1-2026-12-05.json"]);
     expect(dl.attached).toEqual([true]);
@@ -546,7 +585,7 @@ describe("export", () => {
     const dl = stubDownload();
     const fx = build({ sites: [{ entry_id: "e1", name: "منزل" }] });
     const el = await mkLive(fx, { name: "منزل" });
-    await press(el, /Export|تصدير/);
+    await pressMenu(el, /Export|تصدير/);
     await settle(el);
     expect(dl.names).toEqual(["load-shedder-site-2026-01-02.json"]);
   });
@@ -555,7 +594,7 @@ describe("export", () => {
     stubDownload();
     const fx = build({ exportError: true });
     const el = await mkLive(fx);
-    await press(el, /Export/);
+    await pressMenu(el, /Export/);
     await settle(el);
     expect(text(el)).toContain("The export failed: no export");
   });
@@ -628,6 +667,122 @@ describe("banners and connection", () => {
   });
 });
 
+describe("sections and the address", () => {
+  const nav = (el: Panel) =>
+    root(el).querySelector("ls-admin-nav") as HTMLElement & { variant: string; current: string | undefined };
+
+  it("wide opens on Overview with the side list", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const el = await mkLive(build());
+    expect(nav(el).variant).toBe("side");
+    expect(nav(el).current).toBe("overview");
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    expect(text(el)).toContain("Load Shedder · Home");
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("narrow without a section opens on the list", async () => {
+    const el = await mkLive(build(), {}, { narrow: true });
+    expect(nav(el).variant).toBe("list");
+    expect(nav(el).current).toBeUndefined();
+    expect(root(el).querySelector("ls-admin-overview")).toBeNull();
+    expect(root(el).querySelector("ls-admin-settings")).toBeNull();
+    expect(button(el, /Menu/)).toBeDefined();
+    expect(menuEl(el)).not.toBeNull();
+  });
+
+  it("narrow on a section shows the back bar, and back goes to the list route", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=activity");
+    const el = await mkLive(build(), {}, { narrow: true });
+    expect(root(el).querySelector("ls-admin-trace")).not.toBeNull();
+    expect(root(el).querySelector("ls-admin-nav")).toBeNull();
+    expect(button(el, /Menu/)).toBeUndefined();
+    const back = button(el, /Back/)!;
+    expect(back.closest(".ls-header")!.textContent).toContain("Activity");
+    await press(el, /Back/);
+    expect(location.search).toBe("?config_entry=e1");
+    expect(nav(el).variant).toBe("list");
+  });
+
+  it("picking a section pushes ?section=", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1");
+    const push = vi.spyOn(window.history, "pushState");
+    const el = await mkLive(build());
+    await go(el, "loads");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(nav(el).current).toBe("loads");
+    expect(root(el).querySelector("ls-admin-overview")).toBeNull();
+    expect(root(el).querySelector("ls-admin-settings")).not.toBeNull();
+  });
+
+  it("popstate restores the section", async () => {
+    const el = await mkLive(build());
+    await go(el, "activity");
+    expect(root(el).querySelector("ls-admin-trace")).not.toBeNull();
+    window.history.replaceState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(nav(el).current).toBe("overview");
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    window.history.replaceState(null, "", "/?section=tiers");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(nav(el).current).toBe("tiers");
+  });
+
+  it("route falls back when the item is gone", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l1");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const el = await mkLive(build());
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l1");
+    expect(replace).not.toHaveBeenCalled();
+    {
+      window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=gone");
+      replace.mockClear();
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(location.search).toBe("?config_entry=e1&section=loads");
+      expect(nav(el).current).toBe("loads");
+      expect(root(el).querySelector("ls-admin-settings")).not.toBeNull();
+    }
+  });
+
+  it("an unknown section is dropped from the address", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=bogus");
+    const el = await mkLive(build());
+    expect(location.search).toBe("?config_entry=e1");
+    expect(nav(el).current).toBe("overview");
+  });
+
+  it("switching section never asks, even with unsaved changes", async () => {
+    const el = await mkLive(build());
+    await go(el, "options");
+    const node = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & {
+      draft: { working: { options: Record<string, unknown> } };
+    };
+    node.dispatchEvent(
+      new CustomEvent("ls-draft-change", {
+        detail: {
+          draft: {
+            ...node.draft,
+            working: { ...node.draft.working, options: setPath(node.draft.working.options, "margin_w", 300) },
+          },
+        },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    await go(el, "overview");
+    expect(confirm(el).open).toBe(false);
+    expect(root(el).querySelector("ls-admin-change-bar")).not.toBeNull();
+  });
+});
+
 describe("layout and language", () => {
   it("shows the menu button when narrow and fires hass-toggle-menu", async () => {
     const fx = build();
@@ -668,7 +823,7 @@ describe("settings", () => {
   }
   async function openSettings(fx: Fx): Promise<Panel> {
     const el = await mkLive(fx);
-    await press(el, /^Settings/);
+    await go(el, "options");
     await settle(el);
     return el;
   }
@@ -697,9 +852,9 @@ describe("settings", () => {
     const el = await openSettings(fx);
     await edit(el);
     expect(barText(el)).toContain("1 change");
-    await press(el, /^Overview/);
+    await go(el, "overview");
     expect(confirm(el).open).toBe(false);
-    await press(el, /^Settings/);
+    await go(el, "options");
     expect(settings(el).draft.working.options["margin_w"]).toBe(300);
     expect(barText(el)).toContain("1 change");
     expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
@@ -916,7 +1071,7 @@ describe("settings", () => {
 
   it("renders under ar with dir rtl and no physical CSS", async () => {
     const el = await mkLive(build({ language: "ar" }));
-    await press(el, /^الإعدادات/);
+    await go(el, "options");
     await edit(el);
     expect(el.getAttribute("dir")).toBe("rtl");
     expect(bar(el)).not.toBeNull();
