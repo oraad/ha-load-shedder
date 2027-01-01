@@ -50,6 +50,8 @@ export interface AdminTier {
   allowed: boolean;
   /** False while the household switch of the tier is off. */
   enabled: boolean;
+  /** What load shedding does to the tier now, as the household tier switch shows it. */
+  state: "on" | "switched_off" | "overload_only";
   reason: string;
   reason_text: string;
 }
@@ -166,8 +168,17 @@ function normaliseCheck(check: Record<string, unknown>): WhyCheck {
   } as unknown as WhyCheck;
 }
 
+const TIER_STATES = new Set(["on", "switched_off", "overload_only"]);
+
 function normaliseTier(tier: Record<string, unknown>): AdminTier {
-  return { ...tier, level: count(tier["level"]), enabled: tier["enabled"] !== false } as unknown as AdminTier;
+  const enabled = tier["enabled"] !== false;
+  const state =
+    typeof tier["state"] === "string" && TIER_STATES.has(tier["state"])
+      ? tier["state"]
+      : enabled
+        ? "on"
+        : "overload_only";
+  return { ...tier, level: count(tier["level"]), enabled, state } as unknown as AdminTier;
 }
 
 function normaliseSource(source: Record<string, unknown>): AdminSource {

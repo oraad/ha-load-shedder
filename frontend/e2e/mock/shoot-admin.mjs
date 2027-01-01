@@ -15,6 +15,13 @@ import { join } from "node:path";
 const ROUTES = {
   list: { query: {}, widths: [360], states: ["setup", "running"] },
   overview: { query: { section: "overview" }, states: ["setup", "running"] },
+  // The Overview with the Water heater's "Why" open (frame 2 of admin-pr2-v1), and with Details open (frame 3).
+  "overview-why": { query: { section: "overview" }, states: ["running"], click: '[data-load="l1"] button.why' },
+  "overview-details": {
+    query: { section: "overview" },
+    states: ["running"],
+    click: "ls-admin-details-card button.toggle",
+  },
   activity: { query: { section: "activity" }, states: ["setup", "running"] },
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
@@ -50,6 +57,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
             await navigateByTab(page, route, lang, name, def, width);
             if (def.openMenu) await openMenu(page, name);
+            if (def.click) await page.locator(def.click).first().click();
             if (route === "sources-dirty") await stage(page, errors, name, lang);
             await page.waitForTimeout(250);
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
@@ -66,7 +74,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
 const NOW = new Date("2027-01-01T12:40:00Z");
 
 /** Tab position of a route in today's build (overview, trace, settings). */
-const TAB_INDEX = { overview: 0, activity: 1, "sources-dirty": 2 };
+const TAB_INDEX = { overview: 0, "overview-why": 0, "overview-details": 0, activity: 1, "sources-dirty": 2 };
 
 /**
  * Assert the route is shown. With tabs (a build before the section navigation) the route's tab is clicked and must end

@@ -13,6 +13,7 @@ from custom_components.load_shedder.const import (
 from custom_components.load_shedder.coordinator.engine_inputs import battery_source
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, LoadStatus
 from custom_components.load_shedder.coordinator.reasons import Reason
+from custom_components.load_shedder.entity_utils.tiers import tier_state
 from custom_components.load_shedder.utils.owners import owner_name
 from custom_components.load_shedder.utils.status_feed import _LOGBOOK_KIND, _iso
 from custom_components.load_shedder.utils.supply_text import supply_source_text
@@ -145,6 +146,7 @@ def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, 
                 "reason": str(decision.reason),
                 "reason_text": reason_text(texts, str(decision.reason), decision.params),
                 "enabled": tier.id not in coordinator.data.tiers_disabled,
+                "state": tier_state(coordinator.data, coordinator.site, tier.id),
             }
         )
     return result

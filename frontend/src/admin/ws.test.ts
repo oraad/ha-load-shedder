@@ -239,6 +239,14 @@ describe("normaliseOverview", () => {
       expect(normaliseOverview({ paused_open_ended: true }).paused_open_ended).toBe(true);
       expect(o.sources.map((s) => s.voltage_v)).toEqual([null, null, 236]);
       expect(o.tiers.map((t) => t.enabled)).toEqual([true, false, true]);
+      expect(o.tiers.map((t) => t.state)).toEqual(["on", "overload_only", "on"]);
+      const given = normaliseOverview({
+        tiers: [
+          { id: "a", enabled: true, state: "switched_off" },
+          { id: "b", state: "zz" },
+        ],
+      });
+      expect(given.tiers.map((t) => t.state)).toEqual(["switched_off", "on"]);
     });
 
     it("coerces tier level and load tier_level to finite numbers", () => {

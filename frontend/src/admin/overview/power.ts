@@ -76,3 +76,22 @@ export function limitReading(o: AdminOverview, lang: string, t: Translate): Limi
     }),
   };
 }
+
+/** "about 5 h left", or "less than a minute left"; empty for a runtime that is not a number. */
+export function runtimeText(hours: number, t: Translate): string {
+  if (!Number.isFinite(hours)) return "";
+  const minutes = Math.round(hours * 60);
+  if (!(minutes >= 1)) return t("supply.runtime_none");
+  // From 59.5 minutes up it is an hour: "about 60 min" never shows.
+  const text = minutes >= 60 ? t("duration.hour", { n: Math.round(hours) }) : t("duration.min", { n: minutes });
+  return t("supply.runtime", { hours: text });
+}
+
+/** "78 % · about 5 h left"; each part only when it is known. */
+export function batteryLine(battery: AdminOverview["battery"] | undefined, lang: string, t: Translate): string {
+  if (battery === null || battery === undefined) return "";
+  const parts: string[] = [];
+  if (battery.soc !== null) parts.push(t("admin.battery.percent", { soc: numberText(battery.soc, lang) }));
+  if (battery.runtime_h !== null) parts.push(runtimeText(battery.runtime_h, t));
+  return parts.filter((part) => part !== "").join(" · ");
+}

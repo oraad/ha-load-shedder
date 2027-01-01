@@ -442,7 +442,11 @@ try {
                   await sleep(500);
                   sel = await stateOf(pauseId);
                 }
-                check("card: picking Off sets the pause select to pause_until_resumed", sel === "pause_until_resumed", `${pauseId}=${sel}`);
+                check(
+                  "card: picking Off sets the pause select to pause_until_resumed",
+                  sel === "pause_until_resumed",
+                  `${pauseId}=${sel}`
+                );
                 await sleep(1000);
                 check(
                   "card: the header switch is off after picking Off",
@@ -461,7 +465,11 @@ try {
                   await sleep(500);
                   auto = await stateOf(pauseId);
                 }
-                check("card: the header switch turns load shedding back on (select is automatic)", auto === "automatic", `${pauseId}=${auto}`);
+                check(
+                  "card: the header switch turns load shedding back on (select is automatic)",
+                  auto === "automatic",
+                  `${pauseId}=${auto}`
+                );
               } finally {
                 if ((await stateOf(pauseId)) !== "automatic") {
                   await sheddingSwitch.click().catch(() => {});
@@ -510,7 +518,10 @@ try {
             );
             check(
               "panel: the household panel offers no Keep off and no Keep on 2 h button",
-              (await page.locator(`${PANEL} ls-load-row`).getByRole("button", { name: /Keep off|Keep on/ }).count()) === 0
+              (await page
+                .locator(`${PANEL} ls-load-row`)
+                .getByRole("button", { name: /Keep off|Keep on/ })
+                .count()) === 0
             );
             check(
               "panel: the Load shedding card has the header switch, the segmented control and the supply meter",
@@ -552,7 +563,7 @@ try {
             `href=${adminHref}`
           );
           await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
-          await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 60000 });
+          await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 60000 });
           await sleep(800);
           await snap(page, `${tag}-admin`);
           const adminInfo = await inspect(page, ADMIN);
@@ -619,11 +630,11 @@ try {
     const loadIds = ["water_heater", "air_conditioner", "garden_pump"];
     try {
       await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
-      await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 60000 });
+      await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 60000 });
       await sleep(800);
-      const rows = page.locator(`${ADMIN} ls-admin-overview li[data-load]`);
+      const rows = page.locator(`${ADMIN} ls-admin-overview [data-load]`);
       check("admin: the overview lists three loads", (await rows.count()) === 3, `n=${await rows.count()}`);
-      const shedRows = rows.filter({ hasText: /Shed/ });
+      const shedRows = rows.filter({ hasText: /Switched off/ });
       const shedCount = await shedRows.count();
       check("admin: at least one load is shown as shed", shedCount > 0, `shed rows=${shedCount}`);
       for (let i = 0; i < shedCount; i++)
@@ -648,7 +659,7 @@ try {
       await snap(page, "admin-trace");
       const RELEASE_RECORD = /release|restor/i;
       await page.getByRole("tab", { name: "Overview" }).click();
-      await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
+      await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
 
       // Export
       const [download] = await Promise.all([
@@ -691,7 +702,7 @@ try {
             .filter({ hasText: NAMES[id] })
             .count();
         await page.getByRole("tab", { name: "Overview" }).click();
-        await page.locator(`${ADMIN} ls-admin-overview li[data-load]`).first().waitFor({ timeout: 30000 });
+        await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
         return n;
       };
       const releaseRecordsBefore = await countRecords();
@@ -856,9 +867,16 @@ try {
         const tierSwitches = (await states(ownerToken)).filter(
           (s) => s.entity_id.startsWith("switch.") && s.attributes.tier_state !== undefined
         );
-        console.log(`INFO  tier switches: ${tierSwitches.map((s) => `${s.entity_id}=${s.state}/${s.attributes.tier_state}`).join(", ")}`);
-        check("card: one tier switch entity per tier (five after the settings Save)", tierSwitches.length === 5, `n=${tierSwitches.length}`);
-        const tierEntity = tierSwitches.find((s) => (s.attributes.friendly_name ?? "").includes("E2E A"))?.entity_id ?? "";
+        console.log(
+          `INFO  tier switches: ${tierSwitches.map((s) => `${s.entity_id}=${s.state}/${s.attributes.tier_state}`).join(", ")}`
+        );
+        check(
+          "card: one tier switch entity per tier (five after the settings Save)",
+          tierSwitches.length === 5,
+          `n=${tierSwitches.length}`
+        );
+        const tierEntity =
+          tierSwitches.find((s) => (s.attributes.friendly_name ?? "").includes("E2E A"))?.entity_id ?? "";
         check("card: the E2E A tier has a switch entity", tierEntity !== "", tierEntity);
         const tierRow = page.locator(`${CARD} ls-tier-row`, { hasText: "E2E A" }).first();
         const pillBefore = await pillText(tierRow);
@@ -877,13 +895,21 @@ try {
             await sleep(500);
             swState = await stateOf(tierEntity);
           }
-          check("card: toggling a tier switch turns its switch entity off", swState === "off", `${tierEntity}=${swState}`);
+          check(
+            "card: toggling a tier switch turns its switch entity off",
+            swState === "off",
+            `${tierEntity}=${swState}`
+          );
           let pillAfter = "";
           for (let i = 0; i < 20 && pillAfter !== "Only on overload"; i++) {
             pillAfter = await pillText(tierRow);
             if (pillAfter !== "Only on overload") await sleep(500);
           }
-          check("card: the tier's pill reads 'Only on overload' after its switch goes off", pillAfter === "Only on overload", `pill=${pillAfter}`);
+          check(
+            "card: the tier's pill reads 'Only on overload' after its switch goes off",
+            pillAfter === "Only on overload",
+            `pill=${pillAfter}`
+          );
           await snap(page, "card-tier-off");
           await tierRow.locator("ls-switch button").click();
           let back = "";
@@ -891,10 +917,17 @@ try {
             await sleep(500);
             back = await stateOf(tierEntity);
           }
-          check("card: turning the tier switch back on restores its switch entity", back === "on", `${tierEntity}=${back}`);
+          check(
+            "card: turning the tier switch back on restores its switch entity",
+            back === "on",
+            `${tierEntity}=${back}`
+          );
         } finally {
           if ((await stateOf(tierEntity)) !== "on") {
-            await tierRow.locator("ls-switch button").click().catch(() => {});
+            await tierRow
+              .locator("ls-switch button")
+              .click()
+              .catch(() => {});
             await sleep(1500);
           }
         }

@@ -251,6 +251,23 @@ async def test_overview_tier_enabled(hass: HomeAssistant) -> None:
     }
 
 
+async def test_overview_tier_state(hass: HomeAssistant) -> None:
+    """Each tier carries the state the household tier switch shows: switched off while a load is cut, else by its switch."""
+    coordinator = await _site(hass)
+    states = {item["id"]: item["state"] for item in build_overview(hass, _config_entry(hass))["tiers"]}
+    assert states == {"t1": "on", "t2": "on"}
+
+    await coordinator.async_set_tier_enabled("t2", False, user_id=None)
+    states = {item["id"]: item["state"] for item in build_overview(hass, _config_entry(hass))["tiers"]}
+    assert states["t2"] == "overload_only"
+
+    load = next(load for load in coordinator.site.loads.values() if load.tier_id == "t1")
+    _status(coordinator, load.id, state="shed")
+    states = {item["id"]: item["state"] for item in build_overview(hass, _config_entry(hass))["tiers"]}
+    assert states["t1"] == "switched_off"
+    assert {item["id"]: item["enabled"] for item in build_overview(hass, _config_entry(hass))["tiers"]}["t1"] is True
+
+
 async def test_why_tier_blocks_on_battery_band(hass: HomeAssistant) -> None:
     """The tier check carries the policy's own reason and values."""
     coordinator = await _site(hass)

@@ -510,10 +510,14 @@ describe("menu actions", () => {
       );
     fire("clear_lockout");
     fire("clear_failed_start");
+    fire("generator_start");
+    fire("generator_stop");
     await settle(el);
     expect(fx.calls).toEqual([
       ["load_shedder", "clear_lockout", {}, { entity_id: "sensor.x" }],
       ["load_shedder", "clear_failed_start", {}, { entity_id: "sensor.x" }],
+      ["load_shedder", "generator_start", {}, { entity_id: "sensor.x" }],
+      ["load_shedder", "generator_stop", {}, { entity_id: "sensor.x" }],
     ]);
   });
 
