@@ -333,7 +333,7 @@ function siteConfig(state) {
         kind: "battery",
         name: "Battery",
         evidence: [],
-        battery: { soc_entity: "sensor.battery_soc", voltage_entity: "sensor.battery_voltage" },
+        battery: { soc_entity: "sensor.battery_soc", voltage_entity: null, power_entity: "sensor.battery_power", power_sign: 1 },
       },
       solar: { kind: "solar", name: "Solar", evidence: [{ entity_id: "sensor.solar_w", role: "flow" }] },
       gen: {
@@ -418,7 +418,6 @@ const SENSORS = [
   ["binary_sensor.generator_running", "Generator running", "on", null, "running"],
   ["switch.generator", "Generator start relay", "off", null, null],
   ["sensor.battery_soc", "Battery state of charge", "78", "%", "battery"],
-  ["sensor.battery_voltage", "Battery voltage", "51.2", "V", "voltage"],
   ["sensor.battery_power", "Battery power", "1.4", "kW", "power"],
   ["sensor.grid_status", "Grid status", "Off", null, null, ["On", "Off", "Break"]],
   ["sensor.grid_power", "Grid power", "0", "W", "power"],
@@ -451,6 +450,16 @@ function fixtureStates() {
     };
   }
   return states;
+}
+
+/** One `live_values` entry from a fixture state: the value with its unit ("236 V", "Off"), the number or null; missing is "—". */
+function liveValue(state, entityId) {
+  if (state === undefined) return { entity_id: entityId, text: "—", numeric: null, states: [] };
+  const number = Number(state.state);
+  const numeric = state.state.trim() !== "" && Number.isFinite(number) ? number : null;
+  const unit = state.attributes.unit_of_measurement;
+  const text = numeric !== null && typeof unit === "string" ? `${state.state} ${unit}` : state.state;
+  return { entity_id: entityId, text, numeric, states: [] };
 }
 
 /** The answer of `config/suggest_inverter` (T3): the inverter's rated power and output power sensors, or null. */
@@ -506,7 +515,7 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
         };
       case "load_shedder/admin/live_values":
         return {
-          values: (msg.entities ?? []).map((e) => ({ entity_id: e.entity_id, text: "—", numeric: null, states: [] })),
+          values: (msg.entities ?? []).map((e) => liveValue(hass.states[e.entity_id], e.entity_id)),
         };
       case "load_shedder/admin/config/suggest_source":
         return { errors: { entity_ids: "sensor_unusable" }, sensor: null };
