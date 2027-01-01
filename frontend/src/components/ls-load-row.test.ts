@@ -35,7 +35,7 @@ describe("ls-load-row", () => {
   it.each(STATES)("shows a text label and an icon for state %s", async (state) => {
     const p = pill(await row({ state, available: state !== "unavailable" }));
     expect(p).not.toBeNull();
-    expect(p!.label).toBe(en.t(`state.${state}`));
+    expect(p!.label).toBe(en.t(state === "override" ? "load.state_kept_on" : `state.${state}`));
     expect(p!.icon).toMatch(/^mdi:/);
   });
   it("uses a different mdi icon per state", async () => {
@@ -98,7 +98,7 @@ describe("ls-load-row", () => {
     it("offers one button, the shortest keep-on, for a shed load", async () => {
       const el = await row(withOpts("shed", opts(120, 60)));
       expect(labels(el)).toEqual(["Turn on now · 1 h"]);
-      expect(buttons(el)[0]!.classList.contains("ls-primary")).toBe(true);
+      expect(buttons(el)[0]!.classList.contains("ls-primary")).toBe(false);
     });
     it.each([
       [[60, 120], "keep_on_60"],
@@ -155,16 +155,33 @@ describe("ls-load-row", () => {
       expect(region.textContent).toContain("Requested…");
       expect(region.querySelector(".ls-icon")).not.toBeNull();
     });
-    it("marks the button aria-disabled and ignores clicks while requested", async () => {
-      const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }));
-      const primary = buttons(el)[0]!;
-      expect(primary.getAttribute("aria-disabled")).toBe("true");
-      expect(primary.disabled).toBe(false);
+    const pending = (extra = {}) =>
+      withOpts("shed", opts(60), {
+        turnOnRequested: true,
+        override: select({ entityId: "select.heater_override", current: "keep_on_60", options: opts(60) }),
+        ...extra,
+      });
+    it("shows Requested… and Cancel, no Turn on now, while a request waits (backend sets keep_on_N)", async () => {
+      for (const state of ["shed", "restoring"]) {
+        const el = await row(pending({ state }));
+        expect(labels(el)).toEqual(["Cancel"]);
+        const live = el.shadowRoot!.querySelector("[aria-live=polite]")!;
+        expect(live.textContent).toContain("Requested…");
+        expect(el.shadowRoot!.textContent).not.toContain("Kept on until");
+      }
+    });
+    it("Cancel of a pending request fires automatic", async () => {
+      const el = await row(pending());
       const { seen, stop } = listen("ls-select-option");
-      primary.click();
+      buttons(el)[0]!.click();
       stop();
-      expect(seen).toHaveLength(0);
-      expect(buttons(await row(withOpts("shed", opts(60))))[0]!.hasAttribute("aria-disabled")).toBe(false);
+      expect(seen[0]!.detail).toEqual({ entityId: "select.heater_override", option: "automatic" });
+    });
+    it("offers Turn on now again when the keep-on was refused (shed, no request)", async () => {
+      const el = await row(pending({ turnOnRequested: false, overrideUntilIso: "2026-12-19T14:00:00Z" }));
+      expect(labels(el)).toEqual(["Turn on now · 1 h"]);
+      expect(el.shadowRoot!.textContent).not.toContain("Kept on until");
+      expect(el.shadowRoot!.textContent).not.toContain("Requested");
     });
     it("shows Requested only when the backend says so", async () => {
       expect((await row(withOpts("shed", opts(60)))).shadowRoot!.textContent).not.toContain("Requested");
@@ -178,8 +195,9 @@ describe("ls-load-row", () => {
       ["ar", "تشغيل الآن · 1 س", "تم الطلب…"],
     ])("is translated in %s", async (lang, turnOn, requested) => {
       const tr = createTranslator(lang);
+      const idle = await row(withOpts("shed", opts(60)), { t: tr.t, lang: tr.lang });
+      expect(labels(idle)[0]).toBe(turnOn);
       const el = await row(withOpts("shed", opts(60), { turnOnRequested: true }), { t: tr.t, lang: tr.lang });
-      expect(labels(el)[0]).toBe(turnOn);
       expect(el.shadowRoot!.textContent).toContain(requested);
     });
   });
@@ -215,8 +233,13 @@ describe("ls-load-row", () => {
       expect(labels(el)).toEqual(["Cancel"]);
       expect(el.shadowRoot!.textContent).not.toContain("Kept on until");
     });
-    it("never shows Turn on now beside Cancel", async () => {
-      expect(labels(await row(kept({ state: "shed" })))).toEqual(["Cancel"]);
+    it("shows the kept-on state word, not Override", async () => {
+      expect(pill(await row(kept()))!.label).toBe("Kept on");
+    });
+    it("shows Cancel and the end time only while the load is in state override", async () => {
+      const el = await row(kept({ state: "on" }));
+      expect(buttons(el)).toHaveLength(0);
+      expect(el.shadowRoot!.textContent).not.toContain("Kept on until");
     });
     it("offers no Cancel for an unavailable select", async () => {
       const el = await row(kept({ override: select({ current: "keep_on_60", available: false }) }));

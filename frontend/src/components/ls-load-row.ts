@@ -52,7 +52,7 @@ export class LsLoadRow extends LitElement {
         min-inline-size: 0;
       }
       .name {
-        flex: 1 1 12ch;
+        flex: 1 1 8ch;
         min-inline-size: 0;
         overflow-wrap: anywhere;
         font-size: 14px;
@@ -93,9 +93,8 @@ export class LsLoadRow extends LitElement {
   }
 
   /** The shortest valid keep-on option of a shed load that may be turned on now; undefined otherwise. */
-  private turnOnOption(load: LoadView, options: string[]): string | undefined {
-    const current = load.override?.current;
-    if (load.state !== "shed" || current === "keep_off" || current?.startsWith("keep_on_")) return undefined;
+  private turnOnOption(load: LoadView, options: string[], requested: boolean): string | undefined {
+    if (load.state !== "shed" || requested || load.override?.current === "keep_off") return undefined;
     return options
       .filter((option) => minutesAfter(option, "keep_on_") !== undefined)
       .sort((a, b) => (minutesAfter(a, "keep_on_") ?? 0) - (minutesAfter(b, "keep_on_") ?? 0))[0];
@@ -110,10 +109,10 @@ export class LsLoadRow extends LitElement {
     return load.available && load.override !== undefined && !load.override.available;
   }
 
-  /** The one button of a row: Turn on now for a shed load, Cancel while a manual keep-on runs. */
-  private action(load: LoadView, turnOn: string | undefined, keptOn: boolean) {
+  /** The one outlined button of a row: Turn on now for a shed load, Cancel while a request waits or a keep-on runs. */
+  private action(load: LoadView, turnOn: string | undefined, cancel: boolean) {
     const t = this.t;
-    if (keptOn) {
+    if (cancel) {
       return html`<button
         type="button"
         aria-label=${t("load.cancel_named", { name: load.name })}
@@ -126,26 +125,22 @@ export class LsLoadRow extends LitElement {
     const length = duration(minutesAfter(turnOn, "keep_on_") ?? 0, t);
     return html`<button
       type="button"
-      class="ls-primary"
       aria-label=${t("load.turn_on_now_named", { name: load.name, duration: length })}
-      aria-disabled=${load.turnOnRequested ? "true" : nothing}
-      @click=${() => {
-        if (!load.turnOnRequested) this.select(load, turnOn);
-      }}
+      @click=${() => this.select(load, turnOn)}
     >
       ${t("load.turn_on_now")} · ${length}
     </button>`;
   }
 
   /** The at most one line under the head: the polite Requested region, the end of a keep-on, or a hint. */
-  private notes(load: LoadView, turnOn: string | undefined, keptOn: boolean) {
+  private notes(load: LoadView, live: boolean, requested: boolean) {
     const t = this.t;
-    if (turnOn !== undefined) {
+    if (live) {
       return html`<div class="note ls-state" aria-live="polite">
-        ${load.turnOnRequested ? html`${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>` : nothing}
+        ${requested ? html`${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>` : nothing}
       </div>`;
     }
-    if (keptOn && load.overrideUntilIso !== undefined) {
+    if (load.state === "override" && load.overrideUntilIso !== undefined) {
       return html`<div class="note ls-secondary">
         ${t("load.kept_on_until", { time: timeOfDay(load.overrideUntilIso, this.lang) })}
       </div>`;
@@ -159,19 +154,23 @@ export class LsLoadRow extends LitElement {
     if (load === undefined) return nothing;
     const t = this.t;
     const options = this.options(load);
-    const turnOn = this.turnOnOption(load, options);
-    const keptOn = options.length > 0 && load.override?.current.startsWith("keep_on_") === true;
+    const usable = options.length > 0;
+    // The backend sets keep_on_N while a request waits, so the request is told by its own flag.
+    const requested = usable && load.turnOnRequested && (load.state === "shed" || load.state === "restoring");
+    const turnOn = usable ? this.turnOnOption(load, options, requested) : undefined;
+    const kept = usable && load.state === "override" && load.override?.current.startsWith("keep_on_") === true;
+    const stateKey = load.state === "override" ? "load.state_kept_on" : `state.${load.state}`;
     return html`
       <div class="head">
         <span class="name">${load.name}</span>
         <ls-status-pill
           tone=${STATE_TONES[load.state] ?? "neutral"}
           icon=${STATE_ICONS[load.state] ?? "mdi:help-circle"}
-          label=${t(`state.${load.state}`)}
+          label=${t(stateKey)}
         ></ls-status-pill>
-        ${this.action(load, turnOn, keptOn)}
+        ${this.action(load, turnOn, requested || kept)}
       </div>
-      ${this.notes(load, turnOn, keptOn)}
+      ${this.notes(load, requested || turnOn !== undefined, requested)}
     `;
   }
 }

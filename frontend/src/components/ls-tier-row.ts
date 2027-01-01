@@ -117,6 +117,7 @@ export class LsTierRow extends LitElement {
       }
       .loads {
         margin-block-start: var(--ls-space-2);
+        padding-inline-start: 32px;
         display: grid;
         gap: var(--ls-space-2);
       }

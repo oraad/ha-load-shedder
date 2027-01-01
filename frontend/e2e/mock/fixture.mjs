@@ -88,8 +88,10 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
         tier_level: tier.level,
         reason_text: "",
         ...(kept ? { override_until: new Date(now + 95 * 60_000).toISOString() } : {}),
+        // Living room AC: a turn-on request waits, and the backend has set the keep-on meanwhile.
+        ...(id === "l2" ? { turn_on_requested: true } : {}),
       });
-      ent(`select.${id}_override`, `dev_${id}`, "override", kept ? "keep_on_120" : "automatic", {
+      ent(`select.${id}_override`, `dev_${id}`, "override", kept || id === "l2" ? "keep_on_120" : "automatic", {
         options: ["automatic", "keep_on_120", "keep_off"],
       });
     }

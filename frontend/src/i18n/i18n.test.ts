@@ -51,6 +51,7 @@ describe("bundles", () => {
       "load.back",
       "load.override_unavailable",
       "load.cancel",
+      "load.state_kept_on",
       "load.cancel_named",
       "load.kept_on_until",
       "banner.connection_lost",

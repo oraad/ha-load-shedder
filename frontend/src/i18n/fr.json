@@ -58,6 +58,7 @@
   "load.turn_on_now": "Allumer maintenant",
   "load.turn_on_now_named": "Allumer maintenant · {duration}, {name}",
   "load.requested": "Demandé…",
+  "load.state_kept_on": "Maintenue",
   "load.cancel": "Annuler",
   "load.cancel_named": "Annuler : {name} repasse en automatique",
   "load.kept_on_until": "Maintenu jusqu'à {time}",

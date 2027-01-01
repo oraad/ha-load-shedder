@@ -58,6 +58,7 @@
   "load.turn_on_now": "Turn on now",
   "load.turn_on_now_named": "Turn on now · {duration}, {name}",
   "load.requested": "Requested…",
+  "load.state_kept_on": "Kept on",
   "load.cancel": "Cancel",
   "load.cancel_named": "Cancel: {name} back to automatic",
   "load.kept_on_until": "Kept on until {time}",

@@ -58,6 +58,7 @@
   "load.turn_on_now": "تشغيل الآن",
   "load.turn_on_now_named": "تشغيل الآن · {duration}، {name}",
   "load.requested": "تم الطلب…",
+  "load.state_kept_on": "مُبقاة موصولة",
   "load.cancel": "إلغاء",
   "load.cancel_named": "إلغاء: يعود {name} إلى الوضع التلقائي",
   "load.kept_on_until": "يبقى موصولًا حتى {time}",
