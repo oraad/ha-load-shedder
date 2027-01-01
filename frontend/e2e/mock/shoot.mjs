@@ -83,8 +83,11 @@ try {
         await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
         await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
         if (width === 360) {
-          // The devices text must sit at least 2 px below the line above it (no crowding, no overlap).
-          const gaps = await page.evaluate(() => {
+          // Text lines of a tier row sit on one even pitch, measured between text rects (content area, not line box):
+          // 12.5 px text on a 1.45 line with a 4 px margin is a 22 px pitch (the mockup's), i.e. 8 px between rects.
+          // Text under another text line: 6-10 px, the same in every tier. The first line under the name: 6-12 px and
+          // equal across tiers (en only: a wrapped ar pill makes the header row taller). No status pill wraps (en).
+          const geometry = await page.evaluate(() => {
             const find = (root, sel, acc = []) => {
               for (const e of root.querySelectorAll("*")) {
                 if (e.matches(sel)) acc.push(e);
@@ -92,18 +95,43 @@ try {
               }
               return acc;
             };
-            return find(document, "ls-tier-row").flatMap((row) => {
-              const button = row.shadowRoot.querySelector("button.devices");
-              if (!button) return [];
+            const rects = (el) => {
               const range = document.createRange();
-              range.selectNodeContents(button);
-              const text = Math.min(...[...range.getClientRects()].map((r) => r.top));
-              const prev = button.previousElementSibling;
-              const above = prev.getBoundingClientRect().bottom;
-              return [{ tier: row.shadowRoot.querySelector(".name").textContent, gap: Math.round((text - above) * 10) / 10 }];
+              range.selectNodeContents(el);
+              return [...range.getClientRects()].filter((r) => r.width > 0);
+            };
+            const top = (el) => Math.min(...rects(el).map((r) => r.top));
+            const bottom = (el) => Math.max(...rects(el).map((r) => r.bottom));
+            const gaps = find(document, "ls-tier-row").map((row) => {
+              const sr = row.shadowRoot;
+              const texts = [sr.querySelector(".name"), ...sr.querySelectorAll(".band, .line, button.devices")].filter(Boolean);
+              return {
+                tier: sr.querySelector(".name").textContent,
+                gaps: texts.slice(1).map((el, i) => ({
+                  kind: i === 0 ? "first" : el.matches("button.devices") ? "devices" : el.className,
+                  gap: Math.round((top(el) - bottom(texts[i])) * 10) / 10,
+                })),
+              };
             });
+            const pills = find(document, "ls-status-pill").map((p) => ({
+              label: p.label,
+              height: Math.round(p.getBoundingClientRect().height),
+            }));
+            return { gaps, pills };
           });
-          for (const { tier, gap } of gaps) if (gap < 2) errors.push(`${name}: devices line of ${tier} is ${gap} px below the line above (< 2)`);
+          const kinds = {};
+          for (const { tier, gaps } of geometry.gaps)
+            for (const { kind, gap } of gaps) {
+              if (kind === "first" && lang !== "en") continue;
+              const [min, max] = kind === "first" ? [6, 12] : [6, 10];
+              if (gap < min || gap > max) errors.push(`${name}: ${kind} text of ${tier} is ${gap} px below the line above (want ${min}-${max})`);
+              (kinds[kind] ??= []).push(gap);
+            }
+          for (const [kind, list] of Object.entries(kinds))
+            if (Math.max(...list) - Math.min(...list) > 1) errors.push(`${name}: ${kind} gaps differ across tiers: ${list.join(", ")}`);
+          if (lang === "en")
+            for (const { label, height } of geometry.pills)
+              if (height > 26) errors.push(`${name}: pill "${label}" is ${height} px tall (wraps)`);
         }
         if (openToo) {
           // Playwright selectors pierce the open shadow roots.

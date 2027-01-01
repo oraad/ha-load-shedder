@@ -39,7 +39,7 @@ export class LsTierRow extends LitElement {
       }
       .top {
         display: grid;
-        grid-template-columns: 22px minmax(9ch, 1fr) minmax(0, auto) auto;
+        grid-template-columns: 22px minmax(min-content, 1fr) minmax(0, auto) auto;
         grid-template-areas:
           "lvl name pill switch"
           ". band band band";
@@ -71,12 +71,18 @@ export class LsTierRow extends LitElement {
       .name {
         grid-area: name;
         font-weight: 600;
-        overflow-wrap: anywhere;
+        overflow-wrap: break-word;
+        max-inline-size: 12ch;
+      }
+      .band,
+      .line,
+      button.devices {
+        font-size: 12.5px;
+        line-height: 1.45;
       }
       .band {
         grid-area: band;
-        margin-block-end: var(--ls-space-1);
-        font-size: 12.5px;
+        margin-block: 4px 0;
         overflow-wrap: anywhere;
       }
       ls-status-pill {
@@ -87,34 +93,31 @@ export class LsTierRow extends LitElement {
         justify-self: end;
       }
       .line {
-        margin-block-start: 2px;
+        margin-block-start: 4px;
         padding-inline-start: 32px;
         color: var(--ls-text-secondary);
-        font-size: 12.5px;
         overflow-wrap: anywhere;
       }
       button.devices {
         display: flex;
         align-items: flex-start;
-        /* Leaves the switch's column free, so the two 48 px targets never overlap. */
         box-sizing: border-box;
         min-block-size: 48px;
-        margin-block: -10px -8px;
+        /* One line: 22 + 18 + 8 = 48; the text sits 4 px below the line above. */
+        margin-block: -18px -6px;
+        padding-block: 22px 8px;
+        /* Leaves the switch's column free, so the two 48 px targets never overlap. */
         margin-inline-end: 48px;
-        padding-block: 12px 0;
         padding-inline: 32px 0;
         border: 0;
         background: none;
         color: var(--ls-text-secondary);
         font: inherit;
         font-size: 12.5px;
+        line-height: 1.45;
         text-align: start;
         cursor: pointer;
         overflow-wrap: anywhere;
-      }
-      .top + button.devices {
-        margin-block-start: -14px;
-        padding-block-start: 18px;
       }
       button.devices:focus-visible {
         outline: 2px solid var(--ls-accent);
@@ -132,8 +135,11 @@ export class LsTierRow extends LitElement {
           grid-template-areas: "lvl name band pill switch";
         }
         .band {
-          margin-block-end: 0;
+          margin-block: 0;
           color: var(--ls-text-secondary);
+        }
+        .name {
+          max-inline-size: none;
         }
         .band::before {
           content: "· ";

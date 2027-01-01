@@ -6,6 +6,7 @@ import { html, type TemplateResult } from "lit";
 const GLYPHS: Record<string, string> = {
   "power-plug": "🔌",
   "power-plug-off": "⊘",
+  "power-plug-off-outline": "⭘",
   battery: "🔋",
   "transmission-tower": "⌁",
   flash: "⚡️",

@@ -145,13 +145,18 @@ describe("ls-tier-row", () => {
     const css = String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles).replace(/\s+/g, " ");
     expect(css).toMatch(/button\.devices \{[^}]*margin-inline-end: 48px/);
     expect(css).not.toMatch(/button\.devices \{[^}]*inline-size: 100%/);
-    expect(css).toMatch(/\.top \+ button\.devices \{ margin-block-start: -14px; padding-block-start: 18px/);
+    expect(css).not.toMatch(/\.top \+ button\.devices/);
     // Text is top-aligned, so the gap above stays fixed however many lines the list wraps to.
     expect(css).toMatch(/button\.devices \{ display: flex; align-items: flex-start;/);
-    expect(css).toMatch(/button\.devices \{[^}]*margin-block: -10px -8px;[^}]*padding-block: 12px 0/);
-    // A long single-word name wraps inside its column inside a column that never gets narrower than 9ch, so a normal name stays whole.
-    expect(css).toMatch(/\.name \{[^}]*overflow-wrap: anywhere/);
-    expect(css).toMatch(/grid-template-columns: 22px minmax\(9ch, 1fr\) minmax\(0, auto\) auto/);
+    expect(css).toMatch(/button\.devices \{[^}]*margin-block: -18px -6px;[^}]*padding-block: 22px 8px/);
+    // One pitch for band, line and devices text: 12.5 px on a 1.45 line, 4 px apart.
+    expect(css).toMatch(/\.band, \.line, button\.devices \{ font-size: 12\.5px; line-height: 1\.45; \}/);
+    expect(css).toMatch(/\.band \{[^}]*margin-block: 4px 0/);
+    expect(css).toMatch(/\.line \{ margin-block-start: 4px;/);
+    // The name keeps its words whole and is capped on narrow rows, so the pill keeps its line.
+    expect(css).toMatch(/\.name \{[^}]*overflow-wrap: break-word;[^}]*max-inline-size: 12ch/);
+    expect(css).toMatch(/grid-template-columns: 22px minmax\(min-content, 1fr\) minmax\(0, auto\) auto/);
+    expect(css).toMatch(/@container \(min-width: 520px\) \{.*\.name \{ max-inline-size: none/);
   });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
