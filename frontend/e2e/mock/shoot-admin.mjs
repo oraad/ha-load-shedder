@@ -33,8 +33,8 @@ const ROUTES = {
   // The 3a pages (admin-pr3a-v1): the section pages, and the empty sections of frame 5 (setup has no tiers and no loads,
   // blank has no sources at all).
   sources: { query: { section: "sources" }, states: ["running", "setup", "blank"] },
-  tiers: { query: { section: "tiers" }, states: ["running", "setup"] },
-  loads: { query: { section: "loads" }, states: ["running", "setup"] },
+  tiers: { query: { section: "tiers" }, states: ["running", "setup", "blank"] },
+  loads: { query: { section: "loads" }, states: ["running", "setup", "blank"] },
   // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
   "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
   "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
