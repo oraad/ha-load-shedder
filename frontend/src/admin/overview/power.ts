@@ -29,13 +29,26 @@ export function activeSource(o: AdminOverview): AdminSource | undefined {
   const id = o.active_headroom?.source_id;
   return (
     (id === undefined ? undefined : o.sources.find((source) => source.id === id)) ??
-    (o.supply.source === "" ? undefined : o.sources.find((source) => source.name === o.supply.source))
+    o.sources.find((source) => source.id === o.supply.state)
   );
 }
 
-/** The name of the supplying source; empty when the supply is unknown. */
+/** Whether the server could not tell which source supplies the house: undetermined, or several candidates. */
+export function supplyUnknown(o: AdminOverview): boolean {
+  return o.supply.state === "undetermined" || o.supply.state === "ambiguous";
+}
+
+/** The name of the supplying source ("Battery" and "Off" too); empty when the supply is unknown. */
 export function supplyName(o: AdminOverview): string {
+  if (supplyUnknown(o)) return "";
   return o.supply.source !== "" ? o.supply.source : (activeSource(o)?.name ?? "");
+}
+
+/** The candidates of an unclear supply by name; an id no source has any more reads as a removed one. */
+export function candidateNames(o: AdminOverview, t: Translate): string {
+  return o.supply.candidates
+    .map((id) => o.sources.find((source) => source.id === id)?.name ?? t("admin.supply.removed"))
+    .join(", ");
 }
 
 /** "545 W · 236 V"; each part only when there is a reading. */

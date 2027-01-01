@@ -116,6 +116,25 @@ describe("open", () => {
     expect(controller.storedErrors).toEqual(earlier);
   });
 
+  it("storedChecked is true only once the empty validate has answered", async () => {
+    const { controller } = setup(scripted());
+    expect(controller.storedChecked).toBe(false);
+    const opening = controller.open("e1");
+    await vi.advanceTimersByTimeAsync(0);
+    await opening;
+    expect(controller.storedChecked).toBe(true);
+    const failing = setup(
+      scripted({
+        validate: () => {
+          throw { code: "unknown_error", message: "boom" };
+        },
+      })
+    );
+    await failing.controller.open("e1");
+    expect(failing.controller.draft).toBeDefined();
+    expect(failing.controller.storedChecked).toBe(false);
+  });
+
   it("reports a clean site", async () => {
     const { controller } = setup(scripted());
     await controller.open("e1");

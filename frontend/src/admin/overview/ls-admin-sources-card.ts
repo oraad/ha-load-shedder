@@ -18,7 +18,7 @@ const KIND_ICONS: Record<string, string> = {
 };
 const STOPPABLE = new Set(["running", "starting", "start_requested"]);
 
-/** "Sources": one row per source, with its state in words. Fires `ls-fix` `{ id }` and `ls-admin-action`. */
+/** "Sources": one row per source, with its state in words. Fires `ls-fix` `{ id, section }` and `ls-admin-action`. */
 export class LsAdminSourcesCard extends LitElement {
   static override properties = {
     overview: { attribute: false },
@@ -174,7 +174,7 @@ export class LsAdminSourcesCard extends LitElement {
     const generator = this.generatorOf(source);
     const live = source.available === true;
     const problem = Object.keys(this.errors[source.id] ?? {}).length > 0;
-    const open = (e: Event) => fire(this, "ls-fix", { id: source.id, trigger: e.currentTarget });
+    const open = (e: Event) => fire(this, "ls-fix", { id: source.id, section: "sources", trigger: e.currentTarget });
     return html`<div class="row" data-source=${source.id}>
       <button type="button" class="open" @click=${open}>
         <span class="ico ${live ? "" : "off"}">${renderIcon(KIND_ICONS[source.kind] ?? "mdi:flash")}</span>

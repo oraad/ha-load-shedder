@@ -1,6 +1,7 @@
 /** The administrator panel at /load-shedder-admin: the sections of one site, reached through the navigation. */
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import "../components/ls-banner";
 import { define, fire } from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
@@ -276,8 +277,29 @@ export class LoadShedderAdminPanel extends LitElement {
   /** Back and forward: the address is the truth. */
   private readonly _onPopState = (): void => {
     this._route = readRoute(location.search);
-    this._afterRoute();
+    this._correctRoute();
+    const wanted = new URLSearchParams(location.search).get("config_entry");
+    const known = this._sites?.some((site) => site.entry_id === wanted) ?? false;
+    if (wanted === null || wanted === this._selected || !known) return;
+    // Another site than the one on screen: the picker's path, which asks first about unsaved changes. The address
+    // keeps naming the site on screen until the switch is confirmed.
+    if (this._settings.dirty) {
+      this._setEntryParam(this._selected);
+      this._ask({ kind: "switch", entry: wanted });
+      return;
+    }
+    this._missing = false;
+    this._select(wanted, true);
   };
+
+  /** Write the site into the address without a new history entry. */
+  private _setEntryParam(entryId: string | undefined): void {
+    if (entryId === undefined) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get("config_entry") === entryId) return;
+    params.set("config_entry", entryId);
+    history.replaceState(null, "", `${location.pathname}?${params.toString()}${location.hash}`);
+  }
 
   /** The section shown: a phone without a `section` shows the list (none), a wide screen shows Overview. */
   private _section(): AdminSection | undefined {
@@ -286,13 +308,14 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** Go to a section with a new history entry; `undefined` is the phone's list. */
   private _go(section: AdminSection | undefined): void {
-    const route: AdminRoute = { section, item: undefined };
-    history.pushState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
-    this._route = route;
-    this._afterRoute();
+    this._goTo({ section, item: undefined });
   }
 
-  private _afterRoute(): void {
+  /** Go to a route with a new history entry, unless the address already names it. */
+  private _goTo(route: AdminRoute): void {
+    if (route.section === this._route.section && route.item === this._route.item) return;
+    history.pushState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+    this._route = route;
     this._correctRoute();
   }
 
@@ -445,7 +468,7 @@ export class LoadShedderAdminPanel extends LitElement {
     }
   }
 
-  private _select(entryId: string): void {
+  private _select(entryId: string, keepItem = false): void {
     const hass = this._hass;
     const switched = this._selected !== undefined && this._selected !== entryId;
     this._selected = entryId;
@@ -453,7 +476,10 @@ export class LoadShedderAdminPanel extends LitElement {
     this._records = [];
     this._removed = false;
     this._pending = undefined;
-    if (switched) this._dropItem();
+    if (switched) {
+      if (!keepItem) this._dropItem();
+      this._setEntryParam(entryId);
+    }
     this._closeSettings();
     this._openSettings(entryId);
     if (hass !== undefined) this._open(hass, entryId);
@@ -503,7 +529,6 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _readBuild(hass: HomeAssistant): void {
-    const generation = this._generation;
     fetchVersion(hass).then(
       (info) => {
         if (this._running && typeof info?.build === "string") this._build = info.build;
@@ -553,10 +578,10 @@ export class LoadShedderAdminPanel extends LitElement {
     }
   }
 
-  private _ask(pending: Pending, event: Event): void {
+  private _ask(pending: Pending, event?: Event): void {
     // A card names the control the admin used; the menu's own element is focusable itself.
-    const named = (event as CustomEvent<{ trigger?: HTMLElement } | undefined>).detail?.trigger;
-    this._trigger = named ?? (event.currentTarget as HTMLElement);
+    const named = (event as CustomEvent<{ trigger?: HTMLElement } | undefined> | undefined)?.detail?.trigger;
+    this._trigger = named ?? (event?.currentTarget as HTMLElement | undefined);
     this._pending = pending;
   }
 
@@ -571,6 +596,7 @@ export class LoadShedderAdminPanel extends LitElement {
   private async _confirmed(): Promise<void> {
     const pending = this._pending;
     const entry = this._selected;
+    const trigger = this._trigger;
     if (pending === undefined) {
       if (this._settings.confirmRemovals.length === 0) return;
       await this._closeConfirm();
@@ -582,9 +608,11 @@ export class LoadShedderAdminPanel extends LitElement {
     switch (pending.kind) {
       case "release_all":
         await this._service("release_all", { config_entry_id: entry });
+        this._keepFocus(trigger, this._sheddingControl);
         return;
       case "monitor_only":
         await this._service("set_monitor_only", { config_entry_id: entry, enabled: pending.enabled });
+        this._keepFocus(trigger, this._monitorSwitch);
         return;
       case "switch":
         this._settings.discardAll();
@@ -621,13 +649,36 @@ export class LoadShedderAdminPanel extends LitElement {
     const { action, entityId, trigger, fallback } = event.detail;
     void this._service(action, {}, { entity_id: entityId }).then(() => {
       if (trigger === undefined || trigger === null || fallback === undefined) return;
-      // The overview feed answers later: wait for it, but not for ever.
-      clearTimeout(this._refocusTimer);
-      this._refocus = { trigger, fallback };
-      this._refocusTimer = setTimeout(() => (this._refocus = undefined), REFOCUS_MS);
-      void this._restoreFocus();
+      this._keepFocus(trigger, fallback);
     });
   }
+
+  /** Focus that the control just used may lose when the feed changes the card: hand it to `fallback` then. */
+  private _keepFocus(trigger: HTMLElement | undefined, fallback: () => HTMLElement | null | undefined): void {
+    if (trigger === undefined) return;
+    // The overview feed answers later: wait for it, but not for ever.
+    clearTimeout(this._refocusTimer);
+    this._refocus = { trigger, fallback };
+    this._refocusTimer = setTimeout(() => (this._refocus = undefined), REFOCUS_MS);
+    void this._restoreFocus();
+  }
+
+  /** The Shedding card's Monitor only switch: where the checklist's "Turn off" hands focus when it goes away. */
+  private readonly _monitorSwitch = (): HTMLElement | null | undefined =>
+    this.shadowRoot
+      ?.querySelector("ls-admin-overview")
+      ?.shadowRoot?.querySelector("ls-admin-shedding-card")
+      ?.shadowRoot?.querySelector<HTMLElement>("ls-switch");
+
+  /** The Shedding card's own control in its current state: Cancel release, Release all, else Monitor only. */
+  private readonly _sheddingControl = (): HTMLElement | null | undefined => {
+    const overview = this.shadowRoot?.querySelector("ls-admin-overview");
+    const card = overview?.shadowRoot?.querySelector("ls-admin-shedding-card");
+    return (
+      card?.shadowRoot?.querySelector<HTMLElement>("ls-button") ??
+      card?.shadowRoot?.querySelector<HTMLElement>("ls-switch")
+    );
+  };
 
   /** After an action the control that was used may be gone (Clear lockout once cleared): focus the row's own one. */
   private async _restoreFocus(): Promise<void> {
@@ -746,7 +797,6 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _onMenu(event: CustomEvent<{ action: AdminMenuAction }>): void {
-    const entry = this._selected;
     switch (event.detail.action) {
       case "export":
         void this._export();
@@ -763,9 +813,11 @@ export class LoadShedderAdminPanel extends LitElement {
     }
   }
 
-  private async _cancelRelease(): Promise<void> {
+  private async _cancelRelease(trigger?: HTMLElement): Promise<void> {
     const entry = this._selected;
-    if (entry !== undefined) await this._service("cancel_release", { config_entry_id: entry });
+    if (entry === undefined) return;
+    await this._service("cancel_release", { config_entry_id: entry });
+    this._keepFocus(trigger, this._sheddingControl);
   }
 
   private _banners(): TemplateResult {
@@ -938,15 +990,15 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   /** Go to the section of an item and open its row. */
-  private async _showItem(id: string): Promise<void> {
+  private async _showItem(id: string, hint?: EditorSection): Promise<void> {
     const draft = this._settings.draft;
-    if (draft === undefined) return;
-    const section = sectionOf(draft, id);
+    // Before the site's configuration has loaded the row cannot be judged: the card that knows its section says it.
+    const section = draft === undefined ? hint : sectionOf(draft, id);
     if (section === undefined) return;
-    if (this._section() !== section) this._go(section);
+    this._openedItem = undefined;
+    this._goTo({ section, item: id });
     await this.updateComplete;
-    const page = this.renderRoot.querySelector<LsAdminSettings>("ls-admin-settings");
-    await page?.openRow(id);
+    this._openItem();
   }
 
   /** The change bar stays at the bottom of every page while there are changes. */
@@ -996,7 +1048,10 @@ export class LoadShedderAdminPanel extends LitElement {
           <h2 class="ls-page-title">${t(SECTION_TITLE_KEYS[section])}</h2>
           <div class="ls-page-intro">${t("admin.section.activity.intro")}</div>
         </div>
-        <ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`;
+        ${keyed(
+          this._selected,
+          html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`
+        )}`;
     }
     return overview === undefined
       ? nothing
@@ -1005,22 +1060,25 @@ export class LoadShedderAdminPanel extends LitElement {
           .now=${this._now}
           .t=${t}
           .lang=${lang}
-          .stored=${this._settings.draft?.stored}
+          .stored=${this._settings.storedChecked ? this._settings.draft?.stored : undefined}
           .storedErrors=${this._settings.storedErrors}
           @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
-          @ls-fix=${(e: CustomEvent<{ id: string }>) => void this._showItem(e.detail.id)}
+          @ls-fix=${(e: CustomEvent<{ id: string; section?: EditorSection }>) =>
+            void this._showItem(e.detail.id, e.detail.section)}
           @ls-navigate=${(e: CustomEvent<{ section: AdminSection }>) => this._go(e.detail.section)}
           @ls-monitor-only=${(e: CustomEvent<{ enabled: boolean }>) =>
             this._ask({ kind: "monitor_only", enabled: e.detail.enabled }, e)}
           @ls-release-all=${(e: Event) => this._ask({ kind: "release_all" }, e)}
-          @ls-cancel-release=${() => void this._cancelRelease()}
+          @ls-cancel-release=${(e: CustomEvent<{ trigger?: HTMLElement } | undefined>) =>
+            void this._cancelRelease(e.detail?.trigger)}
         ></ls-admin-overview>`;
   }
 
   /** Problem counts per section and "Set up" for an empty Tiers or Loads; none until the site config has loaded. */
   private _badges(): Partial<Record<AdminSection, NavBadge>> {
     const draft = this._settings.draft;
-    if (draft === undefined) return {};
+    // Counts and "Set up" are true only once the stored site was checked: before that "no errors" means "not known".
+    if (draft === undefined || !this._settings.storedChecked) return {};
     const badges: Partial<Record<AdminSection, NavBadge>> = {};
     const counts: Partial<Record<EditorSection, number>> = {};
     for (const [id, fields] of Object.entries(this._settings.errors)) {
@@ -1030,7 +1088,17 @@ export class LoadShedderAdminPanel extends LitElement {
     }
     for (const section of ["sources", "tiers", "loads", "options"] as const) {
       const count = counts[section] ?? 0;
-      if (count > 0) badges[section] = { tone: "error", label: String(count) };
+      if (count > 0)
+        badges[section] = {
+          tone: "error",
+          label: String(count),
+          accessible: this._translator.t(
+            count === 1 ? "admin.settings.problem_count_one" : "admin.settings.problem_count",
+            {
+              count,
+            }
+          ),
+        };
     }
     const { stored } = draft;
     for (const section of ["tiers", "loads"] as const) {

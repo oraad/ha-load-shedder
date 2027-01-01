@@ -79,7 +79,7 @@ export class LsAdminSheddingCard extends LitElement {
               class="danger"
               variant="text"
               .label=${t("admin.action.cancel_release")}
-              @click=${() => fire(this, "ls-cancel-release", undefined)}
+              @click=${(e: Event) => fire(this, "ls-cancel-release", { trigger: e.currentTarget })}
             ></ls-button>`
           : shedCount(o) > 0
             ? html`<ls-button

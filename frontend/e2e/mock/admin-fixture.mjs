@@ -37,7 +37,7 @@ function setupOverview() {
     paused_until: null,
     paused_open_ended: false,
     revision: "rev1",
-    supply: { state: "generator", source: "Generator", candidates: [], evidence: '"Generator running" reads on' },
+    supply: { state: "gen", source: "Generator", candidates: [], evidence: '"Generator running" reads on' },
     sources: [
       {
         id: "grid",

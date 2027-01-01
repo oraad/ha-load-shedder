@@ -10,6 +10,8 @@ import { ADMIN_SECTIONS, SECTION_TITLE_KEYS, type AdminSection } from "./admin-r
 export interface NavBadge {
   tone: Extract<LsTone, "error" | "warning">;
   label: string;
+  /** What a screen reader says for the pill; the label when absent. */
+  accessible?: string;
 }
 
 const ICONS: Record<AdminSection, string> = {
@@ -90,6 +92,14 @@ export class LsAdminNav extends LitElement {
         min-inline-size: 0;
         overflow-wrap: normal;
       }
+      .sr-only {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
       ls-status-pill {
         flex: none;
         white-space: nowrap;
@@ -128,7 +138,12 @@ export class LsAdminNav extends LitElement {
         >
           ${renderIcon(ICONS[section])}
           <span class="label">${this.t(SECTION_TITLE_KEYS[section])}</span>
-          ${badge === undefined ? nothing : html`<ls-status-pill .tone=${badge.tone} .label=${badge.label}></ls-status-pill>`}
+          ${
+            badge === undefined
+              ? nothing
+              : html`<span class="sr-only">${badge.accessible ?? badge.label}</span
+                  ><ls-status-pill aria-hidden="true" .tone=${badge.tone} .label=${badge.label}></ls-status-pill>`
+          }
           ${this.variant === "list" ? html`<span class="chevron">${renderIcon("mdi:chevron-right")}</span>` : nothing}
         </button>`;
       })}

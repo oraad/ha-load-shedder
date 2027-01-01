@@ -52,8 +52,6 @@
   "state.unmanaged": "Non gérée",
   "state.undetermined": "Indéterminée",
   "state.unavailable": "Indisponible",
-  "load.back": "Retour {eta}",
-  "load.override": "Forçage",
   "load.turn_on_now": "Allumer maintenant",
   "load.turn_on_now_named": "Allumer maintenant · {duration}, {name}",
   "load.requested": "Demandé…",
@@ -98,7 +96,7 @@
   "admin.nav.set_up": "À configurer",
   "admin.section.sources.intro": "D'où la maison tire son énergie, et les entrées que les sources partagent.",
   "admin.section.tiers.intro": "Groupes d'appareils délestés ensemble, dans l'ordre.",
-  "admin.section.loads.intro": "Les appareils que Load Shedder délestre, par palier.",
+  "admin.section.loads.intro": "Les appareils que Load Shedder déleste, par palier.",
   "admin.section.options.intro": "Paramètres de l'ensemble du site.",
   "admin.menu.more": "Plus d'actions",
   "admin.menu.export": "Exporter les paramètres",
@@ -539,5 +537,8 @@
   "admin.details.readings": "Mise à jour des mesures",
   "admin.details.every_min": "environ toutes les {n} min",
   "admin.details.every_s": "environ toutes les {n} s",
-  "admin.details.limit": "Limite active : {value}"
+  "admin.details.limit": "Limite active : {value}",
+  "admin.supply.removed": "Appareil ou source supprimé",
+  "admin.details.room_over": "dépassement de {room}",
+  "admin.details.room_over_target": "dépassement de {room} au-delà de la cible de {target}"
 }

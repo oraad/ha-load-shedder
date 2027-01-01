@@ -56,6 +56,22 @@ describe("ls-admin-nav", () => {
     ]);
   });
 
+  it("reads a badge in words, not as a bare number", async () => {
+    const el = await mount<El>("ls-admin-nav", {
+      current: "overview",
+      badges: {
+        sources: { tone: "error", label: "1", accessible: "1 problem" },
+        tiers: { tone: "warning", label: "Set up" },
+      },
+      variant: "side",
+      t,
+    });
+    const button = (section: string) => el.shadowRoot.querySelector(`[data-section="${section}"]`) as HTMLElement;
+    expect(button("sources").querySelector(".sr-only")!.textContent).toBe("1 problem");
+    expect(button("tiers").querySelector(".sr-only")!.textContent).toBe("Set up");
+    expect(button("sources").querySelector("ls-status-pill")!.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("uses logical CSS only", async () => {
     const el = await mount<El>("ls-admin-nav", { current: "overview", badges: {}, variant: "side", t });
     const css = (el.constructor as unknown as { elementStyles: Array<{ cssText: string }> }).elementStyles

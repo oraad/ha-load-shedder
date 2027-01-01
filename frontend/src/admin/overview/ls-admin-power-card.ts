@@ -5,7 +5,7 @@ import { define } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import { sharedStyles } from "../../lib/styles";
 import type { AdminOverview } from "../ws";
-import { limitReading, powerLine, supplyName } from "./power";
+import { candidateNames, limitReading, powerLine, supplyName, supplyUnknown } from "./power";
 
 /** "Power now": the source that supplies the house, its reading, and the load against its target. */
 export class LsAdminPowerCard extends LitElement {
@@ -56,14 +56,14 @@ export class LsAdminPowerCard extends LitElement {
     const { t, lang } = this;
     const name = supplyName(o);
     const heading = t("admin.power.title");
-    if (name === "") {
+    if (supplyUnknown(o) || name === "") {
       return html`<ls-card .heading=${heading}>
         <div class="big">${t("admin.power.unknown")}</div>
         ${o.supply.evidence === "" ? nothing : html`<div class="sec">${t("admin.supply.evidence", { text: o.supply.evidence })}</div>`}
         ${
           o.supply.candidates.length === 0
             ? nothing
-            : html`<div class="sec">${t("admin.supply.candidates", { names: o.supply.candidates.join(", ") })}</div>`
+            : html`<div class="sec">${t("admin.supply.candidates", { names: candidateNames(o, t) })}</div>`
         }
       </ls-card>`;
     }

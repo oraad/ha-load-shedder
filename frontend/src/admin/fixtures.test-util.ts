@@ -49,7 +49,7 @@ export function overview(over: Partial<AdminOverview> = {}): AdminOverview {
     release_active: false,
     paused_until: null,
     paused_open_ended: false,
-    supply: { state: "battery", source: "Battery", candidates: ["Grid", "Battery"], evidence: "Grid voltage lost" },
+    supply: { state: "battery", source: "Battery", candidates: [], evidence: "Grid voltage lost" },
     sources: [source()],
     active_headroom: {
       source_id: "s1",

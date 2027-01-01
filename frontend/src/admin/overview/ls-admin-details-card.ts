@@ -5,7 +5,7 @@ import type { Lang, Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 import type { AdminOverview } from "../ws";
-import { activeSource, batteryLine, numberText, powerText } from "./power";
+import { activeSource, batteryLine, candidateNames, numberText, powerText, supplyName } from "./power";
 
 interface DetailRow {
   label: string;
@@ -92,19 +92,22 @@ export class LsAdminDetailsCard extends LitElement {
   private rows(o: AdminOverview): DetailRow[] {
     const { t, lang } = this;
     const rows: DetailRow[] = [];
-    const supply = o.supply.source;
+    const supply = supplyName(o);
     rows.push({
       label: t("supply.title"),
       value:
-        supply === ""
-          ? t("admin.power.unknown")
-          : o.supply.evidence === ""
-            ? supply
-            : t("admin.details.supply_value", { source: supply, evidence: o.supply.evidence }),
+        o.supply.evidence === ""
+          ? supply === ""
+            ? t("admin.power.unknown")
+            : supply
+          : t("admin.details.supply_value", {
+              source: supply === "" ? t("admin.power.unknown") : supply,
+              evidence: o.supply.evidence,
+            }),
     });
     rows.push({
       label: t("admin.details.also_possible"),
-      value: o.supply.candidates.length === 0 ? t("admin.details.none") : o.supply.candidates.join(", "),
+      value: o.supply.candidates.length === 0 ? t("admin.details.none") : candidateNames(o, t),
     });
     const room = this.room(o);
     if (room !== undefined) rows.push(room);
@@ -143,9 +146,10 @@ export class LsAdminDetailsCard extends LitElement {
     if (a == null || source === undefined) return undefined;
     const { t, lang } = this;
     const left: string[] = [];
-    if (a.room_a !== null) left.push(t("admin.source.amps", { value: numberText(a.room_a, lang, 1) }));
-    if (a.room_w !== null) left.push(t("admin.source.watts", { value: numberText(a.room_w, lang) }));
+    if (a.room_a !== null) left.push(t("admin.source.amps", { value: numberText(Math.abs(a.room_a), lang, 1) }));
+    if (a.room_w !== null) left.push(t("admin.source.watts", { value: numberText(Math.abs(a.room_w), lang) }));
     if (left.length === 0) return undefined;
+    const over = (a.room_a ?? 0) < 0 || (a.room_w ?? 0) < 0;
     const target =
       a.binding === "w"
         ? a.target_w === null
@@ -159,7 +163,11 @@ export class LsAdminDetailsCard extends LitElement {
     const room = left.join(" · ");
     return {
       label: t("admin.details.room", { name: source.name }),
-      value: target === "" ? t("admin.details.room_left", { room }) : t("admin.details.room_target", { room, target }),
+      value: over
+        ? t(target === "" ? "admin.details.room_over" : "admin.details.room_over_target", { room, target })
+        : target === ""
+          ? t("admin.details.room_left", { room })
+          : t("admin.details.room_target", { room, target }),
     };
   }
 

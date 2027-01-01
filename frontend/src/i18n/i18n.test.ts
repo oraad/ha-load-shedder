@@ -48,7 +48,6 @@ describe("bundles", () => {
       "tiers.state.overload_only",
       "generator.start",
       "generator.stop",
-      "load.back",
       "load.override_unavailable",
       "load.cancel",
       "load.state_kept_on",

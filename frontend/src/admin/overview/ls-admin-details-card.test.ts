@@ -30,11 +30,45 @@ describe("ls-admin-details-card", () => {
     expect(opened).toContain("Supply");
     expect(opened).toContain("Battery: Grid voltage lost");
     expect(opened).toContain("Also possible");
-    expect(opened).toContain("Grid, Battery");
+  });
+
+  it("names the candidates and never shows their ids", async () => {
+    const el = await card({
+      supply: {
+        state: "ambiguous",
+        source: "Grid / Generator",
+        candidates: ["sub_grid", "sub_gone", "sub_gen"],
+        evidence: "both read on",
+      },
+      sources: [source({ id: "sub_grid", name: "Grid" }), source({ id: "sub_gen", name: "Generator" })],
+    });
+    const text = await open(el);
+    expect(text).toContain("Grid, Removed device or source, Generator");
+    expect(text).toContain("Can't tell which source supplies the house: both read on");
+    expect(text).not.toContain("sub_");
+    expect(text).not.toContain("Grid / Generator");
+  });
+
+  it("says over by, not a negative room, when the limit is exceeded", async () => {
+    const el = await card({
+      active_headroom: {
+        source_id: "s1",
+        room_w: -120.4,
+        room_a: -0.5,
+        cap_w: null,
+        target_a: 10,
+        target_w: 2360,
+        limit_kind: "breaker",
+        binding: "a",
+      },
+    });
+    const text = await open(el);
+    expect(text).toContain("Grid room over by 0.5 A · 120 W past the 10 A target");
+    expect(text).not.toMatch(/-\d/);
   });
 
   it("says None when nothing else is possible", async () => {
-    const el = await card({ supply: { state: "grid", source: "Grid", candidates: [], evidence: "" } });
+    const el = await card({ supply: { state: "s1", source: "Grid", candidates: [], evidence: "" } });
     const text = await open(el);
     expect(text).toContain("None");
     expect(text).not.toContain("Grid:");

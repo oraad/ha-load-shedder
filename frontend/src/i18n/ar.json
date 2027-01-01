@@ -52,8 +52,6 @@
   "state.unmanaged": "غير مُدار",
   "state.undetermined": "غير محدد",
   "state.unavailable": "غير متاح",
-  "load.back": "يعود {eta}",
-  "load.override": "تجاوز",
   "load.turn_on_now": "تشغيل الآن",
   "load.turn_on_now_named": "تشغيل الآن · {duration}، {name}",
   "load.requested": "تم الطلب…",
@@ -539,5 +537,8 @@
   "admin.details.readings": "تحديث القراءات",
   "admin.details.every_min": "كل {n} دقيقة تقريبًا",
   "admin.details.every_s": "كل {n} ثانية تقريبًا",
-  "admin.details.limit": "الحد الفعّال: {value}"
+  "admin.details.limit": "الحد الفعّال: {value}",
+  "admin.supply.removed": "جهاز أو مصدر محذوف",
+  "admin.details.room_over": "تجاوز بمقدار {room}",
+  "admin.details.room_over_target": "تجاوز بمقدار {room} فوق الهدف {target}"
 }

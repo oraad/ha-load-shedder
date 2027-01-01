@@ -23,7 +23,7 @@ const active = (over: Partial<AdminActiveHeadroom> = {}): AdminActiveHeadroom =>
 const card = (over: Partial<AdminOverview> = {}) =>
   mount<El>("ls-admin-power-card", {
     overview: overview({
-      supply: { state: "generator", source: "Generator", candidates: [], evidence: "" },
+      supply: { state: "gen", source: "Generator", candidates: [], evidence: "" },
       sources: [gen],
       active_headroom: active(),
       ...over,
@@ -91,14 +91,41 @@ describe("ls-admin-power-card", () => {
     expect(meter(over)!.errorAt).toBeLessThanOrEqual(100.001);
   });
 
-  it("explains an unknown supply", async () => {
+  it("explains an unknown supply the way the server sends it", async () => {
     const el = await card({
-      supply: { state: "undetermined", source: "", candidates: ["Grid", "Generator"], evidence: "No sensor reads on" },
+      supply: { state: "undetermined", source: "Undetermined", candidates: [], evidence: "No sensor reads on" },
       active_headroom: null,
     });
     expect(text(el)).toContain("Can't tell which source supplies the house");
     expect(text(el)).toContain("No sensor reads on");
+    expect(text(el)).not.toContain("Undetermined");
     expect(meter(el)).toBeNull();
+  });
+
+  it("names ambiguous candidates instead of showing their ids", async () => {
+    const el = await card({
+      supply: {
+        state: "ambiguous",
+        source: "Grid / Generator",
+        candidates: ["gen", "gone_id"],
+        evidence: "both read on",
+      },
+      active_headroom: null,
+    });
+    expect(text(el)).toContain("Can't tell which source supplies the house");
+    expect(text(el)).toContain("Candidates: Generator, Removed device or source");
+    expect(text(el)).not.toContain("gone_id");
+    expect(text(el)).not.toContain("Grid / Generator");
+  });
+
+  it("shows Battery and Off as a known supply", async () => {
+    const el = await card({
+      supply: { state: "battery", source: "Battery", candidates: [], evidence: "" },
+      active_headroom: null,
+      sources: [],
+    });
+    expect(text(el)).toContain("Battery");
+    expect(text(el)).not.toContain("Can't tell");
   });
 
   it("shows only the name when the source has no power reading", async () => {

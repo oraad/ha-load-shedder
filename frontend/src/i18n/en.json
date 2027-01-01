@@ -52,8 +52,6 @@
   "state.unmanaged": "Unmanaged",
   "state.undetermined": "Undetermined",
   "state.unavailable": "Unavailable",
-  "load.back": "Back {eta}",
-  "load.override": "Override",
   "load.turn_on_now": "Turn on now",
   "load.turn_on_now_named": "Turn on now · {duration}, {name}",
   "load.requested": "Requested…",
@@ -539,5 +537,8 @@
   "admin.details.readings": "Readings update",
   "admin.details.every_min": "about every {n} min",
   "admin.details.every_s": "about every {n} s",
-  "admin.details.limit": "Active limit: {value}"
+  "admin.details.limit": "Active limit: {value}",
+  "admin.supply.removed": "Removed device or source",
+  "admin.details.room_over": "over by {room}",
+  "admin.details.room_over_target": "over by {room} past the {target} target"
 }

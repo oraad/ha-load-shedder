@@ -12,7 +12,7 @@ const gen = source({ id: "gen", name: "Generator", flow_w: 545, voltage_v: 236 }
 const card = (over: Partial<AdminOverview> = {}) =>
   mount<El>("ls-admin-status-card", {
     overview: overview({
-      supply: { state: "generator", source: "Generator", candidates: [], evidence: "" },
+      supply: { state: "gen", source: "Generator", candidates: [], evidence: "" },
       sources: [gen],
       active_headroom: null,
       loads: [adminLoad()],
@@ -29,6 +29,15 @@ describe("ls-admin-status-card", () => {
     const el = await card();
     expect(text(el)).toContain("Nothing switched off");
     expect(text(el)).toContain("Generator · 545 W");
+  });
+
+  it("says it cannot tell when the supply is undetermined", async () => {
+    const el = await card({
+      supply: { state: "undetermined", source: "Undetermined", candidates: [], evidence: "" },
+      sources: [],
+    });
+    expect(text(el)).toContain("Can't tell which source supplies the house");
+    expect(text(el)).not.toContain("Undetermined");
   });
 
   it("adds monitor only only when it is on", async () => {
