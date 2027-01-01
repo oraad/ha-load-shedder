@@ -65,10 +65,55 @@ describe("ls-admin-field", () => {
     change.stop();
   });
 
-  it("default note shows next to the shown value", async () => {
+  it("a default shows as the value in secondary text, without a note", async () => {
     const el = await mount<Field>("ls-admin-field", props({ value: null, shownDefault: 7, isDefault: true }));
     expect(input(el).value).toBe("7");
-    expect(el.shadowRoot!.textContent).toContain("(default)");
+    expect(el.shadowRoot!.textContent).not.toContain("(default)");
+    expect(input(el).classList.contains("ls-default")).toBe(true);
+  });
+
+  it("a number shows its unit inside the box", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 5, unit: "kW" }));
+    const box = el.shadowRoot!.querySelector(".ls-numbox")!;
+    expect(box.contains(input(el))).toBe(true);
+    expect(box.querySelector(".ls-unit")!.textContent).toBe("kW");
+  });
+
+  it("an empty number shows its placeholder", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: null }));
+    expect(input(el).placeholder).toBe("—");
+    await Promise.resolve();
+    el.placeholder = "No limit";
+    await el.updateComplete;
+    expect(input(el).placeholder).toBe("No limit");
+  });
+
+  it("help is linked to the control", async () => {
+    const el = await mount<Field>("ls-admin-field", props({ value: 5, help: "Explains it." }));
+    const help = el.shadowRoot!.querySelector(".ls-help")!;
+    expect(help.textContent).toBe("Explains it.");
+    expect(input(el).getAttribute("aria-describedby")).toContain(help.id);
+  });
+
+  it("a segmented choice fires the chosen value", async () => {
+    const el = await mount<Field>(
+      "ls-admin-field",
+      props({
+        control: "choice",
+        display: "segmented",
+        value: "a",
+        choices: [
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+        ],
+      })
+    );
+    const seg = el.shadowRoot!.querySelector("ls-segmented")!;
+    expect(el.shadowRoot!.querySelector("select")).toBeNull();
+    const change = listen("ls-field-change");
+    seg.dispatchEvent(new CustomEvent("ls-segmented-change", { detail: { value: "b" }, bubbles: true }));
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["b"]);
+    change.stop();
   });
 
   it("scale 60 shows minutes", async () => {

@@ -167,7 +167,7 @@ describe("field lists", () => {
       errors: { base: "action_required" },
       resetKey: 0,
     });
-    expect(el.shadowRoot!.querySelector("ul.ls-top-errors")?.textContent).toContain("Choose");
+    expect((el.shadowRoot!.querySelector("ls-alert") as unknown as { text: string }).text).toContain("Choose");
     expect(el.shadowRoot!.querySelector("ls-admin-load-action + .ls-error")).toBeNull();
   });
 

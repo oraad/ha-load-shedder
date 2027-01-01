@@ -171,7 +171,6 @@
   "admin.trace.show_all": "Show all",
   "admin.confirm.title": "Please confirm",
   "admin.sites_loading": "Loading sites…",
-  "admin.field.default": "(default)",
   "admin.field.not_a_number": "Enter a number.",
   "admin.field.not_a_time": "Enter a time such as 22:00.",
   "admin.field.remove_value": "Remove {value}",

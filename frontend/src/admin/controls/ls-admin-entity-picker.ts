@@ -24,6 +24,9 @@ export class LsAdminEntityPicker extends LitElement {
     t: { attribute: false },
     lang: { type: String },
     disabled: { type: Boolean },
+    help: { type: String },
+    secondary: { type: String },
+    editing: { state: true },
     open: { state: true },
     query: { state: true },
     active: { state: true },
@@ -39,8 +42,39 @@ export class LsAdminEntityPicker extends LitElement {
         padding-block: 4px;
       }
       .ls-field-label {
-        font-weight: 600;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
+      }
+      .ls-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        box-sizing: border-box;
+        inline-size: 100%;
+        min-block-size: 48px;
+        padding-inline: 8px;
+        font: inherit;
+        color: var(--ls-text);
+        text-align: start;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+        cursor: pointer;
+      }
+      .ls-box[aria-invalid="true"] {
+        border: 2px solid var(--ls-error);
+      }
+      .ls-box:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
       }
       .ls-combo {
         position: relative;
@@ -142,6 +176,12 @@ export class LsAdminEntityPicker extends LitElement {
   declare t: Translate;
   declare lang: Lang;
   declare disabled: boolean;
+  /** Ready text under the control. */
+  declare help: string;
+  /** "entity_id": a single value also shows its entity id as secondary text under the box. */
+  declare secondary: "" | "entity_id";
+  /** A single value's box was activated: the search input shows in its place. */
+  declare editing: boolean;
   declare open: boolean;
   declare query: string;
   declare active: number;
@@ -158,12 +198,16 @@ export class LsAdminEntityPicker extends LitElement {
     this.t = (key) => key;
     this.lang = "en";
     this.disabled = false;
+    this.help = "";
+    this.secondary = "";
+    this.editing = false;
     this.open = false;
     this.query = "";
     this.active = -1;
   }
 
   protected override updated(changed: PropertyValues): void {
+    if (changed.has("editing") && this.editing) this.renderRoot.querySelector<HTMLInputElement>("input")?.focus();
     if (!changed.has("active") || !this.open || this.active < 0) return;
     this.renderRoot.querySelector(`#${this.uid}-opt-${this.active}`)?.scrollIntoView({ block: "nearest" });
   }
@@ -183,6 +227,7 @@ export class LsAdminEntityPicker extends LitElement {
   }
 
   private close(): void {
+    this.editing = false;
     this.open = false;
     this.query = "";
     this.active = -1;
@@ -252,6 +297,31 @@ export class LsAdminEntityPicker extends LitElement {
     fire(this, "ls-field-blur", undefined);
   }
 
+  private renderBox(id: string, errId: string): TemplateResult {
+    const exists = this.hass.states[id] !== undefined;
+    return html`<button
+        type="button"
+        class="ls-box"
+        data-box
+        aria-haspopup="listbox"
+        aria-invalid=${this.error === "" ? nothing : "true"}
+        aria-describedby=${this.error === "" ? nothing : errId}
+        ?disabled=${this.disabled}
+        @click=${() => {
+          this.editing = true;
+          this.open = true;
+        }}
+      >
+        ${
+          exists
+            ? html`<span>${friendlyName(this.hass, id)}</span>`
+            : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>`
+        }
+        <span aria-hidden="true">▾</span>
+      </button>
+      ${this.secondary === "entity_id" && exists ? html`<bdi class="ls-secondary">${id}</bdi>` : nothing}`;
+  }
+
   private renderChip(id: string): TemplateResult {
     const exists = this.hass.states[id] !== undefined;
     const name = friendlyName(this.hass, id);
@@ -301,8 +371,9 @@ export class LsAdminEntityPicker extends LitElement {
     const errId = `${this.uid}-error`;
     return html`<div class="ls-field">
       <label class="ls-field-label" for=${this.uid}>${this.label}</label>
-      ${chosen.length === 0 ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
-      <div class="ls-combo">
+      ${chosen.length === 0 || !this.multiple ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
+      ${!this.multiple && chosen.length > 0 && !this.editing ? this.renderBox(chosen[0]!, errId) : nothing}
+      <div class="ls-combo" ?hidden=${!this.multiple && chosen.length > 0 && !this.editing}>
         <input
           id=${this.uid}
           type="text"
@@ -336,6 +407,7 @@ export class LsAdminEntityPicker extends LitElement {
           ${more ? html`<div class="ls-note">${this.t("admin.picker.narrow")}</div>` : nothing}
         </div>
       </div>
+      ${this.help === "" ? nothing : html`<div class="ls-help">${this.help}</div>`}
       ${
         this.error === ""
           ? nothing

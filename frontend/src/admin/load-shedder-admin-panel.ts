@@ -241,6 +241,8 @@ export class LoadShedderAdminPanel extends LitElement {
   private _openedItem: string | undefined;
   /** The next item page opened puts focus on a field (Fix, Show, a new item); otherwise on the page's title. */
   private _fieldFocus = false;
+  /** The field a Fix named (`ls-fix` `field`); focus goes there instead of the first problem. */
+  private _fieldKey: string | undefined;
   private readonly _onBeforeUnload = (event: BeforeUnloadEvent): void => {
     if (!this._settings.dirty) return;
     event.preventDefault();
@@ -296,6 +298,7 @@ export class LoadShedderAdminPanel extends LitElement {
   /** Back and forward: the address is the truth. */
   private readonly _onPopState = (): void => {
     this._fieldFocus = false;
+    this._fieldKey = undefined;
     this._route = readRoute(location.search);
     this._correctRoute();
     const wanted = new URLSearchParams(location.search).get("config_entry");
@@ -474,13 +477,17 @@ export class LoadShedderAdminPanel extends LitElement {
     if (page === null || this._openedItem === key) return;
     this._openedItem = key;
     const field = this._fieldFocus;
+    const fieldKey = this._fieldKey;
     this._fieldFocus = false;
-    void page.openRow(item as string, field ? "field" : "none").then((opened) => {
-      if (!opened || field) return;
-      const header = this.renderRoot.querySelector<LsAdminItemHeader>("ls-admin-item-header");
-      if (header === null) return;
-      void header.updateComplete.then(() => header.focusTitle());
-    });
+    this._fieldKey = undefined;
+    void page
+      .openRow(item as string, field ? (fieldKey === undefined ? "field" : { key: fieldKey }) : "none")
+      .then((opened) => {
+        if (!opened || field) return;
+        const header = this.renderRoot.querySelector<LsAdminItemHeader>("ls-admin-item-header");
+        if (header === null) return;
+        void header.updateComplete.then(() => header.focusTitle());
+      });
   }
 
   private _closeSubscriptions(): void {
@@ -1144,13 +1151,14 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   /** Go to the section of an item and open its row. */
-  private async _showItem(id: string, hint?: EditorSection): Promise<void> {
+  private async _showItem(id: string, hint?: EditorSection, field?: string): Promise<void> {
     const draft = this._settings.draft;
     // Before the site's configuration has loaded the row cannot be judged: the card that knows its section says it.
     const section = draft === undefined ? hint : sectionOf(draft, id);
     if (section === undefined) return;
     this._openedItem = undefined;
     this._fieldFocus = true;
+    this._fieldKey = field;
     this._goTo({ section, item: id });
     await this.updateComplete;
     this._openItem();
@@ -1222,8 +1230,8 @@ export class LoadShedderAdminPanel extends LitElement {
           .stored=${this._settings.storedChecked ? this._settings.draft?.stored : undefined}
           .storedErrors=${this._settings.storedErrors}
           @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
-          @ls-fix=${(e: CustomEvent<{ id: string; section?: EditorSection }>) =>
-            void this._showItem(e.detail.id, e.detail.section)}
+          @ls-fix=${(e: CustomEvent<{ id: string; section?: EditorSection; field?: string }>) =>
+            void this._showItem(e.detail.id, e.detail.section, e.detail.field)}
           @ls-navigate=${(e: CustomEvent<{ section: AdminSection }>) => this._go(e.detail.section)}
           @ls-monitor-only=${(e: CustomEvent<{ enabled: boolean }>) =>
             this._ask({ kind: "monitor_only", enabled: e.detail.enabled }, e)}

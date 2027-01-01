@@ -171,7 +171,6 @@
   "admin.trace.show_all": "عرض الكل",
   "admin.confirm.title": "تأكيد",
   "admin.sites_loading": "جارٍ تحميل المواقع…",
-  "admin.field.default": "(افتراضي)",
   "admin.field.not_a_number": "أدخل رقمًا.",
   "admin.field.not_a_time": "أدخل وقتًا مثل ٢٢:٠٠.",
   "admin.field.remove_value": "إزالة {value}",

@@ -555,14 +555,18 @@ export class LsAdminSettings extends LitElement {
 
   /**
    * Open an item's row; `false` when the item is not on this page. On an item page `focus` says where focus goes:
-   * "field" to the first field with a problem, else the first field; "none" nowhere (the panel focuses the title).
+   * "field" to the first field with a problem, else the first field; `{ key }` to that field (opening what hides it),
+   * falling back to "field" when the page has none; "none" nowhere (the panel focuses the title).
    */
-  async openRow(id: string, focus: "field" | "none" = "field"): Promise<boolean> {
+  async openRow(id: string, focus: "field" | "none" | { key: string } = "field"): Promise<boolean> {
     await this.updateComplete;
     const shown = this.shownItem();
     if (shown !== undefined) {
       if (shown !== id) return false;
-      if (focus === "field") await this.renderRoot.querySelector<LsAdminItemEditor>("ls-admin-item-editor")?.focusFirst();
+      const editor = this.renderRoot.querySelector<LsAdminItemEditor>("ls-admin-item-editor");
+      if (typeof focus === "object") {
+        if (!((await editor?.focusField(focus.key)) ?? false)) await editor?.focusFirst();
+      } else if (focus === "field") await editor?.focusFirst();
       return true;
     }
     const present = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")].some(

@@ -205,4 +205,22 @@ describe("ls-admin-entity-picker", () => {
       .join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
   });
+
+  it("a single value shows the friendly name in a box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a", secondary: "entity_id" }));
+    const box = el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!;
+    expect(box.textContent).toContain("Alpha");
+    expect(box.textContent).toContain("▾");
+    expect(el.shadowRoot!.querySelector<HTMLElement>(".ls-combo")!.hidden).toBe(true);
+    expect(el.shadowRoot!.textContent).toContain("sensor.a");
+  });
+
+  it("activating the box opens the search", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a" }));
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector<HTMLElement>(".ls-combo")!.hidden).toBe(false);
+    expect(input(el).getAttribute("aria-expanded")).toBe("true");
+    expect(options(el).length).toBeGreaterThan(0);
+  });
 });

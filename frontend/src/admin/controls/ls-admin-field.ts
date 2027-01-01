@@ -1,6 +1,8 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
+import "../../components/ls-segmented";
+import type { SegmentedChangeDetail } from "../../components/ls-segmented";
 import { adminStyles } from "../admin-styles";
 import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
@@ -40,6 +42,9 @@ export class LsAdminField extends LitElement {
     lang: { type: String },
     disabled: { type: Boolean },
     resetKey: { attribute: false },
+    help: { type: String },
+    placeholder: { type: String },
+    display: { type: String },
     held: { state: true },
     addText: { state: true },
     addInvalid: { state: true },
@@ -55,8 +60,58 @@ export class LsAdminField extends LitElement {
         padding-block: 4px;
       }
       .ls-field-label {
-        font-weight: 600;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      .ls-switch-row .ls-field-label {
+        color: var(--ls-text);
+        font-size: inherit;
+        font-weight: 600;
+      }
+      .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
+      }
+      .ls-numbox {
+        display: flex;
+        align-items: center;
+        box-sizing: border-box;
+        inline-size: 8rem;
+        max-inline-size: 100%;
+        min-block-size: 48px;
+        padding-inline: 8px;
+        gap: 4px;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      .ls-numbox:focus-within {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-numbox.ls-invalid {
+        border: 2px solid var(--ls-error);
+      }
+      .ls-numbox input[type="text"] {
+        flex: 1 1 auto;
+        inline-size: 0;
+        min-block-size: 44px;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+        border: none;
+        outline: none;
+        text-align: end;
+      }
+      .ls-unit {
+        flex: none;
+        color: var(--ls-text-secondary);
+      }
+      input.ls-default {
+        color: var(--ls-text-secondary);
       }
       input[type="text"] {
         box-sizing: border-box;
@@ -143,6 +198,11 @@ export class LsAdminField extends LitElement {
   declare disabled: boolean;
   /** Change it to drop typed text the field is holding (Discard, Revert, reload with an unchanged value). */
   declare resetKey: unknown;
+  /** Ready text shown under the control and linked to it. */
+  declare help: string;
+  /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
+  declare placeholder: string;
+  declare display: "" | "segmented";
   declare held: string | null;
   declare addText: string;
   declare addInvalid: boolean;
@@ -166,6 +226,9 @@ export class LsAdminField extends LitElement {
     this.t = (key) => key;
     this.lang = "en";
     this.disabled = false;
+    this.help = "";
+    this.placeholder = "";
+    this.display = "";
     this.held = null;
     this.addText = "";
     this.addInvalid = false;
@@ -320,17 +383,22 @@ export class LsAdminField extends LitElement {
   }
 
   private aria(message: string) {
-    return message === ""
-      ? { invalid: nothing, described: nothing }
-      : { invalid: "true", described: `${this.uid}-error` };
-  }
-
-  private defaultNote() {
-    return this.isDefault ? html`<span class="ls-secondary">${this.t("admin.field.default")}</span>` : nothing;
+    const ids = [this.help === "" ? "" : `${this.uid}-help`, message === "" ? "" : `${this.uid}-error`].filter(
+      (id) => id !== ""
+    );
+    return {
+      invalid: message === "" ? nothing : "true",
+      described: ids.length === 0 ? nothing : ids.join(" "),
+    };
   }
 
   private unitNote() {
     return this.unit === "" ? nothing : html`<span class="ls-secondary"><bdi>${this.unit}</bdi></span>`;
+  }
+
+  private placeholderText(isNumber: boolean): string {
+    if (this.placeholder !== "") return this.placeholder;
+    return isNumber && (this.shownDefault === null || this.shownDefault === undefined) ? "—" : "";
   }
 
   private renderSingleNumberOrText(message: string): TemplateResult {
@@ -352,21 +420,24 @@ export class LsAdminField extends LitElement {
           : isTime
             ? formatTime(this.value, this.lang)
             : String(this.value));
-    return html`<div class="ls-row">
-      <input
-        id=${this.uid}
-        type="text"
-        class="ls-grow"
-        dir=${isNumber || isTime ? "ltr" : nothing}
-        inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
-        .value=${shown}
-        ?disabled=${this.disabled}
-        aria-invalid=${a.invalid}
-        aria-describedby=${a.described}
-        @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
-        @blur=${this.onBlur}
-      />
-      ${this.unitNote()}${this.defaultNote()}
+    const empty = this.value === null || this.value === undefined;
+    const input = html`<input
+      id=${this.uid}
+      type="text"
+      class=${this.isDefault && empty ? "ls-grow ls-default" : "ls-grow"}
+      dir=${isNumber || isTime ? "ltr" : nothing}
+      inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
+      placeholder=${this.placeholderText(isNumber) || nothing}
+      .value=${shown}
+      ?disabled=${this.disabled}
+      aria-invalid=${a.invalid}
+      aria-describedby=${a.described}
+      @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
+      @blur=${this.onBlur}
+    />`;
+    if (!isNumber) return html`<div class="ls-row">${input}${this.unitNote()}</div>`;
+    return html`<div class="ls-numbox ${message === "" ? "" : "ls-invalid"}">
+      ${input}${this.unit === "" ? nothing : html`<span class="ls-unit"><bdi>${this.unit}</bdi></span>`}
     </div>`;
   }
 
@@ -449,6 +520,20 @@ export class LsAdminField extends LitElement {
       </div>`;
     }
     const current = this.currentChoice();
+    if (this.display === "segmented") {
+      return html`<ls-segmented
+        id=${this.uid}
+        .options=${this.choices.map((c) => ({ value: String(c.value), label: c.label }))}
+        .value=${current}
+        .label=${this.label}
+        ?disabled=${this.disabled}
+        aria-describedby=${a.described}
+        @ls-segmented-change=${(e: CustomEvent<SegmentedChangeDetail>) => {
+          e.stopPropagation();
+          this.emit(this.choices.find((c) => String(c.value) === e.detail.value)?.value ?? e.detail.value);
+        }}
+      ></ls-segmented>`;
+    }
     return html`<div class="ls-row">
       <select
         id=${this.uid}
@@ -463,7 +548,6 @@ export class LsAdminField extends LitElement {
         <option value="" ?selected=${current === ""}>${this.t("admin.field.none")}</option>
         ${this.choices.map((c) => html`<option value=${String(c.value)} ?selected=${String(c.value) === current}>${c.label}</option>`)}
       </select>
-      ${this.defaultNote()}
     </div>`;
   }
 
@@ -485,7 +569,7 @@ export class LsAdminField extends LitElement {
         @blur=${this.onBlur}
       />
       <span class="ls-field-label ls-grow">${this.label}</span>
-      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>${this.defaultNote()}
+      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>
     </label>`;
   }
 
@@ -506,6 +590,7 @@ export class LsAdminField extends LitElement {
     else body = this.renderSingleNumberOrText(message);
     return html`<div class="ls-field">
       ${this.renderLabel()} ${body}
+      ${this.help === "" ? nothing : html`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
       ${
         message === ""
           ? nothing

@@ -1849,6 +1849,20 @@ describe("item page", () => {
       expect(editor.shadowRoot!.activeElement).toBe(bad);
     });
 
+    it("Fix with a field focuses that field", async () => {
+      const fx = build();
+      const el = await mkLive(fx);
+      await settle(el);
+      const overview = root(el).querySelector("ls-admin-overview")!;
+      overview.dispatchEvent(
+        new CustomEvent("ls-fix", { detail: { id: "l2", field: "rated_w" }, bubbles: true, composed: true })
+      );
+      await settle(el);
+      const editor = editorOf(el, "l2");
+      const target = editor.shadowRoot!.querySelector<HTMLElement>('[data-field="rated_w"]')!;
+      expect(editor.shadowRoot!.activeElement).toBe(target);
+    });
+
     it("a new tier focuses its first field", async () => {
       const { el } = await openAt("&section=tiers");
       page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();
