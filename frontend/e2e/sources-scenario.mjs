@@ -29,7 +29,9 @@ async function pick(page, label, text, sleep) {
  */
 export async function sourceShots({ page, tag, width, snap, check, overflow, sleep }) {
   const sources = page.locator(`${SETTINGS} [data-section=sources]`);
-  await sources.locator("[data-row]").first().locator("button.ls-row-toggle").click();
+  const firstId = await sources.locator("[data-row]").first().getAttribute("data-row");
+  await sources.locator("[data-row]").first().locator("button.ls-lrow-main").click();
+  await page.locator(`${ADMIN} ls-admin-item-header[data-item="${firstId}"]`).waitFor({ timeout: 30000 });
   await sleep(1200);
   await snap(page, `${tag}-source-row`);
   if (width === 360) {
@@ -40,9 +42,10 @@ export async function sourceShots({ page, tag, width, snap, check, overflow, sle
       o.wide.slice(0, 5).join(" | ")
     );
   }
-  await sources.locator("[data-row]").first().locator("button.ls-row-toggle").click();
-  await sources.locator("[data-action=add-source]").click();
-  await sources.locator("input[name=kind][value=generator]").check();
+  await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
+  await sources.locator("[data-row]").first().waitFor({ timeout: 30000 });
+  await page.locator(`${SETTINGS} [data-action=add-source]`).click();
+  await page.locator(`${SETTINGS} input[name=kind][value=generator]`).check();
   await page.locator(`${SETTINGS} ls-admin-source-add ls-admin-roles`).first().waitFor({ timeout: 30000 });
   await sleep(800);
   const panel = page.locator(`${SETTINGS} ls-admin-source-add`);
@@ -55,7 +58,7 @@ export async function sourceShots({ page, tag, width, snap, check, overflow, sle
       o.wide.slice(0, 5).join(" | ")
     );
   }
-  await sources.locator("[data-action=cancel]").click();
+  await page.locator(`${SETTINGS} ls-admin-source-add [data-action=cancel]`).click();
 }
 
 /** The functional flow, en only. Changes the site. */
@@ -65,8 +68,8 @@ export async function sourcesFlow({ page, check, snap, sleep, callWS, reloadCoun
   const reloadsBefore = reloadCount();
   const sources = page.locator(`${SETTINGS} [data-section=sources]`);
   const add = page.locator(`${SETTINGS} ls-admin-source-add`);
-  await sources.locator("[data-action=add-source]").click();
-  await sources.locator("input[name=kind][value=generator]").check();
+  await page.locator(`${SETTINGS} [data-action=add-source]`).click();
+  await page.locator(`${SETTINGS} input[name=kind][value=generator]`).check();
   await add.locator("ls-admin-roles").first().waitFor({ timeout: 30000 });
   const name = await add.locator("[data-field=name] input").inputValue();
   check("sources: the generator suggestion fills a name and a sensor", name === "Generator 2", `name=${name}`);
@@ -83,6 +86,10 @@ export async function sourcesFlow({ page, check, snap, sleep, callWS, reloadCoun
   await snap(page, "sources-check-view");
   await addButton.click();
   await sleep(1500);
+  // Staging a source opens its item page (R3); Back to the Sources page for the input group row.
+  await page.locator(`${ADMIN} ls-admin-item-header`).waitFor({ timeout: 15000 });
+  await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
+  await page.locator(`${SETTINGS} [data-section=input_groups] [data-row]`).first().waitFor({ timeout: 15000 });
   const groups = page.locator(`${SETTINGS} [data-section=input_groups]`);
   const groupRows = groups.locator("[data-row]");
   check(
@@ -90,16 +97,17 @@ export async function sourcesFlow({ page, check, snap, sleep, callWS, reloadCoun
     (await groupRows.count()) === 1,
     `rows=${await groupRows.count()}`
   );
-  await groupRows.first().locator("button.ls-row-toggle").click();
+  await groupRows.first().locator("button.ls-lrow-main").click();
+  await page.locator(`${ADMIN} ls-admin-item-header`).waitFor({ timeout: 15000 });
   await sleep(1000);
   await page
-    .locator(`${SETTINGS} [data-section=input_groups]`)
+    .locator(`${SETTINGS} ls-admin-item-editor`)
     .getByLabel("Mode", { exact: true })
     .first()
     .selectOption({ label: "Automatic transfer switch" });
   await sleep(800);
   await page
-    .locator(`${SETTINGS} [data-section=input_groups]`)
+    .locator(`${SETTINGS} ls-admin-item-editor`)
     .getByLabel("Preferred source", { exact: true })
     .first()
     .selectOption({ label: "Grid" });
