@@ -36,7 +36,7 @@ export class LsStatusPill extends LitElement {
       color: var(--ls-text);
       font-size: var(--ls-font-small);
       font-weight: 500;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
     }
     .pill .ls-icon {
       color: var(--ls-pill-color);

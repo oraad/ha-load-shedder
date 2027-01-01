@@ -24,18 +24,19 @@ export class LsSegmented extends LitElement {
       display: block;
     }
     .group {
-      display: inline-flex;
-      flex-wrap: wrap;
+      display: flex;
+      max-inline-size: 480px;
       border: 1px solid var(--ls-accent);
       border-radius: var(--ls-radius);
       overflow: hidden;
     }
     button {
       box-sizing: border-box;
+      flex: 1 1 0;
       min-block-size: 48px;
-      min-inline-size: 48px;
+      min-inline-size: 0;
       padding-block: var(--ls-space-2);
-      padding-inline: var(--ls-space-4);
+      padding-inline: var(--ls-space-2);
       font: inherit;
       font-weight: 500;
       color: var(--ls-accent);

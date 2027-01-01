@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import type { Lang, Translate } from "../i18n";
 import { refusingLoadNames, tierLoads, type SiteView } from "../lib/hass-model";
 import { sharedStyles } from "../lib/styles";
@@ -18,7 +18,17 @@ export class LsTiersCard extends LitElement {
     now: { attribute: false },
     isAdmin: { type: Boolean },
   };
-  static override styles = sharedStyles;
+  static override styles = [
+    sharedStyles,
+    css`
+      .help {
+        margin-block: 0 var(--ls-space-2);
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        overflow-wrap: anywhere;
+      }
+    `,
+  ];
 
   declare site: SiteView | undefined;
   declare feed: FeedSite | undefined;
@@ -52,6 +62,7 @@ export class LsTiersCard extends LitElement {
       </ls-card>`;
     }
     return html`<ls-card heading=${t("tiers.title")}>
+      <p class="help">${t("tiers.help")}</p>
       ${site.tiers.map((tier) => {
         const feedTier = this.feed?.tiers.find((f) => f.id === tier.subentryId);
         return html`<ls-tier-row

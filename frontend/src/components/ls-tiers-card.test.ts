@@ -17,6 +17,13 @@ describe("ls-tiers-card", () => {
     expect(q(el, "ls-card")!.getAttribute("heading")).toBe("Tiers");
     expect(el.shadowRoot.querySelectorAll("ls-tier-row")).toHaveLength(2);
   });
+  it("explains the tier switch once, under the heading, when there are tier rows", async () => {
+    const el = await mk({ site: site({ tiers: [tier(), tier({ deviceId: "t2", subentryId: "tier-2", level: 2, name: "Extras" })] }) });
+    const caption = el.shadowRoot.querySelectorAll(".help");
+    expect(caption).toHaveLength(1);
+    expect(caption[0]!.textContent).toContain("Turn a tier's switch off to keep it on when the battery is low.");
+    expect((await mk({ site: site() })).shadowRoot.querySelector(".help")).toBeNull();
+  });
   it("gives each row its feed tier and the loads of the tier", async () => {
     const s = site({
       tiers: [tier()],

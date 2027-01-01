@@ -17,11 +17,15 @@ describe("ls-switch", () => {
     await el.updateComplete;
     expect(sw(el).getAttribute("aria-checked")).toBe("false");
   });
-  it("compact hides the label visually but keeps it as the accessible name", async () => {
-    const el = await mount<El>("ls-switch", { checked: true, label: "Comfort", compact: true });
-    expect(el.hasAttribute("compact")).toBe(true);
-    const id = sw(el).getAttribute("aria-labelledby")!;
-    expect(el.shadowRoot.getElementById(id)!.textContent).toContain("Comfort");
+  it("shows the visible label and names the switch with accessibleLabel when given", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "Short", accessibleLabel: "Long name for screen readers" });
+    expect(sw(el).getAttribute("aria-label")).toBe("Long name for screen readers");
+    expect(sw(el).hasAttribute("aria-labelledby")).toBe(false);
+    expect(el.shadowRoot.textContent).toContain("Short");
+  });
+  it("uses the visible label as the name without accessibleLabel", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "Short" });
+    expect(sw(el).hasAttribute("aria-label")).toBe(false);
   });
   it.each([[true], [false]])("click asks for the opposite of %s without flipping itself", async (checked) => {
     const el = await mount<El>("ls-switch", { checked, label: "x" });

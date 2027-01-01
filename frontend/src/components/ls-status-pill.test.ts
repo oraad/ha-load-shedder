@@ -25,4 +25,7 @@ describe("ls-status-pill", () => {
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsStatusPill.styles.cssText)).toEqual([]);
   });
+  it("breaks at word boundaries, not inside a word", () => {
+    expect(LsStatusPill.styles.cssText).toMatch(/\.pill\s*\{[^}]*overflow-wrap:\s*break-word;/);
+  });
 });

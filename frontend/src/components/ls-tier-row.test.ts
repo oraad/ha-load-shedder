@@ -50,18 +50,17 @@ describe("ls-tier-row", () => {
     stop();
     expect(seen.map((e) => e.detail)).toEqual([{ entityId: "switch.comfort", on: true }]);
   });
-  it("keeps the switch label for assistive technology only", async () => {
+  it("shows a short visible switch label and names the switch after the tier", async () => {
     const sw = q(await mk({ tier: tier({ name: "Comfort" }) }), "ls-switch")!;
-    expect(sw.hasAttribute("compact")).toBe(true);
-    expect(sw.label).toContain("Comfort");
+    expect(sw.hasAttribute("compact")).toBe(false);
+    expect(sw.label).toBe("Switch off on low battery");
+    expect(sw.accessibleLabel).toBe("Switch off Comfort when the battery is low");
   });
   it("disables the switch of an unavailable tier", async () => {
     expect(q(await mk({ tier: tier({ available: false, state: "unknown" }) }), "ls-switch")!.disabled).toBe(true);
   });
-  it("shows the help line", async () => {
-    expect(text(await mk())).toContain(
-      "Off: not switched off for low battery; still switched off last if the supply overloads"
-    );
+  it("does not repeat the help line in the row", async () => {
+    expect(text(await mk())).not.toContain("Turn a tier's switch off");
   });
   it("shows the band text only when there is some", async () => {
     expect(text(await mk({ feedTier: feedTier({ band_text: "Switched off below 35 %" }) }))).toContain("Switched off below 35 %");
@@ -101,5 +100,10 @@ describe("ls-tier-row", () => {
   });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
+  });
+  it("lets the switch move under the name on a narrow screen", () => {
+    const css = LsTierRow.styles.map((x) => x.cssText).join("");
+    expect(css).toMatch(/\.top\s*\{[^}]*flex-wrap:\s*wrap;/);
+    expect(css).toMatch(/button\.head\s*\{[^}]*flex:\s*1 1 12rem;/);
   });
 });

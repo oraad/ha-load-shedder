@@ -35,13 +35,14 @@ export class LsTierRow extends LitElement {
       }
       .top {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: var(--ls-space-3);
         min-inline-size: 0;
       }
       button.head {
         display: flex;
-        flex: 1 1 auto;
+        flex: 1 1 12rem;
         align-items: center;
         flex-wrap: wrap;
         gap: var(--ls-space-2);
@@ -121,13 +122,12 @@ export class LsTierRow extends LitElement {
         <ls-switch
           .checked=${tier.enabled}
           .disabled=${!tier.available}
-          .label=${t("tiers.switch", { name: tier.name })}
-          compact
+          .label=${t("tiers.switch_short")}
+          .accessibleLabel=${t("tiers.switch", { name: tier.name })}
           @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) =>
             fire<SwitchToggleDetail>(this, "ls-switch-toggle", { entityId: tier.switchEntityId, on: e.detail.checked })}
         ></ls-switch>
       </div>
-      <div class="note">${t("tiers.help")}</div>
       ${feedTier === undefined || feedTier.band_text === "" ? nothing : html`<div class="note band">${feedTier.band_text}</div>`}
       ${reason === "" ? nothing : html`<div class="note">${reason}</div>`}
       ${eta === "" ? nothing : html`<div class="note">${t("tiers.back", { eta })}</div>`}
