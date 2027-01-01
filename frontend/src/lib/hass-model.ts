@@ -236,6 +236,24 @@ function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
   return view;
 }
 
+/** A tier whose switch entity is disabled or missing still exists: build it from the loads that name its level. */
+function addSwitchlessTiers(site: SiteView): void {
+  const known = new Set(site.tiers.map((t) => t.level));
+  for (const load of site.loads) {
+    if (load.tierLevel <= 0 || known.has(load.tierLevel)) continue;
+    known.add(load.tierLevel);
+    site.tiers.push({
+      deviceId: `tier-level-${load.tierLevel}`,
+      name: load.tierName,
+      level: load.tierLevel,
+      switchEntityId: "",
+      enabled: false,
+      available: false,
+      state: "unknown",
+    });
+  }
+}
+
 /** Find every Load Shedder site with its loads and generators; never throws on missing or odd data. */
 export function discoverSites(hass: HomeAssistant): SiteView[] {
   const index = buildIndex(hass);
@@ -255,6 +273,7 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
   }
   const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
   for (const site of sites.values()) {
+    addSwitchlessTiers(site);
     // A load without a status value has no tier to go by: it must not jump to the top as level 0.
     site.loads.sort((a, b) => Number(!a.available) - Number(!b.available) || a.tierLevel - b.tierLevel || byName(a, b));
     site.generators.sort(byName);
@@ -267,10 +286,10 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
 
 /**
  * The loads shown under a tier: with the feed tier, the loads it lists, in its order; without a feed, the loads whose
- * tier level and name match the tier's own.
+ * tier level is the tier's own (levels are unique per site; the name may have been changed on the device).
  */
 export function tierLoads(loads: LoadView[], tier: TierView, feedTier: FeedTier | undefined): LoadView[] {
-  if (feedTier === undefined) return loads.filter((l) => l.tierLevel === tier.level && l.tierName === tier.name);
+  if (feedTier === undefined) return loads.filter((l) => l.tierLevel === tier.level);
   return feedTier.load_ids
     .map((id) => loads.find((l) => l.subentryId === id))
     .filter((l): l is LoadView => l !== undefined);

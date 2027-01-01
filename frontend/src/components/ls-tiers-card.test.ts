@@ -38,6 +38,19 @@ describe("ls-tiers-card", () => {
     expect(row.loads.map((l: { name: string }) => l.name)).toEqual(["A entity"]);
     expect(row.refusing).toEqual(["A entity"]);
   });
+  it("gives a tier without a switch the feed tier of its level", async () => {
+    const s = site({
+      tiers: [tier({ deviceId: "tier-level-2", subentryId: undefined, level: 2, name: "Extras", switchEntityId: "", available: false, state: "unknown" })],
+      loads: [load({ subentryId: "l2", name: "B", tierLevel: 2, tierName: "Extras" })],
+    });
+    const feed = {
+      loads: [],
+      tiers: [{ id: "tier-9", name: "Extras", level: 2, state: "switched_off", enabled: false, reason_text: "", eta: null, load_ids: ["l2"], band_text: "" }],
+    } as unknown as FeedSite;
+    const row = q(await mk({ site: s, feed }), "ls-tier-row")!;
+    expect(row.feedTier.id).toBe("tier-9");
+    expect(row.loads.map((l: { name: string }) => l.name)).toEqual(["B"]);
+  });
   it("has no refusing list without a feed", async () => {
     expect(q(await mk({ site: site({ tiers: [tier()] }) }), "ls-tier-row")!.refusing).toEqual([]);
   });

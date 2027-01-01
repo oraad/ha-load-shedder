@@ -33,7 +33,7 @@
   "tiers.state.overload_only": "Seulement en cas de surcharge",
   "tiers.state.unknown": "Inconnu",
   "tiers.back": "Retour dans environ {eta}",
-  "tiers.switch": "Délester {name} quand la batterie est faible",
+  "tiers.switch": "Délester si batterie faible : {name}",
   "tiers.switch_short": "Délester si batterie faible",
   "tiers.help": "Désactivez l'interrupteur d'un palier pour le garder alimenté quand la batterie est faible. Il est délesté en dernier en cas de surcharge de l'alimentation.",
   "tiers.refuses": "Restent délestées si nécessaire : {names}",

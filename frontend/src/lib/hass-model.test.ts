@@ -406,9 +406,28 @@ describe("discoverSites tiers", () => {
     expect(first).toMatchObject({ state: "unknown", enabled: true, available: true });
     expect(second).toMatchObject({ state: "unknown", enabled: false, available: false, level: 0 });
   });
+  it("synthesises a tier without a switch for loads whose tier switch entity is missing", () => {
+    const f = fixture();
+    tiers(f);
+    f.device("pump", "Pump", "site1");
+    f.entity("sensor.pump_status", "pump", "status", "on", { tier: "Extras", tier_level: 3 });
+    f.device("fan", "Fan", "site1");
+    f.entity("sensor.fan_status", "fan", "status", "on", { tier: "Comfort", tier_level: 2 });
+    f.device("gone", "Gone", "site1");
+    f.entity("sensor.gone_status", "gone", "status", "unavailable");
+    const site = discoverSites(f.hass)[0]!;
+    expect(site.tiers.map((t) => [t.level, t.name, t.switchEntityId])).toEqual([
+      [1, "Essential", "switch.essential"],
+      [2, "Comfort", "switch.comfort"],
+      [3, "Extras", ""],
+    ]);
+    expect(site.tiers[2]).toMatchObject({ enabled: false, available: false, state: "unknown" });
+    expect(site.tiers[2]!.subentryId).toBeUndefined();
+  });
   it("has no tiers when the site has none", () => {
     const f = fixture();
-    house(f);
+    f.device("site1", "Home");
+    f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
     expect(discoverSites(f.hass)[0]?.tiers).toEqual([]);
   });
 });
@@ -422,8 +441,10 @@ describe("tierLoads", () => {
     const feedTier = { load_ids: ["c", "a", "zzz"] } as FeedTier;
     expect(tierLoads(loads, tier, feedTier).map((l) => l.subentryId)).toEqual(["c", "a"]);
   });
-  it("matches level and name without a feed", () => {
-    expect(tierLoads(loads, tier, undefined).map((l) => l.subentryId)).toEqual(["a", "c"]);
+  it("matches the level without a feed, whatever the tier device is called", () => {
+    expect(tierLoads(loads, tier, undefined).map((l) => l.subentryId)).toEqual(["a", "c", "d"]);
+    const renamed = { level: 1, name: "My own name" } as TierView;
+    expect(tierLoads(loads, renamed, undefined).map((l) => l.subentryId)).toEqual(["a", "c", "d"]);
   });
 });
 

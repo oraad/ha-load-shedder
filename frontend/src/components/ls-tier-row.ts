@@ -98,8 +98,10 @@ export class LsTierRow extends LitElement {
     if (tier === undefined) return nothing;
     const t = this.t;
     const feedTier = this.feedTier;
-    const eta = tier.state === "switched_off" ? timeUntil(feedTier?.eta ?? undefined, this.now, t) : "";
-    const reason = tier.state === "switched_off" ? (feedTier?.reason_text ?? "") : "";
+    const hasSwitch = tier.switchEntityId !== "";
+    const state: TierState | undefined = hasSwitch ? tier.state : (feedTier?.state as TierState | undefined);
+    const eta = state === "switched_off" ? timeUntil(feedTier?.eta ?? undefined, this.now, t) : "";
+    const reason = state === "switched_off" ? (feedTier?.reason_text ?? "") : "";
     const names = this.loads.map((l) => l.name).join(", ");
     const panelId = `loads-${tier.deviceId}`;
     return html`
@@ -114,26 +116,34 @@ export class LsTierRow extends LitElement {
           ${renderIcon(this._open ? "mdi:chevron-up" : "mdi:chevron-down")}
           <span class="level">${t("tiers.level", { level: tier.level })}</span>
           <span class="name">${tier.name}</span>
-          <ls-status-pill
-            tone=${PILLS[tier.state]}
-            label=${t(`tiers.state.${tier.state}`)}
-          ></ls-status-pill>
+          ${
+            state === undefined || !(state in PILLS)
+              ? nothing
+              : html`<ls-status-pill tone=${PILLS[state]} label=${t(`tiers.state.${state}`)}></ls-status-pill>`
+          }
         </button>
-        <ls-switch
-          .checked=${tier.enabled}
-          .disabled=${!tier.available}
-          .label=${t("tiers.switch_short")}
-          .accessibleLabel=${t("tiers.switch", { name: tier.name })}
-          @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) =>
-            fire<SwitchToggleDetail>(this, "ls-switch-toggle", { entityId: tier.switchEntityId, on: e.detail.checked })}
-        ></ls-switch>
+        ${
+          hasSwitch
+            ? html`<ls-switch
+                .checked=${tier.enabled}
+                .disabled=${!tier.available}
+                .label=${t("tiers.switch_short")}
+                .accessibleLabel=${t("tiers.switch", { name: tier.name })}
+                @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) =>
+                  fire<SwitchToggleDetail>(this, "ls-switch-toggle", {
+                    entityId: tier.switchEntityId,
+                    on: e.detail.checked,
+                  })}
+              ></ls-switch>`
+            : nothing
+        }
       </div>
       ${feedTier === undefined || feedTier.band_text === "" ? nothing : html`<div class="note band">${feedTier.band_text}</div>`}
       ${reason === "" ? nothing : html`<div class="note">${reason}</div>`}
       ${eta === "" ? nothing : html`<div class="note">${t("tiers.back", { eta })}</div>`}
       ${names === "" ? nothing : html`<div class="note">${names}</div>`}
       ${
-        !tier.enabled && this.refusing.length > 0
+        hasSwitch && !tier.enabled && this.refusing.length > 0
           ? html`<div class="note">${t("tiers.refuses", { names: this.refusing.join(", ") })}</div>`
           : nothing
       }

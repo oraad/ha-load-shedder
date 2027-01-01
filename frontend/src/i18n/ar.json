@@ -33,7 +33,7 @@
   "tiers.state.overload_only": "فقط عند الحمل الزائد",
   "tiers.state.unknown": "غير معروف",
   "tiers.back": "يعود خلال نحو {eta}",
-  "tiers.switch": "فصل {name} عند انخفاض البطارية",
+  "tiers.switch": "فصل عند انخفاض البطارية: {name}",
   "tiers.switch_short": "فصل عند انخفاض البطارية",
   "tiers.help": "أوقف مفتاح المستوى ليبقى متصلاً عند انخفاض البطارية. يُفصل في النهاية إذا زاد الحمل على التغذية.",
   "tiers.refuses": "تبقى مفصولة عند الحاجة: {names}",

@@ -54,7 +54,31 @@ describe("ls-tier-row", () => {
     const sw = q(await mk({ tier: tier({ name: "Comfort" }) }), "ls-switch")!;
     expect(sw.hasAttribute("compact")).toBe(false);
     expect(sw.label).toBe("Switch off on low battery");
-    expect(sw.accessibleLabel).toBe("Switch off Comfort when the battery is low");
+    expect(sw.accessibleLabel).toBe("Switch off on low battery: Comfort");
+    expect(sw.accessibleLabel.startsWith(sw.label)).toBe(true);
+  });
+  describe("without a switch entity", () => {
+    const bare = (over: Record<string, unknown> = {}) =>
+      tier({ switchEntityId: "", available: false, enabled: false, state: "unknown", ...over });
+    it("renders no switch and no switch label", async () => {
+      const el = await mk({ tier: bare() });
+      expect(q(el, "ls-switch")).toBeNull();
+      expect(text(el)).not.toContain("Switch off on low battery");
+    });
+    it("renders no pill without a feed tier", async () => {
+      expect(q(await mk({ tier: bare() }), "ls-status-pill")).toBeNull();
+    });
+    it("takes the pill, reason and the refusing note from the feed tier", async () => {
+      const el = await mk({
+        tier: bare(),
+        feedTier: feedTier({ state: "switched_off", reason_text: "Overload", eta: "2026-12-19T12:12:00Z" }),
+        refusing: ["Heater"],
+      });
+      const pill = q(el, "ls-status-pill")!;
+      expect(pill.label).toBe("Switched off");
+      expect(text(el)).toContain("Overload");
+      expect(text(el)).not.toContain("Still switched off when needed");
+    });
   });
   it("disables the switch of an unavailable tier", async () => {
     expect(q(await mk({ tier: tier({ available: false, state: "unknown" }) }), "ls-switch")!.disabled).toBe(true);

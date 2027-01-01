@@ -861,7 +861,7 @@ try {
         const tierAria = (await tierSwitch.locator("button").getAttribute("aria-label")) ?? "";
         check(
           "card: the tier switch shows a short visible label and keeps the tier name in its accessible name",
-          tierLabel === "Switch off on low battery" && tierAria === "Switch off E2E A when the battery is low",
+          tierLabel === "Switch off on low battery" && tierAria === "Switch off on low battery: E2E A",
           `label=${tierLabel} aria=${tierAria}`
         );
         try {

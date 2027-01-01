@@ -64,7 +64,9 @@ export class LsTiersCard extends LitElement {
     return html`<ls-card heading=${t("tiers.title")}>
       <p class="help">${t("tiers.help")}</p>
       ${site.tiers.map((tier) => {
-        const feedTier = this.feed?.tiers.find((f) => f.id === tier.subentryId);
+        const feedTier =
+          this.feed?.tiers.find((f) => f.id === tier.subentryId) ??
+          (tier.switchEntityId === "" ? this.feed?.tiers.find((f) => f.level === tier.level) : undefined);
         return html`<ls-tier-row
           .tier=${tier}
           .feedTier=${feedTier}
