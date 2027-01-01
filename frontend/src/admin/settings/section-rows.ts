@@ -117,13 +117,13 @@ export const listRowStyles = css`
     align-items: center;
     justify-content: center;
     flex: none;
-    inline-size: 32px;
-    block-size: 32px;
+    inline-size: 24px;
+    block-size: 24px;
     box-sizing: border-box;
     border-radius: 50%;
     background: var(--ls-divider);
     color: var(--ls-text-secondary);
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 600;
   }
   .ls-lrow-name.ls-bold {
@@ -141,7 +141,7 @@ export const listRowStyles = css`
   }
   .ls-lrow-line {
     color: var(--ls-text-secondary);
-    font-size: var(--ls-font-body);
+    font-size: var(--ha-font-size-s, 12.5px);
   }
   .ls-lrow-pills {
     display: flex;
