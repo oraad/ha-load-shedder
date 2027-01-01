@@ -1,0 +1,88 @@
+/**
+ * Render the committed household panel build with the mockup's example data, and the mockup itself, to PNG files.
+ *
+ *   node e2e/mock/shoot.mjs [--out <dir>]      (default /tmp/opencode/ls-shots/mock/)
+ *
+ * Env: PW_FRONTEND (a checkout holding node_modules/@playwright/test), CHROME (chrome-headless-shell),
+ * MOCKUP (the mockup HTML file). Exits non-zero on a console error or page error.
+ */
+import { createServer } from "node:http";
+import { existsSync, readFileSync, mkdirSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { homedir } from "node:os";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const build = resolve(here, "../../../custom_components/load_shedder/frontend");
+const pwRoot = process.env.PW_FRONTEND ?? "/root/ha-workspace/upstream/frontend";
+const mockup = process.env.MOCKUP ?? "/root/ha-workspace/.superpowers/brainstorm/683912-1798748939/content/household-v2.html";
+
+const outIndex = process.argv.indexOf("--out");
+const out = resolve(outIndex > 0 ? process.argv[outIndex + 1] : "/tmp/opencode/ls-shots/mock/");
+mkdirSync(out, { recursive: true });
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const base = join(homedir(), ".cache/ms-playwright");
+  const dir = readdirSync(base).filter((d) => d.startsWith("chromium_headless_shell-")).sort().pop();
+  return join(base, dir, "chrome-headless-shell-linux64/chrome-headless-shell");
+}
+
+const { chromium } = createRequire(join(pwRoot, "package.json"))("@playwright/test");
+
+const types = { ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".html": "text/html; charset=utf-8", ".json": "application/json" };
+const server = createServer((req, res) => {
+  const path = new URL(req.url, "http://x").pathname;
+  let file;
+  if (path === "/") file = join(here, "page.html");
+  else if (path.startsWith("/mock/")) file = join(here, path.slice(6));
+  else if (path.startsWith("/static/")) file = join(build, path.slice(8));
+  else if (path === "/mockup.html") file = mockup;
+  if (!file || file.includes("..") || !existsSync(file)) {
+    res.writeHead(404).end("not found");
+    return;
+  }
+  let body = readFileSync(file);
+  // The mockup is an HTML fragment without a head: tell the browser its encoding.
+  if (path === "/mockup.html") body = Buffer.concat([Buffer.from('<meta charset="utf-8">'), body]);
+  res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(body);
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const errors = [];
+const browser = await chromium.launch({ executablePath: findChrome() });
+try {
+  const watch = (page, label) => {
+    page.on("console", (m) => m.type() === "error" && errors.push(`${label} console: ${m.text()}`));
+    page.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
+  };
+  for (const lang of ["en", "ar"]) {
+    for (const theme of ["light", "dark"]) {
+      for (const width of [360, 1280]) {
+        const name = `panel-${lang}-${theme}-${width}`;
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        watch(page, name);
+        await page.goto(`${base}/?lang=${lang}&theme=${theme}&w=${width}`);
+        await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
+        await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+        await page.close();
+      }
+    }
+  }
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  watch(page, "mockup");
+  await page.goto(`${base}/mockup.html`);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, "mockup-household-v2.png"), fullPage: true });
+  await page.close();
+} finally {
+  await browser.close();
+  server.close();
+}
+if (errors.length > 0) {
+  console.error(errors.join("\n"));
+  process.exit(1);
+}
+console.log(`9 screenshots in ${out}`);

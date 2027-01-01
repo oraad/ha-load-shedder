@@ -1,0 +1,142 @@
+/** The household mockup's example data as a fake `hass` and a fake status feed (runs in the browser). */
+
+const TIERS = [
+  {
+    id: "t1",
+    name: "Comfort",
+    level: 1,
+    state: "switched_off",
+    switchOn: true,
+    band: "Off below 40 % battery · back on above 60 %",
+    eta: true,
+    loads: [
+      ["l1", "Water heater"],
+      ["l2", "Living room AC"],
+      ["l3", "Bedroom AC"],
+    ],
+    loadState: "shed",
+  },
+  {
+    id: "t2",
+    name: "Kitchen",
+    level: 2,
+    state: "on",
+    switchOn: true,
+    band: "Off below 25 % battery · back on above 45 %",
+    eta: false,
+    loads: [
+      ["l4", "Oven"],
+      ["l5", "Kettle"],
+    ],
+    loadState: "on",
+  },
+  {
+    id: "t3",
+    name: "Laundry",
+    level: 3,
+    state: "overload_only",
+    switchOn: false,
+    band: "Off below 15 % battery · back on above 35 %",
+    eta: false,
+    loads: [
+      ["l6", "Washing machine"],
+      ["l7", "Dryer"],
+    ],
+    loadState: "on",
+  },
+];
+
+export function buildFixture({ language = "en", dark = false, build = "mock" } = {}) {
+  const now = Date.now();
+  const entities = {};
+  const states = {};
+  const devices = {};
+  const ent = (id, device, key, state, attributes = {}) => {
+    entities[id] = { entity_id: id, device_id: device, platform: "load_shedder", translation_key: key };
+    states[id] = { entity_id: id, state, attributes };
+  };
+  const dev = (id, name, identifier, via = null) => {
+    devices[id] = { id, name, via_device_id: via, identifiers: [["load_shedder", identifier]] };
+  };
+  dev("site", "Home", "e1");
+  ent("sensor.home_supply", "site", "supply_source", "Generator");
+  ent("select.home_pause", "site", "pause", "automatic", {
+    options: ["automatic", "pause_60", "pause_120", "pause_until_resumed"],
+  });
+  const disabledSince = new Date();
+  disabledSince.setHours(12, 40, 0, 0);
+  for (const tier of TIERS) {
+    dev(`dev_${tier.id}`, tier.name, tier.id, "site");
+    const attributes = { tier_level: tier.level, tier_state: tier.state };
+    if (!tier.switchOn) {
+      attributes.disabled_by = "Omar";
+      attributes.disabled_since = disabledSince.toISOString();
+    }
+    ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tier.switchOn ? "on" : "off", attributes);
+    for (const [id, name] of tier.loads) {
+      dev(`dev_${id}`, name, id, "site");
+      ent(`sensor.${id}_status`, `dev_${id}`, "status", tier.loadState, {
+        tier: tier.name,
+        tier_level: tier.level,
+        reason_text: "",
+      });
+      ent(`select.${id}_override`, `dev_${id}`, "override", "automatic", {
+        options: ["automatic", "keep_on_120", "keep_off"],
+      });
+    }
+  }
+  const feed = {
+    version: "1.0.0",
+    sites: [
+      {
+        entry_id: "e1",
+        name: "Home",
+        monitor_only: false,
+        limit_pct: 88,
+        pause_open_ended: false,
+        paused_until: null,
+        loads: TIERS.flatMap((tier) =>
+          tier.loads.map(([id, name]) => ({
+            id,
+            name,
+            tier: tier.name,
+            tier_level: tier.level,
+            state: tier.loadState,
+            override_allowed: true,
+          }))
+        ),
+        tiers: TIERS.map((tier) => ({
+          id: tier.id,
+          name: tier.name,
+          level: tier.level,
+          state: tier.state,
+          enabled: tier.switchOn,
+          reason_text: "",
+          eta: tier.eta ? new Date(now + 25 * 60_000).toISOString() : null,
+          load_ids: tier.loads.map(([id]) => id),
+          band_text: tier.band,
+        })),
+      },
+    ],
+  };
+  const hass = {
+    states,
+    entities,
+    devices,
+    language,
+    user: { id: "u1", name: "Omar", is_admin: true },
+    locale: { language, time_format: "24" },
+    themes: { darkMode: dark },
+    callService: async () => undefined,
+    callWS: async () => ({ version: "1.0.0", build }),
+    connection: {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      subscribeMessage: async (callback) => {
+        callback(feed);
+        return () => undefined;
+      },
+    },
+  };
+  return { hass, feed };
+}

@@ -79,3 +79,24 @@ Once (en, light, 1280), after the tier Save: add a generator from the suggestion
 grid, answer the input sensor question (`Inverter input present`), Add to changes, set the new group to Automatic transfer switch
 with the grid preferred, one Save. `config/get` then shows the generator (with its `kind`), a group with both members, `mode: "ats"`,
 and the site reloaded exactly once.
+
+## Mock harness
+
+Renders the committed household panel build with the household mockup's example data (no Home Assistant needed), so a
+change can be compared with the approved mockup side by side. Not part of CI.
+
+```sh
+cd frontend
+flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -p MemorySwapMax=0 \
+  -p CPUQuota=150% nice -n 19 ionice -c3 node e2e/mock/shoot.mjs [--out <dir>]
+```
+
+- Output (default `/tmp/opencode/ls-shots/mock/`): `panel-{en,ar}-{light,dark}-{360,1280}.png` and
+  `mockup-household-v2.png` (the mockup HTML rendered at 1280 px). Exits non-zero on a console or page error.
+- It serves the bundle named in `custom_components/load_shedder/frontend/build-manifest.json`, so rebuild first
+  (`npm run build`) to see source changes.
+- `mock/fixture.mjs` holds the fake `hass` and status feed (one site "Home", supply Generator, 88 % of the limit, three
+  tiers, seven loads, an admin user); `mock/page.html` defines the default Home Assistant theme variables and mounts
+  `<load-shedder-household-panel>` (`?lang=en|ar&theme=light|dark&w=<px>`; `narrow` below 870 px, `dir="rtl"` for `ar`).
+- Env overrides: `PW_FRONTEND` (a checkout with `node_modules/@playwright/test`), `CHROME` (chrome-headless-shell),
+  `MOCKUP` (the mockup HTML file).
