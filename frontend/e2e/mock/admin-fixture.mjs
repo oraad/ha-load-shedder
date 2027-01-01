@@ -1,7 +1,7 @@
 /**
  * The admin mockups' example data as a fake `hass` for the admin panel (runs in the browser).
  *
- * States: `setup` (admin-layout-c-v2.html), `running` (admin-pr2-v1.html, admin-pr3a-v1.html) and `blank` (a site with
+ * States: `setup` (admin-layout-c-v2.html), `recommended` (running with monitor only on), `running` (admin-pr2-v1.html, admin-pr3a-v1.html) and `blank` (a site with
  * no sources, tiers, loads or input groups). The values are examples only; nothing
  * here is a hardware size the panel depends on.
  *
@@ -364,7 +364,9 @@ function siteConfig(state) {
       load_domains: ["switch", "climate"],
     },
   };
-  if (state === "running") {
+  // `recommended` is the running site with monitor only still on: the Overview's checklist has its Recommended step open.
+  if (state === "running" || state === "recommended") {
+    if (state === "recommended") config.options.monitor_only = true;
     config.tiers = {
       t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 40, restore_above: 60 },
       t2: { name: "Kitchen", level: 2, allowed_sources: ["grid", "gen"], shed_below: 25, restore_above: 45 },
@@ -405,10 +407,67 @@ function blankOverview() {
   return { ...setupOverview(), supply: { state: "unknown", source: null, candidates: [], evidence: "" }, sources: [], generators: [], active_headroom: null, battery: null };
 }
 
+/**
+ * The fixture's sensors as `hass.states` entries: friendly name, state, unit and class. The names and values are
+ * examples, never claims about real hardware. `options` lists the states a status sensor can take.
+ */
+const SENSORS = [
+  ["sensor.generator_voltage", "Generator breaker voltage", "236", "V", "voltage"],
+  ["sensor.generator_power", "Generator breaker power", "545", "W", "power"],
+  ["sensor.generator_current", "Generator breaker current", "3.2", "A", "current"],
+  ["binary_sensor.generator_running", "Generator running", "on", null, "running"],
+  ["switch.generator", "Generator start relay", "off", null, null],
+  ["sensor.battery_soc", "Battery state of charge", "78", "%", "battery"],
+  ["sensor.battery_voltage", "Battery voltage", "51.2", "V", "voltage"],
+  ["sensor.battery_power", "Battery power", "1.4", "kW", "power"],
+  ["sensor.grid_status", "Grid status", "Off", null, null, ["On", "Off", "Break"]],
+  ["sensor.grid_power", "Grid power", "0", "W", "power"],
+  ["sensor.solar_w", "PV power", "1.2", "kW", "power"],
+  ["sensor.inverter_rated_power", "Inverter rated power", "12", "kW", "power"],
+  ["sensor.inverter_output_power", "Inverter output power", "1.6", "kW", "power"],
+  ["switch.water_heater", "Water heater", "off", null, null],
+  ["climate.living_room", "Living room AC", "cool", null, null],
+  ["climate.bedroom", "Bedroom AC", "cool", null, null],
+  ["switch.oven", "Oven", "on", null, null],
+  ["switch.kettle", "Kettle", "on", null, null],
+  ["switch.washing_machine", "Washing machine", "on", null, null],
+  ["switch.dryer", "Dryer", "off", null, null],
+];
+
+function fixtureStates() {
+  const states = {};
+  for (const [id, name, value, unit, cls, options] of SENSORS) {
+    const attributes = { friendly_name: name };
+    if (unit !== null) attributes.unit_of_measurement = unit;
+    if (cls !== null) attributes.device_class = cls;
+    if (options !== undefined) attributes.options = options;
+    states[id] = {
+      entity_id: id,
+      state: value,
+      attributes,
+      last_changed: "2027-01-01T12:00:00+00:00",
+      last_updated: "2027-01-01T12:00:00+00:00",
+      context: { id: "c", parent_id: null, user_id: null },
+    };
+  }
+  return states;
+}
+
+/** The answer of `config/suggest_inverter` (T3): the inverter's rated power and output power sensors, or null. */
+const SUGGEST_INVERTER = {
+  max_output: { entity_id: "sensor.inverter_rated_power", name: "Inverter rated power", value_w: 12000 },
+  output_power: { entity_id: "sensor.inverter_output_power", name: "Inverter output power", value_w: 1600 },
+};
+
 /** `state`: "setup" | "running". Returns the fake hass and a log of the calls the panel made. */
 export function buildAdminFixture({ state = "running", language = "en", dark = false, build = "mock" } = {}) {
   const calls = { services: [], ws: [] };
-  const overview = state === "blank" ? blankOverview() : state === "setup" ? setupOverview() : runningOverview();
+  const overview =
+    state === "blank"
+      ? blankOverview()
+      : state === "setup"
+        ? setupOverview()
+        : { ...runningOverview(), monitor_only: state === "recommended" };
   const trace = state === "running" ? runningTrace() : [];
   const config = siteConfig(state);
   // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
@@ -451,6 +510,8 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
         };
       case "load_shedder/admin/config/suggest_source":
         return { errors: { entity_ids: "sensor_unusable" }, sensor: null };
+      case "load_shedder/admin/config/suggest_inverter":
+        return structuredClone(SUGGEST_INVERTER);
       case "load_shedder/admin/config/suggest_load":
         return {
           name: "",
@@ -471,7 +532,7 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
   };
 
   const hass = {
-    states: {},
+    states: fixtureStates(),
     entities: {},
     devices: {},
     language,
