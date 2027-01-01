@@ -17,15 +17,19 @@ from homeassistant.helpers import entity_registry as er
 
 
 def _status_entity(hass: HomeAssistant, data: Mapping[str, Any]) -> str | None:
-    """Return the entity the entry belongs to: the load's status, the generator's state or the supply sensor."""
+    """Return the entity the entry belongs to: the load's status, the tier's switch, the generator's state or the supply sensor."""
     entry_id = data["entry_id"]
+    platform = "sensor"
     if (load_id := data.get("load_id")) is not None:
         unique_id = f"{entry_id}_{load_id}_status"
+    elif (tier_id := data.get("tier_id")) is not None:
+        platform = "switch"
+        unique_id = f"{entry_id}_{tier_id}_shedding"
     elif (source_id := data.get("source_id")) is not None:
         unique_id = f"{entry_id}_{source_id}_generator_state"
     else:
         unique_id = f"{entry_id}_site_supply_state"
-    return er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id)
 
 
 @callback

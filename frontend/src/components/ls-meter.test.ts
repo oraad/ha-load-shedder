@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { LsMeter } from "./ls-meter";
+import { physicalDeclarations } from "../lib/css-guard.test-util";
+import { mount } from "./helpers.test-util";
+
+type El = HTMLElement & { shadowRoot: ShadowRoot };
+const meter = (el: El) => el.shadowRoot.querySelector('[role="meter"]');
+
+describe("ls-meter", () => {
+  it("warns from 90", async () => {
+    const el = await mount<El>("ls-meter", { value: 95, label: "95 % of the limit" });
+    const m = meter(el)!;
+    expect(m.classList.contains("warning")).toBe(true);
+    expect(m.getAttribute("aria-valuenow")).toBe("95");
+    expect(m.getAttribute("aria-valuemin")).toBe("0");
+    expect(m.getAttribute("aria-valuemax")).toBe("100");
+    expect(m.getAttribute("aria-valuetext")).toBe("95 % of the limit");
+    expect(el.shadowRoot.textContent).toContain("95 % of the limit");
+  });
+  it("names the meter with aria-label, and omits it when name is empty", async () => {
+    const named = await mount<El>("ls-meter", { value: 10, label: "10 %", name: "Supply load" });
+    expect(meter(named)!.getAttribute("aria-label")).toBe("Supply load");
+    const unnamed = await mount<El>("ls-meter", { value: 10, label: "10 %" });
+    expect(meter(unnamed)!.hasAttribute("aria-label")).toBe(false);
+  });
+  it("errors from 100 and clamps the value", async () => {
+    const el = await mount<El>("ls-meter", { value: 130, label: "over" });
+    expect(meter(el)!.classList.contains("error")).toBe(true);
+    expect(meter(el)!.getAttribute("aria-valuenow")).toBe("100");
+  });
+  it("is ok below the thresholds and clamps negatives", async () => {
+    const el = await mount<El>("ls-meter", { value: -5, label: "low" });
+    expect(meter(el)!.classList.contains("ok")).toBe(true);
+    expect(meter(el)!.getAttribute("aria-valuenow")).toBe("0");
+  });
+  it("honours custom thresholds", async () => {
+    const el = await mount<El>("ls-meter", { value: 50, label: "x", warnAt: 40, errorAt: 60 });
+    expect(meter(el)!.classList.contains("warning")).toBe(true);
+  });
+  it("renders only the label for null", async () => {
+    const el = await mount<El>("ls-meter", { value: null, label: "No limit set" });
+    expect(meter(el)).toBeNull();
+    expect(el.shadowRoot.textContent).toContain("No limit set");
+  });
+  it("uses logical CSS only", () => {
+    expect(physicalDeclarations(LsMeter.styles.cssText)).toEqual([]);
+  });
+});

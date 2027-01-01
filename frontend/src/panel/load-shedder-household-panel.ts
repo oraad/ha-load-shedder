@@ -1,29 +1,27 @@
-/** The sidebar panel of the household: the card's content plus tier grouping, recent actions and live feed status. */
+/** The sidebar panel of the household: the shedding card and the tiers card, with the live feed status. */
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import "../components/ls-alert";
 import "../components/ls-banner";
-import "../components/ls-generator-controls";
-import "../components/ls-load-row";
-import "../components/ls-pause-control";
-import "../components/ls-supply-header";
-import { define, fire, type GeneratorRequestDetail, type SelectOptionDetail } from "../components/events";
+import "../components/ls-shedding-card";
+import "../components/ls-tiers-card";
+import {
+  define,
+  fire,
+  type GeneratorRequestDetail,
+  type SelectOptionDetail,
+  type SwitchToggleDetail,
+} from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
-import { timeOfDay } from "../lib/format";
-import { renderIcon } from "../lib/ha-elements";
-import { discoverSites, type LoadView, type SiteView } from "../lib/hass-model";
+import { navigate, renderIcon } from "../lib/ha-elements";
+import { discoverSites, type SiteView } from "../lib/hass-model";
 import { HouseholdController } from "../lib/household-controller";
 import { sharedStyles } from "../lib/styles";
 import type { HassEntity, HomeAssistant } from "../types/hass";
-import { fetchVersion, subscribeStatus, type FeedSite, type StatusPayload } from "./ws";
+import { fetchVersion, subscribeStatus, type FeedSite, type FeedTier, type StatusPayload } from "./ws";
 
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30_000;
-
-interface TierGroup {
-  level: number;
-  name: string;
-  loads: LoadView[];
-}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -36,14 +34,45 @@ function normaliseLoad(load: Record<string, unknown>): Record<string, unknown> {
   const clean = { ...load };
   if (typeof clean["tier_level"] !== "number" || !Number.isFinite(clean["tier_level"])) delete clean["tier_level"];
   if (!isString(clean["tier"])) delete clean["tier"];
+  if (typeof clean["override_allowed"] !== "boolean") clean["override_allowed"] = true;
   return clean;
 }
 
+/** A feed tier, or undefined when it lacks an id or a list of load ids; other mistyped fields get a neutral value. */
+function normaliseTier(tier: Record<string, unknown>): FeedTier | undefined {
+  if (!isString(tier["id"]) || !Array.isArray(tier["load_ids"])) return undefined;
+  const level = tier["level"];
+  const eta = tier["eta"];
+  return {
+    id: tier["id"],
+    name: isString(tier["name"]) ? tier["name"] : "",
+    level: typeof level === "number" && Number.isFinite(level) ? level : 0,
+    state: isString(tier["state"]) ? tier["state"] : "unknown",
+    enabled: tier["enabled"] === true,
+    reason_text: isString(tier["reason_text"]) ? tier["reason_text"] : "",
+    eta: isString(eta) ? eta : null,
+    load_ids: tier["load_ids"].filter(isString),
+    band_text: isString(tier["band_text"]) ? tier["band_text"] : "",
+  };
+}
+
 /** A feed site with its lists present and typed: a malformed one must not break the render. */
-function normaliseSite(site: Record<string, unknown>): FeedSite {
+export function normaliseSite(site: Record<string, unknown>): FeedSite {
   const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isObject) : []);
-  const recent = list(site["recent"]).filter((item) => isString(item["text"]) && isString(item["time"]));
-  return { ...site, loads: list(site["loads"]).map(normaliseLoad), recent } as unknown as FeedSite;
+  const tiers = list(site["tiers"])
+    .map(normaliseTier)
+    .filter((tier): tier is FeedTier => tier !== undefined)
+    .sort((a, b) => a.level - b.level);
+  const limit = site["limit_pct"];
+  const until = site["paused_until"];
+  return {
+    ...site,
+    loads: list(site["loads"]).map(normaliseLoad),
+    tiers,
+    limit_pct: typeof limit === "number" && Number.isFinite(limit) ? limit : null,
+    pause_open_ended: site["pause_open_ended"] === true,
+    paused_until: isString(until) ? until : null,
+  } as unknown as FeedSite;
 }
 
 export class LoadShedderHouseholdPanel extends LitElement {
@@ -107,38 +136,10 @@ export class LoadShedderHouseholdPanel extends LitElement {
       .ls-body {
         display: grid;
         gap: var(--ls-gap);
-        max-inline-size: 960px;
+        max-inline-size: 1100px;
         margin-inline: auto;
         padding-block: 16px;
         padding-inline: 16px;
-      }
-      h2,
-      h3 {
-        margin: 0;
-        padding-block-start: 8px;
-        font-size: 1.05em;
-      }
-      h2 {
-        font-size: 1.2em;
-      }
-      ul {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        display: grid;
-        gap: 4px;
-      }
-      li {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--ls-gap);
-        min-block-size: 48px;
-        align-items: center;
-        overflow-wrap: anywhere;
-      }
-      .ls-time {
-        color: var(--ls-text-secondary);
-        font-variant-numeric: tabular-nums;
       }
     `,
   ];
@@ -324,40 +325,13 @@ export class LoadShedderHouseholdPanel extends LitElement {
     );
   }
 
-  /** Group the loads by tier: the feed names the tier of a load, the entity attributes are the fallback. */
-  private _groups(site: SiteView, feed: FeedSite | undefined): TierGroup[] {
-    const groups = new Map<number, TierGroup>();
-    // Levels the feed told: a group at such a level sits in its place even when all its loads are offline.
-    const fedLevels = new Set<number>();
-    for (const load of site.loads) {
-      // By subentry id; the name only for a load device without that identifier (it can be renamed or repeated).
-      const known =
-        load.subentryId !== undefined
-          ? feed?.loads.find((item) => item.id === load.subentryId)
-          : feed?.loads.find((item) => item.name === load.name);
-      const level = known?.tier_level ?? load.tierLevel;
-      if (known?.tier_level !== undefined) fedLevels.add(level);
-      const name = known?.tier ?? load.tierName;
-      const group = groups.get(level) ?? { level, name: "", loads: [] };
-      if (group.name === "") group.name = name;
-      group.loads.push(load);
-      groups.set(level, group);
-    }
-    // A group whose level is only a fallback (no feed level, no readable load) goes last; inside a group the loads
-    // that cannot be read come last too.
-    for (const group of groups.values()) group.loads.sort((a, b) => Number(!a.available) - Number(!b.available));
-    const unread = (group: TierGroup): number =>
-      Number(!fedLevels.has(group.level) && group.loads.every((load) => !load.available));
-    return [...groups.values()].sort((a, b) => unread(a) - unread(b) || a.level - b.level);
-  }
-
   protected override willUpdate(): void {
     this.setAttribute("dir", this._translator.dir);
   }
 
   private _header(site: SiteView | undefined): TemplateResult {
     const { t } = this._translator;
-    const entryId = this._isAdmin() && site ? this._feedSite(site)?.entry_id : undefined;
+    const adminPath = this._adminPath(site);
     return html`<div class="ls-header">
       ${
         this.narrow
@@ -384,13 +358,19 @@ export class LoadShedderHouseholdPanel extends LitElement {
           : nothing
       }
       ${
-        entryId
-          ? html`<a class="ls-admin-link" href=${`/load-shedder-admin?config_entry=${encodeURIComponent(entryId)}`}>
+        adminPath
+          ? html`<a class="ls-admin-link" href=${adminPath}>
               ${renderIcon("mdi:cog")}<span>${t("panel.admin")}</span>
             </a>`
           : nothing
       }
     </div>`;
+  }
+
+  private _adminPath(site: SiteView | undefined): string | undefined {
+    if (!this._isAdmin()) return undefined;
+    const entryId = site ? this._feedSite(site)?.entry_id : undefined;
+    return entryId ? `/load-shedder-admin?config_entry=${encodeURIComponent(entryId)}` : "/load-shedder-admin";
   }
 
   private _isAdmin(): boolean {
@@ -413,19 +393,21 @@ export class LoadShedderHouseholdPanel extends LitElement {
       }
       ${this._lost ? html`<ls-banner kind="warning" .text=${t("banner.connection_lost")}></ls-banner>` : nothing}
       ${
-        this._actions.error === undefined
-          ? nothing
-          : html`<ls-banner
-              kind="warning"
-              .text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
-            ></ls-banner>`
-      }
-      ${
         this._feed === undefined && !this._lost
           ? html`<ls-banner kind="info" .text=${t("panel.connecting")}></ls-banner>`
           : nothing
       }
     `;
+  }
+
+  private _errorAlert(): TemplateResult | typeof nothing {
+    const { t } = this._translator;
+    const message = this._actions.error;
+    if (message === undefined) return nothing;
+    return html`<ls-alert
+      tone="error"
+      text=${message === "" ? t("common.error_generic") : t("common.error", { message })}
+    ></ls-alert>`;
   }
 
   protected override render() {
@@ -434,54 +416,40 @@ export class LoadShedderHouseholdPanel extends LitElement {
     const site = this._site();
     if (site === undefined) {
       return html`${this._header(undefined)}
-        <div class="ls-body"><ls-banner kind="info" .text=${t("common.not_set_up")}></ls-banner></div>`;
+        <div class="ls-body">
+          <ls-banner kind="info" .text=${t("common.not_set_up")}></ls-banner>${this._errorAlert()}
+        </div>`;
     }
     const feed = this._feedSite(site);
-    const groups = this._groups(site, feed);
-    const recent = feed?.recent ?? [];
-    const recentNote = feed === undefined ? t("recent.unavailable") : t("recent.empty");
     return html`
       ${this._header(site)}
       <div
         class="ls-body ls-container"
         @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._actions.onSelect(e)}
         @ls-generator-request=${(e: CustomEvent<GeneratorRequestDetail>) => this._actions.onGenerator(e)}
+        @ls-switch-toggle=${(e: CustomEvent<SwitchToggleDetail>) => this._actions.onSwitch(e)}
+        @ls-open-admin=${() => {
+          const path = this._adminPath(site);
+          if (path !== undefined) navigate(path);
+        }}
       >
         ${this._banners()}
-        <ls-supply-header .site=${site} .t=${t}></ls-supply-header>
-        ${site.pause === undefined ? nothing : html`<ls-pause-control .pause=${site.pause} .t=${t}></ls-pause-control>`}
-        ${
-          site.generators.length === 0
-            ? nothing
-            : html`<div class="ls-grid">
-                ${site.generators.map(
-                  (generator) => html`<ls-generator-controls .generator=${generator} .t=${t}></ls-generator-controls>`
-                )}
-              </div>`
-        }
-        <h2>${t("loads.title")}</h2>
-        ${site.loads.length === 0 ? html`<div class="ls-secondary">${t("loads.empty")}</div>` : nothing}
-        ${groups.map(
-          (group) =>
-            html`<h3>${group.name === "" ? t("tier.none") : t("tier.heading", { name: group.name })}</h3>
-              <div class="ls-grid">
-                ${group.loads.map(
-                  (load) =>
-                    html`<ls-load-row .load=${load} .now=${this._actions.now} .t=${t} .lang=${lang}></ls-load-row>`
-                )}
-              </div>`
-        )}
-        <h2>${t("recent.title")}</h2>
-        ${
-          recent.length === 0
-            ? html`<div class="ls-secondary">${recentNote}</div>`
-            : html`<ul>
-                ${recent.map(
-                  (item) =>
-                    html`<li><span class="ls-time">${timeOfDay(item.time, lang)}</span><span>${item.text}</span></li>`
-                )}
-              </ul>`
-        }
+        <ls-shedding-card
+          .site=${site}
+          .feed=${feed}
+          .t=${t}
+          .lang=${lang}
+          .now=${this._actions.now}
+          .error=${this._actions.error}
+        ></ls-shedding-card>
+        <ls-tiers-card
+          .site=${site}
+          .feed=${feed}
+          .t=${t}
+          .lang=${lang}
+          .now=${this._actions.now}
+          .isAdmin=${this._isAdmin()}
+        ></ls-tiers-card>
       </div>
     `;
   }

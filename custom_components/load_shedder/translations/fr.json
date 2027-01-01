@@ -318,11 +318,15 @@
         "state": {
           "automatic": "Automatique",
           "pause_60": "Pause d'une heure",
-          "pause_120": "Pause de 2 heures"
+          "pause_120": "Pause de 2 heures",
+          "pause_until_resumed": "Pause jusqu'à la réactivation"
         },
         "state_attributes": {
           "paused_until": {
             "name": "En pause jusqu'à"
+          },
+          "paused_open_ended": {
+            "name": "En pause jusqu'à la reprise"
           }
         }
       },
@@ -333,6 +337,30 @@
           "keep_on_60": "Garder allumée 1 heure",
           "keep_on_120": "Garder allumée 2 heures",
           "keep_off": "Garder éteinte"
+        }
+      }
+    },
+    "switch": {
+      "tier_shedding": {
+        "name": "Délestage",
+        "state_attributes": {
+          "tier_state": {
+            "name": "État du palier",
+            "state": {
+              "on": "Activé",
+              "switched_off": "Délesté",
+              "overload_only": "Seulement en cas de surcharge"
+            }
+          },
+          "disabled_by": {
+            "name": "Désactivé par"
+          },
+          "disabled_since": {
+            "name": "Désactivé depuis"
+          },
+          "tier_level": {
+            "name": "Niveau du palier"
+          }
         }
       }
     },
@@ -357,6 +385,9 @@
     },
     "refused_floor": {
       "message": "La batterie est à son seuil bas, la demande est donc refusée."
+    },
+    "refused_unknown_tier": {
+      "message": "Ce palier n'existe plus."
     },
     "refused_unknown_load": {
       "message": "Cette charge n'est pas configurée."
@@ -1263,6 +1294,11 @@
     "logbook_lockout_cleared": "verrouillage levé",
     "logbook_pause": "délestage en pause",
     "logbook_resume": "délestage repris",
+    "logbook_tier_off": "délestage désactivé",
+    "logbook_tier_on": "délestage réactivé",
+    "logbook_floor_reset": "batterie à son seuil bas : forçages, pause et interrupteurs de palier terminés",
+    "tier_band": "Délesté sous {below} {unit} de batterie · rétabli au-dessus de {above} {unit}",
+    "tier_allowed_on": "Uniquement sur {sources}",
     "logbook_monitor_only_on": "mode observation seule activé",
     "logbook_monitor_only_off": "mode observation seule désactivé",
     "logbook_release_all": "toutes les charges délestées rétablies",
@@ -1296,6 +1332,7 @@
     "reason_override_on": "gardée allumée sur demande",
     "reason_override_off": "gardée éteinte sur demande",
     "reason_paused": "le délestage est en pause",
+    "reason_tier_switch": "le délestage est désactivé pour ce palier",
     "reason_stale_hold": "mesures trop anciennes, maintien en l'état",
     "reason_stale_shed": "mesures trop anciennes, délestage",
     "reason_ambiguous_supply": "on ne sait pas quelle source alimente la maison",
@@ -1387,7 +1424,7 @@
     },
     "pause": {
       "name": "Mettre le délestage en pause",
-      "description": "Cesser de délester les charges pendant un moment. Refusé tant que la batterie est à son seuil bas.",
+      "description": "Cesser de délester les charges pendant un moment, ou jusqu'à la reprise. Refusé tant que la batterie est à son seuil bas.",
       "fields": {
         "config_entry_id": {
           "name": "Site",
@@ -1395,7 +1432,7 @@
         },
         "duration": {
           "name": "Durée",
-          "description": "Durée de la pause du délestage."
+          "description": "Durée de la pause du délestage. Laissez vide pour une pause jusqu'à la reprise."
         }
       }
     },

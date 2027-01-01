@@ -9,11 +9,20 @@ export interface FeedLoad {
   /** 0 for a load whose tier was removed. */
   tier_level: number;
   state: string;
+  /** The household may use "Turn on now" on this load; a tier switch does not override a refusal. */
+  override_allowed: boolean;
 }
 
-export interface FeedRecent {
-  time: string;
-  text: string;
+export interface FeedTier {
+  id: string;
+  name: string;
+  level: number;
+  state: string;
+  enabled: boolean;
+  reason_text: string;
+  eta: string | null;
+  load_ids: string[];
+  band_text: string;
 }
 
 export interface FeedSite {
@@ -21,8 +30,14 @@ export interface FeedSite {
   name: string;
   monitor_only: boolean;
   loads: FeedLoad[];
-  /** Today's actions, newest first. */
-  recent: FeedRecent[];
+  /** The tiers in level order. */
+  tiers: FeedTier[];
+  /** How much of the supply limit is in use, in percent; null when it is not known. */
+  limit_pct: number | null;
+  /** Shedding is paused with no end time. */
+  pause_open_ended: boolean;
+  /** When the running pause ends (ISO); null when none runs or it has no end. */
+  paused_until: string | null;
 }
 
 export interface StatusPayload {

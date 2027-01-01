@@ -9,6 +9,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.load_shedder.const import DOMAIN
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 
 @pytest.fixture(autouse=True)
@@ -44,3 +45,9 @@ async def init_integration(hass: HomeAssistant, config_entry: MockConfigEntry) -
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     return config_entry
+
+
+@pytest.fixture(autouse=True)
+async def _switch_component_first(hass: HomeAssistant) -> None:
+    """Set the switch component up first, so a test's own `switch` services are not replaced by the tier switch's."""
+    assert await async_setup_component(hass, "switch", {})

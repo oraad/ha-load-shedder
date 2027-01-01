@@ -37,7 +37,7 @@ pause:
         config_entry:
           integration: load_shedder
     duration:
-      required: true
+      required: false
       example: "01:00:00"
       selector:
         duration:

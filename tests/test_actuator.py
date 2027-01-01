@@ -194,6 +194,7 @@ async def test_shed_target_already_reached(
 
 async def test_shed_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
     """A failed service call reports an error; the snapshot taken before it stays."""
+    hass.services.async_remove("switch", "turn_off")
     hass.states.async_set("switch.heater", "on")
     actuator = _actuator(hass)
 
@@ -433,6 +434,7 @@ async def test_stored_snapshot_with_another_loads_target_skips_it_on_restore(has
 async def test_restore_service_error_keeps_snapshot(hass: HomeAssistant) -> None:
     """A failing restore reports an error and keeps the snapshot for a retry."""
     async_mock_service(hass, "switch", "turn_off")
+    hass.services.async_remove("switch", "turn_on")
     hass.states.async_set("switch.heater", "on")
     actuator = _actuator(hass)
     await actuator.shed(_load())
@@ -737,6 +739,27 @@ async def test_store_loads_an_old_document_without_owned_release_and_ignores_gar
     caplog.clear()
     assert RuntimeData.from_json({"release": ["l1"], "owned_release": 5}, "k").owned_release == []
     assert "Discarding unreadable runtime data for k (owned_release)" in caplog.text
+
+
+def test_unreadable_tier_disabled_keeps_other_sections(caplog: pytest.LogCaptureFixture) -> None:
+    """A bad ``tier_disabled`` section is dropped alone; a good one round-trips."""
+    data = RuntimeData.from_json({"tier_disabled": "garbage", "pause_until": "open"}, "k")
+    assert data.tier_disabled == {}
+    assert data.pause_until == "open"
+    assert "Discarding unreadable runtime data for k (tier_disabled)" in caplog.text
+    entry = {"user_id": "u1", "user_name": "Mia", "since": "2027-01-01T00:00:00+00:00"}
+    stored = RuntimeData(tier_disabled={"t1": entry})
+    assert RuntimeData.from_json(stored.to_json()).tier_disabled == {"t1": entry}
+    assert RuntimeData.from_json({}).tier_disabled == {}
+
+
+def test_one_unreadable_tier_disabled_entry_keeps_the_others(caplog: pytest.LogCaptureFixture) -> None:
+    """A bad entry is skipped on its own; the readable ones survive."""
+    entry = {"user_id": "u1", "user_name": "Mia", "since": "2027-01-01T00:00:00+00:00"}
+    data = RuntimeData.from_json({"tier_disabled": {"t1": entry, "t2": "garbage", "t3": 5}, "pause_until": "open"}, "k")
+    assert data.tier_disabled == {"t1": entry}
+    assert data.pause_until == "open"
+    assert "Discarding unreadable tier switch t2" in caplog.text
 
 
 async def test_store_logs_non_dict_document(

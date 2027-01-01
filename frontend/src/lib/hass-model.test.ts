@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntity, HomeAssistant } from "../types/hass";
-import { discoverSites } from "./hass-model";
+import type { FeedSite, FeedTier } from "../panel/ws";
+import { discoverSites, refusingLoadNames, tierLoads, type LoadView, type TierView } from "./hass-model";
 
 interface Fixture {
   hass: HomeAssistant;
@@ -348,5 +349,121 @@ describe("device identifiers", () => {
       f.entity("sensor.boiler_status", "boiler", "status", "unavailable", { turn_on_requested: true });
       expect(discoverSites(f.hass)[0]!.loads[0]!.turnOnRequested).toBe(false);
     });
+  });
+});
+
+describe("discoverSites tiers", () => {
+  function tiers(f: Fixture): void {
+    f.device("site1", "Home");
+    f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
+    f.device("t2", "Comfort", "site1", { identifiers: [["load_shedder", "sub_t2"]] });
+    f.entity("switch.comfort", "t2", "tier_shedding", "off", { tier_state: "switched_off", tier_level: 2 });
+    f.device("t1", "Essential", "site1", { identifiers: [["load_shedder", "sub_t1"]] });
+    f.entity("switch.essential", "t1", "tier_shedding", "on", { tier_state: "on", tier_level: 1 });
+  }
+  it("returns tier switches sorted by level", () => {
+    const f = fixture();
+    tiers(f);
+    const site = discoverSites(f.hass)[0];
+    expect(site?.loads).toEqual([]);
+    expect(site?.tiers).toEqual([
+      {
+        deviceId: "t1",
+        subentryId: "sub_t1",
+        name: "Essential",
+        level: 1,
+        switchEntityId: "switch.essential",
+        enabled: true,
+        available: true,
+        state: "on",
+      },
+      {
+        deviceId: "t2",
+        subentryId: "sub_t2",
+        name: "Comfort",
+        level: 2,
+        switchEntityId: "switch.comfort",
+        enabled: false,
+        available: true,
+        state: "switched_off",
+      },
+    ]);
+  });
+  it("maps an unknown tier_state to unknown and flags an unavailable switch", () => {
+    const f = fixture();
+    tiers(f);
+    f.hass.states["switch.essential"] = {
+      entity_id: "switch.essential",
+      state: "on",
+      attributes: { tier_state: "weird", tier_level: 1 },
+    };
+    f.hass.states["switch.comfort"] = {
+      entity_id: "switch.comfort",
+      state: "unavailable",
+      attributes: {},
+    };
+    const [first, second] = discoverSites(f.hass)[0]?.tiers ?? [];
+    expect(first).toMatchObject({ state: "unknown", enabled: true, available: true });
+    expect(second).toMatchObject({ state: "unknown", enabled: false, available: false, level: 0 });
+  });
+  it("synthesises a tier without a switch for loads whose tier switch entity is missing", () => {
+    const f = fixture();
+    tiers(f);
+    f.device("pump", "Pump", "site1");
+    f.entity("sensor.pump_status", "pump", "status", "on", { tier: "Extras", tier_level: 3 });
+    f.device("fan", "Fan", "site1");
+    f.entity("sensor.fan_status", "fan", "status", "on", { tier: "Comfort", tier_level: 2 });
+    f.device("gone", "Gone", "site1");
+    f.entity("sensor.gone_status", "gone", "status", "unavailable");
+    const site = discoverSites(f.hass)[0]!;
+    expect(site.tiers.map((t) => [t.level, t.name, t.switchEntityId])).toEqual([
+      [1, "Essential", "switch.essential"],
+      [2, "Comfort", "switch.comfort"],
+      [3, "Extras", ""],
+    ]);
+    expect(site.tiers[2]).toMatchObject({ enabled: false, available: false, state: "unknown" });
+    expect(site.tiers[2]!.subentryId).toBeUndefined();
+  });
+  it("has no tiers when the site has none", () => {
+    const f = fixture();
+    f.device("site1", "Home");
+    f.entity("sensor.home_supply", "site1", "supply_source", "Mains");
+    expect(discoverSites(f.hass)[0]?.tiers).toEqual([]);
+  });
+});
+
+describe("tierLoads", () => {
+  const mkLoad = (subentryId: string, tierLevel: number, tierName: string): LoadView =>
+    ({ deviceId: subentryId, subentryId, name: subentryId, tierLevel, tierName }) as LoadView;
+  const tier = { level: 1, name: "Comfort" } as TierView;
+  const loads = [mkLoad("a", 1, "Comfort"), mkLoad("b", 2, "Extras"), mkLoad("c", 1, "Comfort"), mkLoad("d", 1, "Other")];
+  it("follows the feed tier's load ids, in feed order", () => {
+    const feedTier = { load_ids: ["c", "a", "zzz"] } as FeedTier;
+    expect(tierLoads(loads, tier, feedTier).map((l) => l.subentryId)).toEqual(["c", "a"]);
+  });
+  it("matches the level without a feed, whatever the tier device is called", () => {
+    expect(tierLoads(loads, tier, undefined).map((l) => l.subentryId)).toEqual(["a", "c", "d"]);
+    const renamed = { level: 1, name: "My own name" } as TierView;
+    expect(tierLoads(loads, renamed, undefined).map((l) => l.subentryId)).toEqual(["a", "c", "d"]);
+  });
+});
+
+describe("refusingLoadNames", () => {
+  const mkLoad = (subentryId: string, name: string): LoadView => ({ deviceId: subentryId, subentryId, name }) as LoadView;
+  const loads = [mkLoad("a", "Heater entity"), mkLoad("b", "Pump"), mkLoad("c", "Fan")];
+  const feed = {
+    loads: [
+      { id: "a", name: "Feed heater", override_allowed: false },
+      { id: "b", name: "Pump", override_allowed: true },
+      { id: "c", name: "Fan", override_allowed: false },
+      { id: "x", name: "Gone", override_allowed: false },
+    ],
+  } as unknown as FeedSite;
+  it("names the refusing loads of the tier by their device names, in feed order", () => {
+    expect(refusingLoadNames(loads, feed, { load_ids: ["c", "a", "b", "x"] } as FeedTier)).toEqual(["Fan", "Heater entity"]);
+  });
+  it("is empty without a feed or a feed tier", () => {
+    expect(refusingLoadNames(loads, undefined, { load_ids: ["a"] } as FeedTier)).toEqual([]);
+    expect(refusingLoadNames(loads, feed, undefined)).toEqual([]);
   });
 });

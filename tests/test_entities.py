@@ -678,7 +678,7 @@ async def test_pause_select(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     entity_id = _entity(hass, "select", None, "pause")
     state = hass.states.get(entity_id)
     assert state is not None
-    assert state.attributes["options"] == ["automatic", "pause_60", "pause_120"]
+    assert state.attributes["options"] == ["automatic", "pause_60", "pause_120", "pause_until_resumed"]
     assert state.state == "automatic"
 
     await _select(hass, entity_id, "pause_120")
@@ -693,6 +693,27 @@ async def test_pause_select(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     assert coordinator.runtime.pause_until is None
     await _evaluate(hass, freezer)
     assert hass.states.get(entity_id).state == "automatic"  # type: ignore[union-attr]
+
+
+async def test_pause_select_offers_until_resumed(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The last pause option lasts until resumed and shows no end time."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "select", None, "pause")
+    await _select(hass, entity_id, "pause_until_resumed")
+    assert coordinator.runtime.pause_until == "open"
+    await _evaluate(hass, freezer)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "pause_until_resumed"
+    assert state.attributes["paused_until"] is None
+    assert state.attributes["paused_open_ended"] is True
+
+    await _select(hass, entity_id, "automatic")
+    await _evaluate(hass, freezer)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "automatic"
+    assert state.attributes["paused_open_ended"] is False
 
 
 async def test_pause_refusal_raises_translated_error(hass: HomeAssistant) -> None:
@@ -727,7 +748,7 @@ async def test_selects_pass_the_user_to_the_coordinator(hass: HomeAssistant) -> 
 
 
 async def test_devices_via_site(hass: HomeAssistant) -> None:
-    """Sources and loads are devices reached through the site device; tiers have none."""
+    """Sources, tiers and loads are devices reached through the site device."""
     await _setup(hass, _entry([_grid(), _gen(), _tier(), _load()]))
     registry = dr.async_get(hass)
 
@@ -735,12 +756,11 @@ async def test_devices_via_site(hass: HomeAssistant) -> None:
     assert site is not None
     assert site.name == "Home"
     assert site.entry_type is dr.DeviceEntryType.SERVICE
-    for subentry_id, name in (("grid", "Mains"), ("gen", "Generator"), ("l1", "Heater")):
+    for subentry_id, name in (("grid", "Mains"), ("gen", "Generator"), ("t1", "Essentials"), ("l1", "Heater")):
         device = registry.async_get_device_by_identifier((DOMAIN, subentry_id), ENTRY_ID)
         assert device is not None
         assert device.name == name
         assert device.via_device_id == site.id
-    assert registry.async_get_device_by_identifier((DOMAIN, "t1"), ENTRY_ID) is None
 
 
 async def test_entities_attached_to_subentries(hass: HomeAssistant) -> None:
@@ -809,3 +829,84 @@ async def test_admin_buttons_disabled_by_default(hass: HomeAssistant) -> None:
         entry = registry.async_get(entity_id)
         assert entry is not None
         assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+
+# --- the tier switch --------------------------------------------------------------------------------------------------
+
+
+async def test_tier_switch_turns_shedding_off_and_back_on(hass: HomeAssistant) -> None:
+    """The switch of a tier turns its load shedding off for the household, and back on."""
+    user = await hass.auth.async_create_user("Household", group_ids=["system-users"])
+    entry = _entry([_grid(), _tier(), _load()])
+    await _setup(hass, entry)
+    entity_id = _entity(hass, "switch", "t1", "shedding")
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "on"
+    assert state.attributes["tier_state"] == "on"
+    assert state.attributes["tier_level"] == 1
+    assert "disabled_by" not in state.attributes
+
+    await hass.services.async_call(
+        "switch", "turn_off", {ATTR_ENTITY_ID: entity_id}, blocking=True, context=Context(user_id=user.id)
+    )
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "off"
+    assert state.attributes["tier_state"] == "overload_only"
+    assert state.attributes["disabled_by"] == user.name
+    assert state.attributes["disabled_since"]
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "t1"), entry.entry_id)
+    assert device is not None
+    assert device.via_device_id is not None
+
+    await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: entity_id}, blocking=True)
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "on"
+    assert "disabled_by" not in state.attributes
+
+
+@pytest.mark.parametrize("result", ["refused_floor", "refused_unknown_tier"])
+async def test_tier_switch_refusal_raises_translated_error(hass: HomeAssistant, result: str) -> None:
+    """A refused turn-off raises a service validation error with the result as translation key."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "switch", "t1", "shedding")
+
+    with (
+        patch.object(coordinator, "async_set_tier_enabled", AsyncMock(return_value=result)),
+        pytest.raises(ServiceValidationError) as err,
+    ):
+        await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: entity_id}, blocking=True)
+
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == result
+
+
+async def test_tier_switch_refused_at_the_battery_floor(hass: HomeAssistant) -> None:
+    """The engine's floor refuses the switch and the switch stays on."""
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    entity_id = _entity(hass, "switch", "t1", "shedding")
+
+    with (
+        patch.object(coordinator.engine, "set_tier_enabled", return_value="refused_floor"),
+        pytest.raises(ServiceValidationError) as err,
+    ):
+        await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: entity_id}, blocking=True)
+
+    assert err.value.translation_key == "refused_floor"
+    assert hass.states.get(entity_id).state == "on"  # type: ignore[union-attr]
+
+
+async def test_tier_state_reads_shed_loads_first(hass: HomeAssistant) -> None:
+    """A tier with a shed load reads switched_off, whatever its switch says."""
+    from custom_components.load_shedder.entity_utils.tiers import tier_state  # noqa: PLC0415
+
+    coordinator = await _setup(hass, _entry([_grid(), _tier(), _load()]))
+    snapshot = coordinator.data
+    assert tier_state(snapshot, coordinator.site, "t1") == "on"
+    snapshot.loads["l1"].state = "shed"
+    assert tier_state(snapshot, coordinator.site, "t1") == "switched_off"
+    snapshot.loads["l1"].state = "locked_out"
+    assert tier_state(snapshot, coordinator.site, "t1") == "switched_off"

@@ -5,14 +5,17 @@ from typing import TYPE_CHECKING, Any
 
 from custom_components.load_shedder.coordinator.base import ANNOUNCED_OUTCOMES
 from custom_components.load_shedder.coordinator.reasons import Reason
+from custom_components.load_shedder.entity_utils.tiers import tier_state
+from custom_components.load_shedder.utils.owners import owner_name
 from custom_components.load_shedder.utils.supply_text import supply_source_text
-from custom_components.load_shedder.utils.texts import action_message, common_texts, reason_text
+from custom_components.load_shedder.utils.texts import Texts, action_message, common_texts, reason_text, render
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.coordinator import LoadShedderCoordinator
-    from custom_components.load_shedder.data import LoadShedderConfigEntry
+    from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot
+    from custom_components.load_shedder.data import LoadShedderConfigEntry, TierSpec
 
 RECENT_LIMIT = 20
 
@@ -22,6 +25,9 @@ _LOGBOOK_KIND = {
     "restore": "restore",
     "gen_start": "generator_start",
     "gen_stop": "generator_stop",
+    "tier_off": "tier_off",
+    "tier_on": "tier_on",
+    "floor_reset": "floor_reset",
 }
 
 
@@ -81,6 +87,65 @@ def _generators(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:
     return result
 
 
+def _band_text(coordinator: LoadShedderCoordinator, texts: Texts, tier: TierSpec) -> str:
+    """
+    Say in words when a tier is off and when it is back on, or which sources it is only on, or nothing.
+
+    The only place a battery limit reaches the household feed, and only as the words the household reads.
+    """
+    site = coordinator.site
+    banded = next(
+        (source for source in site.sources.values() if source.kind == "battery" and source.id in tier.band_applies_on),
+        None,
+    )
+    if tier.shed_below is not None and tier.restore_above is not None and banded is not None:
+        spec = banded.battery
+        unit = "V" if spec is not None and spec.soc_entity is None and spec.voltage_entity is not None else "%"
+        return render(texts.get("tier_band", ""), {"below": tier.shed_below, "above": tier.restore_above, "unit": unit})
+    names = [source.name for source in site.sources.values() if source.id in tier.allowed_sources]
+    if not names or len(names) == len(site.sources):
+        return ""
+    return render(texts.get("tier_allowed_on", ""), {"sources": ", ".join(names)})
+
+
+def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, Any]]:
+    """Describe the tiers in level order with their switch state, what holds them off and their wording."""
+    site = coordinator.site
+    snapshot = coordinator.data
+    result: list[dict[str, Any]] = []
+    for tier in sorted(site.tiers, key=lambda item: item.level):
+        decision = snapshot.tiers.get(tier.id)
+        loads = sorted((load for load in site.loads.values() if load.tier_id == tier.id), key=lambda item: item.order)
+        etas = [
+            eta
+            for load in loads
+            if (status := snapshot.loads.get(load.id)) is not None and (eta := status.reason.eta) is not None
+        ]
+        held = decision is not None and not decision.allowed and tier.id not in snapshot.tiers_disabled
+        result.append(
+            {
+                "id": tier.id,
+                "name": tier.name,
+                "level": tier.level,
+                "state": tier_state(snapshot, site, tier.id),
+                "enabled": tier.id not in snapshot.tiers_disabled,
+                "reason_text": reason_text(texts, str(decision.reason), decision.params) if decision and held else "",
+                "eta": _iso(min(etas, default=None)),
+                "load_ids": [load.id for load in loads],
+                "band_text": _band_text(coordinator, texts, tier),
+            }
+        )
+    return result
+
+
+def _limit_pct(snapshot: EngineSnapshot) -> int | None:
+    """Return the load on the limiting source as a whole percent of its cap, or None where that is unknown."""
+    active = snapshot.active_headroom
+    if active is None or not active.cap_w or active.room_w is None:
+        return None
+    return max(0, round(100 * (active.cap_w - active.room_w) / active.cap_w))
+
+
 def _happened(decision: dict[str, Any]) -> bool:
     """
     Say whether a decision is one the logbook announces.
@@ -100,7 +165,6 @@ def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
     Read from the engine, not the snapshot: an outcome reported after the last evaluation is already in the log.
     """
     texts = common_texts(coordinator.hass)
-    site = coordinator.site
     today = dt_util.now().date()
     result: list[dict[str, str]] = []
     for decision in reversed(coordinator.engine.recent_decisions()):
@@ -108,8 +172,7 @@ def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
         kind = _LOGBOOK_KIND.get(decision["action"])
         if kind is None or when is None or dt_util.as_local(when).date() != today or not _happened(decision):
             continue
-        target = decision["target"]
-        owner = site.loads.get(target) or site.sources.get(target)
+        owner = owner_name(coordinator, decision["target"])
         message = action_message(
             texts,
             {
@@ -119,7 +182,7 @@ def _recent(coordinator: LoadShedderCoordinator) -> list[dict[str, str]]:
                 "monitor_only": str(decision["outcome"]).startswith("would_"),
             },
         )
-        result.append({"time": decision["time"], "text": message if owner is None else f"{owner.name}: {message}"})
+        result.append({"time": decision["time"], "text": message if owner is None else f"{owner}: {message}"})
         if len(result) == RECENT_LIMIT:
             break
     return result
@@ -130,7 +193,10 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
     Build the status of one site for the household.
 
     The payload is assembled field by field: it never carries limits, bands, notify targets, voltages or the entity
-    ids of the inputs, so a non-admin client can receive it.
+    ids of the inputs, so a non-admin client can receive it. Only two fields derive from limits: each tier's
+    ``band_text``, the words that say when it is off and back on, and ``limit_pct``, the load as a whole percent of
+    the active cap. The ``reason_text`` fields are ready-made sentences that may quote such values (a shed level, a
+    floor, volts); no field carries them as numbers.
 
     Returns:
         The JSON-ready status of the site.
@@ -138,6 +204,7 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
     """
     coordinator = entry.runtime_data.coordinator
     snapshot = coordinator.data
+    texts = common_texts(hass)
     return {
         "entry_id": entry.entry_id,
         "name": coordinator.site.site.name or entry.title,
@@ -145,6 +212,9 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
         "supply": {"state": snapshot.supply.state, "source": supply_source_text(coordinator, None)},
         "battery_runtime_h": snapshot.runtime_h,
         "paused_until": _iso(snapshot.paused_until),
+        "pause_open_ended": snapshot.paused_open_ended,
+        "limit_pct": _limit_pct(snapshot),
+        "tiers": _tiers(coordinator, texts),
         "loads": _loads(coordinator),
         "generators": _generators(coordinator),
         "recent": _recent(coordinator),

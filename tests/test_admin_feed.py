@@ -368,6 +368,19 @@ async def test_trace_records_after_seq(hass: HomeAssistant, freezer: FrozenDateT
     assert last["text"]
 
 
+async def test_overview_reports_an_open_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A pause until resumed has no end time, and the overview says it is open-ended."""
+    coordinator = await _site(hass)
+    assert build_overview(hass, _config_entry(hass))["paused_open_ended"] is False
+
+    assert await coordinator.async_set_pause("until_resumed") == "granted"
+    await advance(hass, freezer, 1.5)
+    overview = build_overview(hass, _config_entry(hass))
+
+    assert overview["paused_open_ended"] is True
+    assert overview["paused_until"] is None
+
+
 async def test_export_round_trip_shape(hass: HomeAssistant) -> None:
     """Every subentry has its id, type and data; the entry's options are present; the document is JSON."""
     await _site(hass)
@@ -396,3 +409,18 @@ async def test_export_round_trip_shape(hass: HomeAssistant) -> None:
         assert item["title"] == stored.title
         assert item["unique_id"] == stored.unique_id
     json.dumps(export)
+
+
+async def test_trace_names_tier_and_site_records(hass: HomeAssistant) -> None:
+    """A tier record carries the tier's name; a record of the whole site carries the site's name."""
+    coordinator = await _site(hass)
+    await coordinator.async_set_tier_enabled("t2", False, user_id=None)
+    coordinator.engine._record("floor_reset", "site", Reason.BATTERY_FLOOR, dt_util.utcnow())  # noqa: SLF001
+
+    records = {item["action"]: item for item in trace_records(hass, _config_entry(hass))}
+
+    assert records["tier_off"]["target_name"] == "Comfort"
+    assert records["tier_off"]["text"] == "Comfort: load shedding turned off"
+    site_name = coordinator.site.site.name or coordinator.config_entry.title
+    assert records["floor_reset"]["target_name"] == site_name
+    assert records["floor_reset"]["text"].endswith("tier switches ended")

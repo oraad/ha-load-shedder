@@ -6,7 +6,7 @@ planned actions through the actuator and reports each outcome back with ``apply_
 """
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
@@ -43,6 +43,7 @@ from custom_components.load_shedder.coordinator.engine_types import (
     LoadStatus,
     PlannedAction,
     StateView,
+    TierSwitchOff,
 )
 from custom_components.load_shedder.coordinator.evidence import (
     DebouncedFlag,
@@ -65,7 +66,7 @@ from custom_components.load_shedder.coordinator.guard import (
     guard_should_shed,
     select_sheds,
 )
-from custom_components.load_shedder.coordinator.overrides import OverrideManager, OverrideMode
+from custom_components.load_shedder.coordinator.overrides import OverrideManager, OverrideMode, PauseLength
 from custom_components.load_shedder.coordinator.policy import (
     PolicyInputs,
     TierDecision,
@@ -272,6 +273,11 @@ class Engine:
                 )
         self._last_alarm = {sid: ctrl.dump()["alarm"] for sid, ctrl in self._generators.items()}
         self._tier_allowed = dict(data.tier_allowed)
+        self._tier_disabled: dict[str, dict[str, Any]] = {
+            tid: entry
+            for tid, entry in data.tier_disabled.items()
+            if tid in self._tiers and _parse_time(str(entry.get("since"))) is not None
+        }
         self._floor_latched = data.floor_latched
         self._floor_active = data.floor_latched
         self._last_on_change = {
@@ -323,6 +329,7 @@ class Engine:
         data.restore_scheduler = self._scheduler.dump()
         data.generators = {sid: ctrl.dump() for sid, ctrl in self._generators.items()}
         data.tier_allowed = dict(self._tier_allowed)
+        data.tier_disabled = {tid: dict(entry) for tid, entry in self._tier_disabled.items()}
         data.floor_latched = self._floor_latched
         data.last_on_change = {lid: ts.isoformat() for lid, ts in self._last_on_change.items()}
         data.shed = sorted(self._shed)
@@ -417,12 +424,43 @@ class Engine:
         self._overrides.clear(load_id)
         self._end_request(load_id)
 
-    def set_pause(self, minutes: int | None, now: datetime) -> str:
-        """Pause shedding for some minutes, or resume with None; refused while the battery floor holds."""
-        if minutes is not None and self._floor_active:
+    def set_pause(self, length: PauseLength, now: datetime) -> str:
+        """Pause shedding for some minutes or until resumed; refused while the battery floor holds."""
+        if self._floor_active:
             return "refused_floor"
-        self._overrides.set_pause(None if minutes is None else now + timedelta(minutes=minutes))
+        self._overrides.set_pause("open" if length == "until_resumed" else now + timedelta(minutes=length))
         return "granted"
+
+    def resume(self) -> None:
+        """End the household pause."""
+        self._overrides.clear_pause()
+
+    def set_tier_enabled(
+        self, tier_id: str, enabled: bool, user_id: str | None, user_name: str | None, now: datetime
+    ) -> str:
+        """Turn a tier's own load shedding off or on; turning it off is refused while the battery floor holds."""
+        if tier_id not in self._tiers:
+            return "refused_unknown_tier"
+        if enabled:
+            if self._tier_disabled.pop(tier_id, None) is not None:
+                self._record("tier_on", tier_id, Reason.TIER_SWITCH, now)
+            return "granted"
+        if self._floor_active:
+            return "refused_floor"
+        if tier_id not in self._tier_disabled:
+            self._tier_disabled[tier_id] = {"user_id": user_id, "user_name": user_name, "since": now.isoformat()}
+            self._record("tier_off", tier_id, Reason.TIER_SWITCH, now)
+        return "granted"
+
+    def _covered(self, load: LoadSpec) -> bool:
+        """Whether its tier's switch is off and the load follows it (a load that refuses overrides never does)."""
+        return load.tier_id in self._tier_disabled and load.override_allowed
+
+    def _decision_for(self, load: LoadSpec, ctx: _Context) -> TierDecision:
+        """The tier decision that applies to one load: "allowed" while its tier's switch is off."""
+        if self._covered(load):
+            return TierDecision(True, Reason.TIER_SWITCH)
+        return ctx.tiers[load.tier_id]
 
     def generator_request(
         self, source_id: str, kind: Literal["start", "stop"], role: RequestRole, now: datetime
@@ -486,21 +524,32 @@ class Engine:
             self._refused.add(load_id)
         return result
 
-    def apply_result(self, action: PlannedAction, outcome: str, now: datetime) -> None:
-        """Learn what the actuator did; a failed action changes nothing so it is retried."""
+    def _record(
+        self,
+        action: str,
+        target: str,
+        reason: Reason,
+        now: datetime,
+        outcome: str = "applied",
+        params: Mapping[str, Any] | None = None,
+    ) -> None:
         self._decisions.append(
             {
                 "seq": self._next_seq,
                 "supply": None if self._last_supply is None else self._last_supply[0],
                 "time": now.isoformat(),
-                "action": action.kind,
-                "target": action.target_id,
-                "reason": action.reason.key,
+                "action": action,
+                "target": target,
+                "reason": reason,
                 "outcome": outcome,
-                "reason_params": dict(action.reason.params),
+                "reason_params": dict(params or {}),
             }
         )
         self._next_seq += 1
+
+    def apply_result(self, action: PlannedAction, outcome: str, now: datetime) -> None:
+        """Learn what the actuator did; a failed action changes nothing so it is retried."""
+        self._record(action.kind, action.target_id, action.reason.key, now, outcome, action.reason.params)
         load = self._config.loads.get(action.target_id)
         if load is None:
             return
@@ -788,10 +837,24 @@ class Engine:
         floor_pct = self._config.site.battery_floor_pct if self._battery is not None else None
         lowest = self._config.tiers[0] if self._config.tiers else None
         active = battery_floor_active(ctx.supply, ctx.soc, floor_pct, lowest, self._floor_latched)
-        if active and not self._floor_latched:
-            ended = self._overrides.end_all()
-            _LOGGER.info("Battery floor reached: ended overrides of %s and any pause", ended)
-            ctx.paused = False
+        if active:
+            was_paused = self._overrides.pause_end(ctx.now) is not None or self._overrides.pause_open_ended(ctx.now)
+            tiers_ended = len(self._tier_disabled)
+            self._tier_disabled.clear()  # a switch never covers a load while the floor holds, even one stored before it
+            if not self._floor_latched:
+                ended = self._overrides.end_all()
+                _LOGGER.info(
+                    "Battery floor reached: ended overrides of %s, any pause and %d tier switches", ended, tiers_ended
+                )
+                ctx.paused = False
+                if ended or was_paused or tiers_ended:
+                    self._record(
+                        "floor_reset",
+                        "site",
+                        Reason.BATTERY_FLOOR,
+                        ctx.now,
+                        params={"overrides": len(ended), "pause": was_paused, "tiers": tiers_ended},
+                    )
         self._floor_latched = active
         self._floor_active = active
 
@@ -899,7 +962,7 @@ class Engine:
         """Keep the release only for loads whose tier is still held off; end episodes of keep-off loads."""
         for load_id in sorted(self._release):
             load = self._config.loads.get(load_id)
-            decision = None if load is None else ctx.tiers.get(load.tier_id)
+            decision = None if load is None or load.tier_id not in ctx.tiers else self._decision_for(load, ctx)
             override = self._overrides.active(load_id, ctx.now)
             if load is None or decision is None:
                 self._release.discard(load_id)
@@ -932,10 +995,10 @@ class Engine:
                 reason = StatusReason(Reason.OVERRIDE_REFUSED)
             elif override is not None and override.mode == "keep_off":
                 reason = StatusReason(Reason.OVERRIDE_OFF)
-            elif load.id in self._release or ctx.paused or ctx.tiers[load.tier_id].allowed:
+            elif load.id in self._release or ctx.paused or self._decision_for(load, ctx).allowed:
                 continue
             else:
-                decision = ctx.tiers[load.tier_id]
+                decision = self._decision_for(load, ctx)
                 reason = StatusReason(Reason(decision.reason), dict(decision.params))
             self._plan(ctx, "shed", load, reason)
 
@@ -956,6 +1019,7 @@ class Engine:
         if self._estimator.pending_sheds(sid):
             return
         candidates = [load for load in self._ordered_loads() if self._is_on(load, ctx)]
+        candidates.sort(key=self._covered)  # a tier switched off is shed last
         if headroom.binding == "a" and headroom.amps is not None:
             deficit = watts_from_amps(-headroom.amps, active.nominal_v)
         else:
@@ -984,7 +1048,7 @@ class Engine:
             if override is not None and override.mode == "keep_off":
                 self._plan(ctx, "shed", load, StatusReason(Reason.OVERRIDE_OFF))
                 continue
-            decision = ctx.tiers[load.tier_id]
+            decision = self._decision_for(load, ctx)
             if decision.allowed or override is not None or load.id in self._release:
                 continue
             if ctx.paused:
@@ -1041,7 +1105,7 @@ class Engine:
                 override = self._overrides.active(load.id, ctx.now)
                 if override is not None and override.mode == "keep_off":
                     continue
-                decision = ctx.tiers[load.tier_id]
+                decision = self._decision_for(load, ctx)
                 if not decision.allowed:
                     ctx.notes[load.id] = StatusReason(Reason(decision.reason), dict(decision.params))
                     continue
@@ -1135,7 +1199,7 @@ class Engine:
             return LoadStatus("override", StatusReason(Reason.OVERRIDE_OFF), tier.id, until, mode)
         note = ctx.notes.get(load.id)
         if note is None:
-            decision = ctx.tiers[tier.id]
+            decision = self._decision_for(load, ctx)
             note = StatusReason(Reason.WAITING_RESTORE)
             if not decision.allowed:
                 note = StatusReason(Reason(decision.reason), dict(decision.params))
@@ -1169,6 +1233,11 @@ class Engine:
             surplus_w=solar_surplus_w(solar_w(self._config, ctx.states), ctx.house_w),
             shed_level=max(blocked, default=0),
             paused_until=self._overrides.pause_end(ctx.now),
+            paused_open_ended=self._overrides.pause_open_ended(ctx.now),
+            tiers_disabled={
+                tid: TierSwitchOff(entry.get("user_name"), _parse_time(str(entry["since"])) or ctx.now)
+                for tid, entry in self._tier_disabled.items()
+            },
             flow_w=self._fresh_flows(ctx),
             active_headroom=_active_headroom(ctx.active),
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),

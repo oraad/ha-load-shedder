@@ -1,4 +1,4 @@
-"""Create the entities of the site, of its grid and generator sources, and of its loads."""
+"""Create the entities of the site, of its grid and generator sources, of its tiers and of its loads."""
 
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Protocol
@@ -48,6 +48,7 @@ def async_add_scoped[D: ScopedDescription](
     site: Iterable[D],
     source: Iterable[D],
     load: Iterable[D],
+    tier: Iterable[D] = (),
 ) -> None:
     """Add every description whose entity exists, with the entities of a subentry attached to it."""
     coordinator = entry.runtime_data.coordinator
@@ -66,3 +67,6 @@ def async_add_scoped[D: ScopedDescription](
     for load_id in config.loads:
         if entities := [build(coordinator, d, load_id) for d in load if exists(d, load_id)]:
             async_add_entities(entities, config_subentry_id=load_id)
+    for tier_spec in config.tiers:
+        if entities := [build(coordinator, d, tier_spec.id) for d in tier if exists(d, tier_spec.id)]:
+            async_add_entities(entities, config_subentry_id=tier_spec.id)

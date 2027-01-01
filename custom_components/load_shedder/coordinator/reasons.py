@@ -27,6 +27,7 @@ class Reason(StrEnum):
     OVERRIDE_ON = "override_on"
     OVERRIDE_OFF = "override_off"
     PAUSED = "paused"
+    TIER_SWITCH = "tier_switch"
     STALE_HOLD = "stale_hold"
     STALE_SHED = "stale_shed"
     AMBIGUOUS_SUPPLY = "ambiguous_supply"

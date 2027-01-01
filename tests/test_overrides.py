@@ -110,8 +110,44 @@ def test_pause_expires() -> None:
     assert manager.paused(NOW + timedelta(minutes=11)) is False
     assert manager.paused(NOW) is False
     manager.set_pause(NOW + timedelta(hours=1))
-    manager.set_pause(None)
+    manager.clear_pause()
     assert manager.paused(NOW) is False
+
+
+def test_open_pause_has_no_end() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    manager.set_pause("open")
+    assert data.pause_until == "open"
+    assert manager.paused(NOW + timedelta(days=365)) is True
+    assert manager.pause_end(NOW) is None
+    assert manager.pause_open_ended(NOW) is True
+    manager.clear_pause()
+    assert manager.paused(NOW) is False
+    assert manager.pause_open_ended(NOW) is False
+
+
+def test_timed_pause_is_not_open_ended() -> None:
+    manager = OverrideManager(RuntimeData())
+    manager.set_pause(NOW + timedelta(minutes=10))
+    assert manager.pause_open_ended(NOW) is False
+    assert manager.pause_end(NOW) == NOW + timedelta(minutes=10)
+
+
+def test_battery_floor_ends_open_pause() -> None:
+    data = RuntimeData()
+    manager = OverrideManager(data)
+    manager.set_pause("open")
+    manager.end_all()
+    assert manager.paused(NOW) is False
+    assert data.pause_until is None
+
+
+def test_unreadable_pause_is_dropped() -> None:
+    data = RuntimeData(pause_until="tomorrow")
+    manager = OverrideManager(data)
+    assert manager.paused(NOW) is False
+    assert data.pause_until is None
 
 
 def test_round_trip_through_runtime_data() -> None:

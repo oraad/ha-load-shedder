@@ -318,11 +318,15 @@
         "state": {
           "automatic": "Automatic",
           "pause_60": "Pause for 1 hour",
-          "pause_120": "Pause for 2 hours"
+          "pause_120": "Pause for 2 hours",
+          "pause_until_resumed": "Pause until turned back on"
         },
         "state_attributes": {
           "paused_until": {
             "name": "Paused until"
+          },
+          "paused_open_ended": {
+            "name": "Paused until turned back on"
           }
         }
       },
@@ -333,6 +337,30 @@
           "keep_on_60": "Keep on for 1 hour",
           "keep_on_120": "Keep on for 2 hours",
           "keep_off": "Keep off"
+        }
+      }
+    },
+    "switch": {
+      "tier_shedding": {
+        "name": "Load shedding",
+        "state_attributes": {
+          "tier_state": {
+            "name": "Tier state",
+            "state": {
+              "on": "On",
+              "switched_off": "Switched off",
+              "overload_only": "Only on overload"
+            }
+          },
+          "disabled_by": {
+            "name": "Turned off by"
+          },
+          "disabled_since": {
+            "name": "Turned off since"
+          },
+          "tier_level": {
+            "name": "Tier level"
+          }
         }
       }
     },
@@ -357,6 +385,9 @@
     },
     "refused_floor": {
       "message": "The battery is at its floor, so this request is refused."
+    },
+    "refused_unknown_tier": {
+      "message": "This tier no longer exists."
     },
     "refused_unknown_load": {
       "message": "This load is not configured."
@@ -1263,6 +1294,11 @@
     "logbook_lockout_cleared": "lockout cleared",
     "logbook_pause": "shedding paused",
     "logbook_resume": "shedding resumed",
+    "logbook_tier_off": "load shedding turned off",
+    "logbook_tier_on": "load shedding turned back on",
+    "logbook_floor_reset": "battery at its floor: overrides, the pause and tier switches ended",
+    "tier_band": "Off below {below} {unit} battery · back on above {above} {unit}",
+    "tier_allowed_on": "Only on {sources}",
     "logbook_monitor_only_on": "monitor only switched on",
     "logbook_monitor_only_off": "monitor only switched off",
     "logbook_release_all": "all shed loads released",
@@ -1296,6 +1332,7 @@
     "reason_override_on": "kept on by request",
     "reason_override_off": "kept off by request",
     "reason_paused": "shedding is paused",
+    "reason_tier_switch": "load shedding is off for this tier",
     "reason_stale_hold": "readings are too old, holding as it is",
     "reason_stale_shed": "readings are too old, shedding",
     "reason_ambiguous_supply": "it is not clear which source supplies the house",
@@ -1387,7 +1424,7 @@
     },
     "pause": {
       "name": "Pause shedding",
-      "description": "Stop shedding loads for a while. Refused while the battery is at its floor.",
+      "description": "Stop shedding loads for a while, or until resumed. Refused while the battery is at its floor.",
       "fields": {
         "config_entry_id": {
           "name": "Site",
@@ -1395,7 +1432,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "How long shedding stays paused."
+          "description": "How long shedding stays paused. Leave it empty to pause until resumed."
         }
       }
     },

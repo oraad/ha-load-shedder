@@ -318,11 +318,15 @@
         "state": {
           "automatic": "تلقائي",
           "pause_60": "إيقاف مؤقت لمدة ساعة",
-          "pause_120": "إيقاف مؤقت لمدة ساعتين"
+          "pause_120": "إيقاف مؤقت لمدة ساعتين",
+          "pause_until_resumed": "إيقاف مؤقت حتى إعادة التفعيل"
         },
         "state_attributes": {
           "paused_until": {
             "name": "متوقف مؤقتًا حتى"
+          },
+          "paused_open_ended": {
+            "name": "إيقاف مؤقت حتى الاستئناف"
           }
         }
       },
@@ -333,6 +337,30 @@
           "keep_on_60": "إبقاؤه مشغّلًا لمدة ساعة",
           "keep_on_120": "إبقاؤه مشغّلًا لمدة ساعتين",
           "keep_off": "إبقاؤه متوقفًا"
+        }
+      }
+    },
+    "switch": {
+      "tier_shedding": {
+        "name": "فصل الأحمال",
+        "state_attributes": {
+          "tier_state": {
+            "name": "حالة المستوى",
+            "state": {
+              "on": "مفعّل",
+              "switched_off": "مفصول",
+              "overload_only": "عند التحميل الزائد فقط"
+            }
+          },
+          "disabled_by": {
+            "name": "عُطّل بواسطة"
+          },
+          "disabled_since": {
+            "name": "معطّل منذ"
+          },
+          "tier_level": {
+            "name": "الرتبة"
+          }
         }
       }
     },
@@ -357,6 +385,9 @@
     },
     "refused_floor": {
       "message": "البطارية عند حدها الأدنى، لذلك رُفض هذا الطلب."
+    },
+    "refused_unknown_tier": {
+      "message": "هذا المستوى لم يعد موجودًا."
     },
     "refused_unknown_load": {
       "message": "هذا الحمل غير مُعدّ."
@@ -1263,6 +1294,11 @@
     "logbook_lockout_cleared": "تم رفع القفل",
     "logbook_pause": "تم إيقاف الفصل مؤقتًا",
     "logbook_resume": "تم استئناف الفصل",
+    "logbook_tier_off": "تم تعطيل الفصل",
+    "logbook_tier_on": "تمت إعادة تفعيل الفصل",
+    "logbook_floor_reset": "البطارية عند حدها الأدنى: انتهت التجاوزات والإيقاف المؤقت ومفاتيح المستويات",
+    "tier_band": "يُفصل دون {below} {unit} من البطارية · يُعاد وصله فوق {above} {unit}",
+    "tier_allowed_on": "يعمل فقط على {sources}",
     "logbook_monitor_only_on": "تم تفعيل وضع المراقبة فقط",
     "logbook_monitor_only_off": "تم إيقاف وضع المراقبة فقط",
     "logbook_release_all": "تم رفع الفصل عن كل الأحمال",
@@ -1296,6 +1332,7 @@
     "reason_override_on": "أُبقي مشغّلًا بناءً على طلب",
     "reason_override_off": "أُبقي متوقفًا بناءً على طلب",
     "reason_paused": "الفصل متوقف مؤقتًا",
+    "reason_tier_switch": "الفصل معطّل لهذا المستوى",
     "reason_stale_hold": "القراءات قديمة جدًا، يبقى كما هو",
     "reason_stale_shed": "القراءات قديمة جدًا، يتم الفصل",
     "reason_ambiguous_supply": "ليس واضحًا أي مصدر يغذي المنزل",
@@ -1387,7 +1424,7 @@
     },
     "pause": {
       "name": "إيقاف الفصل مؤقتًا",
-      "description": "التوقف عن فصل الأحمال لفترة. يُرفض الطلب ما دامت البطارية عند حدها الأدنى.",
+      "description": "التوقف عن فصل الأحمال لفترة أو إلى أن يُستأنف. يُرفض الطلب ما دامت البطارية عند حدها الأدنى.",
       "fields": {
         "config_entry_id": {
           "name": "الموقع",
@@ -1395,7 +1432,7 @@
         },
         "duration": {
           "name": "المدة",
-          "description": "مدة بقاء الفصل متوقفًا مؤقتًا."
+          "description": "مدة بقاء الفصل متوقفًا مؤقتًا. اتركها فارغة للإيقاف المؤقت حتى الاستئناف."
         }
       }
     },

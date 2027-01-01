@@ -1,5 +1,6 @@
 /** The household view of the Load Shedder entities; the only place that reads Home Assistant registries. */
 
+import type { FeedSite, FeedTier } from "../panel/ws";
 import type { HassDeviceRegistryEntry, HassEntity, HomeAssistant } from "../types/hass";
 
 export type LoadState =
@@ -38,6 +39,22 @@ export interface GeneratorView {
   mayStart: boolean;
 }
 
+export type TierState = "on" | "switched_off" | "overload_only" | "unknown";
+
+export interface TierView {
+  deviceId: string;
+  /** The id of the tier's subentry (the `load_shedder` device identifier); matches the feed's tier id. */
+  subentryId?: string;
+  /** The tier's device name. */
+  name: string;
+  level: number;
+  switchEntityId: string;
+  /** The tier switch is on. */
+  enabled: boolean;
+  available: boolean;
+  state: TierState;
+}
+
 export interface SiteView {
   deviceId: string;
   /** The id of the site's config entry (the `load_shedder` device identifier); matches the feed's entry id. */
@@ -50,6 +67,7 @@ export interface SiteView {
   pause?: SelectView;
   loads: LoadView[];
   generators: GeneratorView[];
+  tiers: TierView[];
 }
 
 const PLATFORM = "load_shedder";
@@ -62,6 +80,7 @@ const LOAD_STATES: readonly string[] = [
   "unmanaged",
   "undetermined",
 ];
+const TIER_STATES: readonly string[] = ["on", "switched_off", "overload_only"];
 const NO_VALUE = new Set(["unavailable", "unknown"]);
 
 /** The registered Load Shedder entity ids by device id, then by translation key. */
@@ -168,6 +187,33 @@ function generatorView(hass: HomeAssistant, device: HassDeviceRegistryEntry, key
   };
 }
 
+/** Tiers whose switch gave no level sort after the others; the view's own `level` stays 0. */
+const UNKNOWN_LEVEL = new WeakSet<TierView>();
+
+function tierView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Map<string, string>): TierView {
+  const switchEntityId = keys.get("tier_shedding") ?? "";
+  const entity = stateOf(hass, switchEntityId);
+  const raw = usableState(entity);
+  const attributes = entity?.attributes ?? {};
+  const tierState = attributes["tier_state"];
+  const view: TierView = {
+    deviceId: device.id,
+    name: deviceName(device),
+    level: numberOrUndefined(attributes["tier_level"]) ?? 0,
+    switchEntityId,
+    enabled: raw === "on",
+    available: raw !== undefined,
+    state:
+      raw !== undefined && typeof tierState === "string" && TIER_STATES.includes(tierState)
+        ? (tierState as TierState)
+        : "unknown",
+  };
+  if (numberOrUndefined(attributes["tier_level"]) === undefined) UNKNOWN_LEVEL.add(view);
+  const subentryId = integrationId(device);
+  if (subentryId !== undefined) view.subentryId = subentryId;
+  return view;
+}
+
 function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Map<string, string>): SiteView {
   const supplyEntityId = keys.get("supply_source");
   const supply = stateOf(hass, supplyEntityId);
@@ -178,6 +224,7 @@ function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
     monitorOnly: supply?.attributes?.["monitor_only"] === true,
     loads: [],
     generators: [],
+    tiers: [],
   };
   const entryId = integrationId(device);
   if (entryId !== undefined) view.entryId = entryId;
@@ -187,6 +234,24 @@ function siteView(hass: HomeAssistant, device: HassDeviceRegistryEntry, keys: Ma
   const pause = selectView(hass, keys.get("pause"));
   if (pause !== undefined) view.pause = pause;
   return view;
+}
+
+/** A tier whose switch entity is disabled or missing still exists: build it from the loads that name its level. */
+function addSwitchlessTiers(site: SiteView): void {
+  const known = new Set(site.tiers.map((t) => t.level));
+  for (const load of site.loads) {
+    if (load.tierLevel <= 0 || known.has(load.tierLevel)) continue;
+    known.add(load.tierLevel);
+    site.tiers.push({
+      deviceId: `tier-level-${load.tierLevel}`,
+      name: load.tierName,
+      level: load.tierLevel,
+      switchEntityId: "",
+      enabled: false,
+      available: false,
+      state: "unknown",
+    });
+  }
 }
 
 /** Find every Load Shedder site with its loads and generators; never throws on missing or odd data. */
@@ -204,12 +269,37 @@ export function discoverSites(hass: HomeAssistant): SiteView[] {
     if (device === undefined || site === undefined) continue;
     if (keys.has("status")) site.loads.push(loadView(hass, device, keys));
     if (keys.has("generator_state")) site.generators.push(generatorView(hass, device, keys));
+    if (keys.has("tier_shedding")) site.tiers.push(tierView(hass, device, keys));
   }
   const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
   for (const site of sites.values()) {
+    addSwitchlessTiers(site);
     // A load without a status value has no tier to go by: it must not jump to the top as level 0.
     site.loads.sort((a, b) => Number(!a.available) - Number(!b.available) || a.tierLevel - b.tierLevel || byName(a, b));
     site.generators.sort(byName);
+    site.tiers.sort(
+      (a, b) => Number(UNKNOWN_LEVEL.has(a)) - Number(UNKNOWN_LEVEL.has(b)) || a.level - b.level || byName(a, b)
+    );
   }
   return [...sites.values()].sort(byName);
+}
+
+/**
+ * The loads shown under a tier: with the feed tier, the loads it lists, in its order; without a feed, the loads whose
+ * tier level is the tier's own (levels are unique per site; the name may have been changed on the device).
+ */
+export function tierLoads(loads: LoadView[], tier: TierView, feedTier: FeedTier | undefined): LoadView[] {
+  if (feedTier === undefined) return loads.filter((l) => l.tierLevel === tier.level);
+  return feedTier.load_ids
+    .map((id) => loads.find((l) => l.subentryId === id))
+    .filter((l): l is LoadView => l !== undefined);
+}
+
+/** Names (as in the device list) of the tier's loads that refuse a manual override, in the feed tier's order. */
+export function refusingLoadNames(loads: LoadView[], feed: FeedSite | undefined, feedTier: FeedTier | undefined): string[] {
+  if (feed === undefined || feedTier === undefined) return [];
+  return feedTier.load_ids
+    .filter((id) => feed.loads.some((l) => l.id === id && !l.override_allowed))
+    .map((id) => loads.find((l) => l.subentryId === id)?.name)
+    .filter((name): name is string => name !== undefined);
 }

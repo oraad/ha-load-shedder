@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { LsSegmented } from "./ls-segmented";
+import { physicalDeclarations } from "../lib/css-guard.test-util";
+import { listen, mount } from "./helpers.test-util";
+
+type El = HTMLElement & { shadowRoot: ShadowRoot; updateComplete: Promise<boolean> };
+const options = [
+  { value: "a", label: "A" },
+  { value: "b", label: "B" },
+  { value: "c", label: "C" },
+];
+const radios = (el: El) => [...el.shadowRoot.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+const arrow = (el: El, index: number, key: string) =>
+  radios(el)[index]!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+describe("ls-segmented", () => {
+  it("renders a labelled radiogroup with one checked radio and roving tabindex", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "b", label: "Mode" });
+    const group = el.shadowRoot.querySelector('[role="radiogroup"]')!;
+    expect(group.getAttribute("aria-label")).toBe("Mode");
+    expect(radios(el).map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(radios(el).map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+  });
+  it("makes the first radio tabbable when nothing matches", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "zzz", label: "Mode" });
+    expect(radios(el).map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+  });
+  it("click fires the value", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    const l = listen("ls-segmented-change");
+    radios(el)[2]!.click();
+    l.stop();
+    expect(l.seen.map((e) => e.detail)).toEqual([{ value: "c" }]);
+  });
+  it("ArrowRight selects the next option in LTR", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    const l = listen("ls-segmented-change");
+    arrow(el, 0, "ArrowRight");
+    arrow(el, 0, "ArrowLeft");
+    l.stop();
+    expect(l.seen.map((e) => e.detail)).toEqual([{ value: "b" }, { value: "c" }]);
+  });
+  it("moves focus with the selection after an arrow key", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    arrow(el, 0, "ArrowRight");
+    expect(el.shadowRoot.activeElement).toBe(radios(el)[1]);
+  });
+  it("omits aria-label on the group when the label is empty", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a" });
+    expect(el.shadowRoot.querySelector('[role="radiogroup"]')!.hasAttribute("aria-label")).toBe(false);
+  });
+  it("ArrowRight selects the previous option under a dir=rtl ancestor", async () => {
+    const wrap = document.createElement("div");
+    wrap.setAttribute("dir", "rtl");
+    document.body.append(wrap);
+    const el = document.createElement("ls-segmented") as El & Record<string, unknown>;
+    Object.assign(el, { options, value: "b", label: "Mode" });
+    wrap.append(el);
+    await el.updateComplete;
+    const l = listen("ls-segmented-change");
+    arrow(el, 1, "ArrowRight");
+    arrow(el, 1, "ArrowLeft");
+    l.stop();
+    expect(l.seen.map((e) => e.detail)).toEqual([{ value: "a" }, { value: "c" }]);
+    wrap.remove();
+  });
+  it("wraps around at the ends and Home/End jump", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    const l = listen("ls-segmented-change");
+    arrow(el, 0, "ArrowLeft");
+    arrow(el, 0, "End");
+    arrow(el, 2, "Home");
+    l.stop();
+    expect(l.seen.map((e) => e.detail)).toEqual([{ value: "c" }, { value: "c" }, { value: "a" }]);
+  });
+  it("fires nothing while disabled", async () => {
+    const el = await mount<El>("ls-segmented", { options, value: "a", label: "Mode", disabled: true });
+    const l = listen("ls-segmented-change");
+    radios(el)[1]!.click();
+    arrow(el, 0, "ArrowRight");
+    l.stop();
+    expect(l.seen).toEqual([]);
+  });
+  it("squares the segment buttons so the group's own border shapes the control", () => {
+    expect(LsSegmented.styles.cssText).toMatch(/button\s*\{[^}]*border-radius:\s*0;/);
+  });
+  it("lets the segments share the width so they stay on one row", () => {
+    expect(LsSegmented.styles.cssText).toMatch(/button\s*\{[^}]*flex:\s*1 1 0;[^}]*min-inline-size:\s*0;/);
+  });
+  it("uses logical CSS only", () => {
+    expect(physicalDeclarations(LsSegmented.styles.cssText)).toEqual([]);
+  });
+});

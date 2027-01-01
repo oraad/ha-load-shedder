@@ -1,12 +1,17 @@
-/** The dashboard card of the household: supply, loads with overrides, pause and generators. */
+/** The dashboard card of the household: the shedding card, the tiers and the generators. */
 
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
+import "../components/ls-alert";
 import "../components/ls-banner";
 import "../components/ls-generator-controls";
-import "../components/ls-load-row";
-import "../components/ls-pause-control";
-import "../components/ls-supply-header";
-import { define, type GeneratorRequestDetail, type SelectOptionDetail } from "../components/events";
+import "../components/ls-shedding-card";
+import "../components/ls-tiers-card";
+import {
+  define,
+  type GeneratorRequestDetail,
+  type SelectOptionDetail,
+  type SwitchToggleDetail,
+} from "../components/events";
 import { createTranslator, type Translator } from "../i18n";
 import { haCardAvailable } from "../lib/ha-elements";
 import { discoverSites, type SiteView } from "../lib/hass-model";
@@ -20,6 +25,7 @@ export interface CardConfig {
   title?: string;
   show_generators?: boolean;
   show_pause?: boolean;
+  show_tiers?: boolean;
 }
 
 const LABELS: Record<string, string> = {
@@ -27,6 +33,7 @@ const LABELS: Record<string, string> = {
   title: "card.title",
   show_generators: "card.show_generators",
   show_pause: "card.show_pause",
+  show_tiers: "card.show_tiers",
 };
 
 export class LoadShedderHouseholdCard extends LitElement {
@@ -77,6 +84,7 @@ export class LoadShedderHouseholdCard extends LitElement {
         { name: "title", selector: { text: {} } },
         { name: "show_generators", selector: { boolean: {} } },
         { name: "show_pause", selector: { boolean: {} } },
+        { name: "show_tiers", selector: { boolean: {} } },
       ],
       computeLabel: (schema: { name: string }): string => t(LABELS[schema.name] ?? schema.name),
     };
@@ -108,7 +116,12 @@ export class LoadShedderHouseholdCard extends LitElement {
   getCardSize(): number {
     const site = this._site();
     if (site === undefined) return 2;
-    return 2 + site.loads.length + (this._showGenerators() ? site.generators.length : 0) + (this._showPause() ? 1 : 0);
+    return (
+      2 +
+      (this._showTiers() ? site.tiers.length : 0) +
+      (this._showGenerators() ? site.generators.length : 0) +
+      (this._showPause() ? 1 : 0)
+    );
   }
 
   getGridOptions(): { columns: 12; min_columns: 6; rows: "auto" } {
@@ -117,6 +130,10 @@ export class LoadShedderHouseholdCard extends LitElement {
 
   private _showGenerators(): boolean {
     return this._config?.show_generators !== false;
+  }
+
+  private _showTiers(): boolean {
+    return this._config?.show_tiers !== false;
   }
 
   private _showPause(): boolean {
@@ -154,27 +171,36 @@ export class LoadShedderHouseholdCard extends LitElement {
     const error =
       this._actions.error === undefined
         ? nothing
-        : html`<ls-banner
-            kind="warning"
-            .text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
-          ></ls-banner>`;
+        : html`<ls-alert
+            tone="error"
+            text=${this._actions.error === "" ? t("common.error_generic") : t("common.error", { message: this._actions.error })}
+          ></ls-alert>`;
     return this._frame(html`
       <div
         @ls-select-option=${(e: CustomEvent<SelectOptionDetail>) => this._actions.onSelect(e)}
         @ls-generator-request=${(e: CustomEvent<GeneratorRequestDetail>) => this._actions.onGenerator(e)}
+        @ls-switch-toggle=${(e: CustomEvent<SwitchToggleDetail>) => this._actions.onSwitch(e)}
       >
         <div class="ls-title">${this._config.title ?? site.name}</div>
         ${hint}${error}
-        <ls-supply-header .site=${site} .t=${t}></ls-supply-header>
-        <div class="ls-section ls-grid">
-          ${site.loads.map(
-            (load) => html`<ls-load-row .load=${load} .now=${this._actions.now} .t=${t} .lang=${lang}></ls-load-row>`
-          )}
-        </div>
+        <ls-shedding-card
+          .site=${site}
+          .t=${t}
+          .lang=${lang}
+          .now=${this._actions.now}
+          .showPause=${this._showPause()}
+          .showGenerators=${false}
+        ></ls-shedding-card>
         ${
-          this._showPause() && site.pause !== undefined
+          this._showTiers()
             ? html`<div class="ls-section">
-                <ls-pause-control .pause=${site.pause} .t=${t}></ls-pause-control>
+                <ls-tiers-card
+                  .site=${site}
+                  .t=${t}
+                  .lang=${lang}
+                  .now=${this._actions.now}
+                  .isAdmin=${false}
+                ></ls-tiers-card>
               </div>`
             : nothing
         }
