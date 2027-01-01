@@ -1,0 +1,451 @@
+/**
+ * The admin mockups' example data as a fake `hass` for the admin panel (runs in the browser).
+ *
+ * States: `setup` (admin-layout-c-v2.html) and `running` (admin-pr2-v1.html). The values are examples only; nothing
+ * here is a hardware size the panel depends on.
+ *
+ * Answers: `callWS` for load_shedder/admin/{sites, config/get, config/validate, config/save, export, live_values,
+ * config/suggest_*} and config_entries/get_single, plus the version query; `connection.subscribeMessage` for the
+ * overview and trace feeds (each calls back once, synchronously, with the current payload).
+ */
+
+const ENTRY = "e1";
+
+const at = (hour, minute, dayOffset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+};
+
+const check = (key, result, text, extra = {}) => ({
+  key,
+  result,
+  reason: null,
+  text,
+  params: {},
+  eta: null,
+  ...extra,
+});
+
+function setupOverview() {
+  return {
+    entry_id: ENTRY,
+    name: "Home",
+    monitor_only: true,
+    release_active: false,
+    paused_until: null,
+    revision: "rev1",
+    supply: { state: "generator", source: "Generator", candidates: [], evidence: '"Generator running" reads on' },
+    sources: [
+      {
+        id: "grid",
+        name: "Grid",
+        kind: "grid",
+        available: false,
+        connected: false,
+        starting: false,
+        evidence: "",
+        flow_w: null,
+        update_interval_s: null,
+        voltage_v: null,
+        headroom: null,
+      },
+      {
+        id: "battery",
+        name: "Battery",
+        kind: "battery",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: "",
+        flow_w: null,
+        update_interval_s: 60,
+        voltage_v: null,
+        headroom: null,
+      },
+      {
+        id: "solar",
+        name: "Solar",
+        kind: "solar",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: "",
+        flow_w: 1200,
+        update_interval_s: 60,
+        voltage_v: null,
+        headroom: null,
+      },
+      {
+        id: "gen",
+        name: "Generator",
+        kind: "generator",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: '"Generator running" reads on',
+        flow_w: 545,
+        update_interval_s: 180,
+        voltage_v: 236,
+        headroom: { watts: 1815, amps: 7.7, binding: "a", over_target: false, over_cap: false },
+      },
+    ],
+    active_headroom: {
+      source_id: "gen",
+      room_w: 1815,
+      room_a: 7.7,
+      cap_w: null,
+      target_a: 10,
+      target_w: 2360,
+      limit_kind: "breaker",
+    },
+    overload: false,
+    shed_level: 0,
+    battery: { soc: 78, runtime_h: 5 },
+    generators: [{ id: "gen", name: "Generator", state: "running", entity_id: "sensor.generator_state" }],
+    tiers: [],
+    loads: [],
+  };
+}
+
+function runningOverview() {
+  const why = [
+    check("supply", "blocks", "Generator 8.8 A of its 10 A target; turning it on would go over", {
+      reason: "over_target",
+    }),
+    check("tier", "ok", "Comfort may run on the generator"),
+  ];
+  const load = (id, name, tier, level, state, extra = {}) => ({
+    id,
+    name,
+    tier_id: tier,
+    tier_level: level,
+    entity_id: `sensor.${id}_status`,
+    state,
+    reason: "",
+    reason_text: null,
+    eta: null,
+    override_mode: null,
+    override_until: null,
+    turn_on_requested: false,
+    released: false,
+    why: [check("tier", "ok", null)],
+    ...extra,
+  });
+  return {
+    ...setupOverview(),
+    monitor_only: false,
+    sources: [
+      {
+        id: "gen",
+        name: "Generator",
+        kind: "generator",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: '"Generator running" reads on',
+        flow_w: 545,
+        update_interval_s: 180,
+        voltage_v: 236,
+        headroom: { watts: 280, amps: 1.2, binding: "a", over_target: false, over_cap: false },
+      },
+      {
+        id: "battery",
+        name: "Battery",
+        kind: "battery",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: "",
+        flow_w: null,
+        update_interval_s: 60,
+        voltage_v: null,
+        headroom: null,
+      },
+      {
+        id: "solar",
+        name: "Solar",
+        kind: "solar",
+        available: true,
+        connected: true,
+        starting: false,
+        evidence: "",
+        flow_w: 1200,
+        update_interval_s: 60,
+        voltage_v: null,
+        headroom: null,
+      },
+      {
+        id: "grid",
+        name: "Grid",
+        kind: "grid",
+        available: false,
+        connected: false,
+        starting: false,
+        evidence: "",
+        flow_w: null,
+        update_interval_s: null,
+        voltage_v: null,
+        headroom: null,
+      },
+    ],
+    active_headroom: {
+      source_id: "gen",
+      room_w: 280,
+      room_a: 1.2,
+      cap_w: null,
+      target_a: 10,
+      target_w: 2360,
+      limit_kind: "breaker",
+    },
+    shed_level: 1,
+    tiers: [
+      {
+        id: "t1",
+        name: "Comfort",
+        level: 1,
+        allowed: false,
+        enabled: false,
+        reason: "switched_off",
+        reason_text: "Switched off by Omar",
+      },
+      { id: "t2", name: "Kitchen", level: 2, allowed: true, enabled: true, reason: "", reason_text: "" },
+      {
+        id: "t3",
+        name: "Laundry",
+        level: 3,
+        allowed: false,
+        enabled: true,
+        reason: "overload_only",
+        reason_text: "Only on overload",
+      },
+    ],
+    loads: [
+      load("l1", "Water heater", "t1", 1, "shed", {
+        reason: "over_target",
+        reason_text: "The generator is near its target",
+        eta: at(13, 5),
+        why: [...why, check("restore", "info", "Expected back about 13:05", { eta: at(13, 5) })],
+      }),
+      load("l2", "Living room AC", "t1", 1, "on"),
+      load("l3", "Bedroom AC", "t1", 1, "override", { override_mode: "keep_on", override_until: at(14, 0) }),
+      load("l4", "Oven", "t2", 2, "on"),
+      load("l5", "Kettle", "t2", 2, "on"),
+      load("l6", "Washing machine", "t3", 3, "on"),
+      load("l7", "Dryer", "t3", 3, "locked_out", {
+        reason: "failed_starts",
+        reason_text: "Locked out after 3 failed starts",
+        why: [check("lockout", "blocks", "Locked out after 3 failed starts", { reason: "failed_starts" })],
+      }),
+    ],
+  };
+}
+
+function runningTrace() {
+  const rec = (seq, time, action, target, target_name, reason, outcome, text) => ({
+    seq,
+    time,
+    action,
+    target,
+    target_name,
+    reason,
+    reason_params: {},
+    outcome,
+    supply: null,
+    text,
+  });
+  return [
+    rec(
+      1,
+      at(21, 15, -1),
+      "restore",
+      "l7",
+      "Dryer",
+      "room",
+      "applied",
+      "Dryer turned back on: enough room on the grid"
+    ),
+    rec(
+      2,
+      at(11, 52),
+      "shed",
+      "l3",
+      "Bedroom AC",
+      "battery_floor",
+      "snapshot_unavailable",
+      "Bedroom AC: keep on. Refused: the battery is below its floor"
+    ),
+    rec(3, at(12, 10), "gen_start", "gen", "Generator", "grid_down", "applied", "Generator started: grid went down"),
+    rec(4, at(12, 31), "tier_off", "t3", "Laundry", "switch", "applied", "Laundry: load shedding turned off by Omar"),
+    rec(
+      5,
+      at(12, 40),
+      "shed",
+      "l1",
+      "Water heater",
+      "over_target",
+      "applied",
+      "Water heater switched off: the generator was over its 10 A target (10.4 A)"
+    ),
+  ];
+}
+
+function siteConfig(state) {
+  const config = {
+    revision: "rev1",
+    name: "Home",
+    options: { monitor_only: state === "setup", margin_w: 100 },
+    sources: {
+      grid: {
+        kind: "grid",
+        name: "Grid",
+        evidence: [{ entity_id: "sensor.grid_status", role: "status" }],
+        cap: { max_power_w: null, max_current_a: 40 },
+      },
+      battery: { kind: "battery", name: "Battery", evidence: [], battery: { soc_entity: "sensor.battery_soc" } },
+      solar: { kind: "solar", name: "Solar", evidence: [{ entity_id: "sensor.solar_w", role: "flow" }] },
+      gen: {
+        kind: "generator",
+        name: "Generator",
+        evidence: [{ entity_id: "binary_sensor.generator_running", role: "status" }],
+        generator: { starting: null, output_entity: "switch.generator", min_run_s: 0, cooldown_s: 0 },
+      },
+    },
+    input_groups: {},
+    tiers: {},
+    loads: {},
+    context: {
+      nominal_v_default: 230,
+      has_battery: true,
+      has_solar: true,
+      band_unit: "%",
+      presets: { conservative: [25, 40], balanced: [35, 50], aggressive: [45, 60] },
+      status_values: ["connected", "running", "starting", "off"],
+      tier_sources: [
+        { id: "grid", name: "Grid" },
+        { id: "gen", name: "Generator" },
+        { id: "battery", name: "Battery" },
+      ],
+      tier_default_sources: ["grid", "gen"],
+      load_domains: ["switch", "climate"],
+    },
+  };
+  if (state === "running") {
+    config.tiers = {
+      t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 40, restore_above: 60 },
+      t2: { name: "Kitchen", level: 2, allowed_sources: ["grid", "gen"], shed_below: 25, restore_above: 45 },
+      t3: { name: "Laundry", level: 3, allowed_sources: ["grid"] },
+    };
+    const load = (name, entity, tier, order) => ({
+      name,
+      entity_id: entity,
+      tier_id: tier,
+      order,
+      action: { kind: "turn_off" },
+      power_entity: null,
+      current_entity: null,
+      rated_w: 800,
+      surge_factor: 1,
+      min_on_s: 0,
+      min_off_s: 0,
+      override_allowed: true,
+    });
+    config.loads = {
+      l1: load("Water heater", "switch.water_heater", "t1", 1),
+      l2: load("Living room AC", "switch.living_room_ac", "t1", 2),
+      l3: load("Bedroom AC", "switch.bedroom_ac", "t1", 3),
+      l4: load("Oven", "switch.oven", "t2", 1),
+      l5: load("Kettle", "switch.kettle", "t2", 2),
+      l6: load("Washing machine", "switch.washing_machine", "t3", 1),
+      l7: load("Dryer", "switch.dryer", "t3", 2),
+    };
+  }
+  return config;
+}
+
+/** `state`: "setup" | "running". Returns the fake hass and a log of the calls the panel made. */
+export function buildAdminFixture({ state = "running", language = "en", dark = false, build = "mock" } = {}) {
+  const calls = { services: [], ws: [] };
+  const overview = state === "setup" ? setupOverview() : runningOverview();
+  const trace = state === "setup" ? [] : runningTrace();
+  const config = siteConfig(state);
+  // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
+  const baseErrors = state === "setup" ? { grid: { evidence: "evidence_required" } } : {};
+
+  const answer = async (msg) => {
+    calls.ws.push(msg.type);
+    switch (msg.type) {
+      case "load_shedder/admin/sites":
+        return { sites: [{ entry_id: ENTRY, name: "Home" }] };
+      case "load_shedder/admin/config/get":
+        return structuredClone(config);
+      case "load_shedder/admin/config/validate": {
+        const changes = msg.changes ?? { items: [] };
+        // An edit to the site options' margin is answered with one problem; everything else validates clean.
+        const errors = structuredClone(baseErrors);
+        if (changes.options?.set && "margin_w" in changes.options.set) errors.options = { margin_w: "out_of_range" };
+        return { errors, context: config.context };
+      }
+      case "load_shedder/admin/config/save":
+        return { saved: true, revision: "rev2" };
+      case "load_shedder/admin/export":
+        return {
+          format: "load_shedder",
+          version: 1,
+          exported_at: new Date().toISOString(),
+          integration_version: "0.0.0",
+          entry: {},
+          subentries: [],
+        };
+      case "load_shedder/admin/live_values":
+        return {
+          values: (msg.entities ?? []).map((e) => ({ entity_id: e.entity_id, text: "—", numeric: null, states: [] })),
+        };
+      case "load_shedder/admin/config/suggest_source":
+        return { errors: { entity_ids: "sensor_unusable" }, sensor: null };
+      case "load_shedder/admin/config/suggest_load":
+        return {
+          name: "",
+          kinds: [],
+          values: {},
+          default_action: null,
+          defaults: {},
+          power_entity: null,
+          related_entities: [],
+          next_order: 1,
+        };
+      case "config_entries/get_single":
+        return { config_entry: { state: "loaded" } };
+      default:
+        // The version query of the household ws and anything else.
+        return { version: "1.0.0", build };
+    }
+  };
+
+  const hass = {
+    states: {},
+    entities: {},
+    devices: {},
+    language,
+    user: { id: "u1", name: "Omar", is_admin: true },
+    locale: { language, time_format: "24" },
+    themes: { darkMode: dark },
+    callService: async (domain, service, data, target) => {
+      calls.services.push({ domain, service, data, target });
+    },
+    callWS: answer,
+    connection: {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      subscribeMessage: async (callback, msg) => {
+        calls.ws.push(msg.type);
+        if (msg.type === "load_shedder/admin/subscribe_overview") callback(structuredClone(overview));
+        else if (msg.type === "load_shedder/admin/subscribe_trace")
+          callback({ records: structuredClone(trace), reset: true });
+        return () => undefined;
+      },
+    },
+  };
+  return { hass, calls };
+}

@@ -100,3 +100,11 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
   `<load-shedder-household-panel>` (`?lang=en|ar&theme=light|dark&w=<px>`; `narrow` below 870 px, `dir="rtl"` for `ar`).
 - Env overrides: `PW_FRONTEND` (a checkout with `node_modules/@playwright/test`), `CHROME` (chrome-headless-shell),
   `MOCKUP` (the mockup HTML file).
+
+`node e2e/mock/shoot.mjs --panel admin --out <dir>` does the same for the admin panel and both admin mockups
+(`admin-layout-c-v2.html`, `admin-pr2-v1.html`; folder override `MOCKUP_ADMIN_DIR`): `mock/admin.html` mounts
+`<load-shedder-admin-panel>` on `mock/admin-fixture.mjs` (states `setup` and `running`; `callWS` and both feeds answered from
+the mockups' data), `mock/shoot-admin.mjs` writes `admin-<state>-<route>-<lang>-<theme>-<width>.png` (routes `list` at
+360, `overview`, `activity`, `sources-dirty` = two staged edits and one validate problem) and the `mockup-admin-*.png`
+crops. The route is in the page URL (`section=`); `--pass "a=b&c=d"` adds further query parameters. A build without
+`section` handling is navigated by clicking its tabs.
