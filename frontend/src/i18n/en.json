@@ -35,7 +35,7 @@
   "tiers.state.overload_only": "Only on overload",
   "tiers.state.unknown": "Unknown",
   "tiers.back": "Back on in about {eta}",
-  "tiers.order": "switched off from {level} up",
+  "tiers.order": "· switched off from {level} up",
   "tiers.turned_off_by": "Turned off by {name} at {time}",
   "tiers.turned_off_at": "Turned off at {time}",
   "tiers.devices": "Devices in {name}",

@@ -59,4 +59,16 @@ describe("ls-switch", () => {
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsSwitch.styles.cssText)).toEqual([]);
   });
+  it("draws the off state as a solid grey track with a light knob and a shadow, with enough contrast", () => {
+    const css = LsSwitch.styles.cssText;
+    const rule = (sel: string) => new RegExp(`${sel}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    const track = rule("\\.track");
+    expect(track).toMatch(/background:\s*color-mix\(in srgb, var\(--ls-text\) 50%, var\(--ls-surface\)\)/);
+    expect(track).not.toMatch(/background:\s*transparent/);
+    expect(track).toMatch(/border:\s*0/);
+    const thumb = rule("\\.thumb");
+    expect(thumb).toMatch(/background:\s*var\(--switch-unchecked-button-color,\s*#fafafa\)/);
+    expect(thumb).toMatch(/box-shadow:\s*0 1px 2px/);
+    expect(css).toMatch(/aria-checked="true"\]\s*\.track\s*\{[^}]*background:\s*var\(--ls-accent\)/);
+  });
 });

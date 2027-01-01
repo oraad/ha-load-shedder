@@ -128,7 +128,7 @@ describe("ls-tier-row", () => {
   it("the devices line is a disclosure button that shows one load row per load", async () => {
     const el = await mk({ loads: [load({ name: "A" }), load({ deviceId: "d2", name: "B" })] });
     const btn = q(el, "button.devices")!;
-    expect(btn.getAttribute("aria-label")).toBe("Devices in Comfort");
+    expect(btn.getAttribute("aria-label")).toBe("Devices in Comfort: A · B");
     expect(btn.textContent).toContain("A · B");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(el.shadowRoot.querySelectorAll("ls-load-row")).toHaveLength(0);
@@ -143,6 +143,11 @@ describe("ls-tier-row", () => {
   });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
+  });
+  it("centres the devices text in its 48 px box and positions the row for the hidden text", () => {
+    const css = LsTierRow.styles.map((x) => x.cssText).join("");
+    expect(css).toMatch(/button\.devices\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
+    expect(css).toMatch(/:host\s*\{[^}]*position:\s*relative;/);
   });
   it("is a container and lays the header out as a grid with a wide variant", () => {
     const css = LsTierRow.styles.map((x) => x.cssText).join("");

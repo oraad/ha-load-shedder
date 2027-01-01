@@ -35,7 +35,7 @@
   "tiers.state.overload_only": "فقط عند الحمل الزائد",
   "tiers.state.unknown": "غير معروف",
   "tiers.back": "يُعاد وصله خلال نحو {eta}",
-  "tiers.order": "يُفصل بدءًا من المستوى {level} فما فوق",
+  "tiers.order": "· يُفصل بدءًا من المستوى {level} فما فوق",
   "tiers.turned_off_by": "أوقفه {name} عند {time}",
   "tiers.turned_off_at": "أُوقف عند {time}",
   "tiers.devices": "الأحمال في {name}",

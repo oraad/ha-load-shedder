@@ -29,6 +29,7 @@ export class LsTierRow extends LitElement {
     css`
       :host {
         display: block;
+        position: relative;
         container-type: inline-size;
         padding-block: var(--ls-space-2);
         border-block-start: 1px solid var(--ls-divider);
@@ -93,11 +94,12 @@ export class LsTierRow extends LitElement {
         overflow-wrap: anywhere;
       }
       button.devices {
-        display: block;
+        display: flex;
+        align-items: center;
         inline-size: 100%;
         box-sizing: border-box;
         min-block-size: 48px;
-        margin-block: -12px;
+        margin-block: -10px;
         padding-block: 0;
         padding-inline: 32px 0;
         border: 0;
@@ -216,7 +218,7 @@ export class LsTierRow extends LitElement {
               class="devices"
               aria-expanded=${this._open ? "true" : "false"}
               aria-controls=${panelId}
-              aria-label=${t("tiers.devices", { name: tier.name })}
+              aria-label=${`${t("tiers.devices", { name: tier.name })}: ${names}`}
               @click=${() => (this._open = !this._open)}
             >
               ${names}

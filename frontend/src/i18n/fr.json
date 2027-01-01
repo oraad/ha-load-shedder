@@ -35,7 +35,7 @@
   "tiers.state.overload_only": "Seulement en cas de surcharge",
   "tiers.state.unknown": "Inconnu",
   "tiers.back": "Rétabli dans environ {eta}",
-  "tiers.order": "délestés à partir du palier {level}",
+  "tiers.order": "· délestés à partir du palier {level}",
   "tiers.turned_off_by": "Désactivé par {name} à {time}",
   "tiers.turned_off_at": "Désactivé à {time}",
   "tiers.devices": "Charges de {name}",

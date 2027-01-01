@@ -42,27 +42,27 @@ export class LsSwitch extends LitElement {
       block-size: 24px;
       border-radius: 12px;
       box-sizing: border-box;
-      border: 1px solid var(--ls-text-secondary);
-      background: transparent;
+      border: 0;
+      background: color-mix(in srgb, var(--ls-text) 50%, var(--ls-surface));
       transition: background 0.15s;
     }
     .thumb {
       position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: 2px;
+      inset-block-start: 3px;
+      inset-inline-start: 3px;
       inline-size: 18px;
       block-size: 18px;
       border-radius: 50%;
-      background: var(--ls-text-secondary);
+      background: var(--switch-unchecked-button-color, #fafafa);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
       transition: inset-inline-start 0.15s;
     }
     button[aria-checked="true"] .track {
       background: var(--ls-accent);
-      border-color: var(--ls-accent);
     }
     button[aria-checked="true"] .thumb {
       background: var(--ls-accent-text);
-      inset-inline-start: 18px;
+      inset-inline-start: 19px;
     }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);

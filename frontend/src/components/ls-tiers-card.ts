@@ -52,7 +52,7 @@ export class LsTiersCard extends LitElement {
       </ls-card>`;
     }
     const levels = site.tiers.map((tier) => tier.level).filter((level) => level > 0);
-    const note = levels.length === 0 ? "" : `· ${t("tiers.order", { level: Math.min(...levels) })}`;
+    const note = levels.length === 0 ? "" : `${t("tiers.order", { level: Math.min(...levels) })}`;
     return html`<ls-card heading=${t("tiers.title")} .headingNote=${note}>
       ${site.tiers.map((tier) => {
         const feedTier =

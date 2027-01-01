@@ -35,7 +35,7 @@ export class LsStatusPill extends LitElement {
       background: var(--ls-pill-tint);
       border: 0;
       border-radius: 10px;
-      color: color-mix(in srgb, var(--ls-pill-color) 75%, var(--ls-text));
+      color: color-mix(in srgb, var(--ls-pill-color) 40%, var(--ls-text));
       font-size: 12px;
       font-weight: 500;
       overflow-wrap: break-word;
