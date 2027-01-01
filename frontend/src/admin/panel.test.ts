@@ -1241,9 +1241,7 @@ describe("settings", () => {
     const push = vi.spyOn(window.history, "pushState").mockImplementation(() => undefined);
     window.addEventListener("location-changed", located);
     await edit(el);
-    settings(el).dispatchEvent(
-      new CustomEvent("ls-leave", { detail: { href: "/config/x" }, bubbles: true, composed: true })
-    );
+    (el as unknown as { _leave(href: string): void })._leave("/config/x");
     await settle(el);
     expect(confirm(el).open).toBe(true);
     expect(confirm(el).getAttribute("body") ?? (confirm(el) as unknown as { body: string }).body).toContain(
@@ -1786,7 +1784,10 @@ describe("item page", () => {
     await settle(el);
     expect(location.search).toBe("?config_entry=e1&section=loads");
     expect(header(el)).toBeNull();
-    expect(page(el).shadowRoot.querySelector('[data-row="l2"]')!.textContent).toContain("will be removed");
+    const pills = [...page(el).shadowRoot.querySelectorAll('[data-row="l2"] ls-status-pill')].map(
+      (p) => (p as unknown as { label: string }).label
+    );
+    expect(pills).toContain("Will be removed");
   });
 
   it("the menu's Revert restores the stored item and stays on the page", async () => {

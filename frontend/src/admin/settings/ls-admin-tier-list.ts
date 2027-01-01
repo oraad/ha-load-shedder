@@ -27,11 +27,14 @@ export class LsAdminTierList extends LitElement {
     ...adminStyles,
     css`
       li {
+        position: relative;
         display: flex;
-        align-items: flex-start;
-        gap: 8px;
+        align-items: center;
+        gap: var(--ls-space-2);
         border-block-end: 1px solid var(--ls-divider);
-        padding-block: 4px;
+      }
+      li:last-child {
+        border-block-end: none;
       }
       li.ls-dragging {
         background: var(--ls-surface);
@@ -48,6 +51,24 @@ export class LsAdminTierList extends LitElement {
         justify-content: center;
         min-block-size: 48px;
         min-inline-size: 48px;
+      }
+      .ls-controls button {
+        border: 0;
+        background: none;
+        color: var(--ls-text-secondary);
+        font: inherit;
+        cursor: pointer;
+      }
+      /* Only the handle is drawn; Move up and Move down stay in the tab order and show while one of them has focus. */
+      .ls-controls:not(:focus-within) button {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        min-inline-size: 0;
+        min-block-size: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       .ls-handle {
         cursor: grab;

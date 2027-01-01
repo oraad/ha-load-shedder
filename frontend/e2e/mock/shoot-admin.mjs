@@ -186,6 +186,11 @@ async function openMenu(page, name) {
 
 /** Open a section through the navigation: the side card when it is on screen, else back to the phone's list first. */
 async function openSection(page, section) {
+  const itemBack = page.locator("ls-admin-item-header button.back");
+  if ((await itemBack.count()) > 0 && (await itemBack.first().isVisible())) {
+    await itemBack.first().click(); // an item's page goes back to its section first
+    await page.waitForTimeout(150);
+  }
   const row = page.locator(`ls-admin-nav button[data-section="${section}"]`);
   if ((await row.count()) === 0 || !(await row.first().isVisible())) {
     await page.locator("button.ls-back").first().click();
@@ -203,9 +208,9 @@ async function openSection(page, section) {
 async function stage(page, errors, name, lang) {
   // Playwright selectors pierce open shadow roots. Rows are collapsed: open the one to edit.
   await openSection(page, "tiers");
-  await page.locator('ls-admin-settings [data-section="tiers"] button', { hasText: "Comfort" }).first().click();
-  await page.waitForTimeout(200);
-  const tier = page.locator('ls-admin-settings [data-section="tiers"] input').first();
+  await page.locator('ls-admin-settings [data-section="tiers"] .ls-lrow-main', { hasText: "Comfort" }).first().click();
+  const tier = page.locator("ls-admin-settings ls-admin-item-editor input").first();
+  await tier.waitFor({ timeout: 2000 }).catch(() => undefined);
   if ((await tier.count()) === 0) {
     errors.push(`${name}: could not find the tier name input to stage; see shoot-admin.mjs stage()`);
     return;

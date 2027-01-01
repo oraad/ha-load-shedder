@@ -7,7 +7,7 @@ import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
-import { groupLine, kindIcon, sensorCount, sourceLive } from "../words";
+import { groupLine, kindIcon, loadLive, sensorCount, sourceLive, tierLine } from "../words";
 import { friendlyName } from "../controls/entity-search";
 import {
   suggestLoad,
@@ -43,7 +43,7 @@ import {
   tierDependants,
   undoRemoval,
 } from "./operations";
-import { HA_PATH, fieldsFor, itemTitle, renderRow, rowEnv, type RowHost } from "./rows";
+import { fieldsFor, itemTitle, renderRow, rowEnv, type RowHost } from "./rows";
 import { listRowStyles, renderListRow, type ListRow } from "./section-rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
@@ -72,7 +72,6 @@ export class LsAdminSettings extends LitElement {
     t: { attribute: false },
     lang: { attribute: false },
     openRows: { state: true },
-    menuFor: { state: true },
     promptTier: { state: true },
     promptSource: { state: true },
     suggestions: { state: true },
@@ -84,17 +83,6 @@ export class LsAdminSettings extends LitElement {
     ...adminStyles,
     listRowStyles,
     css`
-      .ls-rows {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--ls-gap);
-      }
-      .ls-rows.ls-narrow {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .ls-item {
-        position: relative;
-      }
       .ls-row-toggle {
         flex: 1 1 12ch;
         display: flex;
@@ -122,31 +110,24 @@ export class LsAdminSettings extends LitElement {
         border-color: var(--ls-error);
         font-weight: 600;
       }
-      .ls-removed .ls-row-toggle {
-        text-decoration: line-through;
+      .ls-lgroup + .ls-lgroup {
+        margin-block-start: var(--ls-space-3);
       }
-      .ls-menu {
-        position: absolute;
-        inset-inline-end: 0;
-        z-index: 2;
-        padding: 4px;
-        background: var(--ls-surface);
-        border: 1px solid var(--ls-divider);
-        border-radius: var(--ls-radius);
-      }
-      .ls-menu button,
-      .ls-menu a {
+      .ls-lhead {
         display: flex;
         align-items: center;
-        inline-size: 100%;
-        min-block-size: 48px;
-        padding-inline: 8px;
-        box-sizing: border-box;
-        color: inherit;
-        text-decoration: none;
+        gap: var(--ls-space-3);
+        margin: 0;
+        padding-block: var(--ls-space-2);
+        border-block-end: 1px solid var(--ls-divider);
+        font-size: var(--ls-font-body);
+        font-weight: 400;
       }
-      .ls-menu-trigger {
-        min-inline-size: 48px;
+      .ls-lgroup .ls-lrow {
+        padding-inline-start: calc(32px + var(--ls-space-3));
+      }
+      .ls-tier-rows {
+        display: block;
       }
       .ls-notice {
         margin-block: 4px;
@@ -172,7 +153,6 @@ export class LsAdminSettings extends LitElement {
   declare t: Translate;
   declare lang: Lang;
   declare openRows: Set<string>;
-  declare menuFor: string | undefined;
   declare promptTier: string | undefined;
   declare promptSource: string | undefined;
   declare suggestions: Record<string, LoadSuggestion>;
@@ -376,29 +356,20 @@ export class LsAdminSettings extends LitElement {
     }
   }
 
-  /** Put focus back on the row's control: Undo once it is removed, else its menu button. */
+  /** Put focus back on the row's control: Undo once it is removed, else the row itself. */
   private focusRow(id: string): void {
     void this.updateComplete.then(() =>
       this.renderRoot
-        .querySelector<HTMLElement>(`[data-row="${id}"] [data-action="undo"], [data-row="${id}"] .ls-menu-trigger`)
+        .querySelector<HTMLElement>(`[data-row="${id}"] [data-action="undo"], [data-row="${id}"] .ls-lrow-main`)
         ?.focus()
     );
   }
 
-  private closeMenu(id: string): void {
-    this.menuFor = undefined;
-    this.focusRow(id);
-  }
-
-  protected override updated(changed: PropertyValues): void {
-    if (changed.has("menuFor") && this.menuFor !== undefined) {
-      this.renderRoot.querySelector<HTMLElement>(".ls-menu button")?.focus();
-    }
-    const shown = this.shownItem();
-    for (const id of shown === undefined ? this.openRows : [shown]) {
-      const entity = str(this.draft.working.loads[id]?.["entity_id"]);
-      if (entity !== "" && this.requested.get(id) !== entity) void this.fetchKinds(id, entity);
-    }
+  protected override updated(): void {
+    const id = this.shownItem();
+    if (id === undefined) return;
+    const entity = str(this.draft.working.loads[id]?.["entity_id"]);
+    if (entity !== "" && this.requested.get(id) !== entity) void this.fetchKinds(id, entity);
   }
 
   // --- the item page --------------------------------------------------------------------------------------------
@@ -442,7 +413,6 @@ export class LsAdminSettings extends LitElement {
 
   private toggle(id: string): void {
     if (this.openRows.has(id)) return this.close([id]);
-    if (this.draft.removed.has(id)) return;
     this.openRows = new Set(this.openRows).add(id);
   }
 
@@ -456,7 +426,6 @@ export class LsAdminSettings extends LitElement {
   }
 
   private onRemove(id: string): void {
-    this.menuFor = undefined;
     if (id in this.draft.working.tiers && tierDependants(this.draft, id).length > 0) {
       this.promptTier = id;
       return;
@@ -483,7 +452,6 @@ export class LsAdminSettings extends LitElement {
   }
 
   private onRevert(id: string): void {
-    this.menuFor = undefined;
     this.close([id]);
     this.commit(revertItem(this.draft, id));
     this.focusRow(id);
@@ -501,12 +469,8 @@ export class LsAdminSettings extends LitElement {
     const { id, answer } = event.detail;
     if (stagingConflict(this.draft, answer) !== undefined) return;
     this.addingSource = false;
-    this.openRows = new Set(this.openRows).add(id);
     this.commit(addSource(this.draft, id, answer));
     fire<{ id: string }>(this, "ls-open-item", { id });
-    void this.updateComplete.then(() =>
-      this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
-    );
   }
 
   private onDraftEdit(event: CustomEvent<DraftEditDetail>): void {
@@ -516,12 +480,8 @@ export class LsAdminSettings extends LitElement {
 
   private addGroupRow(): void {
     const id = newId();
-    this.openRows = new Set(this.openRows).add(id);
     this.commit(addGroup(this.draft, id, { name: "", members: [] }));
     fire<{ id: string }>(this, "ls-open-item", { id });
-    void this.updateComplete.then(() =>
-      this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
-    );
   }
 
   private rowHost(): RowHost {
@@ -535,17 +495,8 @@ export class LsAdminSettings extends LitElement {
       t: this.t,
       lang: this.lang,
       openRows: this.openRows,
-      menuFor: this.menuFor,
-      resetNotices: this.resetNotices,
-      failedRows: this.failedRows,
       suggestions: this.suggestions,
       toggle: (id) => this.toggle(id),
-      openMenu: (id) => (this.menuFor = id),
-      closeMenu: (id) => this.closeMenu(id),
-      onRemove: (id) => this.onRemove(id),
-      onRevert: (id) => this.onRevert(id),
-      onUndo: (id) => this.onUndo(id),
-      leave: (e) => this.leave(e),
     };
   }
 
@@ -556,7 +507,6 @@ export class LsAdminSettings extends LitElement {
   private add(type: "tier" | "load"): void {
     if (type === "tier") {
       const [draft, id] = addTier(this.draft, this.ctx);
-      this.openRows = new Set(this.openRows).add(id);
       this.commit(draft);
       fire<{ id: string }>(this, "ls-open-item", { id });
       return;
@@ -564,15 +514,16 @@ export class LsAdminSettings extends LitElement {
     const first = this.tierIds().find((id) => !this.draft.removed.has(id));
     if (first === undefined) return;
     const [draft, id] = addLoad(this.draft, first);
-    this.openRows = new Set(this.openRows).add(id);
     this.commit(draft);
     fire<{ id: string }>(this, "ls-open-item", { id });
   }
 
   private async reveal(id: string): Promise<void> {
-    if (!this.openRows.has(id) && !this.draft.removed.has(id)) this.openRows = new Set(this.openRows).add(id);
+    if (id === "options" && !this.openRows.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
-    const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`);
+    const target = this.renderRoot.querySelector<HTMLElement>(
+      `[data-row="${id}"] .ls-lrow-main, [data-row="${id}"] .ls-row-toggle`
+    );
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
   }
@@ -602,12 +553,6 @@ export class LsAdminSettings extends LitElement {
     return true;
   }
 
-  private leave(event: Event): void {
-    event.preventDefault();
-    this.menuFor = undefined;
-    fire<{ href: string }>(this, "ls-leave", { href: HA_PATH });
-  }
-
   // --- rendering ------------------------------------------------------------------------------------------------
 
   private addedIds(kind: "sources" | "input_groups"): string[] {
@@ -618,38 +563,6 @@ export class LsAdminSettings extends LitElement {
     return Object.keys(this.draft.working.tiers).sort(
       (a, b) => levelOf(this.draft.working.tiers[a]) - levelOf(this.draft.working.tiers[b])
     );
-  }
-
-  /** Headings and rows in one keyed list, so a load that changes tier keeps its DOM node (and its editor). */
-  private renderLoads(changed: Set<string>): TemplateResult {
-    const { loads, tiers } = this.draft.working;
-    const byTier = new Map<string, string[]>();
-    for (const id of Object.keys(loads)) {
-      const tier = str(loads[id]?.["tier_id"]);
-      byTier.set(tier, [...(byTier.get(tier) ?? []), id]);
-    }
-    const groups = [
-      ...this.tierIds().filter((id) => byTier.has(id)),
-      ...[...byTier.keys()].filter((id) => !(id in tiers)),
-    ];
-    const entries: { key: string; heading?: string; id?: string }[] = [];
-    for (const tier of groups) {
-      const heading =
-        tier in tiers
-          ? `${levelOf(tiers[tier])} · ${str(tiers[tier]?.["name"]) || tier}`
-          : this.t("admin.load.tier_missing");
-      entries.push({ key: `h:${tier}`, heading });
-      const ids = (byTier.get(tier) ?? []).sort((a, b) => orderOf(loads[a]) - orderOf(loads[b]));
-      for (const id of ids) entries.push({ key: `r:${id}`, id });
-    }
-    return html`${repeat(
-      entries,
-      (entry) => entry.key,
-      (entry) =>
-        entry.id === undefined
-          ? html`<h4>${entry.heading}</h4>`
-          : renderRow(this.rowHost(), "load", entry.id, loads[entry.id] as Item, changed)
-    )}`;
   }
 
   private renderTierPrompt(): TemplateResult | typeof nothing {
@@ -731,13 +644,7 @@ export class LsAdminSettings extends LitElement {
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
       @focusout=${this.onFocusOut}
     >
-      ${
-        shown !== undefined
-          ? this.renderItemPage(shown)
-          : this.section === "sources"
-            ? this.renderSourcesPage(changed)
-            : this.renderSections(changed)
-      }
+      ${shown !== undefined ? this.renderItemPage(shown) : this.renderSectionPage(changed)}
     </div>`;
   }
 
@@ -874,119 +781,163 @@ export class LsAdminSettings extends LitElement {
     `;
   }
 
-  private renderSections(changed: Set<string>): TemplateResult {
+  private renderSectionPage(changed: Set<string>): TemplateResult | typeof nothing {
+    switch (this.section) {
+      case "sources":
+        return this.renderSourcesPage(changed);
+      case "tiers":
+        return this.renderTiersPage(changed);
+      case "loads":
+        return this.renderLoadsPage(changed);
+      case "options":
+        return html`<section class="ls-section" data-section="options">
+          ${renderRow(this.rowHost(), "options", this.draft.working.options, changed)}
+        </section>`;
+      default:
+        return nothing;
+    }
+  }
+
+  /** "+ Create tier" / "+ Add load": inside the card when wide, below it on a phone. */
+  private addButton(action: string, label: string, click: () => void, disabled = false): TemplateResult {
+    return html`<ls-button
+      variant="filled"
+      data-action=${action}
+      ?disabled=${disabled}
+      .label=${label}
+      @click=${click}
+    ></ls-button>`;
+  }
+
+  // --- the Tiers page -------------------------------------------------------------------------------------------
+
+  private tierRow(id: string): ListRow {
+    const tier = this.draft.working.tiers[id] as Item;
+    return {
+      id,
+      type: "tier",
+      icon: "",
+      level: levelOf(tier),
+      name: itemTitle("tier", tier, this.t),
+      line: tierLine(tier, this.draft, this.ctx, this.t, this.lang),
+    };
+  }
+
+  private renderTiersPage(changed: Set<string>): TemplateResult {
     const { t, draft } = this;
-    const show = (section: EditorSection): boolean => this.section === undefined || this.section === section;
-    const columns = `ls-rows ${this.narrow ? "ls-narrow" : ""}`;
+    const ids = this.tierIds();
+    if (ids.length === 0) {
+      return html`<section class="ls-card" data-section="tiers">
+        <ls-empty-state
+          icon="mdi:format-list-numbered"
+          actionVariant="filled"
+          .heading=${t("admin.tiers.empty.title")}
+          .text=${t("admin.tiers.empty.text")}
+          .actionLabel=${t("admin.tiers.add")}
+          @ls-empty-action=${() => this.add("tier")}
+        ></ls-empty-state>
+      </section>`;
+    }
+    const host = this.listHost();
+    const add = this.addButton("add-tier", t("admin.tiers.add"), () => this.add("tier"));
     return html`
-      ${
-        show("options")
-          ? html`
-              <section class="ls-section" data-section="options">
-                ${this.section === "options" ? nothing : html`<h3>${t("admin.settings.section.options")}</h3>`}
-                ${renderRow(this.rowHost(), "options", "options", draft.working.options, changed)}
-              </section>
-            `
-          : nothing
-      }
-      ${
-        show("sources")
-          ? html`
-              <section class="ls-section" data-section="sources">
-                ${this.section === "sources" ? nothing : html`<h3>${t("admin.settings.section.sources")}</h3>`}
-                ${
-                  this.addingSource
-                    ? html`<ls-admin-source-add
-                        .hass=${this.hass}
-                        .entryId=${this.entryId}
-                        .draft=${draft}
-                        .ctx=${this.ctx}
-                        .t=${t}
-                        .lang=${this.lang}
-                        @ls-source-staged=${this.onSourceStaged}
-                        @ls-cancel=${(e: Event) => {
-                          e.stopPropagation();
-                          this.closeAdd();
-                        }}
-                      ></ls-admin-source-add>`
-                    : nothing
-                }
-                ${this.renderSourcePrompt()}
-                <div class=${columns}>
-                  ${repeat(
-                    Object.keys(draft.working.sources),
-                    (id) => id,
-                    (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
-                  )}
-                </div>
-                <button type="button" data-action="add-source" @click=${() => (this.addingSource = true)}>
-                  ${t("admin.settings.add_source")}
-                </button>
-              </section>
-            `
-          : nothing
-      }
-      ${
-        show("sources")
-          ? html`
-              <section class="ls-section" data-section="input_groups">
-                <h3>${t("admin.settings.section.input_groups")}</h3>
-                <div class=${columns}>
-                  ${repeat(
-                    Object.keys(draft.working.input_groups),
-                    (id) => id,
-                    (id) =>
-                      renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
-                  )}
-                </div>
-                <button type="button" data-action="add-group" @click=${() => this.addGroupRow()}>
-                  ${t("admin.settings.add_group")}
-                </button>
-              </section>
-            `
-          : nothing
-      }
-      ${
-        show("tiers")
-          ? html`
-              <section class="ls-section" data-section="tiers">
-                ${this.section === "tiers" ? nothing : html`<h3>${t("admin.settings.section.tiers")}</h3>`}
-                ${this.renderTierPrompt()}
-                <ls-admin-tier-list .draft=${draft} .t=${t}>
-                  ${repeat(
-                    this.tierIds(),
-                    (id) => id,
-                    (id) =>
-                      html`<div slot=${id}>
-                        ${renderRow(this.rowHost(), "tier", id, draft.working.tiers[id] as Item, changed)}
-                      </div>`
-                  )}
-                </ls-admin-tier-list>
-                <button type="button" data-action="add-tier" @click=${() => this.add("tier")}>
-                  ${t("admin.settings.add_tier")}
-                </button>
-              </section>
-            `
-          : nothing
-      }
-      ${
-        show("loads")
-          ? html`
-              <section class="ls-section" data-section="loads">
-                ${this.section === "loads" ? nothing : html`<h3>${t("admin.settings.section.loads")}</h3>`}
-                ${this.renderLoads(changed)}
-                <button
-                  type="button"
-                  data-action="add-load"
-                  ?disabled=${this.tierIds().every((id) => draft.removed.has(id))}
-                  @click=${() => this.add("load")}
-                >
-                  ${t("admin.settings.add_load")}
-                </button>
-              </section>
-            `
-          : nothing
-      }
+      <section class="ls-card" data-section="tiers">
+        <ls-admin-tier-list class="ls-tier-rows ls-lrows-flush" .draft=${draft} .t=${t}>
+          ${repeat(
+            ids,
+            (id) => id,
+            (id) => html`<div slot=${id}>${renderListRow(host, this.tierRow(id), changed)}</div>`
+          )}
+        </ls-admin-tier-list>
+        ${this.narrow ? nothing : add}
+      </section>
+      ${this.narrow ? html`<div class="ls-card-after">${add}</div>` : nothing}
+    `;
+  }
+
+  // --- the Loads page -------------------------------------------------------------------------------------------
+
+  private loadRow(id: string): ListRow {
+    const { t, lang, overview, draft } = this;
+    const load = draft.working.loads[id] as Item;
+    const live = overview === undefined || id in draft.added ? undefined : loadLive(overview, id, this.now, t, lang);
+    const entity = str(load["entity_id"]);
+    const row: ListRow = {
+      id,
+      type: "load",
+      icon: "mdi:power-plug",
+      iconOff: live === undefined,
+      iconError: live?.tone === "error",
+      name: itemTitle("load", load, t),
+      line: [live?.text, entity === "" && live !== undefined ? undefined : entity || t("admin.row.no_device")]
+        .filter((part) => part !== undefined)
+        .join(" · "),
+    };
+    if (live !== undefined) row.live = live;
+    return row;
+  }
+
+  private renderLoadsPage(changed: Set<string>): TemplateResult {
+    const { t, draft } = this;
+    const { loads, tiers } = draft.working;
+    const byTier = new Map<string, string[]>();
+    for (const id of Object.keys(loads)) {
+      const tier = str(loads[id]?.["tier_id"]);
+      byTier.set(tier, [...(byTier.get(tier) ?? []), id]);
+    }
+    const hasTier = this.tierIds().some((id) => !draft.removed.has(id));
+    const addLoad = (): void => this.add("load");
+    if (byTier.size === 0) {
+      return html`<section class="ls-card" data-section="loads">
+        ${
+          hasTier
+            ? html`<ls-empty-state
+                icon="mdi:power-plug"
+                actionVariant="filled"
+                .heading=${t("admin.loads.empty.title")}
+                .text=${t("admin.loads.empty.text")}
+                .actionLabel=${t("admin.settings.add_load")}
+                @ls-empty-action=${addLoad}
+              ></ls-empty-state>`
+            : html`<ls-empty-state
+                icon="mdi:power-plug"
+                actionVariant="filled"
+                .heading=${t("admin.loads.no_tier.title")}
+                .text=${t("admin.loads.no_tier.text")}
+                .actionLabel=${t("admin.loads.go_tiers")}
+                @ls-empty-action=${() => fire<{ section: EditorSection }>(this, "ls-navigate", { section: "tiers" })}
+              ></ls-empty-state>`
+        }
+      </section>`;
+    }
+    const groups = [
+      ...this.tierIds().filter((id) => byTier.has(id)),
+      ...[...byTier.keys()].filter((id) => !(id in tiers)),
+    ];
+    const host = this.listHost();
+    const add = this.addButton("add-load", t("admin.settings.add_load"), addLoad, !hasTier);
+    return html`
+      <section class="ls-card" data-section="loads">
+        <div class="ls-lrows-flush">
+          ${repeat(
+            groups,
+            (tier) => tier,
+            (tier) => {
+              const known = tier in tiers;
+              const ids = [...(byTier.get(tier) ?? [])].sort((a, b) => orderOf(loads[a]) - orderOf(loads[b]));
+              return html`<div class="ls-lgroup">
+                <h4 class="ls-lhead">
+                  ${known ? html`<span class="ls-lvl" data-level>${levelOf(tiers[tier])}</span>` : nothing}
+                  <bdi>${known ? str(tiers[tier]?.["name"]) || tier : t("admin.load.tier_missing")}</bdi>
+                </h4>
+                ${ids.map((id) => renderListRow(host, this.loadRow(id), changed))}
+              </div>`;
+            }
+          )}
+        </div>
+        ${this.narrow ? nothing : add}
+      </section>
+      ${this.narrow ? html`<div class="ls-card-after">${add}</div>` : nothing}
     `;
   }
 }

@@ -22,8 +22,12 @@ export interface ListRow {
   id: string;
   type: ItemType;
   icon: string;
+  /** A tier's level: its badge takes the icon's place. */
+  level?: number;
   /** Grey icon: the item is not live, or not saved yet. */
   iconOff?: boolean;
+  /** Error tint: the item is locked out. */
+  iconError?: boolean;
   name: string;
   /** The whole second line, live words included. */
   line: string;
@@ -104,6 +108,27 @@ export const listRowStyles = css`
     background: var(--ls-divider);
     color: var(--ls-text-secondary);
   }
+  .ls-lrow-icon.ls-err {
+    background: color-mix(in srgb, var(--ls-error) 16%, transparent);
+    color: var(--ls-error);
+  }
+  .ls-lvl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    inline-size: 32px;
+    block-size: 32px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--ls-divider);
+    color: var(--ls-text-secondary);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .ls-lrow-name.ls-bold {
+    font-weight: 600;
+  }
   .ls-lrow-text {
     flex: 1 1 auto;
     display: flex;
@@ -132,8 +157,12 @@ export const listRowStyles = css`
     --mdc-icon-size: 20px;
     font-size: 20px;
   }
-  .ls-card > .ls-lrows + ls-button {
-    margin-block-start: 0;
+  .ls-card > .ls-lrows + ls-button,
+  .ls-card > .ls-lrows-flush + ls-button {
+    margin-block-start: var(--ls-space-2);
+  }
+  .ls-card > .ls-lrows-flush {
+    border: 0;
   }
   .ls-card-after {
     display: block;
@@ -206,9 +235,16 @@ export function renderListRow(host: ListRowHost, row: ListRow, changed: Set<stri
           }`
     }
   </span>`;
-  const body = html`<span class="ls-lrow-icon ${row.iconOff === true ? "ls-off" : ""}">${renderIcon(row.icon)}</span>
+  const mark =
+    row.level === undefined
+      ? html`<span
+          class="ls-lrow-icon ${row.iconOff === true ? "ls-off" : ""} ${row.iconError === true ? "ls-err" : ""}"
+          >${renderIcon(row.icon)}</span
+        >`
+      : html`<span class="ls-lvl" data-level>${row.level}</span>`;
+  const body = html`${mark}
     <span class="ls-lrow-text">
-      <span class="ls-lrow-name"><bdi>${row.name}</bdi></span>
+      <span class="ls-lrow-name ${row.level === undefined ? "" : "ls-bold"}"><bdi>${row.name}</bdi></span>
       <span class="ls-lrow-line" data-tone=${row.live?.tone ?? nothing}><bdi>${row.line}</bdi></span>
     </span>
     ${pills}`;

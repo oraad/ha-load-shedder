@@ -1083,7 +1083,6 @@ export class LoadShedderAdminPanel extends LitElement {
               @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => c.update(e.detail.draft)}
               @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
                 c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
-              @ls-leave=${(e: CustomEvent<{ href: string }>) => this._leave(e.detail.href)}
               @ls-open-item=${(e: CustomEvent<{ id: string }>) => this._openNewItem(e.detail.id)}
               @ls-item-gone=${(e: CustomEvent<{ id: string }>) => this._onItemGone(e.detail.id)}
               @ls-item-prompt-cancel=${() => this._focusItemMenu()}
