@@ -121,7 +121,7 @@ def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, 
             for load in loads
             if (status := snapshot.loads.get(load.id)) is not None and (eta := status.reason.eta) is not None
         ]
-        held = decision is not None and not decision.allowed
+        held = decision is not None and not decision.allowed and tier.id not in snapshot.tiers_disabled
         result.append(
             {
                 "id": tier.id,

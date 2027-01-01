@@ -319,7 +319,7 @@
           "automatic": "تلقائي",
           "pause_60": "إيقاف مؤقت لمدة ساعة",
           "pause_120": "إيقاف مؤقت لمدة ساعتين",
-          "pause_until_resumed": "إيقاف مؤقت حتى الاستئناف"
+          "pause_until_resumed": "إيقاف مؤقت حتى إعادة التفعيل"
         },
         "state_attributes": {
           "paused_until": {

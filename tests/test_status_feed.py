@@ -221,8 +221,9 @@ async def test_feed_tier_allowed_everywhere_has_no_text(hass: HomeAssistant) -> 
 
 
 async def test_feed_tier_switched_off_and_held_off(hass: HomeAssistant) -> None:
-    """A tier whose switch is off shows overload_only, and a tier the policy holds off carries its reason."""
-    coordinator, _ = await _status_of(hass, [capped_grid(), gen(), tier_at("t1", 1, ("gen",)), load()])
+    """A tier the policy holds off carries its reason; once its switch is off the household owns it, with no reason."""
+    coordinator, status = await _status_of(hass, [capped_grid(), gen(), tier_at("t1", 1, ("gen",)), load()])
+    assert status["tiers"][0]["reason_text"]
     await coordinator.async_set_tier_enabled("t1", False, user_id=None)
     config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
     assert config_entry is not None
@@ -230,7 +231,7 @@ async def test_feed_tier_switched_off_and_held_off(hass: HomeAssistant) -> None:
     [item] = build_status(hass, config_entry)["tiers"]
 
     assert (item["state"], item["enabled"]) == ("overload_only", False)
-    assert item["reason_text"]
+    assert item["reason_text"] == ""
 
 
 async def test_feed_tier_eta_is_the_earliest_of_its_loads(hass: HomeAssistant) -> None:

@@ -319,7 +319,7 @@
           "automatic": "Automatic",
           "pause_60": "Pause for 1 hour",
           "pause_120": "Pause for 2 hours",
-          "pause_until_resumed": "Paused until turned back on"
+          "pause_until_resumed": "Pause until turned back on"
         },
         "state_attributes": {
           "paused_until": {
