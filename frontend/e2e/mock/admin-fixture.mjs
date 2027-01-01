@@ -401,6 +401,12 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
         // An edit to the site options' margin is answered with one problem; everything else validates clean.
         const errors = structuredClone(baseErrors);
         if (changes.options?.set && "margin_w" in changes.options.set) errors.options = { margin_w: "out_of_range" };
+        // A source whose power cap is set below zero is answered with one problem on that source.
+        for (const change of changes.items) {
+          if (change.op !== "update" || !(change.id in config.sources)) continue;
+          const cap = change.set?.["cap.max_power_w"] ?? change.set?.cap?.max_power_w;
+          if (typeof cap === "number" && cap < 0) errors[change.id] = { "cap.max_power_w": "out_of_range" };
+        }
         return { errors, context: config.context };
       }
       case "load_shedder/admin/config/save":

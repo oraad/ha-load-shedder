@@ -22,6 +22,9 @@ const ROUTES = {
 };
 
 /** The section titles the panel shows, by language (the top bar names the section on a narrow section page). */
+/** The label of the Grid source's power cap field, by language (`admin.field.source.cap.max_power_w`). */
+const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
+
 const TITLES = {
   en: { overview: "Overview", activity: "Activity", sources: "Sources" },
   ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر" },
@@ -47,7 +50,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
             await navigateByTab(page, route, lang, name, def, width);
             if (def.openMenu) await openMenu(page, name);
-            if (route === "sources-dirty") await stage(page, errors, name);
+            if (route === "sources-dirty") await stage(page, errors, name, lang);
             await page.waitForTimeout(250);
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
             await page.close();
@@ -132,50 +135,46 @@ async function openSection(page, section) {
 }
 
 /**
- * Stage two changes through the UI (the site options' margin, and the name of the Comfort tier), each on its own
- * section page, and wait for the validate answer, which rejects the margin. The shot shows the Sources page, so the
- * change bar reads "2 changes · 1 problem" under a page that is not where the change was made.
+ * Stage two changes through the UI: the Comfort tier's name on Tiers, and the Grid source's power cap set below zero on Sources
+ * (the mock validate answers a negative cap with one problem on Grid). The shot shows Sources: "2 changes · 1 problem" and the
+ * Sources badge "1". Anything not found is reported, never skipped.
  */
-async function stage(page, errors, name) {
-  // Playwright selectors pierce open shadow roots. The options row opens by itself; the Comfort row is collapsed.
-  await openSection(page, "options");
-  const margin = page.locator('ls-admin-settings [data-section="options"] input').first();
-  await page.waitForTimeout(200);
-  const marginFound = (await margin.count()) > 0;
-  if (marginFound) {
-    await margin.fill("99999");
-    await margin.blur();
-  }
+async function stage(page, errors, name, lang) {
+  // Playwright selectors pierce open shadow roots. Rows are collapsed: open the one to edit.
   await openSection(page, "tiers");
   await page.locator('ls-admin-settings [data-section="tiers"] button', { hasText: "Comfort" }).first().click();
   await page.waitForTimeout(200);
   const tier = page.locator('ls-admin-settings [data-section="tiers"] input').first();
-  const available = async (loc) => (await loc.count()) > 0;
-  if (!marginFound || !(await available(tier))) {
-    if (process.env.DEBUG_STAGE) {
-      const info = await page.evaluate(() => {
-        const out = [];
-        const walk = (root) => {
-          for (const e of root.querySelectorAll("*")) {
-            if (e.matches("input,select,button,[data-section],[data-action]"))
-              out.push(
-                `${e.tagName} ${e.getAttribute("type") ?? ""} ${e.getAttribute("name") ?? ""} ${e.getAttribute("data-section") ?? ""} ${e.getAttribute("data-action") ?? ""} ${(e.textContent ?? "").trim().slice(0, 30)}`
-              );
-            if (e.shadowRoot) walk(e.shadowRoot);
-          }
-        };
-        walk(document);
-        return out;
-      });
-      console.error(info.join("\n"));
-    }
-    errors.push(`${name}: could not find the inputs to stage (options margin, tier name); see shoot-admin.mjs stage()`);
+  if ((await tier.count()) === 0) {
+    errors.push(`${name}: could not find the tier name input to stage; see shoot-admin.mjs stage()`);
     return;
   }
   await tier.fill("Comfort rooms");
   await tier.blur();
-  await page.waitForTimeout(900); // the validate debounce
   await openSection(page, "sources");
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click();
+  await page.waitForTimeout(200);
+  // The Grid's "Maximum power" (its label, by language) is set to a negative number: the mock validate rejects it.
+  const source = page
+    .locator('ls-admin-settings [data-row="grid"] ls-admin-field')
+    .filter({ hasText: MAX_POWER[lang] })
+    .locator("input")
+    .first();
+  if ((await source.count()) === 0) {
+    errors.push(`${name}: could not find the Grid's "${MAX_POWER[lang]}" input to stage; see shoot-admin.mjs stage()`);
+    return;
+  }
+  await source.fill("-5");
+  await source.blur();
+  await page.waitForTimeout(900); // the validate debounce
+  const bar = await page.locator("ls-admin-change-bar").evaluate((el) => ({
+    text: (el.shadowRoot.querySelector("[role=status]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    problem: el.shadowRoot.querySelector(".ls-bar-problem")?.textContent?.trim() ?? "",
+  }));
+  // en: "2 changes · 1 problem"; ar: "2 تغييرات · مشكلة واحدة": two changes and a problem part after the "·".
+  if (!bar.text.startsWith("2 ") || bar.problem === "" || !bar.text.includes("·"))
+    errors.push(`${name}: the change bar must show two changes and one problem: "${bar.text}"`);
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click(); // collapse again
 }
 
 /** Crop the two mockups by element bounding boxes (they are HTML fragments, so stable selectors are few). */

@@ -941,9 +941,19 @@ describe("settings", () => {
     expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
   });
 
+  it("an item on Overview moves to its own section and opens there", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=overview&item=l1");
+    const el = await mkLive(build());
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l1");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l1"] ls-admin-item-editor')).not.toBeNull();
+  });
+
   it("section pages show a heading and one line under it", async () => {
     const el = await mkLive(build());
     await go(el, "tiers");
+    expect(root(el).querySelector("h2.ls-page-title")?.textContent).toBe("Tiers");
     expect(text(el)).toContain("Groups of devices that are switched off together, in order.");
     await go(el, "options");
     expect(text(el)).toContain("Settings for the whole site.");

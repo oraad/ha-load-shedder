@@ -36,6 +36,23 @@ describe("ls-admin-change-bar", () => {
     expect(status.getAttribute("aria-live")).toBe("polite");
     expect(status.textContent).toContain("2 changes");
     expect(status.textContent).toContain("1 problem");
+    const problem = status.querySelector(".ls-bar-problem")!;
+    expect(problem.textContent).toBe("1 problem");
+    expect(status.textContent).not.toContain("2 changes · 1 problem ·");
+  });
+
+  it("has no problem part without problems", async () => {
+    const el = await mk();
+    expect(el.shadowRoot.querySelector(".ls-bar-problem")).toBeNull();
+    expect(el.shadowRoot.querySelector("[role=status]")!.textContent!.trim()).toBe("2 changes");
+  });
+
+  it("styles Save as the filled button and the problem part in the error colour", async () => {
+    const el = await mk({ problems: 1 });
+    expect(btn(el, /^Save/)!.classList.contains("ls-bar-save")).toBe(true);
+    expect(btn(el, /^Discard/)!.classList.contains("ls-bar-save")).toBe(false);
+    const css = (LsAdminChangeBar.styles as unknown as Array<{ cssText: string }>).map((s) => s.cssText).join("\n");
+    expect(css).toContain("var(--ls-error)");
   });
 
   it("says '1 change' for one", async () => {

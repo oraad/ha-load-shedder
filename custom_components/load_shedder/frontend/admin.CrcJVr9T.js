@@ -717,10 +717,13 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         display: flex;
         align-items: center;
         gap: var(--ls-gap);
+        margin-block-start: var(--ls-space-3);
         padding-block: 8px;
-        padding-inline: 16px;
+        padding-inline: 12px;
         background: var(--ls-surface);
-        border-block-start: 2px solid var(--ls-accent);
+        border: 1px solid var(--ls-divider);
+        border-radius: 12px;
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
       }
       .ls-bar.ls-narrow {
         flex-wrap: wrap;
@@ -730,19 +733,37 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         min-inline-size: 0;
         overflow-wrap: anywhere;
       }
+      .ls-bar-problem {
+        color: var(--ls-error);
+      }
       .ls-bar-actions {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--ls-gap);
+        align-items: center;
+        gap: var(--ls-space-2);
       }
       .ls-bar button {
         min-block-size: 48px;
         min-inline-size: 48px;
+        padding-inline: 14px;
+        border: 0;
+        border-radius: 24px;
+        background: transparent;
+        color: var(--ls-accent);
+        font-weight: 500;
+      }
+      .ls-bar button.ls-bar-save {
+        background: var(--ls-accent);
+        color: var(--text-primary-color, #fff);
+      }
+      .ls-bar button:disabled {
+        opacity: 0.5;
+        cursor: default;
       }
       .ls-conflict {
         font-weight: 600;
       }
-    `]}constructor(){super(),this.count=0,this.problems=0,this.canSave=!1,this.saving=!1,this.busy=!1,this.notice=`none`,this.conflict=!1,this.conflictNames=[],this.narrow=!1,this.t=e=>e}tell(e){C(this,e,void 0)}counts(){let{t:e}=this,t=this.count===1?e(`admin.settings.count_one`):e(`admin.settings.count`,{count:this.count});return this.problems===0?t:`${t} · ${this.problems===1?e(`admin.settings.problem_count_one`):e(`admin.settings.problem_count`,{count:this.problems})}`}render(){let{t:e}=this;return _`<div class=${`ls-bar ${this.narrow?`ls-narrow`:``}`} role="region" aria-label=${e(`admin.settings.changes_region`)}>
+    `]}constructor(){super(),this.count=0,this.problems=0,this.canSave=!1,this.saving=!1,this.busy=!1,this.notice=`none`,this.conflict=!1,this.conflictNames=[],this.narrow=!1,this.t=e=>e}tell(e){C(this,e,void 0)}counts(){let{t:e}=this,t=this.count===1?e(`admin.settings.count_one`):e(`admin.settings.count`,{count:this.count});return this.problems===0?_`${t}`:_`${t} · <span class="ls-bar-problem">${this.problems===1?e(`admin.settings.problem_count_one`):e(`admin.settings.problem_count`,{count:this.problems})}</span>`}render(){let{t:e}=this;return _`<div class=${`ls-bar ${this.narrow?`ls-narrow`:``}`} role="region" aria-label=${e(`admin.settings.changes_region`)}>
       ${this.conflict?_`<div class="ls-bar-text ls-conflict" role="alert">
               ${T(`mdi:alert-circle-outline`)} ${e(`admin.settings.conflict`)}
               <bdi>${this.conflictNames.join(`, `)}</bdi>
@@ -761,7 +782,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         <button type="button" ?disabled=${this.busy} @click=${()=>this.tell(`ls-discard`)}>
           ${e(`admin.settings.discard`)}
         </button>
-        <button type="button" ?disabled=${!this.canSave} @click=${()=>this.tell(`ls-save`)}>
+        <button type="button" class="ls-bar-save" ?disabled=${!this.canSave} @click=${()=>this.tell(`ls-save`)}>
           ${this.saving?e(`admin.settings.saving`):e(`admin.settings.save`)}
         </button>
       </div>
@@ -2378,8 +2399,13 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         display: none;
       }
       .ls-page-title {
+        margin: 0;
         font-size: 16px;
         font-weight: 500;
+      }
+      .ls-page-intro {
+        color: var(--ls-text-secondary);
+        font-size: var(--ha-font-size-s, 12.5px);
       }
       .ls-page {
         display: grid;
@@ -2416,7 +2442,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:y}
     </div>`}_onMenu(e){let t=this._selected;switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:t!==void 0&&this._service(`cancel_release`,{config_entry_id:t});return;case`open_in_ha`:this._leave(eh,e)}}_banners(){let{t:e}=this._translator;return _`
-      ${this._build!==``&&this._build!==`59901bd027df`?_`<ls-banner
+      ${this._build!==``&&this._build!==`ef94e8efcd94`?_`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
@@ -2492,8 +2518,8 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-keep-editing=${()=>t.keepEditing()}
             ></ls-admin-change-bar>`:y}
     `}_page(e){let{t,lang:n}=this._translator,r=this._overview;return pr(e)?_`<div>
-          <div class="ls-page-title" role="heading" aria-level="2">${t(fr[e])}</div>
-          <div class="ls-secondary">${t(`admin.section.${e}.intro`)}</div>
+          <h2 class="ls-page-title">${t(fr[e])}</h2>
+          <div class="ls-page-intro">${t(`admin.section.${e}.intro`)}</div>
         </div>
         ${this._settingsView()}`:e===`activity`?_`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${n}></ls-admin-trace>`:r===void 0?y:_`<ls-admin-overview
           .overview=${r}

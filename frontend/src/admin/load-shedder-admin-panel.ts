@@ -154,8 +154,13 @@ export class LoadShedderAdminPanel extends LitElement {
         display: none;
       }
       .ls-page-title {
+        margin: 0;
         font-size: 16px;
         font-weight: 500;
+      }
+      .ls-page-intro {
+        color: var(--ls-text-secondary);
+        font-size: var(--ha-font-size-s, 12.5px);
       }
       .ls-page {
         display: grid;
@@ -937,8 +942,8 @@ export class LoadShedderAdminPanel extends LitElement {
     const overview = this._overview;
     if (isEditorSection(section)) {
       return html`<div>
-          <div class="ls-page-title" role="heading" aria-level="2">${t(SECTION_TITLE_KEYS[section])}</div>
-          <div class="ls-secondary">${t(`admin.section.${section}.intro`)}</div>
+          <h2 class="ls-page-title">${t(SECTION_TITLE_KEYS[section])}</h2>
+          <div class="ls-page-intro">${t(`admin.section.${section}.intro`)}</div>
         </div>
         ${this._settingsView()}`;
     }
