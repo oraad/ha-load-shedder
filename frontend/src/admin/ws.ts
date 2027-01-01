@@ -502,6 +502,25 @@ export function suggestSource(
   return hass.callWS({ type: "load_shedder/admin/config/suggest_source", entry_id: entryId, kind });
 }
 
+export interface InverterCandidate {
+  entity_id: string;
+  name: string;
+  value_w: number;
+}
+
+export interface InverterSuggestions {
+  max_output: InverterCandidate | null;
+  output_power: InverterCandidate | null;
+}
+
+export function suggestInverter(
+  hass: HomeAssistant,
+  entryId: string,
+  entityIds: string[]
+): Promise<InverterSuggestions> {
+  return hass.callWS({ type: "load_shedder/admin/config/suggest_inverter", entry_id: entryId, entity_ids: entityIds });
+}
+
 export function inferSource(
   hass: HomeAssistant,
   entryId: string,

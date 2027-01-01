@@ -32,6 +32,7 @@ ADMIN_COMMANDS: list[tuple[str, dict[str, Any]]] = [
     ("config/import", {"entry_id": ENTRY_ID, "document": {}, "dry_run": True}),
     ("config/suggest_load", {"entry_id": ENTRY_ID, "entity_id": "switch.x"}),
     ("config/suggest_source", {"entry_id": ENTRY_ID, "kind": "grid"}),
+    ("config/suggest_inverter", {"entry_id": ENTRY_ID, "entity_ids": []}),
     (
         "config/infer_source",
         {"entry_id": ENTRY_ID, "kind": "grid", "name": "Grid", "entity_ids": [], "source_id": "S1"},
@@ -1093,6 +1094,24 @@ async def test_suggest_source_generator(hass: HomeAssistant, hass_ws_client: Web
     assert result["entity_ids"][0] == GEN_W
     assert result["shared_with"] == {}
     assert result["capacity_kwh"] is None
+
+
+async def test_ws_suggest_inverter_answers(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The command answers the best maximum-output and output-power sensors, or null."""
+    await _source_site(hass)
+    hass.states.async_set("sensor.inv_rated_power", "8", {"unit_of_measurement": "kW"})
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {"type": "load_shedder/admin/config/suggest_inverter", "entry_id": ENTRY_ID, "entity_ids": []}
+    )
+    reply = await client.receive_json()
+
+    assert reply["success"], reply
+    assert reply["result"] == {
+        "max_output": {"entity_id": "sensor.inv_rated_power", "name": "inv rated power", "value_w": 8000.0},
+        "output_power": None,
+    }
 
 
 async def test_suggest_source_second_generator_numbered(
