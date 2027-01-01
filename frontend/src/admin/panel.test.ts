@@ -4,6 +4,7 @@ import { adminLoad, overview, record } from "./fixtures.test-util";
 import type { AdminOverview, AdminSite, TraceEvent } from "./ws";
 import type { HomeAssistant } from "../types/hass";
 import { siteConfig } from "./settings/config.test-util";
+import type { SiteConfig } from "./ws";
 import { removeItem } from "./settings/operations";
 import { setPath } from "./settings/working-copy";
 import { physicalDeclarations } from "../lib/css-guard.test-util";
@@ -41,6 +42,7 @@ interface ConfigMock {
   saveError: unknown;
   entryState: string;
   validateErrors: Record<string, Record<string, string>>;
+  config: Partial<SiteConfig>;
 }
 
 const SITES: AdminSite[] = [
@@ -60,6 +62,7 @@ function build(options: Options = {}) {
     saveError: undefined,
     entryState: "setup_retry",
     validateErrors: {},
+    config: {},
   };
   const hass = {
     states: {},
@@ -81,7 +84,7 @@ function build(options: Options = {}) {
       }
       if (message.type === "load_shedder/admin/config/get") {
         if (mock.getError !== undefined) throw mock.getError;
-        return siteConfig({ revision: mock.revision });
+        return siteConfig({ revision: mock.revision, ...mock.config });
       }
       if (message.type === "load_shedder/admin/config/validate") {
         return { errors: mock.validateErrors, context: siteConfig().context };
@@ -751,13 +754,11 @@ describe("sections and the address", () => {
     }
   });
 
-  it("a gone item in the initial address is dropped once the overview arrives", async () => {
+  it("a gone item in the initial address is dropped once the site config arrives", async () => {
     window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=gone");
     const replace = vi.spyOn(window.history, "replaceState");
     const fx = build();
     const el = await mk(fx);
-    expect(location.search).toContain("item=gone");
-    fx.overviewSub().emit(overview());
     await settle(el);
     expect(replace).toHaveBeenCalledTimes(1);
     expect(location.search).toBe("?config_entry=e1&section=loads");
@@ -782,7 +783,7 @@ describe("sections and the address", () => {
     expect(nav(el).current).toBe("overview");
   });
 
-  it("switching section never asks, even with unsaved changes", async () => {
+  it("moving between sections never asks", async () => {
     const el = await mkLive(build());
     await go(el, "options");
     const node = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & {
@@ -863,6 +864,91 @@ describe("settings", () => {
     await settle(el);
   }
 
+  it("the controller opens with the site, not with a section", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    expect(settings(el)).toBeNull();
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+    await go(el, "loads");
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+  });
+
+  it("Show goes to the section of the first problem and focuses its row", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { l2: { name: "name_required" } };
+    const el = await openSettings(fx);
+    await edit(el);
+    await pressBar(el, /^Show/);
+    await settle(el);
+    expect(location.search).toContain("section=loads");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    const toggle = node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle');
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(node.shadowRoot.activeElement).toBe(toggle);
+  });
+
+  it("the change bar shows on Overview and Activity while there are changes", async () => {
+    const el = await openSettings(build());
+    await edit(el);
+    await go(el, "overview");
+    expect(bar(el)).not.toBeNull();
+    await go(el, "activity");
+    expect(bar(el)).not.toBeNull();
+    expect(barText(el)).toContain("1 change");
+  });
+
+  it("badges: problem count on Sources, Set up on Tiers and Loads, none before the site config loads", async () => {
+    const badges = (el: Panel) => {
+      const n = root(el).querySelector("ls-admin-nav") as unknown as HTMLElement & {
+        shadowRoot: ShadowRoot;
+        badges: Record<string, { tone: string; label: string }>;
+      };
+      return n.badges;
+    };
+    const failing = build();
+    failing.mock.getError = { code: "unknown_error", message: "boom" };
+    expect(badges(await mkLive(failing))).toEqual({});
+    const fx = build();
+    fx.mock.validateErrors = { grid: { cap: "x" } };
+    fx.mock.config = { tiers: {}, loads: {} };
+    const el = await mkLive(fx);
+    expect(badges(el)).toEqual({
+      sources: { tone: "error", label: "1" },
+      tiers: { tone: "warning", label: "Set up" },
+      loads: { tone: "warning", label: "Set up" },
+    });
+    const pill = root(el)
+      .querySelector("ls-admin-nav")!
+      .shadowRoot!.querySelector("[data-section=sources] ls-status-pill");
+    expect(pill).not.toBeNull();
+  });
+
+  it("an item in the address opens its row", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    const el = await mkLive(build());
+    await settle(el);
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("an item of another section corrects the address to that section", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=tiers&item=l2");
+    const el = await mkLive(build());
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l2");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
+  });
+
+  it("section pages show a heading and one line under it", async () => {
+    const el = await mkLive(build());
+    await go(el, "tiers");
+    expect(text(el)).toContain("Groups of devices that are switched off together, in order.");
+    await go(el, "options");
+    expect(text(el)).toContain("Settings for the whole site.");
+  });
+
   it("opens the Settings tab with no change bar while clean", async () => {
     const fx = build();
     const el = await openSettings(fx);
@@ -894,7 +980,7 @@ describe("settings", () => {
     expect(settings(el).hasAttribute("inert")).toBe(false);
   });
 
-  it("site switch asks when dirty", async () => {
+  it("switching site with changes still asks", async () => {
     const fx = build();
     const el = await openSettings(fx);
     await edit(el);

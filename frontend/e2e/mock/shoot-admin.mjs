@@ -120,19 +120,38 @@ async function openMenu(page, name) {
     throw new Error(`${name}: the ⋮ menu did not open with its three entries`);
 }
 
+/** Open a section through the navigation: the side card when it is on screen, else back to the phone's list first. */
+async function openSection(page, section) {
+  const row = page.locator(`ls-admin-nav button[data-section="${section}"]`);
+  if ((await row.count()) === 0 || !(await row.first().isVisible())) {
+    await page.locator("button.ls-back").first().click();
+    await page.waitForTimeout(150);
+  }
+  await row.first().click();
+  await page.waitForTimeout(250);
+}
+
 /**
- * Stage two changes through the UI (the site options' margin, and the name of the Comfort tier) and wait for the
- * validate answer, which rejects the margin: the change bar then reads "2 changes · 1 problem".
+ * Stage two changes through the UI (the site options' margin, and the name of the Comfort tier), each on its own
+ * section page, and wait for the validate answer, which rejects the margin. The shot shows the Sources page, so the
+ * change bar reads "2 changes · 1 problem" under a page that is not where the change was made.
  */
 async function stage(page, errors, name) {
-  // Playwright selectors pierce open shadow roots. The rows are collapsed: open the options row and the Comfort row.
-  await page.locator('ls-admin-settings [data-section="options"] button').first().click();
+  // Playwright selectors pierce open shadow roots. The options row opens by itself; the Comfort row is collapsed.
+  await openSection(page, "options");
+  const margin = page.locator('ls-admin-settings [data-section="options"] input').first();
+  await page.waitForTimeout(200);
+  const marginFound = (await margin.count()) > 0;
+  if (marginFound) {
+    await margin.fill("99999");
+    await margin.blur();
+  }
+  await openSection(page, "tiers");
   await page.locator('ls-admin-settings [data-section="tiers"] button', { hasText: "Comfort" }).first().click();
   await page.waitForTimeout(200);
-  const margin = page.locator('ls-admin-settings [data-section="options"] input').first();
   const tier = page.locator('ls-admin-settings [data-section="tiers"] input').first();
   const available = async (loc) => (await loc.count()) > 0;
-  if (!(await available(margin)) || !(await available(tier))) {
+  if (!marginFound || !(await available(tier))) {
     if (process.env.DEBUG_STAGE) {
       const info = await page.evaluate(() => {
         const out = [];
@@ -153,11 +172,10 @@ async function stage(page, errors, name) {
     errors.push(`${name}: could not find the inputs to stage (options margin, tier name); see shoot-admin.mjs stage()`);
     return;
   }
-  await margin.fill("99999");
-  await margin.blur();
   await tier.fill("Comfort rooms");
   await tier.blur();
   await page.waitForTimeout(900); // the validate debounce
+  await openSection(page, "sources");
 }
 
 /** Crop the two mockups by element bounding boxes (they are HTML fragments, so stable selectors are few). */

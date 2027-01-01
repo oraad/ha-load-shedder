@@ -16,17 +16,19 @@ import "./nav/ls-admin-nav";
 import "./ls-admin-trace";
 import type { AdminActionDetail } from "./ls-admin-overview";
 import type { AdminMenuAction } from "./nav/ls-admin-menu";
+import type { NavBadge } from "./nav/ls-admin-nav";
 import {
   SECTION_TITLE_KEYS,
   isEditorSection,
   readRoute,
   routeSearch,
+  sectionOf,
   type AdminRoute,
   type AdminSection,
 } from "./nav/admin-route";
 import "./settings/ls-admin-change-bar";
 import "./settings/ls-admin-settings";
-import type { LsAdminSettings } from "./settings/ls-admin-settings";
+import type { EditorSection, LsAdminSettings } from "./settings/ls-admin-settings";
 import { HA_PATH } from "./settings/rows";
 import { SettingsController } from "./settings/settings-controller";
 import type { Draft } from "./settings/working-copy";
@@ -151,6 +153,10 @@ export class LoadShedderAdminPanel extends LitElement {
       .ls-status-slot:empty {
         display: none;
       }
+      .ls-page-title {
+        font-size: 16px;
+        font-weight: 500;
+      }
       .ls-page {
         display: grid;
         gap: var(--ls-gap);
@@ -203,6 +209,8 @@ export class LoadShedderAdminPanel extends LitElement {
   private _settingsFor: string | undefined;
   private _settingsRetry: ReturnType<typeof setTimeout> | undefined;
   private _guarded = false;
+  /** The address whose item row was already opened. */
+  private _openedItem: string | undefined;
   private readonly _onBeforeUnload = (event: BeforeUnloadEvent): void => {
     if (!this._settings.dirty) return;
     event.preventDefault();
@@ -275,22 +283,28 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _afterRoute(): void {
-    if (isEditorSection(this._section()) && this._selected !== undefined) this._openSettings(this._selected);
     this._correctRoute();
   }
 
-  /** Drop what the address names but the panel cannot show (an unknown section, an item that is gone), without a new entry. */
+  /**
+   * Correct what the address names but the panel cannot show, without a new entry: an unknown section is dropped, an
+   * item that is gone is dropped, an item of another section moves the route to its section. Items are judged by the
+   * site's working copy, so nothing is corrected before it has loaded.
+   */
   private _correctRoute(): void {
     const params = new URLSearchParams(location.search);
     const { section, item } = this._route;
-    const ids = this._itemIds(section);
-    const itemGone = item !== undefined && ids !== undefined && !ids.includes(item);
+    const draft = this._settings.draft;
     const sectionGone = params.has("section") && section === undefined;
     const itemStale = params.has("item") && section === undefined;
-    if (!itemGone && !sectionGone && !itemStale) return;
-    const route: AdminRoute = { section, item: itemGone || section === undefined ? undefined : item };
-    history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
-    this._route = route;
+    let next: AdminRoute = { section, item: section === undefined ? undefined : item };
+    if (next.item !== undefined && draft !== undefined) {
+      const actual = sectionOf(draft, next.item);
+      next = actual === undefined ? { section, item: undefined } : { section: actual, item: next.item };
+    }
+    if (!sectionGone && !itemStale && next.section === section && next.item === item) return;
+    history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, next)}${location.hash}`);
+    this._route = next;
   }
 
   /** An `item` names a row of one site; leaving the site leaves it behind. */
@@ -299,16 +313,6 @@ export class LoadShedderAdminPanel extends LitElement {
     const route: AdminRoute = { section: this._route.section, item: undefined };
     history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
     this._route = route;
-  }
-
-  /** The ids an `item` may name in a section; `undefined` while that cannot be told yet. */
-  private _itemIds(section: AdminSection | undefined): string[] | undefined {
-    if (section !== "sources" && section !== "tiers" && section !== "loads")
-      return section === undefined ? undefined : [];
-    const overview = this._overview;
-    if (overview === undefined) return undefined;
-    const list = section === "sources" ? overview.sources : section === "tiers" ? overview.tiers : overview.loads;
-    return list.map((entry) => entry.id);
   }
 
   private _start(): void {
@@ -371,7 +375,9 @@ export class LoadShedderAdminPanel extends LitElement {
     this._settingsFor = entryId;
     this._settings.open(entryId).then(
       () => {
-        if (this._settingsFor === entryId) this._settingsFailed = false;
+        if (this._settingsFor !== entryId) return;
+        this._settingsFailed = false;
+        this._correctRoute();
       },
       () => {
         if (this._settingsFor !== entryId) return;
@@ -396,6 +402,21 @@ export class LoadShedderAdminPanel extends LitElement {
 
   protected override updated(): void {
     this._syncGuard();
+    this._openItem();
+  }
+
+  /** The row the address names is opened once per address, as soon as its page is there. */
+  private _openItem(): void {
+    const { section, item } = this._route;
+    const key = item === undefined ? undefined : `${this._selected}:${section}:${item}`;
+    if (key === undefined) {
+      this._openedItem = undefined;
+      return;
+    }
+    const page = this.renderRoot.querySelector<LsAdminSettings>("ls-admin-settings");
+    if (page === null || this._openedItem === key) return;
+    this._openedItem = key;
+    void page.openRow(item as string);
   }
 
   private _closeSubscriptions(): void {
@@ -423,7 +444,7 @@ export class LoadShedderAdminPanel extends LitElement {
     this._pending = undefined;
     if (switched) this._dropItem();
     this._closeSettings();
-    if (isEditorSection(this._section())) this._openSettings(entryId);
+    this._openSettings(entryId);
     if (hass !== undefined) this._open(hass, entryId);
   }
 
@@ -828,6 +849,7 @@ export class LoadShedderAdminPanel extends LitElement {
               .ctx=${ctx}
               .errors=${c.errors}
               .narrow=${this.narrow}
+              .section=${this._section() as EditorSection}
               .t=${t}
               .lang=${lang}
               .resetKey=${c.generation}
@@ -838,6 +860,44 @@ export class LoadShedderAdminPanel extends LitElement {
             ></ls-admin-settings>`
       }
     `;
+  }
+
+  /** The first item with a problem: this page's first if it has one, else in page order of the sections. */
+  private _firstProblem(): string | undefined {
+    const draft = this._settings.draft;
+    if (draft === undefined) return undefined;
+    const bad = new Set(
+      Object.keys(this._settings.errors).filter((id) => Object.keys(this._settings.errors[id] ?? {}).length > 0)
+    );
+    const { working } = draft;
+    const order: Record<EditorSection, string[]> = {
+      sources: [...Object.keys(working.sources), ...Object.keys(working.input_groups)],
+      tiers: Object.keys(working.tiers),
+      loads: Object.keys(working.loads),
+      options: ["options"],
+    };
+    const here = this._section();
+    const sections = (["sources", "tiers", "loads", "options"] as EditorSection[]).sort(
+      (x, y) => Number(y === here) - Number(x === here)
+    );
+    for (const section of sections) {
+      const found = order[section].find((id) => bad.has(id));
+      if (found !== undefined) return found;
+    }
+    return [...bad][0];
+  }
+
+  /** "Show": go to the section of the first problem and open its row. */
+  private async _showProblem(): Promise<void> {
+    const draft = this._settings.draft;
+    const id = this._firstProblem();
+    if (draft === undefined || id === undefined) return;
+    const section = sectionOf(draft, id);
+    if (section === undefined) return;
+    if (this._section() !== section) this._go(section);
+    await this.updateComplete;
+    const page = this.renderRoot.querySelector<LsAdminSettings>("ls-admin-settings");
+    await page?.openRow(id);
   }
 
   /** The change bar stays at the bottom of every page while there are changes. */
@@ -860,8 +920,7 @@ export class LoadShedderAdminPanel extends LitElement {
               .conflictNames=${c.conflictNames}
               .narrow=${this.narrow}
               .t=${t}
-              @ls-show-problems=${() =>
-                void (this.renderRoot.querySelector("ls-admin-settings") as LsAdminSettings | null)?.showFirstProblem()}
+              @ls-show-problems=${() => void this._showProblem()}
               @ls-discard=${(e: Event) => (c.dirty ? this._ask({ kind: "discard" }, e) : c.discardAll())}
               @ls-save=${() => c.requestSave()}
               @ls-reload=${() => void c.reload()}
@@ -876,7 +935,13 @@ export class LoadShedderAdminPanel extends LitElement {
   private _page(section: AdminSection): TemplateResult | typeof nothing {
     const { t, lang } = this._translator;
     const overview = this._overview;
-    if (isEditorSection(section)) return this._settingsView();
+    if (isEditorSection(section)) {
+      return html`<div>
+          <div class="ls-page-title" role="heading" aria-level="2">${t(SECTION_TITLE_KEYS[section])}</div>
+          <div class="ls-secondary">${t(`admin.section.${section}.intro`)}</div>
+        </div>
+        ${this._settingsView()}`;
+    }
     if (section === "activity") {
       return html`<ls-admin-trace .records=${this._records} .now=${this._now} .t=${t} .lang=${lang}></ls-admin-trace>`;
     }
@@ -891,10 +956,34 @@ export class LoadShedderAdminPanel extends LitElement {
         ></ls-admin-overview>`;
   }
 
+  /** Problem counts per section and "Set up" for an empty Tiers or Loads; none until the site config has loaded. */
+  private _badges(): Partial<Record<AdminSection, NavBadge>> {
+    const draft = this._settings.draft;
+    if (draft === undefined) return {};
+    const badges: Partial<Record<AdminSection, NavBadge>> = {};
+    const counts: Partial<Record<EditorSection, number>> = {};
+    for (const [id, fields] of Object.entries(this._settings.errors)) {
+      if (Object.keys(fields).length === 0) continue;
+      const section = sectionOf(draft, id);
+      if (section !== undefined) counts[section] = (counts[section] ?? 0) + 1;
+    }
+    for (const section of ["sources", "tiers", "loads", "options"] as const) {
+      const count = counts[section] ?? 0;
+      if (count > 0) badges[section] = { tone: "error", label: String(count) };
+    }
+    const { stored } = draft;
+    for (const section of ["tiers", "loads"] as const) {
+      if (badges[section] === undefined && Object.keys(stored[section]).length === 0) {
+        badges[section] = { tone: "warning", label: this._translator.t("admin.nav.set_up") };
+      }
+    }
+    return badges;
+  }
+
   private _nav(variant: "side" | "list"): TemplateResult {
     return html`<ls-admin-nav
       .current=${this._section()}
-      .badges=${{}}
+      .badges=${this._badges()}
       .variant=${variant}
       .t=${this._translator.t}
       @ls-navigate=${(e: CustomEvent<{ section: AdminSection }>) => this._go(e.detail.section)}

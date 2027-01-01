@@ -1,5 +1,8 @@
 /** The admin panel's place in the page address: `?config_entry=…&section=…&item=…`. */
 
+import type { EditorSection } from "../settings/ls-admin-settings";
+import type { Draft } from "../settings/working-copy";
+
 export type AdminSection = "overview" | "sources" | "tiers" | "loads" | "activity" | "options";
 
 export interface AdminRoute {
@@ -22,6 +25,16 @@ export const SECTION_TITLE_KEYS: Record<AdminSection, string> = {
 /** The sections whose page is the site's configuration editor. */
 export function isEditorSection(section: AdminSection | undefined): boolean {
   return section === "sources" || section === "tiers" || section === "loads" || section === "options";
+}
+
+/** The section of an item of the working copy (sources and input groups are both `sources`); `undefined` if unknown. */
+export function sectionOf(draft: Draft, id: string): EditorSection | undefined {
+  const { working } = draft;
+  if (id === "options") return "options";
+  if (id in working.sources || id in working.input_groups) return "sources";
+  if (id in working.tiers) return "tiers";
+  if (id in working.loads) return "loads";
+  return undefined;
 }
 
 /** The route a query string names; an unknown or empty section is `undefined`. */

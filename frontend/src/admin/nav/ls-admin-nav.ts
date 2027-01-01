@@ -59,8 +59,9 @@ export class LsAdminNav extends LitElement {
         border-radius: var(--ls-radius);
       }
       .side button {
+        gap: var(--ls-space-2);
         padding-block: 10px;
-        padding-inline: 12px;
+        padding-inline: 8px;
         border-radius: 10px;
       }
       .side button[aria-current="page"] {
@@ -87,7 +88,11 @@ export class LsAdminNav extends LitElement {
       .label {
         flex: 1 1 auto;
         min-inline-size: 0;
-        overflow-wrap: anywhere;
+        overflow-wrap: normal;
+      }
+      ls-status-pill {
+        flex: none;
+        white-space: nowrap;
       }
       .chevron {
         color: var(--ls-text-secondary);

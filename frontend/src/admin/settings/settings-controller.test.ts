@@ -105,6 +105,17 @@ describe("open", () => {
     expect(controller.canSave).toBe(false);
   });
 
+  it("storedErrors holds the empty-validate errors", async () => {
+    const earlier: SiteErrors = { t2: { level: "level_in_use" } };
+    const { controller } = setup(scripted({ validate: () => ({ errors: earlier, context: siteConfig().context }) }));
+    expect(controller.storedErrors).toEqual({});
+    await controller.open("e1");
+    expect(controller.storedErrors).toEqual(earlier);
+    controller.update(rename(controller.draft as Draft, "l1", "Water heater"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.storedErrors).toEqual(earlier);
+  });
+
   it("reports a clean site", async () => {
     const { controller } = setup(scripted());
     await controller.open("e1");

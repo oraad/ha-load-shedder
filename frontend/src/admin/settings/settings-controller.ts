@@ -61,6 +61,11 @@ export class SettingsController {
   /** Counts every draft replacement that does not come from the admin's own edit; the panel uses it as `resetKey`. */
   generation = 0;
 
+  /** The errors of the stored site, as the empty validate after `get` answered them. */
+  get storedErrors(): SiteErrors {
+    return this.baseErrors;
+  }
+
   private latestContext: SiteContext | undefined;
   private entryId = "";
   private baseErrors: SiteErrors = {};

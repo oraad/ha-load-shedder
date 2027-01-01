@@ -108,6 +108,43 @@ const itemChange = (target: HTMLElement, id: string, key: string, value: unknown
 afterEach(() => void (document.body.innerHTML = ""));
 
 describe("ls-admin-settings", () => {
+  describe("section pages", () => {
+    const sections = (el: Settings) =>
+      [...root(el).querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section"));
+
+    it("renders only the sources and input groups in the sources section", async () => {
+      const { el } = await mountSettings({ section: "sources" });
+      expect(sections(el)).toEqual(["sources", "input_groups"]);
+      expect(row(el, "grid")).not.toBeNull();
+      expect(root(el).querySelector('[data-row="l1"]')).toBeNull();
+      const tiers = await mountSettings({ section: "tiers" });
+      expect(sections(tiers.el)).toEqual(["tiers"]);
+      const loads = await mountSettings({ section: "loads" });
+      expect(sections(loads.el)).toEqual(["loads"]);
+    });
+
+    it("options section shows the options editor open", async () => {
+      const { el } = await mountSettings({ section: "options" });
+      expect(sections(el)).toEqual(["options"]);
+      expect(row(el, "options").querySelector("ls-admin-item-editor")).not.toBeNull();
+      expect(row(el, "options").querySelector(".ls-row-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("openRow opens and focuses a row in the section", async () => {
+      const { el } = await mountSettings({ section: "loads" });
+      expect(await el.openRow("l2")).toBe(true);
+      expect(row(el, "l2").querySelector("ls-admin-item-editor")).not.toBeNull();
+      expect(el.shadowRoot!.activeElement).toBe(row(el, "l2").querySelector(".ls-row-toggle"));
+    });
+
+    it("openRow returns false for an item of another section", async () => {
+      const { el } = await mountSettings({ section: "loads" });
+      expect(await el.openRow("grid")).toBe(false);
+      expect(await el.openRow("nope")).toBe(false);
+      expect(root(el).querySelector('[data-row="grid"]')).toBeNull();
+    });
+  });
+
   it("sections in order", async () => {
     const { el } = await mountSettings();
     expect([...root(el).querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section"))).toEqual([

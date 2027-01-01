@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { readRoute, routeSearch } from "./admin-route";
+import { siteConfig } from "../settings/config.test-util";
+import { startDraft } from "../settings/working-copy";
+import { readRoute, routeSearch, sectionOf } from "./admin-route";
 
 describe("admin route", () => {
   it("reads a known section and item", () => {
@@ -21,5 +23,15 @@ describe("admin route", () => {
     );
     expect(routeSearch("", { section: undefined, item: undefined })).toBe("");
     expect(routeSearch("?section=sources", { section: "sources", item: "" })).toBe("?section=sources");
+  });
+
+  it("sectionOf names the section of an item", () => {
+    const draft = startDraft(siteConfig());
+    expect(sectionOf(draft, "grid")).toBe("sources");
+    expect(sectionOf(draft, "g1")).toBe("sources");
+    expect(sectionOf(draft, "t1")).toBe("tiers");
+    expect(sectionOf(draft, "l1")).toBe("loads");
+    expect(sectionOf(draft, "options")).toBe("options");
+    expect(sectionOf(draft, "nope")).toBeUndefined();
   });
 });
