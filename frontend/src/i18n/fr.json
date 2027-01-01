@@ -548,5 +548,10 @@
   "admin.row.band": "Coupé sous {shed} {unit} de batterie, rétabli au-dessus de {restore} {unit}",
   "admin.row.runs_on": "alimenté par {names}",
   "admin.row.no_sources": "Aucune source pour l'instant",
-  "admin.row.no_device": "Aucun appareil choisi pour l'instant"
+  "admin.row.no_device": "Aucun appareil choisi pour l'instant",
+  "admin.item.menu_label": "Autres actions pour {name}",
+  "admin.item.revert.source": "Annuler les modifications de cette source",
+  "admin.item.revert.tier": "Annuler les modifications de ce palier",
+  "admin.item.revert.load": "Annuler les modifications de cette charge",
+  "admin.item.revert.input_group": "Annuler les modifications de ce groupe d'entrée"
 }

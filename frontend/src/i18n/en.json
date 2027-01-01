@@ -548,5 +548,10 @@
   "admin.row.band": "Off below {shed} {unit} battery, back on above {restore} {unit}",
   "admin.row.runs_on": "runs on {names}",
   "admin.row.no_sources": "No sources yet",
-  "admin.row.no_device": "No device chosen yet"
+  "admin.row.no_device": "No device chosen yet",
+  "admin.item.menu_label": "More actions for {name}",
+  "admin.item.revert.source": "Revert changes to this source",
+  "admin.item.revert.tier": "Revert changes to this tier",
+  "admin.item.revert.load": "Revert changes to this load",
+  "admin.item.revert.input_group": "Revert changes to this input group"
 }

@@ -5,10 +5,17 @@ import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
 import { friendlyName } from "../controls/entity-search";
-import { suggestLoad, type Item, type LoadSuggestion, type SiteContext, type SiteErrors } from "../ws";
+import {
+  suggestLoad,
+  type AdminOverview,
+  type Item,
+  type LoadSuggestion,
+  type SiteContext,
+  type SiteErrors,
+} from "../ws";
 import { fieldRefs } from "./fields/index";
 import "./ls-admin-item-editor";
-import type { ItemChangeDetail, ItemPendingDetail } from "./ls-admin-item-editor";
+import type { ItemChangeDetail, ItemPendingDetail, LsAdminItemEditor } from "./ls-admin-item-editor";
 import type { DraftEditDetail } from "./ls-admin-shared-input";
 import "./ls-admin-remove-prompt";
 import "./ls-admin-source-add";
@@ -16,6 +23,7 @@ import "./ls-admin-source-remove-prompt";
 import type { SourceStagedDetail } from "./ls-admin-source-add";
 import type { RemovalPlan } from "./ls-admin-remove-prompt";
 import type { RemoveItemPlan } from "./operations";
+import type { ItemType } from "../ws";
 import "./ls-admin-tier-list";
 import {
   addGroup,
@@ -30,7 +38,7 @@ import {
   tierDependants,
   undoRemoval,
 } from "./operations";
-import { HA_PATH, renderRow, type RowHost } from "./rows";
+import { HA_PATH, fieldsFor, renderRow, rowEnv, type RowHost } from "./rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
 export type EditorSection = "sources" | "tiers" | "loads" | "options";
@@ -51,6 +59,9 @@ export class LsAdminSettings extends LitElement {
     errors: { attribute: false },
     narrow: { type: Boolean },
     section: { type: String },
+    item: { type: String },
+    overview: { attribute: false },
+    now: { attribute: false },
     resetKey: { attribute: false },
     t: { attribute: false },
     lang: { attribute: false },
@@ -146,6 +157,10 @@ export class LsAdminSettings extends LitElement {
   declare narrow: boolean;
   /** The one section this page shows; `undefined` shows every block. */
   declare section: EditorSection | undefined;
+  /** The item whose own page this is; `undefined` shows the section's list. */
+  declare item: string | undefined;
+  declare overview: AdminOverview | undefined;
+  declare now: number;
   declare resetKey: unknown;
   declare t: Translate;
   declare lang: Lang;
@@ -159,12 +174,17 @@ export class LsAdminSettings extends LitElement {
   declare addingSource: boolean;
   private pending = new Set<string>();
   private requested = new Map<string, string>();
+  /** The next removal was asked for by the item page: once done, `ls-item-gone` says so. */
+  private announceGone = false;
 
   constructor() {
     super();
     this.errors = {};
     this.narrow = false;
     this.section = undefined;
+    this.item = undefined;
+    this.overview = undefined;
+    this.now = 0;
     this.t = (key) => key;
     this.lang = "en";
     this.openRows = new Set();
@@ -337,6 +357,8 @@ export class LsAdminSettings extends LitElement {
     if (changed.has("section") && this.section === "options" && !this.openRows.has("options")) {
       this.openRows = new Set(this.openRows).add("options");
     }
+    if (changed.has("item") && typeof changed.get("item") === "string")
+      this.clearPending([changed.get("item") as string]);
     if (changed.has("resetKey") && changed.get("resetKey") !== undefined) {
       this.clearPending("all");
       this.suggestions = {};
@@ -365,10 +387,48 @@ export class LsAdminSettings extends LitElement {
     if (changed.has("menuFor") && this.menuFor !== undefined) {
       this.renderRoot.querySelector<HTMLElement>(".ls-menu button")?.focus();
     }
-    for (const id of this.openRows) {
+    const shown = this.shownItem();
+    for (const id of shown === undefined ? this.openRows : [shown]) {
       const entity = str(this.draft.working.loads[id]?.["entity_id"]);
       if (entity !== "" && this.requested.get(id) !== entity) void this.fetchKinds(id, entity);
     }
+  }
+
+  // --- the item page --------------------------------------------------------------------------------------------
+
+  /** The item whose page is shown: the named one when it is on the current section and not removed. */
+  private shownItem(): string | undefined {
+    const id = this.item;
+    if (id === undefined || this.draft === undefined || this.draft.removed.has(id)) return undefined;
+    const { working } = this.draft;
+    const inSection =
+      this.section === "sources"
+        ? id in working.sources || id in working.input_groups
+        : this.section === "tiers"
+          ? id in working.tiers
+          : this.section === "loads"
+            ? id in working.loads
+            : false;
+    return inSection ? id : undefined;
+  }
+
+  private typeOf(id: string): ItemType {
+    const { working } = this.draft;
+    if (id in working.tiers) return "tier";
+    if (id in working.loads) return "load";
+    if (id in working.input_groups) return "input_group";
+    return "source";
+  }
+
+  /** Remove an item as its menu does: asks first where today's prompts say so, then `ls-item-gone`. */
+  removeItem(id: string): void {
+    this.announceGone = true;
+    this.onRemove(id);
+  }
+
+  /** Put an item back to what is stored (or drop it, when it is new). */
+  revertItem(id: string): void {
+    this.onRevert(id);
   }
 
   // --- actions --------------------------------------------------------------------------------------------------
@@ -383,6 +443,9 @@ export class LsAdminSettings extends LitElement {
     const next = removeItem(this.draft, id, plan);
     this.close([id, ...(next.removalSets[id]?.removed ?? [])]);
     this.commit(next);
+    if (!this.announceGone) return;
+    this.announceGone = false;
+    fire<{ id: string }>(this, "ls-item-gone", { id });
   }
 
   private onRemove(id: string): void {
@@ -433,6 +496,7 @@ export class LsAdminSettings extends LitElement {
     this.addingSource = false;
     this.openRows = new Set(this.openRows).add(id);
     this.commit(addSource(this.draft, id, answer));
+    fire<{ id: string }>(this, "ls-open-item", { id });
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
     );
@@ -447,6 +511,7 @@ export class LsAdminSettings extends LitElement {
     const id = newId();
     this.openRows = new Set(this.openRows).add(id);
     this.commit(addGroup(this.draft, id, { name: "", members: [] }));
+    fire<{ id: string }>(this, "ls-open-item", { id });
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`)?.focus()
     );
@@ -485,13 +550,16 @@ export class LsAdminSettings extends LitElement {
     if (type === "tier") {
       const [draft, id] = addTier(this.draft, this.ctx);
       this.openRows = new Set(this.openRows).add(id);
-      return this.commit(draft);
+      this.commit(draft);
+      fire<{ id: string }>(this, "ls-open-item", { id });
+      return;
     }
     const first = this.tierIds().find((id) => !this.draft.removed.has(id));
     if (first === undefined) return;
     const [draft, id] = addLoad(this.draft, first);
     this.openRows = new Set(this.openRows).add(id);
     this.commit(draft);
+    fire<{ id: string }>(this, "ls-open-item", { id });
   }
 
   private async reveal(id: string): Promise<void> {
@@ -513,6 +581,12 @@ export class LsAdminSettings extends LitElement {
   /** Open and focus an item's row; `false` when the item is not on this page. */
   async openRow(id: string): Promise<boolean> {
     await this.updateComplete;
+    const shown = this.shownItem();
+    if (shown !== undefined) {
+      if (shown !== id) return false;
+      await this.renderRoot.querySelector<LsAdminItemEditor>("ls-admin-item-editor")?.focusFirst();
+      return true;
+    }
     const present = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")].some(
       (el) => el.dataset["row"] === id
     );
@@ -571,6 +645,43 @@ export class LsAdminSettings extends LitElement {
     )}`;
   }
 
+  private renderTierPrompt(): TemplateResult | typeof nothing {
+    const prompt = this.promptTier;
+    if (prompt === undefined) return nothing;
+    const { draft, t } = this;
+    return html`<ls-admin-remove-prompt
+      open
+      .tierName=${str(draft.working.tiers[prompt]?.["name"]) || prompt}
+      .loadNames=${tierDependants(draft, prompt).map((id) => str(draft.working.loads[id]?.["name"]) || id)}
+      .targets=${this.tierIds()
+        .filter((id) => id !== prompt && !draft.removed.has(id))
+        .map((id) => ({ id, label: str(draft.working.tiers[id]?.["name"]) || id }))}
+      .t=${t}
+    ></ls-admin-remove-prompt>`;
+  }
+
+  /** An item's own page: its notices, the prompts that concern it and its editor, open. */
+  private renderItemPage(id: string): TemplateResult {
+    const { t } = this;
+    const type = this.typeOf(id);
+    const host = this.rowHost();
+    const item = this.draft.working[
+      type === "source" ? "sources" : type === "input_group" ? "input_groups" : type === "tier" ? "tiers" : "loads"
+    ][id] as Item;
+    return html`<div class="ls-item-page" data-row=${id}>
+      ${this.resetNotices.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.action_reset")}</div>` : nothing}
+      ${this.failedRows.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.suggest_failed")}</div>` : nothing}
+      ${this.promptSource === id ? this.renderSourcePrompt() : nothing}
+      ${this.promptTier === id ? this.renderTierPrompt() : nothing}
+      <ls-admin-item-editor
+        .fields=${fieldsFor(host, type, id, item)}
+        .env=${rowEnv(host, id, item)}
+        .errors=${this.errors[id] ?? {}}
+        .resetKey=${this.resetKey}
+      ></ls-admin-item-editor>
+    </div>`;
+  }
+
   private renderSourcePrompt(): TemplateResult | typeof nothing {
     const id = this.promptSource;
     if (id === undefined) return nothing;
@@ -594,10 +705,7 @@ export class LsAdminSettings extends LitElement {
     const changes = buildChanges(draft, (type, item) => fieldRefs(type, item, this.ctx), this.nameOf);
     const changed = new Set(changes.items.map((c) => c.id));
     if (changes.options !== undefined) changed.add("options");
-    const show = (section: EditorSection): boolean => this.section === undefined || this.section === section;
-    const columns = `ls-rows ${this.narrow ? "ls-narrow" : ""}`;
-    const prompt = this.promptTier;
-    const promptName = prompt === undefined ? "" : str(draft.working.tiers[prompt]?.["name"]) || prompt;
+    const shown = this.shownItem();
     return html`<div
       @ls-item-change=${this.onItemChange}
       @ls-item-pending=${this.onItemPending}
@@ -608,11 +716,23 @@ export class LsAdminSettings extends LitElement {
         const id = this.promptTier ?? this.promptSource;
         this.promptTier = undefined;
         this.promptSource = undefined;
-        if (id !== undefined) this.focusRow(id);
+        this.announceGone = false;
+        if (id === undefined) return;
+        if (this.shownItem() === id) fire<{ id: string }>(this, "ls-item-prompt-cancel", { id });
+        else this.focusRow(id);
       }}
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
       @focusout=${this.onFocusOut}
     >
+      ${shown === undefined ? this.renderSections(changed) : this.renderItemPage(shown)}
+    </div>`;
+  }
+
+  private renderSections(changed: Set<string>): TemplateResult {
+    const { t, draft } = this;
+    const show = (section: EditorSection): boolean => this.section === undefined || this.section === section;
+    const columns = `ls-rows ${this.narrow ? "ls-narrow" : ""}`;
+    return html`
       ${
         show("options")
           ? html`
@@ -685,19 +805,7 @@ export class LsAdminSettings extends LitElement {
           ? html`
               <section class="ls-section" data-section="tiers">
                 ${this.section === "tiers" ? nothing : html`<h3>${t("admin.settings.section.tiers")}</h3>`}
-                ${
-                  prompt === undefined
-                    ? nothing
-                    : html`<ls-admin-remove-prompt
-                        open
-                        .tierName=${promptName}
-                        .loadNames=${tierDependants(draft, prompt).map((id) => str(draft.working.loads[id]?.["name"]) || id)}
-                        .targets=${this.tierIds()
-                          .filter((id) => id !== prompt && !draft.removed.has(id))
-                          .map((id) => ({ id, label: str(draft.working.tiers[id]?.["name"]) || id }))}
-                        .t=${t}
-                      ></ls-admin-remove-prompt>`
-                }
+                ${this.renderTierPrompt()}
                 <ls-admin-tier-list .draft=${draft} .t=${t}>
                   ${repeat(
                     this.tierIds(),
@@ -733,7 +841,7 @@ export class LsAdminSettings extends LitElement {
             `
           : nothing
       }
-    </div>`;
+    `;
   }
 }
 define("ls-admin-settings", LsAdminSettings);

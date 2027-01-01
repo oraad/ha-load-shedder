@@ -29,9 +29,13 @@ import {
   type AdminSection,
 } from "./nav/admin-route";
 import "./settings/ls-admin-change-bar";
+import "./settings/ls-admin-item-header";
 import "./settings/ls-admin-settings";
+import type { ItemKind, ItemMenuDetail } from "./settings/ls-admin-item-header";
 import type { EditorSection, LsAdminSettings } from "./settings/ls-admin-settings";
-import { HA_PATH } from "./settings/rows";
+import { HA_PATH, itemTitle } from "./settings/rows";
+import type { LsTone } from "../components/ls-status-pill";
+import { kindIcon, loadLive, sourceLive } from "./words";
 import { SettingsController } from "./settings/settings-controller";
 import type { Draft } from "./settings/working-copy";
 import {
@@ -41,6 +45,7 @@ import {
   subscribeTrace,
   type AdminOverview,
   type AdminSite,
+  type Item,
   type OverviewEvent,
   type TraceEvent,
   type TraceRecord,
@@ -79,6 +84,18 @@ export function slugify(name: string): string {
 export function localDate(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** What the header of an item's own page shows. */
+interface ItemPage {
+  id: string;
+  section: EditorSection;
+  kind: ItemKind;
+  name: string;
+  icon?: string;
+  level?: number;
+  pill?: { text: string; tone: LsTone };
+  menu: { revert: boolean; openInHa: boolean; remove: boolean };
 }
 
 export class LoadShedderAdminPanel extends LitElement {
@@ -724,10 +741,121 @@ export class LoadShedderAdminPanel extends LitElement {
 
   protected override willUpdate(): void {
     this.setAttribute("dir", this._translator.dir);
+    // An item the working copy lost (Discard, a removed new item) leaves the address with it.
+    this._correctRoute();
+  }
+
+  /** The item whose own page the address names, when the working copy has it and the section fits. */
+  private _itemPage(): ItemPage | undefined {
+    const { section, item } = this._route;
+    const draft = this._settings.draft;
+    if (item === undefined || draft === undefined || !isEditorSection(section) || section === "options")
+      return undefined;
+    if (draft.removed.has(item) || sectionOf(draft, item) !== section) return undefined;
+    const { t, lang } = this._translator;
+    const { working } = draft;
+    const added = item in draft.added;
+    const overview = this._overview;
+    const menu = { revert: true, openInHa: !added, remove: true };
+    const live = (found: { text: string; tone: LsTone } | undefined) => (found === undefined ? {} : { pill: found });
+    if (item in working.sources) {
+      const source = working.sources[item] as Item;
+      const kind = typeof source["kind"] === "string" ? source["kind"] : "";
+      return {
+        id: item,
+        section: "sources",
+        kind: "source",
+        name: itemTitle("source", source, t),
+        icon: kindIcon(kind),
+        menu,
+        ...(added || overview === undefined ? {} : live(sourceLive(overview, item, t, lang))),
+      };
+    }
+    if (item in working.input_groups) {
+      const group = working.input_groups[item] as Item;
+      return {
+        id: item,
+        section: "sources",
+        kind: "input_group",
+        name: itemTitle("input_group", group, t),
+        icon: "mdi:swap-horizontal",
+        menu,
+      };
+    }
+    if (item in working.tiers) {
+      const tier = working.tiers[item] as Item;
+      const level = typeof tier["level"] === "number" ? tier["level"] : undefined;
+      return {
+        id: item,
+        section: "tiers",
+        kind: "tier",
+        name: itemTitle("tier", tier, t),
+        menu,
+        ...(level === undefined ? {} : { level }),
+      };
+    }
+    const load = working.loads[item] as Item;
+    return {
+      id: item,
+      section: "loads",
+      kind: "load",
+      name: itemTitle("load", load, t),
+      icon: "mdi:power-plug",
+      menu,
+      ...(added || overview === undefined ? {} : live(loadLive(overview, item, this._now.getTime(), t, lang))),
+    };
+  }
+
+  /** The header of an item page: in the page on a wide screen, the top bar on a phone (R7). */
+  private _itemHeader(page: ItemPage, variant: "page" | "bar"): TemplateResult {
+    return html`<ls-admin-item-header
+      data-item=${page.id}
+      .icon=${page.icon}
+      .level=${page.level}
+      .name=${page.name}
+      .kind=${page.kind}
+      .pill=${page.pill}
+      .menu=${page.menu}
+      .variant=${variant}
+      .t=${this._translator.t}
+      @ls-back=${() => this._goTo({ section: page.section, item: undefined })}
+      @ls-item-menu=${(e: CustomEvent<ItemMenuDetail>) => this._onItemMenu(page.id, e)}
+    ></ls-admin-item-header>`;
+  }
+
+  private _onItemMenu(id: string, event: CustomEvent<ItemMenuDetail>): void {
+    const settings = this.renderRoot.querySelector<LsAdminSettings>("ls-admin-settings");
+    this._trigger = event.detail.trigger;
+    switch (event.detail.action) {
+      case "revert":
+        settings?.revertItem(id);
+        return;
+      case "remove":
+        settings?.removeItem(id);
+        return;
+      case "open_in_ha":
+        this._leave(HA_PATH);
+        return;
+    }
+  }
+
+  /** The item is gone: back to its section without a new history entry (R4). */
+  private _onItemGone(id: string): void {
+    if (this._route.item !== id) return;
+    const route: AdminRoute = { section: this._route.section, item: undefined };
+    history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+    this._route = route;
+  }
+
+  /** A prompt from the item menu was cancelled: focus goes back to the ⋮ button. */
+  private _focusItemMenu(): void {
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>("ls-admin-item-header")?.focus());
   }
 
   private _header(): TemplateResult {
     const { t } = this._translator;
+    const itemPage = this.narrow ? this._itemPage() : undefined;
+    if (itemPage !== undefined) return this._itemHeader(itemPage, "bar");
     const sites = this._sites ?? [];
     const section = this._section();
     const onSectionPage = this.narrow && section !== undefined;
@@ -946,6 +1074,9 @@ export class LoadShedderAdminPanel extends LitElement {
               .errors=${c.errors}
               .narrow=${this.narrow}
               .section=${this._section() as EditorSection}
+              .item=${this._route.item}
+              .overview=${this._overview}
+              .now=${this._now.getTime()}
               .t=${t}
               .lang=${lang}
               .resetKey=${c.generation}
@@ -953,6 +1084,9 @@ export class LoadShedderAdminPanel extends LitElement {
               @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
                 c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
               @ls-leave=${(e: CustomEvent<{ href: string }>) => this._leave(e.detail.href)}
+              @ls-open-item=${(e: CustomEvent<{ id: string }>) => this._openNewItem(e.detail.id)}
+              @ls-item-gone=${(e: CustomEvent<{ id: string }>) => this._onItemGone(e.detail.id)}
+              @ls-item-prompt-cancel=${() => this._focusItemMenu()}
             ></ls-admin-settings>`
       }
     `;
@@ -981,6 +1115,13 @@ export class LoadShedderAdminPanel extends LitElement {
       if (found !== undefined) return found;
     }
     return [...bad][0];
+  }
+
+  /** A tier, load, group or staged source was just added: its own page opens (R3). */
+  private _openNewItem(id: string): void {
+    const draft = this._settings.draft;
+    const section = draft === undefined ? undefined : sectionOf(draft, id);
+    if (section !== undefined) this._goTo({ section, item: id });
   }
 
   /** "Show": go to the section of the first problem and open its row. */
@@ -1037,6 +1178,10 @@ export class LoadShedderAdminPanel extends LitElement {
     const { t, lang } = this._translator;
     const overview = this._overview;
     if (isEditorSection(section)) {
+      const itemPage = this._itemPage();
+      if (itemPage !== undefined) {
+        return html`${this.narrow ? nothing : this._itemHeader(itemPage, "page")} ${this._settingsView()}`;
+      }
       return html`<div>
           <h2 class="ls-page-title">${t(SECTION_TITLE_KEYS[section])}</h2>
           <div class="ls-page-intro">${t(`admin.section.${section}.intro`)}</div>

@@ -556,5 +556,10 @@
   "admin.row.band": "يُفصل تحت {shed} {unit} من البطارية، ويُعاد الوصل فوق {restore} {unit}",
   "admin.row.runs_on": "يعمل على {names}",
   "admin.row.no_sources": "لا مصادر بعد",
-  "admin.row.no_device": "لم يُختر جهاز بعد"
+  "admin.row.no_device": "لم يُختر جهاز بعد",
+  "admin.item.menu_label": "مزيد من الإجراءات لـ {name}",
+  "admin.item.revert.source": "التراجع عن تعديلات هذا المصدر",
+  "admin.item.revert.tier": "التراجع عن تعديلات مستوى الأولوية هذا",
+  "admin.item.revert.load": "التراجع عن تعديلات هذا الحمل",
+  "admin.item.revert.input_group": "التراجع عن تعديلات مجموعة المدخل هذه"
 }

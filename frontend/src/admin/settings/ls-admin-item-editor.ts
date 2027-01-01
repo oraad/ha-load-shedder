@@ -102,6 +102,22 @@ export class LsAdminItemEditor extends LitElement {
     this.disabled = false;
   }
 
+  /** Focus the first control with a problem, else the first control: where an item page starts (R6). */
+  async focusFirst(): Promise<void> {
+    await this.updateComplete;
+    const root = this.renderRoot;
+    const marked = root.querySelector<HTMLElement>("[data-invalid], .ls-error");
+    const bad = marked?.classList.contains("ls-error") ? marked.previousElementSibling : marked;
+    const target =
+      (bad as HTMLElement | null) ??
+      root.querySelector<HTMLElement>("ls-admin-field, ls-admin-entity-picker, input, select, button, textarea");
+    if (target === null) return;
+    const inner = target as HTMLElement & { updateComplete?: Promise<unknown> };
+    await inner.updateComplete;
+    const control = target.shadowRoot?.querySelector<HTMLElement>("input, select, textarea, button, [tabindex]");
+    (control ?? target).focus();
+  }
+
   private emitChange(key: string, value: unknown): void {
     fire<ItemChangeDetail>(this, "ls-item-change", { id: this.env.id, key, value });
   }
@@ -161,6 +177,8 @@ export class LsAdminItemEditor extends LitElement {
         .filter=${field.filter ?? {}}
         .usedBy=${field.key === "entity_id" ? (this.env.usedBy ?? {}) : {}}
         ?multiple=${field.multiple === true}
+        data-field=${field.key}
+        ?data-invalid=${error !== ""}
         .value=${value}
         .label=${label}
         .error=${error}
@@ -173,6 +191,8 @@ export class LsAdminItemEditor extends LitElement {
     const shownDefault = resolveDefault(field, ctx, item);
     return html`<ls-admin-field
       .control=${field.control}
+      data-field=${field.key}
+      ?data-invalid=${error !== ""}
       ?multiple=${field.multiple === true}
       .label=${label}
       .value=${value}

@@ -132,10 +132,10 @@ async function navigateByTab(page, route, lang, name, def, width) {
     return;
   }
   if (narrow) {
+    // An item page's top bar is the item header, not the section's: assertItemPage checks that page.
+    if (def.item !== undefined) return;
     const title = (await page.locator(".ls-header-title").first().innerText()).trim();
     const back = page.locator(".ls-header .ls-back");
-    // An item page's top bar names the item, not the section: assertItemPage checks that page.
-    if (def.item !== undefined) return;
     if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
       throw new Error(
         `${name}: route section=${def.query.section} is not shown: top bar reads "${title}", expected "${TITLES[lang]?.[def.query.section]}" with a back button`
@@ -151,25 +151,28 @@ async function navigateByTab(page, route, lang, name, def, width) {
 }
 
 /**
- * Assert the page shows the item `id`: either today's open row (`[data-row="<id>"] [aria-expanded="true"]`) or, from the
- * item page on, its header (`ls-admin-item-header`). Anything else throws: the shot would show the section page.
+ * Assert the page is the own page of the item `id`: its header (`ls-admin-item-header[data-item="<id>"]`) is visible
+ * and has a visible Back button. Anything else throws: the shot would show the section page or another item.
  */
 async function assertItemPage(page, name, id) {
-  const row = page.locator(`[data-row="${id}"] [aria-expanded="true"]`);
-  const header = page.locator("ls-admin-item-header");
-  if ((await row.count()) === 0 && (await header.count()) === 0)
-    throw new Error(`${name}: item=${id} is not shown: no open row [data-row="${id}"] and no ls-admin-item-header`);
+  const header = page.locator(`ls-admin-item-header[data-item="${id}"]`);
+  if ((await header.count()) !== 1 || !(await header.isVisible()))
+    throw new Error(`${name}: item=${id} is not shown: no visible ls-admin-item-header[data-item="${id}"]`);
+  const back = header.locator("button.back");
+  if ((await back.count()) === 0 || !(await back.first().isVisible()))
+    throw new Error(`${name}: the item page of ${id} has no visible Back button`);
 }
 
-/** Open the item's ⋮ menu: the item header's, else (before the item page) the open row's. Throws when neither exists. */
+/** Open the item header's ⋮ menu and assert its entries (revert, open in Home Assistant, remove) are on screen. */
 async function openItemMenu(page, name, id) {
-  const button = page
-    .locator(`ls-admin-item-header ls-admin-menu button[aria-haspopup="menu"], [data-row="${id}"] .ls-menu-trigger`)
-    .first();
+  const header = page.locator(`ls-admin-item-header[data-item="${id}"]`);
+  const button = header.locator('button[aria-haspopup="menu"]');
   if ((await button.count()) === 0) throw new Error(`${name}: item ${id} has no ⋮ menu button to open`);
-  await button.click();
+  await button.first().click();
   await page.waitForTimeout(150);
-  if ((await page.locator('[role="menuitem"], .ls-menu').count()) === 0) throw new Error(`${name}: the item ⋮ menu did not open`);
+  const items = header.locator('[role="menu"] [role="menuitem"]');
+  if ((await items.count()) !== 3 || !(await items.first().isVisible()))
+    throw new Error(`${name}: the item ⋮ menu did not open with its three entries`);
 }
 
 /** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */

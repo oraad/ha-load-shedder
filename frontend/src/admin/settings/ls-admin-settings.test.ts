@@ -145,6 +145,179 @@ describe("ls-admin-settings", () => {
     });
   });
 
+  describe("item page", () => {
+    const page = (el: Settings) => root(el).querySelector<HTMLElement>("[data-row]")!;
+
+    it("with an item it shows only that item's editor, open", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l2" });
+      expect([...root(el).querySelectorAll("[data-row]")].map((r) => (r as HTMLElement).dataset["row"])).toEqual([
+        "l2",
+      ]);
+      expect(editorOf(el, "l2")).not.toBeNull();
+      expect(root(el).querySelector(".ls-row-toggle")).toBeNull();
+      expect(root(el).querySelector("[data-action=add-load]")).toBeNull();
+      expect(root(el).querySelector("h3,h4")).toBeNull();
+    });
+
+    it("input groups belong to sources", async () => {
+      const { el } = await mountSettings({ section: "sources", item: "g1" });
+      expect(page(el).dataset["row"]).toBe("g1");
+      expect(editorOf(el, "g1")).not.toBeNull();
+      expect(root(el).querySelector("[data-action=add-group]")).toBeNull();
+    });
+
+    it("an item of another section shows the section page", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "t1" });
+      expect(root(el).querySelector('[data-row="l1"] .ls-row-toggle')).not.toBeNull();
+    });
+
+    it("a removed item shows the section page", async () => {
+      const draft = removeItem(startDraft(siteConfig()), "t2");
+      const { el } = await mountSettings({ section: "tiers", item: "t2" }, draft);
+      expect(root(el).querySelector('[data-row="t1"] .ls-row-toggle')).not.toBeNull();
+    });
+
+    it("keeps the item's notices", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l1" });
+      (el as unknown as { resetNotices: Set<string> }).resetNotices = new Set(["l1"]);
+      await el.updateComplete;
+      expect(root(el).querySelector(".ls-notice")?.textContent).toContain("reset");
+    });
+
+    it("openRow focuses the first field with a problem", async () => {
+      const { el } = await mountSettings({
+        section: "loads",
+        item: "l1",
+        errors: { l1: { rated_w: "required" } } as SiteErrors,
+      });
+      expect(await el.openRow("l1")).toBe(true);
+      const editor = editorOf(el, "l1");
+      const bad = editor.shadowRoot!.querySelector<HTMLElement>("[data-invalid]")!;
+      expect(bad).not.toBeNull();
+      const inner = bad.shadowRoot!.querySelector("input,select")!;
+      expect(bad.shadowRoot!.activeElement).toBe(inner);
+    });
+
+    it("openRow focuses the first field without problems", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l1" });
+      expect(await el.openRow("l1")).toBe(true);
+      const editor = editorOf(el, "l1");
+      const first = editor.shadowRoot!.querySelector<HTMLElement>("ls-admin-field, ls-admin-entity-picker")!;
+      expect(editor.shadowRoot!.activeElement).toBe(first);
+    });
+
+    it("openRow is false for another item", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l1" });
+      expect(await el.openRow("l2")).toBe(false);
+    });
+
+    it("removing a tier with loads asks on the item page", async () => {
+      const { el } = await mountSettings({ section: "tiers", item: "t1" });
+      const gone = listen("ls-item-gone");
+      el.removeItem("t1");
+      await el.updateComplete;
+      expect(promptOf(el).open).toBe(true);
+      expect(gone.seen).toHaveLength(0);
+      promptOf(el).dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect(gone.seen).toHaveLength(0);
+      expect(el.draft.removed.has("t1")).toBe(false);
+      gone.stop();
+    });
+
+    it("removeItem fires ls-item-gone after the prompt", async () => {
+      const { el } = await mountSettings({ section: "tiers", item: "t1" });
+      const gone = listen("ls-item-gone");
+      el.removeItem("t1");
+      await el.updateComplete;
+      promptOf(el).dispatchEvent(
+        new CustomEvent("ls-remove-plan", { detail: { plan: { moveTo: "t2" } }, bubbles: true, composed: true })
+      );
+      await el.updateComplete;
+      expect(el.draft.removed.has("t1")).toBe(true);
+      expect(gone.seen.map((e) => e.detail)).toEqual([{ id: "t1" }]);
+      gone.stop();
+    });
+
+    it("removing an item without dependants fires ls-item-gone at once", async () => {
+      const { el } = await mountSettings({ section: "tiers", item: "t2" });
+      const gone = listen("ls-item-gone");
+      el.removeItem("t2");
+      await el.updateComplete;
+      expect(gone.seen.map((e) => e.detail)).toEqual([{ id: "t2" }]);
+      expect(el.draft.removed.has("t2")).toBe(true);
+      gone.stop();
+    });
+
+    it("revertItem restores the stored item", async () => {
+      const { el } = await mountSettings({ section: "loads", item: "l1" });
+      itemChange(editorOf(el, "l1"), "l1", "rated_w", 900);
+      await el.updateComplete;
+      expect(el.draft.working.loads["l1"]!["rated_w"]).toBe(900);
+      el.revertItem("l1");
+      await el.updateComplete;
+      expect(el.draft.working.loads["l1"]!["rated_w"]).toBe(500);
+    });
+
+    it("adding a tier fires ls-open-item with its id", async () => {
+      const { el } = await mountSettings({ section: "tiers" });
+      const opened = listen("ls-open-item");
+      root(el).querySelector<HTMLElement>("[data-action=add-tier]")!.click();
+      await el.updateComplete;
+      const id = Object.keys(el.draft.added)[0]!;
+      expect(opened.seen.map((e) => e.detail)).toEqual([{ id }]);
+      opened.stop();
+    });
+
+    it("adding a load and a group fire ls-open-item", async () => {
+      const { el } = await mountSettings({ section: "loads" });
+      const opened = listen("ls-open-item");
+      root(el).querySelector<HTMLElement>("[data-action=add-load]")!.click();
+      await el.updateComplete;
+      expect(opened.seen).toHaveLength(1);
+      expect(opened.seen[0]!.detail.id in el.draft.working.loads).toBe(true);
+      const groups = await mountSettings({ section: "sources" });
+      const more = listen("ls-open-item");
+      root(groups.el).querySelector<HTMLElement>("[data-action=add-group]")!.click();
+      await groups.el.updateComplete;
+      expect(more.seen[0]!.detail.id in groups.el.draft.working.input_groups).toBe(true);
+      opened.stop();
+      more.stop();
+    });
+
+    it("a staged source fires ls-open-item", async () => {
+      const { el } = await mountSettings({ section: "sources" });
+      const opened = listen("ls-open-item");
+      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      await el.updateComplete;
+      root(el)
+        .querySelector("ls-admin-source-add")!
+        .dispatchEvent(
+          new CustomEvent("ls-source-staged", {
+            detail: {
+              id: "S9",
+              answer: {
+                data: { kind: "generator", name: "Backup", evidence: [{ entity_id: "sensor.b", role: "status" }] },
+                roles: [],
+                unmatched_states: [],
+                notes: [],
+                warnings: [],
+                asks: [],
+                shared_candidate: null,
+                position: null,
+                items: [],
+              },
+            },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      await el.updateComplete;
+      expect(opened.seen.map((e) => e.detail)).toEqual([{ id: "S9" }]);
+      opened.stop();
+    });
+  });
+
   it("sections in order", async () => {
     const { el } = await mountSettings();
     expect([...root(el).querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section"))).toEqual([

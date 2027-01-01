@@ -45,6 +45,15 @@ const NEW_TITLE: Record<ItemType, string> = {
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
+/** What a row or an item page calls an item: its name, else its target, else what a new one of its kind is called. */
+export function itemTitle(type: ItemType | "options", item: Item, t: Translate): string {
+  return (
+    str(item["name"]) ||
+    (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
+    t(NEW_TITLE[type === "options" ? "load" : type])
+  );
+}
+
 /** The entities already in use, by the name of the load or source that holds them (`id`'s own are left out). */
 export function usedByOf(draft: Draft, id: string, withSources: boolean): Record<string, string> {
   const usedBy: Record<string, string> = {};
@@ -148,10 +157,7 @@ export function renderRow(
   const removed = draft.removed.has(id);
   const open = host.openRows.has(id) && !removed;
   const problems = Object.keys(host.errors[id] ?? {}).length;
-  const title =
-    str(item["name"]) ||
-    (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
-    t(NEW_TITLE[type === "options" ? "load" : type]);
+  const title = itemTitle(type, item, t);
   return html`<div class="ls-item ${removed ? "ls-removed" : ""}" data-row=${id}>
     <div class="ls-row">
       <button

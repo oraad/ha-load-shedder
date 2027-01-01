@@ -922,9 +922,8 @@ describe("settings", () => {
     await settle(el);
     expect(location.search).toContain("section=loads");
     const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
-    const toggle = node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle');
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
-    expect(node.shadowRoot.activeElement).toBe(toggle);
+    expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
+    expect(root(el).querySelector("ls-admin-item-header")?.getAttribute("data-item")).toBe("l2");
   });
 
   describe("Overview cards", () => {
@@ -946,9 +945,7 @@ describe("settings", () => {
       await settle(el);
       expect(location.search).toContain("section=loads");
       const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
-      expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe(
-        "true"
-      );
+      expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
     });
 
     it("Start goes to the section of the next step", async () => {
@@ -1116,7 +1113,7 @@ describe("settings", () => {
     const el = await mkLive(build());
     await settle(el);
     const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
-    expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe("true");
+    expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
   });
 
   it("an item of another section corrects the address to that section", async () => {
@@ -1449,9 +1446,7 @@ describe("final review fixes", () => {
     g.open();
     await settle(el);
     const page = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & { shadowRoot: ShadowRoot };
-    expect(page.shadowRoot.querySelector('[data-row="grid"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe(
-      "true"
-    );
+    expect(page.shadowRoot.querySelector('[data-row="grid"] ls-admin-item-editor')).not.toBeNull();
   });
 
   describe("the site in the address", () => {
@@ -1582,5 +1577,220 @@ describe("final review fixes", () => {
     await settle(el);
     expect(trace().target).toBe("all");
     expect(trace().outcome).toBe("all");
+  });
+});
+
+describe("item page", () => {
+  type Settings = HTMLElement & {
+    shadowRoot: ShadowRoot;
+    draft: { working: { loads: Record<string, Record<string, unknown>> } };
+  };
+  const page = (el: Panel) => root(el).querySelector("ls-admin-settings") as unknown as Settings;
+  type Header = HTMLElement & {
+    shadowRoot: ShadowRoot;
+    variant: string;
+    name: string;
+    pill?: { text: string; tone: string };
+    icon?: string;
+    level?: number;
+  };
+  const header = (el: Panel) => root(el).querySelector<Header>("ls-admin-item-header");
+  const bar = (el: Panel) => root(el).querySelector("ls-admin-change-bar") as HTMLElement | null;
+  const barText = (el: Panel) => bar(el)?.shadowRoot?.textContent ?? "";
+  const rows = (el: Panel) =>
+    [...page(el).shadowRoot.querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.dataset["row"]);
+  async function openAt(search: string, props: Record<string, unknown> = {}, fx = build()) {
+    window.history.replaceState(null, "", `/?config_entry=e1${search}`);
+    const el = await mkLive(fx, {}, props);
+    await settle(el);
+    return { el, fx };
+  }
+  const back = async (el: Panel): Promise<void> => {
+    header(el)!.shadowRoot.querySelector<HTMLButtonElement>("button.back")!.click();
+    await settle(el);
+  };
+  async function editLoad(el: Panel, id: string, value: number): Promise<void> {
+    const editor = page(el).shadowRoot.querySelector(`[data-row="${id}"] ls-admin-item-editor`)!;
+    editor.dispatchEvent(
+      new CustomEvent("ls-item-change", { detail: { id, key: "rated_w", value }, bubbles: true, composed: true })
+    );
+    await settle(el);
+  }
+
+  it("item in the address opens the item page", async () => {
+    const { el } = await openAt("&section=loads&item=l2");
+    expect(rows(el)).toEqual(["l2"]);
+    expect(header(el)!.getAttribute("data-item")).toBe("l2");
+    expect(header(el)!.name).toBe("AC office");
+    expect(header(el)!.variant).toBe("page");
+    expect(header(el)!.icon).toBe("mdi:power-plug");
+    expect(page(el).shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
+    expect(root(el).querySelector("h2.ls-page-title")).toBeNull();
+    expect(root(el).querySelector(".ls-page-intro")).toBeNull();
+  });
+
+  it("a tier shows its level and no pill; a source its live words", async () => {
+    const tier = await openAt("&section=tiers&item=t1");
+    expect(header(tier.el)!.level).toBe(1);
+    expect(header(tier.el)!.pill).toBeUndefined();
+    document.body.innerHTML = "";
+    const fx = build();
+    window.history.replaceState(null, "", "/?config_entry=e1&section=sources&item=grid");
+    const el = await mkLive(fx, {
+      sources: [{ ...overview().sources[0]!, id: "grid", name: "Grid", kind: "grid", available: true, flow_w: 545 }],
+    });
+    await settle(el);
+    expect(header(el)!.icon).toBe("mdi:transmission-tower");
+    expect(header(el)!.pill?.tone).toBe("ok");
+    expect(header(el)!.pill?.text).toContain("545");
+  });
+
+  it("Back goes to the section page", async () => {
+    const { el } = await openAt("&section=loads&item=l2");
+    const push = vi.spyOn(window.history, "pushState");
+    await back(el);
+    expect(push).toHaveBeenCalled();
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(header(el)).toBeNull();
+    expect(rows(el)).toContain("l1");
+    expect(root(el).querySelector("h2.ls-page-title")?.textContent).toBe("Loads");
+  });
+
+  it("edits survive leaving the item page", async () => {
+    const { el } = await openAt("&section=loads&item=l1");
+    await editLoad(el, "l1", 900);
+    expect(barText(el)).toContain("1 change");
+    await back(el);
+    expect(barText(el)).toContain("1 change");
+    expect(page(el).draft.working.loads["l1"]!["rated_w"]).toBe(900);
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(header(el)!.getAttribute("data-item")).toBe("l2");
+    expect(barText(el)).toContain("1 change");
+    expect(page(el).draft.working.loads["l1"]!["rated_w"]).toBe(900);
+  });
+
+  it("a new item's page survives back and forward", async () => {
+    const { el } = await openAt("&section=tiers");
+    page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();
+    await settle(el);
+    const id = new URLSearchParams(location.search).get("item")!;
+    expect(id).not.toBe("");
+    expect(header(el)!.getAttribute("data-item")).toBe(id);
+    const itemSearch = location.search;
+    window.history.replaceState(null, "", "/?config_entry=e1&section=tiers");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(header(el)).toBeNull();
+    window.history.replaceState(null, "", `/${itemSearch}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(header(el)!.getAttribute("data-item")).toBe(id);
+    expect(location.search).toBe(itemSearch);
+  });
+
+  it("discard drops a new item's route", async () => {
+    const { el } = await openAt("&section=tiers");
+    page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();
+    await settle(el);
+    expect(location.search).toContain("item=");
+    const discard = [...bar(el)!.shadowRoot!.querySelectorAll("button")].find((b) => /Discard/.test(b.textContent!))!;
+    discard.click();
+    await settle(el);
+    await answer(el, "ls-confirm");
+    expect(location.search).toBe("?config_entry=e1&section=tiers");
+    expect(header(el)).toBeNull();
+  });
+
+  it("Fix opens the item page", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { l2: { name: "name_required" } };
+    const el = await mkLive(fx);
+    await settle(el);
+    const card = root(el).querySelector("ls-admin-overview")!.shadowRoot!.querySelector("ls-admin-setup-card")!;
+    [...card.shadowRoot!.querySelectorAll<HTMLElement & { label: string }>("ls-button")]
+      .find((b) => b.label === "Fix")!
+      .click();
+    await settle(el);
+    expect(location.search).toContain("section=loads");
+    expect(location.search).toContain("item=l2");
+    expect(header(el)!.getAttribute("data-item")).toBe("l2");
+    const editor = page(el).shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')!;
+    expect(editor.shadowRoot!.querySelector("[data-invalid]")).not.toBeNull();
+  });
+
+  it("Show opens the first problem's item page", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { l2: { name: "name_required" } };
+    const { el } = await openAt("&section=options", {}, fx);
+    const opts = page(el).shadowRoot.querySelector('[data-row="options"] ls-admin-item-editor')!;
+    opts.dispatchEvent(
+      new CustomEvent("ls-item-change", {
+        detail: { id: "options", key: "margin_w", value: 300 },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    [...bar(el)!.shadowRoot!.querySelectorAll("button")].find((b) => /^Show/.test(b.textContent!.trim()))!.click();
+    await settle(el);
+    expect(location.search).toContain("section=loads");
+    expect(location.search).toContain("item=l2");
+    expect(header(el)!.getAttribute("data-item")).toBe("l2");
+  });
+
+  it("phone item page puts the header in the top bar", async () => {
+    const { el } = await openAt("&section=loads&item=l2", { narrow: true });
+    expect(header(el)!.variant).toBe("bar");
+    expect(root(el).querySelector(".ls-header")).toBeNull();
+    expect(root(el).querySelector("ls-admin-menu")).toBeNull();
+    expect(header(el)!.closest(".ls-page")).toBeNull();
+    await back(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(root(el).querySelector(".ls-header")).not.toBeNull();
+    expect(header(el)).toBeNull();
+  });
+
+  it("an unknown item opens the section page", async () => {
+    const { el } = await openAt("&section=loads&item=gone");
+    expect(header(el)).toBeNull();
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(rows(el)).toContain("l1");
+  });
+
+  it("the menu's Remove goes back to the section with the row marked", async () => {
+    const { el } = await openAt("&section=loads&item=l2");
+    const h = header(el)!;
+    h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!.click();
+    await settle(el);
+    h.shadowRoot.querySelector<HTMLElement>('[data-action="remove"]')!.click();
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(header(el)).toBeNull();
+    expect(page(el).shadowRoot.querySelector('[data-row="l2"]')!.textContent).toContain("will be removed");
+  });
+
+  it("the menu's Revert restores the stored item and stays on the page", async () => {
+    const { el } = await openAt("&section=loads&item=l1");
+    await editLoad(el, "l1", 900);
+    const h = header(el)!;
+    h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!.click();
+    await settle(el);
+    h.shadowRoot.querySelector<HTMLElement>('[data-action="revert"]')!.click();
+    await settle(el);
+    expect(page(el).draft.working.loads["l1"]!["rated_w"]).toBe(500);
+    expect(header(el)).not.toBeNull();
+  });
+
+  it("the menu's Open in Home Assistant leaves", async () => {
+    const { el } = await openAt("&section=loads&item=l1");
+    const h = header(el)!;
+    h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!.click();
+    await settle(el);
+    await editLoad(el, "l1", 900);
+    h.shadowRoot.querySelector<HTMLElement>('[data-action="open_in_ha"]')!.click();
+    await settle(el);
+    expect(confirm(el).open).toBe(true);
   });
 });
