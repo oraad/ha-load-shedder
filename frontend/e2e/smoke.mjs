@@ -275,6 +275,41 @@ try {
   const CARD = "load-shedder-household-card";
   const PANEL = "load-shedder-household-panel";
   const ADMIN = "load-shedder-admin-panel";
+  const SECTIONS = ["overview", "sources", "tiers", "loads", "activity", "options"];
+  /** What shows once each section page has rendered its content. */
+  const SECTION_READY = {
+    overview: `${ADMIN} ls-admin-overview [data-load]`,
+    activity: `${ADMIN} ls-admin-trace`,
+    sources: `${ADMIN} ls-admin-settings [data-section=sources] [data-row]`,
+    tiers: `${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`,
+    loads: `${ADMIN} ls-admin-settings [data-section=loads] [data-row]`,
+    options: `${ADMIN} ls-admin-settings [data-section=options]`,
+  };
+  /** Open the admin panel and wait for its navigation (the list page on a phone, the side nav wide). */
+  const openAdmin = async (page, section) => {
+    await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}${section ? `&section=${section}` : ""}`);
+    await page
+      .locator(section ? SECTION_READY[section] : `${ADMIN} ls-admin-nav button[data-section="overview"]`)
+      .first()
+      .waitFor({ timeout: 60000 });
+    await sleep(800);
+  };
+  /** Go to a section through the navigation; on a phone section page, back to the list first. */
+  const openSection = async (page, section) => {
+    const nav = page.locator(`${ADMIN} ls-admin-nav button[data-section="${section}"]`);
+    if (!(await nav.isVisible())) {
+      await page.locator(`${ADMIN} button.ls-back`).click();
+      await nav.waitFor({ timeout: 10000 });
+    }
+    await nav.click();
+    await page.locator(SECTION_READY[section]).first().waitFor({ timeout: 30000 });
+    await sleep(600);
+  };
+  /** Press an entry of the ⋮ menu by its visible text. */
+  const pressMenu = async (page, name) => {
+    await page.locator(`${ADMIN} ls-admin-menu button.trigger`).click();
+    await page.locator(`${ADMIN} ls-admin-menu [role=menuitem]`, { hasText: name }).click();
+  };
   const setLanguage = (lang) => ws.call({ type: "frontend/set_user_data", key: "language", value: { language: lang } });
 
   for (const lang of ["en", "ar"]) {
@@ -562,49 +597,59 @@ try {
             adminHref === `/load-shedder-admin?config_entry=${ENTRY_ID}`,
             `href=${adminHref}`
           );
-          await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
-          await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 60000 });
-          await sleep(800);
-          await snap(page, `${tag}-admin`);
-          const adminInfo = await inspect(page, ADMIN);
-          check(
-            `[${tag}] admin: dir attribute matches language`,
-            adminInfo.dir === (lang === "ar" ? "rtl" : "ltr"),
-            `dir=${adminInfo.dir}`
-          );
-          if (width === 360) {
-            const adminOverflow = await overflow(page, ADMIN);
+          await openAdmin(page);
+          // A phone opens on the list of sections, a wide screen on the Overview.
+          const narrow = width < 870;
+          if (narrow) {
+            await snap(page, `${tag}-admin-list`);
+            const listInfo = await inspect(page, ADMIN);
             check(
-              `[${tag}] admin: no horizontal overflow`,
-              !adminOverflow.docOverflow && adminOverflow.wide.length === 0,
-              `${adminOverflow.scrollWidth}/${adminOverflow.clientWidth} ${adminOverflow.wide.slice(0, 5).join(" | ")}`
+              `[${tag}] admin: a phone opens on the list of six sections`,
+              (await page.locator(`${ADMIN} ls-admin-nav button[data-section]`).count()) === 6
             );
+            if (width === 360) {
+              const o = await overflow(page, ADMIN);
+              check(
+                `[${tag}] admin list: no horizontal overflow`,
+                !o.docOverflow && o.wide.length === 0,
+                `${o.scrollWidth}/${o.clientWidth} ${o.wide.slice(0, 5).join(" | ")}`
+              );
+            }
+            if (width !== 768) checkTargets(tag, "admin list", listInfo);
+          } else {
+            const current = await page
+              .locator(`${ADMIN} ls-admin-nav button[aria-current="page"]`)
+              .getAttribute("data-section");
+            check(`[${tag}] admin: a wide screen opens on the Overview`, current === "overview", `current=${current}`);
           }
-          if (width !== 768) checkTargets(tag, "admin", adminInfo);
+          for (const section of SECTIONS) {
+            await openSection(page, section);
+            const where = await page.evaluate(() => new URLSearchParams(location.search).get("section"));
+            check(`[${tag}] admin ${section}: the address names the section`, where === section, `section=${where}`);
+            const sectionInfo = await inspect(page, ADMIN);
+            check(
+              `[${tag}] admin ${section}: dir attribute matches language`,
+              sectionInfo.dir === (lang === "ar" ? "rtl" : "ltr"),
+              `dir=${sectionInfo.dir}`
+            );
+            if (width === 360) {
+              const o = await overflow(page, ADMIN);
+              check(
+                `[${tag}] admin ${section}: no horizontal overflow`,
+                !o.docOverflow && o.wide.length === 0,
+                `${o.scrollWidth}/${o.clientWidth} ${o.wide.slice(0, 5).join(" | ")}`
+              );
+            }
+            if (width !== 768) checkTargets(tag, `admin ${section}`, sectionInfo);
+            await snap(page, `${tag}-admin-${section}`);
+          }
           check(
             `[${tag}] admin: no console errors from our bundles`,
             problems.length === 0,
             problems.slice(0, 3).join(" | ")
           );
 
-          // Settings tab
-          await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
-          await page
-            .locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`)
-            .first()
-            .waitFor({ timeout: 30000 });
-          await sleep(800);
-          const settingsInfo = await inspect(page, ADMIN);
-          if (width === 360) {
-            const settingsOverflow = await overflow(page, ADMIN);
-            check(
-              `[${tag}] settings: no horizontal overflow`,
-              !settingsOverflow.docOverflow && settingsOverflow.wide.length === 0,
-              `${settingsOverflow.scrollWidth}/${settingsOverflow.clientWidth} ${settingsOverflow.wide.slice(0, 5).join(" | ")}`
-            );
-          }
-          if (width !== 768) checkTargets(tag, "settings", settingsInfo);
-          await snap(page, `${tag}-settings`);
+          await openSection(page, "sources");
           await sourceShots({ page, tag, width, snap, check, overflow, sleep });
           check(
             `[${tag}] sources: no console errors from our bundles`,
@@ -629,9 +674,7 @@ try {
       (await states(ownerToken)).find((s) => s.entity_id === `sensor.${id}_status`) ?? { state: "", attributes: {} };
     const loadIds = ["water_heater", "air_conditioner", "garden_pump"];
     try {
-      await page.goto(`${BASE}/load-shedder-admin?config_entry=${ENTRY_ID}`);
-      await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 60000 });
-      await sleep(800);
+      await openAdmin(page, "overview");
       const rows = page.locator(`${ADMIN} ls-admin-overview [data-load]`);
       check("admin: the overview lists three loads", (await rows.count()) === 3, `n=${await rows.count()}`);
       const shedRows = rows.filter({ hasText: /Switched off/ });
@@ -647,7 +690,7 @@ try {
       check("admin: a shed load's 'why now' has at least one blocks check", blocks > 0, `blocks=${blocks}`);
       await snap(page, "admin-why-now");
 
-      await page.locator(`${ADMIN} ls-admin-nav button[data-section="activity"]`).click();
+      await openSection(page, "activity");
       await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).first().waitFor({ timeout: 30000 });
       const records = await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).count();
       const shedRecords = await page.locator(`${ADMIN} ls-admin-trace li.ls-row`, { hasText: /switched off/i }).count();
@@ -658,13 +701,27 @@ try {
       );
       await snap(page, "admin-trace");
       const RELEASE_RECORD = /turned back on|release|restor/i;
-      await page.locator(`${ADMIN} ls-admin-nav button[data-section="overview"]`).click();
-      await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
+      await openSection(page, "overview");
+
+      // The ⋮ menu: Export settings, Release all switched-off devices, Open in Home Assistant.
+      await page.locator(`${ADMIN} ls-admin-menu button.trigger`).click();
+      const menuItems = await page
+        .locator(`${ADMIN} ls-admin-menu [role=menuitem]`)
+        .evaluateAll((els) => els.map((el) => el.textContent.trim()));
+      check(
+        "admin: the ⋮ menu offers Export, Release all and Open in Home Assistant",
+        menuItems.length === 3 &&
+          /^Export/.test(menuItems[0]) &&
+          /^Release all/.test(menuItems[1]) &&
+          /Home Assistant/.test(menuItems[2]),
+        JSON.stringify(menuItems)
+      );
+      await page.keyboard.press("Escape");
 
       // Export
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 30000 }),
-        page.getByRole("button", { name: /Export/ }).click(),
+        pressMenu(page, "Export"),
       ]);
       const file = join(OUT, "export.json");
       await download.saveAs(file);
@@ -693,7 +750,7 @@ try {
       // Baseline taken now, after the settle: only release/restore records of the loads still shed count as Release all's effect.
       const NAMES = { water_heater: "Water heater", air_conditioner: "Air conditioner", garden_pump: "Garden pump" };
       const countRecords = async () => {
-        await page.locator(`${ADMIN} ls-admin-nav button[data-section="activity"]`).click();
+        await openSection(page, "activity");
         await page.locator(`${ADMIN} ls-admin-trace li.ls-row`).first().waitFor({ timeout: 30000 });
         let n = 0;
         for (const id of wasShed)
@@ -701,19 +758,27 @@ try {
             .locator(`${ADMIN} ls-admin-trace li.ls-row`, { hasText: RELEASE_RECORD })
             .filter({ hasText: NAMES[id] })
             .count();
-        await page.locator(`${ADMIN} ls-admin-nav button[data-section="overview"]`).click();
-        await page.locator(`${ADMIN} ls-admin-overview [data-load]`).first().waitFor({ timeout: 30000 });
+        await openSection(page, "overview");
         return n;
       };
       const releaseRecordsBefore = await countRecords();
-      // The earlier household "Turn on now" request is not a release in force: the toolbar still offers Release all.
-      const releaseButton = page.getByRole("button", { name: /^Release all/ });
+      // The earlier household "Turn on now" request is not a release in force: the Shedding card still offers Release all.
+      const releaseButton = page
+        .locator(`${ADMIN} ls-admin-shedding-card`)
+        .getByRole("button", { name: /^Release all/ });
       await releaseButton.waitFor({ timeout: 30000 });
       check(
-        "admin: after a household 'Turn on now' the toolbar offers Release all and no Cancel release",
+        "admin: after a household 'Turn on now' the Shedding card offers Release all and no Cancel release",
         (await releaseButton.count()) > 0 && (await page.getByRole("button", { name: /^Cancel release/ }).count()) === 0
       );
-      await page.getByRole("button", { name: /^Release all/ }).click();
+      await page.locator(`${ADMIN} ls-admin-menu button.trigger`).click();
+      const menuRelease = page.locator(`${ADMIN} ls-admin-menu [role=menuitem]`, { hasText: "Release all" });
+      check(
+        "admin: the ⋮ menu's Release all is enabled while a device is switched off",
+        (await menuRelease.getAttribute("aria-disabled")) === null
+      );
+      await page.keyboard.press("Escape");
+      await pressMenu(page, "Release all");
       await page.locator(`${ADMIN} ls-admin-confirm [role=alertdialog]`).waitFor({ timeout: 10000 });
       await snap(page, "admin-release-confirm");
       await page.locator(`${ADMIN} ls-admin-confirm button.ls-primary`).click();
@@ -757,15 +822,22 @@ try {
         moved || `shed before: ${wasShed.join(",")} reasons=${JSON.stringify(reasonBefore)}`
       );
       await snap(page, "admin-after-release");
-      const cancelButton = page.getByRole("button", { name: /^Cancel release/ });
-      if ((await cancelButton.count()) > 0) await cancelButton.click();
+      // While a release runs, the Shedding card reads "Cancel release" (the menu entry does too).
+      const cancelButton = page
+        .locator(`${ADMIN} ls-admin-shedding-card`)
+        .getByRole("button", { name: /^Cancel release/ });
+      if ((await cancelButton.count()) > 0) {
+        await cancelButton.click();
+        await cancelButton.waitFor({ state: "detached", timeout: 30000 });
+        check("admin: Cancel release on the Shedding card ends the release", true);
+      } else console.log("INFO  the release had already ended: no Cancel release to press");
       check(
         "admin: no console errors from our bundles (functional flow)",
         problems.length === 0,
         problems.slice(0, 3).join(" | ")
       );
 
-      // Settings tab: one Save for a whole-site change. Runs last because it changes the site.
+      // Tiers and Loads sections: one Save for a whole-site change. Runs last because it changes the site.
       const reloadCount = () =>
         (
           readFileSync(join(SCRATCH, "home-assistant.log"), "utf8").match(
@@ -774,12 +846,8 @@ try {
         ).length;
       const callWS = (payload) =>
         page.evaluate((p) => document.querySelector("home-assistant").hass.callWS(p), payload);
-      await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
-      await page
-        .locator(`${ADMIN} ls-admin-settings [data-section=tiers] [data-row]`)
-        .first()
-        .waitFor({ timeout: 30000 });
-      await sleep(1500);
+      await openSection(page, "tiers");
+      await sleep(900);
       const reloadsBefore = reloadCount();
       console.log(`INFO  reload lines before save: ${reloadsBefore}`);
       const tiersSection = page.locator(`${ADMIN} ls-admin-settings [data-section=tiers]`);
@@ -790,6 +858,7 @@ try {
         await sleep(300);
         await tiersSection.locator("[data-row]").filter({ hasText: name }).first().waitFor({ timeout: 10000 });
       }
+      await openSection(page, "loads");
       const pumpRow = page.locator(`${ADMIN} ls-admin-settings [data-section=loads] [data-row]`, {
         hasText: "Garden pump",
       });
@@ -798,6 +867,8 @@ try {
       await rated.fill("750");
       await rated.blur();
       await snap(page, "admin-settings-edited");
+      await openSection(page, "tiers");
+      // Moving between sections keeps the edits: the change bar shows on every page.
       // Reverse the five tiers: Essentials, Comfort, Luxury, E2E A, E2E B -> E2E B ... Essentials.
       const order = ["E2E B", "E2E A", "Luxury", "Comfort", "Essentials"];
       const up = (n) => page.getByRole("button", { name: `Move ${n} up`, exact: true });

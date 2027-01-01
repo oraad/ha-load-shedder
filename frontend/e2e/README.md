@@ -48,32 +48,38 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 
 Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" with a "Cancel" button (the status sensor carries a specific waiting reason; the row no longer prints it), and under the seeded overload the pump never goes silent; the panel lists the
 three tiers, shows the Load shedding and Tiers cards (header switch, segmented pause control, supply meter), holds the three load rows inside its
-expanded tier rows (opened through each tier's "Devices in …" button), offers no "Keep off" or "Keep on 2 h" button, and no longer has Recent actions (they moved to the admin panel's Trace tab). Also once on the card: toggling a tier switch turns
+expanded tier rows (opened through each tier's "Devices in …" button), offers no "Keep off" or "Keep on 2 h" button, and no longer has Recent actions (they moved to the admin panel's Activity page). Also once on the card: toggling a tier switch turns
 its `switch.*` entity off (the switch has no visible label; its accessible name is "Switch off on low battery: {name}") and the tier's pill reads "Only on overload" (a tier with a shed load keeps "Switched off"), then back on; picking "Off" in
 the segmented control sets the pause select to `pause_until_resumed`, turns the header switch off and shows "Paused until turned back on"; the header
 switch then restores `automatic`.
 
-Admin panel (`/load-shedder-admin?config_entry=<id>`): in every matrix cell the owner sees the household panel's Admin link, the admin
-panel opens, its host has the right `dir`, no console error from our bundles, touch targets >= 48 px, and no horizontal overflow at
-360 px (`en` and `ar`). Once (en, light, 1280), as the owner: the overview lists three loads; expanding the "Why now" of a shed load shows
-at least one `blocks` check; the Trace tab shows a shed record; Export downloads JSON (Playwright download event) with 8 `subentries`;
-right after the household "Turn on now" the toolbar still offers Release all and no Cancel release (a request is not a
-release in force); before Release all the script drops the grid reading to 50 W (under the cap), waits 15 s and takes the baseline (reasons of
-the loads still shed, their release/restore trace records); after the click it republishes the grid value every 5 s
-(50/51 W, as a real meter would) because restores are paced by a fresh reading; then Release all + confirmation closes the confirmation and within 100 s a shed load restores, changes its
-reason from the one recorded before, or a new release/restore record of a still-shed load shows in the Trace tab. Screenshots: `*-admin.png`, `admin-*.png`.
+Admin panel (`/load-shedder-admin?config_entry=<id>`): the panel has six sections (Overview, Sources, Tiers, Loads, Activity, Site options),
+named by `section=` in the address, and a ⋮ menu (Export settings, Release all switched-off devices, Open in Home Assistant). A phone (below 870 px)
+opens on the list of sections; a wide screen on the Overview. In every matrix cell the owner sees the household panel's Admin link and the admin panel
+opens; a phone shows the list of six sections (no overflow at 360 px, touch targets >= 48 px); then for each of the six sections, opened through the
+navigation (a phone goes back to the list first): the address names the section, the host has the right `dir`, touch targets are >= 48 px, and there is no
+horizontal overflow at 360 px (`en` and `ar`); no console error from our bundles. Screenshots: `*-admin-list.png`, `*-admin-<section>.png`.
 
-Settings tab: in every matrix cell the Settings tab opens, has no horizontal overflow at 360 px, and every touch target is >= 48 px (`*-settings.png`).
-Once, at the very end of the admin flow (en, light, 1280, after Release all because it changes the site): the script notes the count of
-"Reloading ... after its configuration changed" lines in the scratch `home-assistant.log`, adds two tiers ("E2E A", "E2E B"), sets Garden pump's rated power to 750, reverses the
-five tiers with the Move up buttons, waits for the change bar to offer Save and presses it. Within 30 s the bar is gone; `config/get` (through `hass.callWS` in the page) shows five tiers with reversed levels
-and a rated power of 750; and the reload count rose by exactly one (one Save, one reload). Screenshots: `admin-settings-edited.png`, `admin-settings-saved.png`.
-The scratch configuration sets `logger` to debug for `custom_components.load_shedder`, which the reload count reads.
+Once (en, light, 1280), as the owner: the Overview's Tiers and loads card lists three loads; expanding the "Why now" of a shed load shows at least one
+`blocks` check; the Activity page shows a "switched off" record; the ⋮ menu offers its three entries and Export settings downloads JSON (Playwright
+download event) with 8 `subentries`; right after the household "Turn on now" the Shedding card still offers Release all and no Cancel release (a request
+is not a release in force) and the menu's Release all is enabled; before Release all the script drops the grid reading to 50 W (under the cap), waits 15 s
+and takes the baseline (reasons of the loads still shed, their release/restore records on the Activity page); after the press it republishes the grid value
+every 5 s (50/51 W, as a real meter would) because restores are paced by a fresh reading; then Release all (from the ⋮ menu) + confirmation closes the
+confirmation and within 100 s a shed load restores, changes its reason from the one recorded before, or a new release/restore record of a still-shed load
+shows on Activity; if the release is still running, Cancel release on the Shedding card ends it. Screenshots: `admin-*.png`.
+
+Tiers, Loads and the change bar: once at the very end of the admin flow (en, light, 1280, after Release all because it changes the site): the script notes
+the count of "Reloading ... after its configuration changed" lines in the scratch `home-assistant.log`, adds two tiers ("E2E A", "E2E B") on the Tiers
+page, sets Garden pump's rated power to 750 on the Loads page, goes back to Tiers (the edits survive moving between sections) and reverses the five tiers
+with the Move up buttons, waits for the change bar to offer Save and presses it. Within 30 s the bar is gone; `config/get` (through `hass.callWS` in the page)
+shows five tiers with reversed levels and a rated power of 750; and the reload count rose by exactly one (one Save, one reload). Screenshots:
+`admin-settings-edited.png`, `admin-settings-saved.png`. The scratch configuration sets `logger` to debug for `custom_components.load_shedder`, which the reload count reads.
 
 For the non-admin user: the household panel shows no Admin link, `/load-shedder-admin` does not render `load-shedder-admin-panel`, the panel opens at `/load-shedder`, is in the sidebar, Home Assistant rendered (`home-assistant` element present), and `load_shedder.release_all` fails with an authorization error (the owner's same call succeeds as control).
 The script also logs (INFO, no assertion) how the pump status and reason evolve for up to 100 s after the "Turn on now" press.
 
-Sources and input groups (`sources-scenario.mjs`): in every matrix cell the Sources section with a row open and the add panel's
+Sources and input groups (`sources-scenario.mjs`): in every matrix cell the Sources section (one page with the input groups) with a row open and the add panel's
 check view (generator suggestion) are screenshotted (`*-source-row.png`, `*-source-add.png`), with no horizontal overflow at 360 px.
 Once (en, light, 1280), after the tier Save: add a generator from the suggestion (`Generator 2`), share an inverter input with the
 grid, answer the input sensor question (`Inverter input present`), Add to changes, set the new group to Automatic transfer switch
@@ -106,5 +112,4 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
 `<load-shedder-admin-panel>` on `mock/admin-fixture.mjs` (states `setup` and `running`; `callWS` and both feeds answered from
 the mockups' data), `mock/shoot-admin.mjs` writes `admin-<state>-<route>-<lang>-<theme>-<width>.png` (routes `list` at
 360, `overview`, `activity`, `sources-dirty` = two staged edits and one validate problem) and the `mockup-admin-*.png`
-crops. The route is in the page URL (`section=`); `--pass "a=b&c=d"` adds further query parameters. A build without
-`section` handling is navigated by clicking its tabs.
+crops. The route is in the page URL (`section=`); `--pass "a=b&c=d"` adds further query parameters.
