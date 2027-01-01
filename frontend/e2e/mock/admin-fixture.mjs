@@ -1,7 +1,8 @@
 /**
  * The admin mockups' example data as a fake `hass` for the admin panel (runs in the browser).
  *
- * States: `setup` (admin-layout-c-v2.html) and `running` (admin-pr2-v1.html). The values are examples only; nothing
+ * States: `setup` (admin-layout-c-v2.html), `running` (admin-pr2-v1.html, admin-pr3a-v1.html) and `blank` (a site with
+ * no sources, tiers, loads or input groups). The values are examples only; nothing
  * here is a hardware size the panel depends on.
  *
  * Answers: `callWS` for load_shedder/admin/{sites, config/get, config/validate, config/save, export, live_values,
@@ -367,8 +368,10 @@ function siteConfig(state) {
     config.tiers = {
       t1: { name: "Comfort", level: 1, allowed_sources: ["grid", "gen"], shed_below: 40, restore_above: 60 },
       t2: { name: "Kitchen", level: 2, allowed_sources: ["grid", "gen"], shed_below: 25, restore_above: 45 },
-      t3: { name: "Laundry", level: 3, allowed_sources: ["grid"] },
+      t3: { name: "Laundry", level: 3, allowed_sources: ["grid"], shed_below: 60, restore_above: 80 },
     };
+    // The one inverter input the grid and the generator share (admin-pr3a-v1).
+    config.input_groups = { g1: { name: "Inverter AC input", members: ["grid", "gen"] } };
     const load = (name, entity, tier, order) => ({
       name,
       entity_id: entity,
@@ -385,22 +388,28 @@ function siteConfig(state) {
     });
     config.loads = {
       l1: load("Water heater", "switch.water_heater", "t1", 1),
-      l2: load("Living room AC", "switch.living_room_ac", "t1", 2),
-      l3: load("Bedroom AC", "switch.bedroom_ac", "t1", 3),
+      l2: load("Living room AC", "climate.living_room", "t1", 2),
+      l3: load("Bedroom AC", "climate.bedroom", "t1", 3),
       l4: load("Oven", "switch.oven", "t2", 1),
       l5: load("Kettle", "switch.kettle", "t2", 2),
       l6: load("Washing machine", "switch.washing_machine", "t3", 1),
       l7: load("Dryer", "switch.dryer", "t3", 2),
     };
   }
+  if (state === "blank") config.sources = {};
   return config;
+}
+
+/** The `blank` state's overview: the `setup` site with no sources, tiers, loads or input groups (nothing to list). */
+function blankOverview() {
+  return { ...setupOverview(), supply: { state: "unknown", source: null, candidates: [], evidence: "" }, sources: [], generators: [], active_headroom: null, battery: null };
 }
 
 /** `state`: "setup" | "running". Returns the fake hass and a log of the calls the panel made. */
 export function buildAdminFixture({ state = "running", language = "en", dark = false, build = "mock" } = {}) {
   const calls = { services: [], ws: [] };
-  const overview = state === "setup" ? setupOverview() : runningOverview();
-  const trace = state === "setup" ? [] : runningTrace();
+  const overview = state === "blank" ? blankOverview() : state === "setup" ? setupOverview() : runningOverview();
+  const trace = state === "running" ? runningTrace() : [];
   const config = siteConfig(state);
   // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
   const baseErrors = state === "setup" ? { grid: { sensors: "evidence_required" } } : {};

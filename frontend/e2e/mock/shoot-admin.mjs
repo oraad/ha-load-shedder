@@ -30,6 +30,16 @@ const ROUTES = {
     click: "ls-admin-trace ls-segmented button:nth-of-type(5)",
   },
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
+  // The 3a pages (admin-pr3a-v1): the section pages, and the empty sections of frame 5 (setup has no tiers and no loads,
+  // blank has no sources at all).
+  sources: { query: { section: "sources" }, states: ["running", "blank"] },
+  tiers: { query: { section: "tiers" }, states: ["running", "setup"] },
+  loads: { query: { section: "loads" }, states: ["running", "setup"] },
+  // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
+  "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
+  "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
+  "item-tier": { query: { section: "tiers", item: "t1" }, states: ["running"], item: "t1" },
+  "item-load": { query: { section: "loads", item: "l1" }, states: ["running"], item: "l1" },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
 };
@@ -39,15 +49,16 @@ const ROUTES = {
 const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
 
 const TITLES = {
-  en: { overview: "Overview", activity: "Activity", sources: "Sources" },
-  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر" },
+  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال" },
 };
 
 export async function runAdmin({ browser, base, out, watch, errors }) {
   const pass = process.argv.includes("--pass")
     ? new URLSearchParams(process.argv[process.argv.indexOf("--pass") + 1])
     : new URLSearchParams();
-  for (const state of ["setup", "running"]) {
+  const mockupsOnly = process.argv.includes("--mockups-only");
+  for (const state of mockupsOnly ? [] : ["setup", "running", "blank"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       for (const lang of ["en", "ar"]) {
@@ -62,6 +73,8 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await page.goto(`${base}/admin.html?${query}`);
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
             await navigateByTab(page, route, lang, name, def, width);
+            if (def.item) await assertItemPage(page, name, def.item);
+            if (def.itemMenu) await openItemMenu(page, name, def.item);
             if (def.openMenu) await openMenu(page, name);
             if (def.click) await page.locator(def.click).first().click();
             if (route === "sources-dirty") await stage(page, errors, name, lang);
@@ -121,6 +134,8 @@ async function navigateByTab(page, route, lang, name, def, width) {
   if (narrow) {
     const title = (await page.locator(".ls-header-title").first().innerText()).trim();
     const back = page.locator(".ls-header .ls-back");
+    // An item page's top bar names the item, not the section: assertItemPage checks that page.
+    if (def.item !== undefined) return;
     if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
       throw new Error(
         `${name}: route section=${def.query.section} is not shown: top bar reads "${title}", expected "${TITLES[lang]?.[def.query.section]}" with a back button`
@@ -133,6 +148,28 @@ async function navigateByTab(page, route, lang, name, def, width) {
     throw new Error(
       `${name}: route section=${def.query.section} is not shown: the build has neither tabs nor a visible [aria-current="page"] item`
     );
+}
+
+/**
+ * Assert the page shows the item `id`: either today's open row (`[data-row="<id>"] [aria-expanded="true"]`) or, from the
+ * item page on, its header (`ls-admin-item-header`). Anything else throws: the shot would show the section page.
+ */
+async function assertItemPage(page, name, id) {
+  const row = page.locator(`[data-row="${id}"] [aria-expanded="true"]`);
+  const header = page.locator("ls-admin-item-header");
+  if ((await row.count()) === 0 && (await header.count()) === 0)
+    throw new Error(`${name}: item=${id} is not shown: no open row [data-row="${id}"] and no ls-admin-item-header`);
+}
+
+/** Open the item's ⋮ menu: the item header's, else (before the item page) the open row's. Throws when neither exists. */
+async function openItemMenu(page, name, id) {
+  const button = page
+    .locator(`ls-admin-item-header ls-admin-menu button[aria-haspopup="menu"], [data-row="${id}"] .ls-menu-trigger`)
+    .first();
+  if ((await button.count()) === 0) throw new Error(`${name}: item ${id} has no ⋮ menu button to open`);
+  await button.click();
+  await page.waitForTimeout(150);
+  if ((await page.locator('[role="menuitem"], .ls-menu').count()) === 0) throw new Error(`${name}: the item ⋮ menu did not open`);
 }
 
 /** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */
@@ -251,4 +288,38 @@ async function cropMockups(browser, base, out, watch) {
   await shoot(pr2, "mockup-admin-phone-overview.png", [await phones.nth(0).elementHandle()]);
   await shoot(pr2, "mockup-admin-phone-activity.png", [await phones.nth(1).elementHandle()]);
   await pr2.close();
+
+  // admin-pr3a-v1: the frames start at the `.label` divs "1." … "6."; a frame is what follows its label up to the next
+  // label, without the grey `.note` lines (the crops compare a page, not the designer's remarks). Rendered at 1100 px.
+  const pr3a = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  watch(pr3a, "mockup-admin-pr3a");
+  await pr3a.goto(`${base}/mockup-admin-pr3a.html`);
+  await pr3a.waitForTimeout(300);
+  const frames = await pr3a.evaluate(() =>
+    [...document.querySelectorAll(".label")].map((label) => {
+      const boxes = [];
+      for (let el = label.nextElementSibling; el !== null && !el.matches(".label"); el = el.nextElementSibling) {
+        if (el.matches(".note")) continue;
+        const r = el.getBoundingClientRect();
+        boxes.push({ x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height });
+      }
+      return { text: label.textContent.trim(), boxes };
+    })
+  );
+  const names = ["sources", "tiers", "loads", "item", "empty", "phone"];
+  if (frames.length !== names.length) throw new Error(`admin-pr3a-v1 has ${frames.length} frames, expected ${names.length}`);
+  for (const [i, frame] of frames.entries()) {
+    if (!frame.text.startsWith(`${i + 1}.`) || frame.boxes.length === 0)
+      throw new Error(`admin-pr3a-v1 frame ${i + 1} is not "${i + 1}. …" with content: "${frame.text}"`);
+    const x = Math.min(...frame.boxes.map((b) => b.x));
+    const y = Math.min(...frame.boxes.map((b) => b.y));
+    const right = Math.max(...frame.boxes.map((b) => b.x + b.width));
+    const bottom = Math.max(...frame.boxes.map((b) => b.y + b.height));
+    await pr3a.screenshot({
+      path: join(out, `mockup-pr3a-${names[i]}.png`),
+      fullPage: true,
+      clip: { x, y, width: right - x, height: bottom - y },
+    });
+  }
+  await pr3a.close();
 }
