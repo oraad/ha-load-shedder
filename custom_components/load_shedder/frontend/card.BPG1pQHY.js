@@ -372,8 +372,8 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       display: block;
     }
     .bar {
-      block-size: 8px;
-      border-radius: 4px;
+      block-size: 10px;
+      border-radius: 5px;
       background: var(--ls-divider);
       overflow: hidden;
     }
@@ -411,7 +411,8 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
     .group {
       display: flex;
-      max-inline-size: 480px;
+      box-sizing: border-box;
+      inline-size: 100%;
       border: 1px solid var(--ls-divider);
       border-radius: 18px;
       overflow: hidden;
@@ -425,7 +426,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       padding-inline: var(--ls-space-2);
       font: inherit;
       font-weight: 500;
-      color: var(--ls-accent);
+      color: var(--ls-text);
       background: transparent;
       border: 0;
       border-radius: 0;
@@ -544,11 +545,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       h2 {
         margin-block: 0;
         margin-inline: 0;
-        font-size: var(--ls-font-heading);
-        font-weight: 600;
+        font-size: 16px;
+        font-weight: 700;
         overflow-wrap: anywhere;
       }
       .status {
+        margin-block-start: 4px;
         color: var(--ls-text-secondary);
         font-size: var(--ls-font-small);
         overflow-wrap: anywhere;

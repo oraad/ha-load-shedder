@@ -2184,7 +2184,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${t.map(e=>_`<option value=${e.entry_id} ?selected=${e.entry_id===this._selected}>${e.name}</option>`)}
             </select>`:y}
     </div>`}_banners(){let{t:e}=this._translator;return _`
-      ${this._build!==``&&this._build!==`bb4555e222c7`?_`<ls-banner
+      ${this._build!==``&&this._build!==`25e460c22cd9`?_`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

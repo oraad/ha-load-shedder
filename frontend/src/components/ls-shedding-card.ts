@@ -64,11 +64,12 @@ export class LsSheddingCard extends LitElement {
       h2 {
         margin-block: 0;
         margin-inline: 0;
-        font-size: var(--ls-font-heading);
-        font-weight: 600;
+        font-size: 16px;
+        font-weight: 700;
         overflow-wrap: anywhere;
       }
       .status {
+        margin-block-start: 4px;
         color: var(--ls-text-secondary);
         font-size: var(--ls-font-small);
         overflow-wrap: anywhere;

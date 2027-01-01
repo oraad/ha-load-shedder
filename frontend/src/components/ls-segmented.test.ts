@@ -33,6 +33,15 @@ describe("ls-segmented", () => {
     expect(css).toMatch(/aria-checked="true"\] \{[^}]*rgba\(var\(--rgb-primary-color/);
     expect(css).not.toMatch(/aria-checked="true"\] \{[^}]*var\(--ls-accent-text\)/);
   });
+  it("fills its container and colours only the chosen segment primary", () => {
+    const css = LsSegmented.styles.cssText.replace(/\s+/g, " ");
+    expect(css).not.toContain("max-inline-size");
+    expect(css).toMatch(/\.group \{[^}]*inline-size: 100%/);
+    expect(css).toMatch(/.group \{[^}]*box-sizing: border-box/);
+    expect(css).toMatch(/ button \{[^}]*color: var\(--ls-text\)/);
+    expect(css).not.toMatch(/ button \{[^}]*color: var\(--ls-accent\)/);
+    expect(css).toMatch(/aria-checked="true"\] \{[^}]*color: var\(--ls-accent\)/);
+  });
   it("is a rounded pill of 18 px", () => {
     expect(LsSegmented.styles.cssText.replace(/\s+/g, " ")).toMatch(/\.group \{[^}]*border-radius: 18px/);
   });

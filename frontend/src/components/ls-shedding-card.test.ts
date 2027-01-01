@@ -54,6 +54,11 @@ describe("ls-shedding-card", () => {
     expect(h2.parentElement!.parentElement!.contains(sw)).toBe(true);
     expect(h2.parentElement!.contains(sw)).toBe(false);
   });
+  it("spaces the title 4 px from the status and sets it at 16 px, weight 700", () => {
+    const css = String(LsSheddingCard.styles instanceof Array ? LsSheddingCard.styles.join("") : LsSheddingCard.styles).replace(/\s+/g, " ");
+    expect(css).toMatch(/h2 \{[^}]*font-size: 16px[^}]*font-weight: 700/);
+    expect(css).toMatch(/\.status \{[^}]*margin-block-start: 4px/);
+  });
   it("passes warnAt 80 to the meter", async () => {
     expect(q(await mk(), "ls-meter")!.warnAt).toBe(80);
   });

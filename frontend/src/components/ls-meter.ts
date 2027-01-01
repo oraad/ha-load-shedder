@@ -17,8 +17,8 @@ export class LsMeter extends LitElement {
       display: block;
     }
     .bar {
-      block-size: 8px;
-      border-radius: 4px;
+      block-size: 10px;
+      border-radius: 5px;
       background: var(--ls-divider);
       overflow: hidden;
     }

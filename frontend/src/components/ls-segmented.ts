@@ -25,7 +25,8 @@ export class LsSegmented extends LitElement {
     }
     .group {
       display: flex;
-      max-inline-size: 480px;
+      box-sizing: border-box;
+      inline-size: 100%;
       border: 1px solid var(--ls-divider);
       border-radius: 18px;
       overflow: hidden;
@@ -39,7 +40,7 @@ export class LsSegmented extends LitElement {
       padding-inline: var(--ls-space-2);
       font: inherit;
       font-weight: 500;
-      color: var(--ls-accent);
+      color: var(--ls-text);
       background: transparent;
       border: 0;
       border-radius: 0;
