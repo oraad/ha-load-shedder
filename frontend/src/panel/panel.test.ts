@@ -542,7 +542,7 @@ describe("panel", () => {
       const el = await mk(fx, { narrow: false });
       const sheet = css().replace(/\s+/g, " ");
       expect(sheet).toMatch(
-        /@media \(min-width: 870px\) \{[^@]*\.ls-body \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.6fr\)/
+        /@container \(min-width: 870px\) \{[^@]*\.ls-body \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.6fr\)/
       );
       expect(sheet).toMatch(/ls-shedding-card \{[^}]*align-self: start/);
       const cards = [...root(el).querySelectorAll("ls-shedding-card, ls-tiers-card")].map((c) => c.localName);
@@ -563,6 +563,28 @@ describe("panel", () => {
       el.hass = { ...fx.hass, entities: { ...fx.hass.entities }, devices: { ...fx.hass.devices } };
       await settle(el);
       expect(title(el)).toBe("Load Shedder · Alpha");
+    });
+
+    it("draws the menu button plain, 48 px, with a visible focus outline", () => {
+      const sheet = css().replace(/\s+/g, " ");
+      const rule = /\.ls-header button \{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+      expect(rule).toMatch(/border:\s*0/);
+      expect(rule).toMatch(/background:\s*transparent/);
+      expect(rule).toMatch(/min-block-size:\s*48px/);
+      expect(sheet).toMatch(/\.ls-header button:focus-visible[^{]*\{[^}]*outline:\s*2px solid var\(--ls-accent\)/);
+    });
+
+    it("focuses the admin link visibly", () => {
+      expect(css().replace(/\s+/g, " ")).toMatch(
+        /\.ls-admin-link:focus-visible \{[^}]*outline:\s*2px solid var\(--ls-accent\)[^}]*outline-offset:\s*2px/
+      );
+    });
+
+    it("follows the panel's own width with a container query, not the viewport", () => {
+      const sheet = css().replace(/\s+/g, " ");
+      expect(sheet).toMatch(/container-type:\s*inline-size/);
+      expect(sheet).toMatch(/@container \(min-width: 870px\) \{[^@]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.6fr\)/);
+      expect(sheet).not.toMatch(/@media \(min-width: 870px\)/);
     });
 
     it("renders the admin link as a 48 px icon only link named Admin", async () => {

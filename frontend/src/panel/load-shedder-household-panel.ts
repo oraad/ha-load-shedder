@@ -92,7 +92,23 @@ export class LoadShedderHouseholdPanel extends LitElement {
       :host {
         display: block;
         min-block-size: 100%;
+        container-type: inline-size;
         background: var(--primary-background-color, transparent);
+      }
+      .ls-header button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-block-size: 48px;
+        min-inline-size: 48px;
+        padding: 0;
+        color: inherit;
+        background: transparent;
+        border: 0;
+      }
+      .ls-header button:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
       }
       .ls-header {
         display: flex;
@@ -122,6 +138,10 @@ export class LoadShedderHouseholdPanel extends LitElement {
         text-decoration: none;
         border-radius: var(--ls-radius);
       }
+      .ls-admin-link:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
       select {
         box-sizing: border-box;
         min-block-size: 48px;
@@ -147,7 +167,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
       ls-shedding-card {
         align-self: start;
       }
-      @media (min-width: 870px) {
+      @container (min-width: 870px) {
         .ls-body {
           grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
           align-items: start;

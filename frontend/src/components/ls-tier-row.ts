@@ -96,10 +96,11 @@ export class LsTierRow extends LitElement {
       button.devices {
         display: flex;
         align-items: center;
-        inline-size: 100%;
+        /* Leaves the switch's column free, so the two 48 px targets never overlap. */
         box-sizing: border-box;
         min-block-size: 48px;
         margin-block: -10px;
+        margin-inline-end: 48px;
         padding-block: 0;
         padding-inline: 32px 0;
         border: 0;
@@ -110,6 +111,9 @@ export class LsTierRow extends LitElement {
         text-align: start;
         cursor: pointer;
         overflow-wrap: anywhere;
+      }
+      .top + button.devices {
+        margin-block-start: -14px;
       }
       button.devices:focus-visible {
         outline: 2px solid var(--ls-accent);

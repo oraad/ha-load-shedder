@@ -466,18 +466,21 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     </div>`}_select(e){this.disabled||V(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),H(`ls-switch`,class extends R{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},accessibleLabel:{type:String}}}static{this.styles=o`
     ${B}
     :host {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
       flex: none;
+      block-size: 24px;
     }
     button {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: var(--ls-space-3);
       box-sizing: border-box;
       min-block-size: 48px;
       min-inline-size: 48px;
-      padding-block: var(--ls-space-2);
-      padding-inline: var(--ls-space-1);
+      margin-block: -12px;
+      padding: 0;
       font: inherit;
       color: var(--ls-text);
       background: transparent;
@@ -487,9 +490,9 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     .track {
       position: relative;
       flex: none;
-      inline-size: 40px;
-      block-size: 24px;
-      border-radius: 12px;
+      inline-size: 34px;
+      block-size: 14px;
+      border-radius: 7px;
       box-sizing: border-box;
       border: 0;
       background: color-mix(in srgb, var(--ls-text) 50%, var(--ls-surface));
@@ -497,21 +500,23 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
     .thumb {
       position: absolute;
-      inset-block-start: 3px;
-      inset-inline-start: 3px;
-      inline-size: 18px;
-      block-size: 18px;
+      inset-block-start: -3px;
+      inset-inline-start: -2px;
+      inline-size: 20px;
+      block-size: 20px;
       border-radius: 50%;
       background: var(--switch-unchecked-button-color, #fafafa);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+      box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.3),
+        0 0 0 1px color-mix(in srgb, var(--ls-text) 50%, var(--ls-surface));
       transition: inset-inline-start 0.15s;
     }
     button[aria-checked="true"] .track {
-      background: var(--ls-accent);
+      background: var(--switch-checked-track-color, color-mix(in srgb, var(--ls-accent) 50%, transparent));
     }
     button[aria-checked="true"] .thumb {
-      background: var(--ls-accent-text);
-      inset-inline-start: 19px;
+      background: var(--switch-checked-button-color, var(--ls-accent));
+      inset-inline-start: 16px;
     }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
@@ -782,10 +787,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       button.devices {
         display: flex;
         align-items: center;
-        inline-size: 100%;
+        /* Leaves the switch's column free, so the two 48 px targets never overlap. */
         box-sizing: border-box;
         min-block-size: 48px;
         margin-block: -10px;
+        margin-inline-end: 48px;
         padding-block: 0;
         padding-inline: 32px 0;
         border: 0;
@@ -796,6 +802,9 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         text-align: start;
         cursor: pointer;
         overflow-wrap: anywhere;
+      }
+      .top + button.devices {
+        margin-block-start: -14px;
       }
       button.devices:focus-visible {
         outline: 2px solid var(--ls-accent);

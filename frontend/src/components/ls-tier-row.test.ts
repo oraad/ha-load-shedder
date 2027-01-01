@@ -141,6 +141,12 @@ describe("ls-tier-row", () => {
     await (el as any).updateComplete;
     expect(btn.getAttribute("aria-expanded")).toBe("false");
   });
+  it("keeps the devices target clear of the switch target and close under the header line", () => {
+    const css = String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles).replace(/\s+/g, " ");
+    expect(css).toMatch(/button\.devices \{[^}]*margin-inline-end: 48px/);
+    expect(css).not.toMatch(/button\.devices \{[^}]*inline-size: 100%/);
+    expect(css).toMatch(/\.top \+ button\.devices \{ margin-block-start: -14px/);
+  });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
   });
