@@ -39,7 +39,7 @@ export class LsTierRow extends LitElement {
       }
       .top {
         display: grid;
-        grid-template-columns: 22px minmax(min-content, 1fr) minmax(0, auto) auto;
+        grid-template-columns: 22px minmax(9ch, 1fr) minmax(0, auto) auto;
         grid-template-areas:
           "lvl name pill switch"
           ". band band band";
@@ -71,7 +71,7 @@ export class LsTierRow extends LitElement {
       .name {
         grid-area: name;
         font-weight: 600;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
       }
       .band {
         grid-area: band;
@@ -95,13 +95,13 @@ export class LsTierRow extends LitElement {
       }
       button.devices {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         /* Leaves the switch's column free, so the two 48 px targets never overlap. */
         box-sizing: border-box;
         min-block-size: 48px;
-        margin-block: -10px;
+        margin-block: -10px -8px;
         margin-inline-end: 48px;
-        padding-block: 0;
+        padding-block: 12px 0;
         padding-inline: 32px 0;
         border: 0;
         background: none;
@@ -114,6 +114,7 @@ export class LsTierRow extends LitElement {
       }
       .top + button.devices {
         margin-block-start: -14px;
+        padding-block-start: 18px;
       }
       button.devices:focus-visible {
         outline: 2px solid var(--ls-accent);

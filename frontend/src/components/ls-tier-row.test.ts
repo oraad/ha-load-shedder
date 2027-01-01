@@ -145,14 +145,20 @@ describe("ls-tier-row", () => {
     const css = String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles).replace(/\s+/g, " ");
     expect(css).toMatch(/button\.devices \{[^}]*margin-inline-end: 48px/);
     expect(css).not.toMatch(/button\.devices \{[^}]*inline-size: 100%/);
-    expect(css).toMatch(/\.top \+ button\.devices \{ margin-block-start: -14px/);
+    expect(css).toMatch(/\.top \+ button\.devices \{ margin-block-start: -14px; padding-block-start: 18px/);
+    // Text is top-aligned, so the gap above stays fixed however many lines the list wraps to.
+    expect(css).toMatch(/button\.devices \{ display: flex; align-items: flex-start;/);
+    expect(css).toMatch(/button\.devices \{[^}]*margin-block: -10px -8px;[^}]*padding-block: 12px 0/);
+    // A long single-word name wraps inside its column inside a column that never gets narrower than 9ch, so a normal name stays whole.
+    expect(css).toMatch(/\.name \{[^}]*overflow-wrap: anywhere/);
+    expect(css).toMatch(/grid-template-columns: 22px minmax\(9ch, 1fr\) minmax\(0, auto\) auto/);
   });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
   });
-  it("centres the devices text in its 48 px box and positions the row for the hidden text", () => {
+  it("top-aligns the devices text in its 48 px box and positions the row for the hidden text", () => {
     const css = LsTierRow.styles.map((x) => x.cssText).join("");
-    expect(css).toMatch(/button\.devices\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
+    expect(css).toMatch(/button\.devices\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-start;/);
     expect(css).toMatch(/:host\s*\{[^}]*position:\s*relative;/);
   });
   it("is a container and lays the header out as a grid with a wide variant", () => {

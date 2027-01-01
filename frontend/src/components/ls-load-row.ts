@@ -115,38 +115,31 @@ export class LsLoadRow extends LitElement {
     return load.available && load.override !== undefined && !load.override.available;
   }
 
-  /** The one outlined button of a row: Turn on now for a shed load, Cancel while a request waits or a keep-on runs. */
+  /**
+   * The one outlined button of a row: Turn on now for a shed load, Cancel while a request waits or a keep-on runs.
+   * One template for both, so the element (and the focus on it) survives the change from one to the other.
+   */
   private action(load: LoadView, turnOn: string | undefined, cancel: boolean) {
     const t = this.t;
-    if (cancel) {
-      return html`<button
-        type="button"
-        aria-label=${t("load.cancel_named", { name: load.name })}
-        @click=${() => this.select(load, "automatic")}
-      >
-        ${t("load.cancel")}
-      </button>`;
-    }
-    if (turnOn === undefined) return nothing;
-    const length = duration(minutesAfter(turnOn, "keep_on_") ?? 0, t);
-    return html`<button
-      type="button"
-      aria-label=${t("load.turn_on_now_named", { name: load.name, duration: length })}
-      @click=${() => this.select(load, turnOn)}
-    >
-      ${t("load.turn_on_now")} · ${length}
-    </button>`;
+    if (!cancel && turnOn === undefined) return nothing;
+    const length = cancel ? "" : duration(minutesAfter(turnOn ?? "", "keep_on_") ?? 0, t);
+    const label = cancel ? t("load.cancel") : `${t("load.turn_on_now")} · ${length}`;
+    const aria = cancel
+      ? t("load.cancel_named", { name: load.name })
+      : t("load.turn_on_now_named", { name: load.name, duration: length });
+    const option = cancel ? "automatic" : (turnOn ?? "automatic");
+    return html`<button type="button" aria-label=${aria} @click=${() => this.select(load, option)}>${label}</button>`;
   }
 
   /** The at most one line under the head: the polite Requested region, the end of a keep-on, or a hint. */
-  private notes(load: LoadView, live: boolean, requested: boolean) {
+  private notes(load: LoadView, live: boolean, requested: boolean, keptOff: boolean) {
     const t = this.t;
     if (live) {
       return html`<div class="note ls-state" aria-live="polite">
         ${requested ? html`${renderIcon("mdi:timer-sand")}<span>${t("load.requested")}</span>` : nothing}
       </div>`;
     }
-    if (load.state === "override" && load.overrideUntilIso !== undefined) {
+    if (load.state === "override" && !keptOff && load.overrideUntilIso !== undefined) {
       return html`<div class="note ls-secondary">
         ${t("load.kept_on_until", { time: timeOfDay(load.overrideUntilIso, this.lang) })}
       </div>`;
@@ -165,18 +158,20 @@ export class LsLoadRow extends LitElement {
     const requested = usable && load.turnOnRequested && (load.state === "shed" || load.state === "restoring");
     const turnOn = usable ? this.turnOnOption(load, options, requested) : undefined;
     const kept = usable && load.state === "override" && load.override?.current.startsWith("keep_on_") === true;
-    const stateKey = load.state === "override" ? "load.state_kept_on" : `state.${load.state}`;
+    // The engine reports a keep-off as state `override` too: the select's value tells which one it is.
+    const keptOff = load.state === "override" && load.override?.current === "keep_off";
+    const stateKey = keptOff ? "load.state_kept_off" : load.state === "override" ? "load.state_kept_on" : `state.${load.state}`;
     return html`
       <div class="head">
         <span class="name">${load.name}</span>
         <ls-status-pill
-          tone=${STATE_TONES[load.state] ?? "neutral"}
-          icon=${STATE_ICONS[load.state] ?? "mdi:help-circle"}
+          tone=${keptOff ? "neutral" : (STATE_TONES[load.state] ?? "neutral")}
+          icon=${keptOff ? "mdi:power-plug-off-outline" : (STATE_ICONS[load.state] ?? "mdi:help-circle")}
           label=${t(stateKey)}
         ></ls-status-pill>
         ${this.action(load, turnOn, requested || kept)}
       </div>
-      ${this.notes(load, requested || turnOn !== undefined, requested)}
+      ${this.notes(load, requested || turnOn !== undefined, requested, keptOff)}
     `;
   }
 }

@@ -36,6 +36,7 @@ describe("ls-load-row", () => {
     const p = pill(await row({ state, available: state !== "unavailable" }));
     expect(p).not.toBeNull();
     expect(p!.label).toBe(en.t(state === "override" ? "load.state_kept_on" : `state.${state}`));
+    expect(en.t("load.state_kept_off")).toBe("Kept off");
     expect(p!.icon).toMatch(/^mdi:/);
   });
   it("uses a different mdi icon per state", async () => {
@@ -146,6 +147,37 @@ describe("ls-load-row", () => {
       const el = await row(withOpts("shed", opts(60), { override: select({ current: "keep_off", options: opts(60) }) }));
       expect(buttons(el)).toHaveLength(0);
       expect(pill(el)!.label).toBe("Shed");
+    });
+    it("shows a device the engine reports as kept off (state override) as Kept off, with no button", async () => {
+      const el = await row(
+        withOpts("override", opts(60), {
+          override: select({ current: "keep_off", options: opts(60) }),
+          overrideUntilIso: "2026-12-19T14:00:00Z",
+        })
+      );
+      expect(buttons(el)).toHaveLength(0);
+      expect(pill(el)!.label).toBe("Kept off");
+      expect(pill(el)!.tone).toBe("neutral");
+      expect(pill(el)!.icon).not.toBe("mdi:check-circle");
+      expect(el.shadowRoot!.textContent).not.toContain("Kept on");
+    });
+    it("keeps the same button element while Turn on now turns into Cancel", async () => {
+      const el = await row(withOpts("shed", opts(60)));
+      const button = buttons(el)[0]!;
+      button.focus();
+      (el as unknown as { load: unknown }).load = load({
+        ...withOpts("shed", opts(60)),
+        turnOnRequested: true,
+        override: select({ entityId: "select.heater_override", current: "keep_on_60", options: opts(60) }),
+      } as Partial<LoadView>);
+      await (el as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+      expect(buttons(el)).toHaveLength(1);
+      expect(buttons(el)[0]).toBe(button);
+      expect(button.textContent!.trim()).toBe("Cancel");
+      const { seen, stop } = listen("ls-select-option");
+      button.click();
+      stop();
+      expect(seen[0]!.detail).toEqual({ entityId: "select.heater_override", option: "automatic" });
     });
     it("keeps the live region in place and fills it when the request starts", async () => {
       const el = await row(withOpts("shed", opts(60)));

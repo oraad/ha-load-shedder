@@ -58,7 +58,8 @@ describe("bundles", () => {
       "banner.reload_needed",
       "banner.reload",
       "common.not_set_up",
-      "common.unavailable",
+      "load.state_kept_off",
+      "panel.title_site",
     ]) {
       expect(en, key).toHaveProperty([key]);
     }

@@ -377,7 +377,7 @@ export class LoadShedderHouseholdPanel extends LitElement {
           : nothing
       }
       <div class="ls-header-title">
-        ${this._sites.length > 1 && site !== undefined ? `Load Shedder · ${site.name}` : "Load Shedder"}
+        ${this._sites.length > 1 && site !== undefined ? t("panel.title_site", { site: site.name }) : "Load Shedder"}
       </div>
       ${
         this._sites.length > 1

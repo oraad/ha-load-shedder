@@ -82,6 +82,29 @@ try {
         await page.goto(`${base}/?lang=${lang}&theme=${theme}&w=${width}`);
         await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
         await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+        if (width === 360) {
+          // The devices text must sit at least 2 px below the line above it (no crowding, no overlap).
+          const gaps = await page.evaluate(() => {
+            const find = (root, sel, acc = []) => {
+              for (const e of root.querySelectorAll("*")) {
+                if (e.matches(sel)) acc.push(e);
+                if (e.shadowRoot) find(e.shadowRoot, sel, acc);
+              }
+              return acc;
+            };
+            return find(document, "ls-tier-row").flatMap((row) => {
+              const button = row.shadowRoot.querySelector("button.devices");
+              if (!button) return [];
+              const range = document.createRange();
+              range.selectNodeContents(button);
+              const text = Math.min(...[...range.getClientRects()].map((r) => r.top));
+              const prev = button.previousElementSibling;
+              const above = prev.getBoundingClientRect().bottom;
+              return [{ tier: row.shadowRoot.querySelector(".name").textContent, gap: Math.round((text - above) * 10) / 10 }];
+            });
+          });
+          for (const { tier, gap } of gaps) if (gap < 2) errors.push(`${name}: devices line of ${tier} is ${gap} px below the line above (< 2)`);
+        }
         if (openToo) {
           // Playwright selectors pierce the open shadow roots.
           for (const button of await page.locator("button.devices").all()) await button.click();
