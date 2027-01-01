@@ -41,6 +41,7 @@ export class LsSegmented extends LitElement {
       color: var(--ls-accent);
       background: transparent;
       border: 0;
+      border-radius: 0;
       border-inline-start: 1px solid var(--ls-accent);
       cursor: pointer;
     }

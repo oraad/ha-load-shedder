@@ -427,6 +427,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       color: var(--ls-accent);
       background: transparent;
       border: 0;
+      border-radius: 0;
       border-inline-start: 1px solid var(--ls-accent);
       cursor: pointer;
     }
@@ -456,10 +457,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         >
           ${n.label}
         </button>`)}
-    </div>`}_select(e){this.disabled||H(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),U(`ls-switch`,class extends z{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String}}}static{this.styles=o`
+    </div>`}_select(e){this.disabled||H(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),U(`ls-switch`,class extends z{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},compact:{type:Boolean,reflect:!0}}}static{this.styles=o`
     ${V}
     :host {
       display: inline-block;
+      flex: none;
     }
     button {
       display: inline-flex;
@@ -505,6 +507,14 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       background: var(--ls-accent-text);
       inset-inline-start: 18px;
     }
+    :host([compact]) #label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
       outline-offset: 2px;
@@ -519,7 +529,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         transition: none;
       }
     }
-  `}constructor(){super(),this._onClick=()=>{this.disabled||H(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``}render(){return k`<button
+  `}constructor(){super(),this._onClick=()=>{this.disabled||H(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``,this.compact=!1}render(){return k`<button
       type="button"
       role="switch"
       aria-checked=${this.checked?`true`:`false`}
@@ -729,6 +739,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
           .checked=${e.enabled}
           .disabled=${!e.available}
           .label=${t(`tiers.switch`,{name:e.name})}
+          compact
           @ls-switch-change=${t=>H(this,`ls-switch-toggle`,{entityId:e.switchEntityId,on:t.detail.checked})}
         ></ls-switch>
       </div>

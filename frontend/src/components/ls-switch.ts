@@ -12,11 +12,13 @@ export class LsSwitch extends LitElement {
     checked: { type: Boolean },
     disabled: { type: Boolean },
     label: { type: String },
+    compact: { type: Boolean, reflect: true },
   };
   static override styles = css`
     ${sharedStyles}
     :host {
       display: inline-block;
+      flex: none;
     }
     button {
       display: inline-flex;
@@ -62,6 +64,14 @@ export class LsSwitch extends LitElement {
       background: var(--ls-accent-text);
       inset-inline-start: 18px;
     }
+    :host([compact]) #label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
       outline-offset: 2px;
@@ -81,12 +91,15 @@ export class LsSwitch extends LitElement {
   declare checked: boolean;
   declare disabled: boolean;
   declare label: string;
+  /** Hide the label visually (it stays the accessible name) where the row's own words state what the switch does. */
+  declare compact: boolean;
 
   constructor() {
     super();
     this.checked = false;
     this.disabled = false;
     this.label = "";
+    this.compact = false;
   }
 
   protected override render() {

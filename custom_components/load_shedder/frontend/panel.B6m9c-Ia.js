@@ -427,6 +427,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       color: var(--ls-accent);
       background: transparent;
       border: 0;
+      border-radius: 0;
       border-inline-start: 1px solid var(--ls-accent);
       cursor: pointer;
     }
@@ -456,10 +457,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         >
           ${n.label}
         </button>`)}
-    </div>`}_select(e){this.disabled||U(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),W(`ls-switch`,class extends B{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String}}}static{this.styles=o`
+    </div>`}_select(e){this.disabled||U(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),W(`ls-switch`,class extends B{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},compact:{type:Boolean,reflect:!0}}}static{this.styles=o`
     ${H}
     :host {
       display: inline-block;
+      flex: none;
     }
     button {
       display: inline-flex;
@@ -505,6 +507,14 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       background: var(--ls-accent-text);
       inset-inline-start: 18px;
     }
+    :host([compact]) #label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);
       outline-offset: 2px;
@@ -519,7 +529,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         transition: none;
       }
     }
-  `}constructor(){super(),this._onClick=()=>{this.disabled||U(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``}render(){return A`<button
+  `}constructor(){super(),this._onClick=()=>{this.disabled||U(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``,this.compact=!1}render(){return A`<button
       type="button"
       role="switch"
       aria-checked=${this.checked?`true`:`false`}
@@ -729,6 +739,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
           .checked=${e.enabled}
           .disabled=${!e.available}
           .label=${t(`tiers.switch`,{name:e.name})}
+          compact
           @ls-switch-change=${t=>U(this,`ls-switch-toggle`,{entityId:e.switchEntityId,on:t.detail.checked})}
         ></ls-switch>
       </div>
@@ -832,7 +843,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${V(`mdi:cog`)}<span>${t(`panel.admin`)}</span>
             </a>`:M}
     </div>`}_adminPath(e){if(!this._isAdmin())return;let t=e?this._feedSite(e)?.entry_id:void 0;return t?`/load-shedder-admin?config_entry=${encodeURIComponent(t)}`:`/load-shedder-admin`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return A`
-      ${this._build!==``&&this._build!==`67e092c9c3d4`?A`<ls-banner
+      ${this._build!==``&&this._build!==`42bcdcdc49e4`?A`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

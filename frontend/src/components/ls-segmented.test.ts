@@ -81,6 +81,9 @@ describe("ls-segmented", () => {
     l.stop();
     expect(l.seen).toEqual([]);
   });
+  it("squares the segment buttons so the group's own border shapes the control", () => {
+    expect(LsSegmented.styles.cssText).toMatch(/button\s*\{[^}]*border-radius:\s*0;/);
+  });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsSegmented.styles.cssText)).toEqual([]);
   });

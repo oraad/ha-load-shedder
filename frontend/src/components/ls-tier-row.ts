@@ -122,6 +122,7 @@ export class LsTierRow extends LitElement {
           .checked=${tier.enabled}
           .disabled=${!tier.available}
           .label=${t("tiers.switch", { name: tier.name })}
+          compact
           @ls-switch-change=${(e: CustomEvent<{ checked: boolean }>) =>
             fire<SwitchToggleDetail>(this, "ls-switch-toggle", { entityId: tier.switchEntityId, on: e.detail.checked })}
         ></ls-switch>

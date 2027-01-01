@@ -50,6 +50,11 @@ describe("ls-tier-row", () => {
     stop();
     expect(seen.map((e) => e.detail)).toEqual([{ entityId: "switch.comfort", on: true }]);
   });
+  it("keeps the switch label for assistive technology only", async () => {
+    const sw = q(await mk({ tier: tier({ name: "Comfort" }) }), "ls-switch")!;
+    expect(sw.hasAttribute("compact")).toBe(true);
+    expect(sw.label).toContain("Comfort");
+  });
   it("disables the switch of an unavailable tier", async () => {
     expect(q(await mk({ tier: tier({ available: false, state: "unknown" }) }), "ls-switch")!.disabled).toBe(true);
   });
