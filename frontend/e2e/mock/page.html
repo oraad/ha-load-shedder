@@ -62,7 +62,7 @@
         connectedCallback() {
           const name = this.icon.replace(/^mdi:/, "").replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());
           const path = mdi[`mdi${name}`] ?? "";
-          this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;vertical-align:middle;inline-size:var(--mdc-icon-size,24px);block-size:var(--mdc-icon-size,24px)}svg{fill:currentColor;inline-size:100%;block-size:100%}</style><svg viewBox="0 0 24 24" width="var(--mdc-icon-size,24px)" height="var(--mdc-icon-size,24px)" aria-hidden="true"><path d="${path}"/></svg>`;
+          this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;vertical-align:middle;inline-size:var(--mdc-icon-size,24px);block-size:var(--mdc-icon-size,24px)}svg{fill:currentColor;inline-size:100%;block-size:100%}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
         }
       }
       customElements.define("ha-icon", HaIcon);

@@ -118,7 +118,7 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
           state: tier.state,
           enabled: tier.switchOn,
           reason_text: "",
-          eta: tier.eta ? new Date(now + 25 * 60_000 + 30_000).toISOString() : null,
+          eta: tier.eta ? new Date(now + 24.5 * 60_000).toISOString() : null,
           load_ids: tier.loads.map(([id]) => id),
           band_text: language === "ar" ? (AR_BANDS[tier.id] ?? tier.band) : tier.band,
         })),
