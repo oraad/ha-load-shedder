@@ -17,7 +17,7 @@ from custom_components.load_shedder.utils.owners import owner_name
 from custom_components.load_shedder.utils.status_feed import _LOGBOOK_KIND, _iso
 from custom_components.load_shedder.utils.supply_text import supply_source_text
 from custom_components.load_shedder.utils.texts import Texts, action_message, common_texts, reason_text
-from custom_components.load_shedder.utils.units import read_percent
+from custom_components.load_shedder.utils.units import read_percent, read_voltage_v
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
     from custom_components.load_shedder.coordinator import LoadShedderCoordinator
-    from custom_components.load_shedder.data import LoadShedderConfigEntry
+    from custom_components.load_shedder.data import LoadShedderConfigEntry, SourceSpec
 
 EXPORT_FORMAT = "load_shedder.config"
 EXPORT_VERSION = 1
@@ -75,6 +75,20 @@ def _update_interval_s(coordinator: LoadShedderCoordinator, source_id: str) -> f
     return coordinator.engine.update_interval_s(source_id)
 
 
+def _voltage_v(coordinator: LoadShedderCoordinator, source: SourceSpec) -> int | None:
+    """Return the reading of a source's voltage sensor in whole volts; None without a sensor or a reading."""
+    if source.voltage is not None and source.voltage.voltage_entity is not None:
+        entity_id = source.voltage.voltage_entity
+    elif source.battery is not None:
+        entity_id = source.battery.voltage_entity
+    else:
+        entity_id = None
+    if entity_id is None:
+        return None
+    volts = read_voltage_v(coordinator.hass.states.get(entity_id))
+    return None if volts is None else round(volts)
+
+
 def _sources(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:
     snapshot = coordinator.data
     result: list[dict[str, Any]] = []
@@ -92,6 +106,7 @@ def _sources(coordinator: LoadShedderCoordinator) -> list[dict[str, Any]]:
                 "evidence": "" if presence is None else presence.evidence,
                 "flow_w": snapshot.flow_w.get(source.id),
                 "update_interval_s": _update_interval_s(coordinator, source.id),
+                "voltage_v": _voltage_v(coordinator, source),
                 "headroom": None
                 if headroom is None
                 else {
@@ -129,6 +144,7 @@ def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, 
                 "allowed": decision.allowed,
                 "reason": str(decision.reason),
                 "reason_text": reason_text(texts, str(decision.reason), decision.params),
+                "enabled": tier.id not in coordinator.data.tiers_disabled,
             }
         )
     return result
@@ -260,7 +276,8 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
     """
     Build the admin overview of one site: sources, supply, tiers and every load with its "why now" checks.
 
-    Admin only: it carries ids, entity ids and numbers the household feed leaves out.
+    Each source carries its voltage reading, the active headroom its limit (target and kind) and each tier its
+    household switch. Admin only: it carries ids, entity ids and numbers the household feed leaves out.
 
     Returns:
         The JSON-ready overview.
@@ -291,6 +308,9 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
             "room_w": active.room_w,
             "room_a": active.room_a,
             "cap_w": active.cap_w,
+            "target_a": active.target_a,
+            "target_w": active.target_w,
+            "limit_kind": active.limit_kind,
         },
         "overload": snapshot.overload,
         "shed_level": snapshot.shed_level,

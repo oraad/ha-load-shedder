@@ -204,8 +204,35 @@ describe("normaliseOverview", () => {
     it("defaults active_headroom to null and keeps a good one", () => {
       expect(normaliseOverview({}).active_headroom).toBeNull();
       expect(normaliseOverview({ active_headroom: "x" }).active_headroom).toBeNull();
-      const good = { source_id: "s", room_w: 1, room_a: null, cap_w: 2 };
+      const good = {
+        source_id: "s",
+        room_w: 1,
+        room_a: null,
+        cap_w: 2,
+        target_a: 10,
+        target_w: 2300,
+        limit_kind: "inverter",
+      };
       expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
+    });
+
+    it("fills missing new fields", () => {
+      const o = normaliseOverview({
+        active_headroom: { source_id: "s", room_w: 1, room_a: null, cap_w: 2 },
+        sources: [{ id: "s" }, { id: "t", voltage_v: "x" }, { id: "u", voltage_v: 236 }],
+        tiers: [{ id: "a" }, { id: "b", enabled: false }, { id: "c", enabled: true }],
+      });
+      expect(o.active_headroom).toEqual({
+        source_id: "s",
+        room_w: 1,
+        room_a: null,
+        cap_w: 2,
+        target_a: null,
+        target_w: null,
+        limit_kind: "breaker",
+      });
+      expect(o.sources.map((s) => s.voltage_v)).toEqual([null, null, 236]);
+      expect(o.tiers.map((t) => t.enabled)).toEqual([true, false, true]);
     });
 
     it("coerces tier level and load tier_level to finite numbers", () => {

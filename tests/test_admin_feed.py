@@ -11,16 +11,18 @@ from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.budget import Headroom
+from custom_components.load_shedder.coordinator.engine import _Active, _active_headroom
 from custom_components.load_shedder.coordinator.evidence import Presence
 from custom_components.load_shedder.coordinator.policy import TierDecision
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.supply import SupplyState
+from custom_components.load_shedder.data import CapSpec
 from custom_components.load_shedder.utils.admin_feed import build_export, build_overview, trace_records
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .site_builders import ENTRY_ID, advance, capped_grid, entry, gen, load, setup, source, tier_at  # noqa: TID251 - shared test builders
+from .site_builders import ENTRY_ID, advance, capped_grid, entry, gen, grid, load, setup, source, tier_at  # noqa: TID251 - shared test builders
 
 
 @pytest.fixture(autouse=True)
@@ -127,7 +129,109 @@ async def test_overview_battery_and_headroom(hass: HomeAssistant) -> None:
     overview = build_overview(hass, _config_entry(hass))
 
     assert overview["battery"] == {"soc": 64.0, "runtime_h": coordinator.data.runtime_h}
-    assert overview["active_headroom"] == {"source_id": "grid", "room_w": 120.0, "room_a": None, "cap_w": 1000.0}
+    assert overview["active_headroom"] == {
+        "source_id": "grid",
+        "room_w": 120.0,
+        "room_a": None,
+        "cap_w": 1000.0,
+        "target_a": None,
+        "target_w": None,
+        "limit_kind": "breaker",
+    }
+
+
+async def test_overview_source_voltage(hass: HomeAssistant) -> None:
+    """A source's voltage sensor is read in whole volts; no sensor or no reading gives None."""
+    hass.states.async_set("sensor.gen_status", "off")
+    hass.states.async_set("sensor.gen_v", "236.4", {"unit_of_measurement": "V"})
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.soc", 64, {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.bat_v", "51.6", {"unit_of_measurement": "V"})
+    hass.states.async_set("switch.l1", "on")
+    generator = gen()
+    generator["data"] = {
+        **generator["data"],
+        "voltage": {"current_entity": None, "voltage_entity": "sensor.gen_v", "nominal_v": 230, "min_v": 200},
+    }
+    await setup(
+        hass,
+        entry(
+            [
+                capped_grid(),
+                generator,
+                source(
+                    "battery",
+                    "bat",
+                    "Battery",
+                    battery={"soc_entity": "sensor.soc", "voltage_entity": "sensor.bat_v"},
+                ),
+                tier_at("t1", 1, ("grid",)),
+                load("l1", tier_id="t1"),
+            ]
+        ),
+    )
+    config_entry = _config_entry(hass)
+
+    def voltages() -> dict[str, Any]:
+        return {item["id"]: item["voltage_v"] for item in build_overview(hass, config_entry)["sources"]}
+
+    assert voltages() == {"grid": None, "gen": 236, "bat": 52}
+
+    hass.states.async_set("sensor.gen_v", "unavailable")
+    assert voltages()["gen"] is None
+
+
+async def test_overview_active_target(hass: HomeAssistant) -> None:
+    """The active limit is the cap times its target; a battery inverter cap is called an inverter limit."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.grid_w", 2200, {"unit_of_measurement": "W"})
+    hass.states.async_set("switch.l1", "on")
+    coordinator = await setup(
+        hass,
+        entry(
+            [
+                grid(
+                    flow={"entity_id": "sensor.grid_w", "role": "flow"},
+                    cap={"max_current_a": 10, "max_power_w": None, "target_pct": 100},
+                    voltage={"current_entity": None, "voltage_entity": None, "nominal_v": 230, "min_v": 207},
+                ),
+                tier_at("t1", 1, ("grid",)),
+                load("l1", tier_id="t1"),
+            ]
+        ),
+    )
+    active = build_overview(hass, _config_entry(hass))["active_headroom"]
+
+    assert active is not None
+    assert (active["target_a"], active["target_w"], active["limit_kind"]) == (10, 2300, "breaker")
+
+    inverter = _Active(
+        "battery",
+        CapSpec(max_current_a=None, max_power_w=8000, target_pct=90),
+        Headroom(1000.0, None, "w", over_target=False, over_cap=False),
+        230.0,
+        207.0,
+        None,
+        0.9,
+    )
+    _set(coordinator, active_headroom=_active_headroom(inverter))
+    active = build_overview(hass, _config_entry(hass))["active_headroom"]
+
+    assert active is not None
+    assert (active["target_a"], active["target_w"], active["limit_kind"]) == (None, 7200, "inverter")
+
+
+async def test_overview_tier_enabled(hass: HomeAssistant) -> None:
+    """A tier whose household switch is off is not enabled."""
+    coordinator = await _site(hass)
+    assert [item["enabled"] for item in build_overview(hass, _config_entry(hass))["tiers"]] == [True, True]
+
+    await coordinator.async_set_tier_enabled("t2", False, user_id=None)
+
+    assert {item["id"]: item["enabled"] for item in build_overview(hass, _config_entry(hass))["tiers"]} == {
+        "t1": True,
+        "t2": False,
+    }
 
 
 async def test_why_tier_blocks_on_battery_band(hass: HomeAssistant) -> None:

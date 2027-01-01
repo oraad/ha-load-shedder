@@ -40,12 +40,20 @@ class LoadStatus:
 
 @dataclass
 class ActiveHeadroom:
-    """The room under the cap that limits the house now, in both units; None where it is unknown."""
+    """
+    The room under the cap that limits the house now, in both units; None where it is unknown.
+
+    The room is measured under the cap's target: ``target_a`` and ``target_w`` are the cap times its target percentage.
+    ``limit_kind`` says whether that cap is a breaker or the battery's inverter.
+    """
 
     source_id: str
     room_w: float | None
     room_a: float | None
     cap_w: float | None
+    target_a: float | None = None
+    target_w: float | None = None
+    limit_kind: Literal["breaker", "inverter"] = "breaker"
 
 
 @dataclass(frozen=True, slots=True)

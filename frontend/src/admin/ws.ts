@@ -38,6 +38,8 @@ export interface AdminSource {
   evidence: string;
   flow_w: number | null;
   update_interval_s: number | null;
+  /** The reading of the source's voltage sensor in whole volts; null without a sensor or a reading. */
+  voltage_v: number | null;
   headroom: AdminHeadroom | null;
 }
 
@@ -46,6 +48,8 @@ export interface AdminTier {
   name: string;
   level: number;
   allowed: boolean;
+  /** False while the household switch of the tier is off. */
+  enabled: boolean;
   reason: string;
   reason_text: string;
 }
@@ -74,6 +78,17 @@ export interface AdminGenerator {
   entity_id: string | null;
 }
 
+/** The room under the limit that binds now; the target is the cap times its target percentage. */
+export interface AdminActiveHeadroom {
+  source_id: string;
+  room_w: number | null;
+  room_a: number | null;
+  cap_w: number | null;
+  target_a: number | null;
+  target_w: number | null;
+  limit_kind: "breaker" | "inverter";
+}
+
 export interface AdminOverview {
   entry_id: string;
   name: string;
@@ -82,7 +97,7 @@ export interface AdminOverview {
   paused_until: string | null;
   supply: { state: string; source: string; candidates: string[]; evidence: string };
   sources: AdminSource[];
-  active_headroom: { source_id: string; room_w: number | null; room_a: number | null; cap_w: number | null } | null;
+  active_headroom: AdminActiveHeadroom | null;
   overload: boolean;
   shed_level: number;
   battery: { soc: number | null; runtime_h: number | null } | null;
@@ -148,7 +163,26 @@ function normaliseCheck(check: Record<string, unknown>): WhyCheck {
 }
 
 function normaliseTier(tier: Record<string, unknown>): AdminTier {
-  return { ...tier, level: count(tier["level"]) } as unknown as AdminTier;
+  return { ...tier, level: count(tier["level"]), enabled: tier["enabled"] !== false } as unknown as AdminTier;
+}
+
+function normaliseSource(source: Record<string, unknown>): AdminSource {
+  const volts = source["voltage_v"];
+  const voltage_v = typeof volts === "number" && Number.isFinite(volts) ? volts : null;
+  return { ...source, voltage_v } as unknown as AdminSource;
+}
+
+const nullableCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+function normaliseActive(raw: unknown): AdminActiveHeadroom | null {
+  if (!isObject(raw)) return null;
+  return {
+    ...raw,
+    target_a: nullableCount(raw["target_a"]),
+    target_w: nullableCount(raw["target_w"]),
+    limit_kind: raw["limit_kind"] === "inverter" ? "inverter" : "breaker",
+  } as unknown as AdminActiveHeadroom;
 }
 
 function normaliseLoad(load: Record<string, unknown>): AdminLoad {
@@ -187,9 +221,9 @@ export function normaliseOverview(raw: unknown): AdminOverview {
   return {
     ...overview,
     supply: normaliseSupply(overview["supply"]),
-    sources: withId(overview["sources"]),
+    sources: withId(overview["sources"]).map(normaliseSource),
     generators: withId(overview["generators"]).map(normaliseGenerator),
-    active_headroom: isObject(overview["active_headroom"]) ? overview["active_headroom"] : null,
+    active_headroom: normaliseActive(overview["active_headroom"]),
     tiers: withId(overview["tiers"]).map(normaliseTier),
     loads: withId(overview["loads"]).map(normaliseLoad),
     shed_level: count(overview["shed_level"]),
