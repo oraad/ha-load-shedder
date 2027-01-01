@@ -300,8 +300,12 @@ async function cropMockups(browser, base, out, watch) {
       const boxes = [];
       for (let el = label.nextElementSibling; el !== null && !el.matches(".label"); el = el.nextElementSibling) {
         if (el.matches(".note")) continue;
-        const r = el.getBoundingClientRect();
-        boxes.push({ x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height });
+        // The element and every descendant: content that overflows its container (a card taller than its column, a
+        // phone frame's bezel) is outside the element's own box.
+        for (const node of [el, ...el.querySelectorAll("*")]) {
+          const r = node.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) boxes.push({ x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height });
+        }
       }
       return { text: label.textContent.trim(), boxes };
     })
@@ -311,10 +315,12 @@ async function cropMockups(browser, base, out, watch) {
   for (const [i, frame] of frames.entries()) {
     if (!frame.text.startsWith(`${i + 1}.`) || frame.boxes.length === 0)
       throw new Error(`admin-pr3a-v1 frame ${i + 1} is not "${i + 1}. …" with content: "${frame.text}"`);
-    const x = Math.min(...frame.boxes.map((b) => b.x));
-    const y = Math.min(...frame.boxes.map((b) => b.y));
-    const right = Math.max(...frame.boxes.map((b) => b.x + b.width));
-    const bottom = Math.max(...frame.boxes.map((b) => b.y + b.height));
+    // A few pixels of margin so a border or bezel on the outer edge is not shaved; the labels are 22 px away.
+    const PAD = 6;
+    const x = Math.max(0, Math.min(...frame.boxes.map((b) => b.x)) - PAD);
+    const y = Math.max(0, Math.min(...frame.boxes.map((b) => b.y)) - PAD);
+    const right = Math.max(...frame.boxes.map((b) => b.x + b.width)) + PAD;
+    const bottom = Math.max(...frame.boxes.map((b) => b.y + b.height)) + PAD;
     await pr3a.screenshot({
       path: join(out, `mockup-pr3a-${names[i]}.png`),
       fullPage: true,
