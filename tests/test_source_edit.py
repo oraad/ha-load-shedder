@@ -690,7 +690,13 @@ async def test_edit_advanced_battery(hass: HomeAssistant) -> None:
     bat = {"soc_entity": "sensor.soc", "power_sign": -1, "capacity_kwh": 10}
     entry = _site(hass, _sub("bat1", "battery", "Battery", battery=bat))
     form = await _form(hass, entry, "edit_advanced", "bat1")
-    assert _names(form) == ["power_sign", "capacity_kwh", "inverter_limit_w", "inverter_output_entity"]
+    assert _names(form) == [
+        "power_sign",
+        "capacity_kwh",
+        "inverter_limit_w",
+        "inverter_limit_entity",
+        "inverter_output_entity",
+    ]
     assert _field(form, "power_sign").default() == "inverted"
 
     menu = await _next(hass, form, {"power_sign": "normal", "capacity_kwh": 12, "inverter_limit_w": 5000})
@@ -702,6 +708,17 @@ async def test_edit_advanced_battery(hass: HomeAssistant) -> None:
         "capacity_kwh": 12,
         "inverter_limit_w": 5000,
     }
+
+
+async def test_flow_battery_edit_keeps_limit_sensor(hass: HomeAssistant) -> None:
+    """The battery page offers the limit sensor, edits it and keeps a stored one."""
+    bat = {"soc_entity": "sensor.soc", "inverter_limit_entity": "sensor.lim"}
+    entry = _site(hass, _sub("bat1", "battery", "Battery", battery=bat))
+    form = await _form(hass, entry, "edit_advanced", "bat1")
+    assert _field(form, "inverter_limit_entity").description == {"suggested_value": "sensor.lim"}
+    menu = await _next(hass, form, {"power_sign": "normal", "inverter_limit_entity": "sensor.other"})
+    await _save(hass, menu)
+    assert _stored(entry, "bat1")["battery"]["inverter_limit_entity"] == "sensor.other"
 
 
 async def test_edit_advanced_offers_no_status_age_and_keeps_a_stored_one(hass: HomeAssistant) -> None:

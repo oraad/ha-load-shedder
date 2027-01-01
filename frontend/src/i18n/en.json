@@ -206,6 +206,7 @@
   "admin.error.members_required": "Choose at least two sources.",
   "admin.error.min_v_above_nominal": "The lowest voltage must not be above the nominal voltage.",
   "admin.error.name_required": "Enter a name.",
+  "admin.error.not_power_sensor": "Choose a sensor that reports power in W, kW or MW.",
   "admin.error.out_of_range": "Outside the allowed range.",
   "admin.error.preferred_required": "Choose the preferred source from the members.",
   "admin.error.preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts.",

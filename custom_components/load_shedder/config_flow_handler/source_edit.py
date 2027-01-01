@@ -416,7 +416,13 @@ class SourceEditMixin(SourceFlowBase):
             return merged
 
         if self._kind == "battery":
-            keys = ("power_sign", "capacity_kwh", "inverter_limit_w", "inverter_output_entity")
+            keys = (
+                "power_sign",
+                "capacity_kwh",
+                "inverter_limit_w",
+                "inverter_limit_entity",
+                "inverter_output_entity",
+            )
             battery = {key: value for key, value in (new.get("battery") or {}).items() if key not in keys}
             battery |= {key: value for key, value in user_input.items() if key != "power_sign" and value is not None}
             battery["power_sign"] = -1 if user_input.get("power_sign") == "inverted" else 1

@@ -286,6 +286,42 @@ def test_battery_supply_uses_inverter_limit() -> None:
     assert kinds(actions) == [("shed", "l1")]
 
 
+def _limited_battery(**kwargs: Any) -> tuple[Engine, World]:
+    sources = (grid(None, flow=False), battery(inverter_output_entity="sensor.inv_w", **kwargs))
+    engine, world, _ = make(sources=sources, grid_status="off")
+    world.put("sensor.soc", 80, "%")
+    world.put("sensor.inv_w", 500, "W")
+    return engine, world
+
+
+def test_battery_cap_reads_limit_sensor() -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
+    world.put("sensor.limit", 9000, "W")
+    run(engine, world)
+    assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=9000)  # noqa: SLF001 - the tick's cap is what is under test
+
+
+def test_battery_cap_converts_kw() -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
+    world.put("sensor.limit", "12", "kW")
+    run(engine, world)
+    assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=12000)  # noqa: SLF001 - the tick's cap is what is under test
+
+
+def test_battery_cap_falls_back_to_number_when_sensor_unavailable() -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit", inverter_limit_w=8000)
+    world.put("sensor.limit", "unavailable", "W")
+    run(engine, world)
+    assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=8000)  # noqa: SLF001 - the tick's cap is what is under test
+
+
+def test_battery_cap_absent_when_sensor_unreadable_and_no_number() -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
+    world.put("sensor.limit", "abc", "W")
+    run(engine, world)
+    assert engine._cap_for("battery") is None  # noqa: SLF001 - the tick's cap is what is under test
+
+
 def test_inverter_enforced_cap_warns_instead_of_shedding() -> None:
     source = SourceSpec(
         id="grid",

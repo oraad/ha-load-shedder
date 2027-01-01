@@ -237,6 +237,7 @@ def advanced_schema(kind: str, current: Mapping[str, Any], *, line_numeric: bool
                 suggested("inverter_limit_w", battery.get("inverter_limit_w")): number_of(
                     SOURCE_LIMITS["battery.inverter_limit_w"]
                 ),
+                suggested("inverter_limit_entity", battery.get("inverter_limit_entity")): entity("sensor", "power"),
                 suggested("inverter_output_entity", battery.get("inverter_output_entity")): entity("sensor", "power"),
             }
         )

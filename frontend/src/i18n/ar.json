@@ -206,6 +206,7 @@
   "admin.error.members_required": "اختر مصدرين على الأقل.",
   "admin.error.min_v_above_nominal": "يجب ألا يزيد أدنى جهد على الجهد الاسمي.",
   "admin.error.name_required": "أدخل اسمًا.",
+  "admin.error.not_power_sensor": "اختر مستشعرًا يقيس القدرة بوحدة W أو kW أو MW.",
   "admin.error.out_of_range": "خارج النطاق المسموح.",
   "admin.error.preferred_required": "اختر المصدر المفضّل من بين الأعضاء.",
   "admin.error.preset_needs_percent": "قيم الضبط المسبق بالنسبة المئوية. أدخل قيم الجهد بنفسك إذا كانت البطارية تُقاس بالفولت.",

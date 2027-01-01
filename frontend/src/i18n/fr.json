@@ -206,6 +206,7 @@
   "admin.error.members_required": "Choisissez au moins deux sources.",
   "admin.error.min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale.",
   "admin.error.name_required": "Saisissez un nom.",
+  "admin.error.not_power_sensor": "Choisissez un capteur qui mesure la puissance en W, kW ou MW.",
   "admin.error.out_of_range": "En dehors de la plage autorisée.",
   "admin.error.preferred_required": "Choisissez la source préférée parmi les membres.",
   "admin.error.preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts.",

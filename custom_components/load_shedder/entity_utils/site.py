@@ -23,7 +23,11 @@ def supply_state_type(config: SiteConfig, state: str) -> str:
 def has_cap(config: SiteConfig) -> bool:
     """Say whether any source has a breaker cap, or a battery has an inverter limit."""
     return any(
-        source.cap is not None or (source.battery is not None and source.battery.inverter_limit_w is not None)
+        source.cap is not None
+        or (
+            source.battery is not None
+            and (source.battery.inverter_limit_w is not None or source.battery.inverter_limit_entity is not None)
+        )
         for source in config.sources.values()
     )
 

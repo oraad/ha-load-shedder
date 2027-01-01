@@ -320,3 +320,13 @@ def test_source_in_two_groups_keeps_the_first_and_warns(caplog: pytest.LogCaptur
     assert config.sources["a"].group_id == "g1"
     assert "a" in caplog.text
     assert "g2" in caplog.text
+
+
+def test_parse_battery_inverter_limit_entity() -> None:
+    """The optional inverter limit sensor of a battery parses, and is absent by default."""
+    source = parse_entry(_source({"battery": {"soc_entity": "sensor.soc", "inverter_limit_entity": "sensor.lim"}}))
+    assert source.sources["s1"].battery is not None
+    assert source.sources["s1"].battery.inverter_limit_entity == "sensor.lim"
+    bare = parse_entry(_source({"battery": {"soc_entity": "sensor.soc"}}))
+    assert bare.sources["s1"].battery is not None
+    assert bare.sources["s1"].battery.inverter_limit_entity is None

@@ -59,6 +59,7 @@ def _sensor_checks(site: SiteConfig) -> list[tuple[str, tuple[str, ...]]]:
             for entity_id, kind in (
                 (battery.soc_entity, "percent"),
                 (battery.power_entity, "power"),
+                (battery.inverter_limit_entity, "power"),
                 (battery.inverter_output_entity, "power"),
                 (battery.voltage_entity, "voltage"),
             ):
@@ -93,7 +94,10 @@ def _depends_on_house_load(site: SiteConfig) -> bool:
         if source.kind in ("grid", "generator") and source.cap is not None and source.flow is None:
             return True
         battery = source.battery
-        if battery is not None and battery.inverter_limit_w is not None and battery.inverter_output_entity is None:
+        has_limit = battery is not None and (
+            battery.inverter_limit_w is not None or battery.inverter_limit_entity is not None
+        )
+        if battery is not None and has_limit and battery.inverter_output_entity is None:
             return True
     return False
 
