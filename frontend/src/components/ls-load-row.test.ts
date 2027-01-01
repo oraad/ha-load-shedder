@@ -84,6 +84,11 @@ describe("ls-load-row", () => {
     const el = await mount<HTMLElement & { shadowRoot: ShadowRoot }>("ls-load-row", {});
     expect(el.shadowRoot).not.toBeNull();
   });
+  it("sizes the note icon to its text", () => {
+    const ctor = customElements.get("ls-load-row") as unknown as { styles: unknown };
+    expect(JSON.stringify(ctor.styles)).toContain("--mdc-icon-size: 16px");
+  });
+
   it("relies on shared 48 px styles", async () => {
     const ctor = customElements.get("ls-load-row") as unknown as { styles: unknown };
     expect(JSON.stringify(ctor.styles)).toContain("min-block-size: 48px");

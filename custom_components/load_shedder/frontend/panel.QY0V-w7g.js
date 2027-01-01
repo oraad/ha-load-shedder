@@ -676,6 +676,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         font-weight: 400;
         color: var(--ls-text-secondary);
       }
+      .note .ls-icon {
+        --mdc-icon-size: 16px;
+        flex: none;
+        font-size: 16px;
+        margin-inline-end: 4px;
+      }
       .note:empty {
         margin: 0;
       }
@@ -892,10 +898,9 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         box-sizing: border-box;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        justify-content: center;
         min-block-size: 48px;
         min-inline-size: 48px;
-        padding-inline: 12px;
         color: inherit;
         text-decoration: none;
         border-radius: var(--ls-radius);
@@ -918,6 +923,19 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         padding-block: 16px;
         padding-inline: 16px;
       }
+      ls-banner,
+      ls-alert {
+        grid-column: 1 / -1;
+      }
+      ls-shedding-card {
+        align-self: start;
+      }
+      @media (min-width: 870px) {
+        .ls-body {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+          align-items: start;
+        }
+      }
     `]}constructor(){super(),this.reload=()=>location.reload(),this._translator=ui(`en`),this._watch=[],this._actions=new ta(this,()=>this._hass),this._generation=0,this._running=!1,this._attempt=0,this._firstEvent=!1,this._onDisconnected=()=>{this._running&&(this._lost=!0)},this._onReady=()=>{let e=this._hass;if(!this._running||e===void 0)return;this._generation+=1,this._retry!==void 0&&clearTimeout(this._retry),this._retry=void 0;let t=this._unsubscribe;this._unsubscribe=void 0;try{Promise.resolve(t?.()).catch(()=>void 0)}catch{}this._attempt=0,this._connect(e,this._generation,!0)},this.narrow=!1,this._sites=[],this._selected=void 0,this._feed=void 0,this._build=``,this._lost=!1}set hass(e){let t=this._hass;this._hass=e,this._start(),t!==void 0&&t.entities===e.entities&&t.devices===e.devices&&t.language===e.language&&this._watch.every(([t,n])=>e.states?.[t]===n)||(t?.language!==e.language&&(this._translator=ui(e.language)),this._watch=Object.values(e.entities??{}).filter(e=>e.platform===`load_shedder`).map(t=>[t.entity_id,e.states?.[t.entity_id]]),this._sites=ti(e))}connectedCallback(){super.connectedCallback(),this._start()}disconnectedCallback(){super.disconnectedCallback(),this._stop()}_start(){let e=this._hass;!this._running&&e!==void 0&&this.isConnected&&(this._running=!0,this._listening=e.connection,this._listening?.addEventListener?.(`disconnected`,this._onDisconnected),this._listening?.addEventListener?.(`ready`,this._onReady),this._connect(e,++this._generation,!1),this._readBuild(e,this._generation))}_stop(){this._running=!1,this._generation+=1,this._listening?.removeEventListener?.(`disconnected`,this._onDisconnected),this._listening?.removeEventListener?.(`ready`,this._onReady),this._listening=void 0,this._retry!==void 0&&clearTimeout(this._retry),this._retry=void 0,this._unsubscribe?.(),this._unsubscribe=void 0,this._attempt=0,this._feedVersion=void 0,this._firstEvent=!1}_connect(e,t,n){this._firstEvent=n,na(e,void 0,n=>{t===this._generation&&this._onFeed(n,e)}).then(e=>{t===this._generation?(this._unsubscribe=e,this._attempt=0,this._lost=!1):e()},()=>{if(t!==this._generation)return;this._lost=!0;let n=Math.min(ia*2**this._attempt,aa);this._attempt+=1,this._retry=setTimeout(()=>{this._retry=void 0,t===this._generation&&this._connect(this._hass??e,t,!0)},n)})}_readBuild(e,t){ra(e).then(e=>{t===this._generation&&typeof e?.build==`string`&&(this._build=e.build)},()=>void 0)}_onFeed(e,t){typeof e==`object`&&e&&Array.isArray(e.sites)&&(this._lost=!1,this._feed={...e,sites:e.sites.filter(oa).map(la)},(this._firstEvent||this._feedVersion!==void 0&&this._feedVersion!==e.version)&&this._readBuild(this._hass??t,this._generation),this._firstEvent=!1,this._feedVersion=e.version)}_site(){return this._sites.find(e=>e.deviceId===this._selected)??this._sites[0]}_feedSite(e){let t=this._feed?.sites??[];return e.entryId===void 0?t.find(t=>t.name===e.name)??(t.length===1&&this._sites.length===1?t[0]:void 0):t.find(t=>t.entry_id===e.entryId)}willUpdate(){this.setAttribute(`dir`,this._translator.dir)}_header(e){let{t}=this._translator,n=this._adminPath(e);return k`<div class="ls-header">
       ${this.narrow?k`<button
               type="button"
@@ -926,18 +944,20 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
             >
               ${z(`mdi:menu`)}
             </button>`:j}
-      <div class="ls-header-title">${e?.name??`Load Shedder`}</div>
+      <div class="ls-header-title">
+        ${this._sites.length>1&&e!==void 0?`Load Shedder · ${e.name}`:`Load Shedder`}
+      </div>
       ${this._sites.length>1?k`<select
               aria-label=${t(`panel.site`)}
               @change=${e=>this._selected=e.target.value}
             >
               ${this._sites.map(t=>k`<option value=${t.deviceId} ?selected=${t.deviceId===e?.deviceId}>${t.name}</option>`)}
             </select>`:j}
-      ${n?k`<a class="ls-admin-link" href=${n}>
-              ${z(`mdi:cog`)}<span>${t(`panel.admin`)}</span>
+      ${n?k`<a class="ls-admin-link" href=${n} aria-label=${t(`panel.admin`)} title=${t(`panel.admin`)}>
+              ${z(`mdi:cog`)}
             </a>`:j}
     </div>`}_adminPath(e){if(!this._isAdmin())return;let t=e?this._feedSite(e)?.entry_id:void 0;return t?`/load-shedder-admin?config_entry=${encodeURIComponent(t)}`:`/load-shedder-admin`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return k`
-      ${this._build!==``&&this._build!==`00e685554c5a`?k`<ls-banner
+      ${this._build!==``&&this._build!==`55417c26be28`?k`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

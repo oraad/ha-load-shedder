@@ -115,10 +115,9 @@ export class LoadShedderHouseholdPanel extends LitElement {
         box-sizing: border-box;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        justify-content: center;
         min-block-size: 48px;
         min-inline-size: 48px;
-        padding-inline: 12px;
         color: inherit;
         text-decoration: none;
         border-radius: var(--ls-radius);
@@ -140,6 +139,19 @@ export class LoadShedderHouseholdPanel extends LitElement {
         margin-inline: auto;
         padding-block: 16px;
         padding-inline: 16px;
+      }
+      ls-banner,
+      ls-alert {
+        grid-column: 1 / -1;
+      }
+      ls-shedding-card {
+        align-self: start;
+      }
+      @media (min-width: 870px) {
+        .ls-body {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+          align-items: start;
+        }
       }
     `,
   ];
@@ -344,7 +356,9 @@ export class LoadShedderHouseholdPanel extends LitElement {
             </button>`
           : nothing
       }
-      <div class="ls-header-title">${site?.name ?? "Load Shedder"}</div>
+      <div class="ls-header-title">
+        ${this._sites.length > 1 && site !== undefined ? `Load Shedder · ${site.name}` : "Load Shedder"}
+      </div>
       ${
         this._sites.length > 1
           ? html`<select
@@ -359,8 +373,8 @@ export class LoadShedderHouseholdPanel extends LitElement {
       }
       ${
         adminPath
-          ? html`<a class="ls-admin-link" href=${adminPath}>
-              ${renderIcon("mdi:cog")}<span>${t("panel.admin")}</span>
+          ? html`<a class="ls-admin-link" href=${adminPath} aria-label=${t("panel.admin")} title=${t("panel.admin")}>
+              ${renderIcon("mdi:cog")}
             </a>`
           : nothing
       }

@@ -262,9 +262,9 @@ try {
         .join(",")}`
     );
 
-  /** Open every collapsed tier row of a host: the load rows live inside them. */
+  /** Open every collapsed tier row of a host through its devices button ("Devices in …"): the load rows live inside. */
   const expandTiers = async (page, host) => {
-    const heads = page.locator(`${host} ls-tier-row button.head[aria-expanded=false]`);
+    const heads = page.locator(`${host} ls-tier-row button.devices[aria-expanded=false]`);
     for (let n = await heads.count(); n > 0; n = await heads.count()) {
       await heads.first().click();
       await sleep(150);
@@ -372,6 +372,11 @@ try {
             await sleep(1500);
             const rowText = (await row.evaluate((el) => el.shadowRoot.textContent)).replace(/\s+/g, " ").trim();
             check("card: the row shows 'Requested…'", rowText.includes("Requested…"), rowText);
+            check(
+              "card: the requested row offers Cancel and no Turn on now",
+              (await row.getByRole("button", { name: /^Cancel/ }).count()) > 0 &&
+                (await row.getByRole("button", { name: /^Turn on now/ }).count()) === 0
+            );
             const reasonText = (await statusAttrs()).attributes.reason_text ?? "";
             console.log(
               `INFO  pump reason_text: ${JSON.stringify(reasonText)} reason: ${(await statusAttrs()).attributes.reason}`
@@ -504,6 +509,10 @@ try {
             check(
               "panel: the expanded tier rows hold the three load rows",
               (await page.locator(`${PANEL} ls-tier-row ls-load-row`).count()) === 3
+            );
+            check(
+              "panel: the household panel offers no Keep off and no Keep on 2 h button",
+              (await page.locator(`${PANEL} ls-load-row`).getByRole("button", { name: /Keep off|Keep on/ }).count()) === 0
             );
             check(
               "panel: the Load shedding card has the header switch, the segmented control and the supply meter",
@@ -857,12 +866,11 @@ try {
         const pillBefore = await pillText(tierRow);
         check("card: a tier without shed loads reads 'On'", pillBefore === "On", `pill=${pillBefore}`);
         const tierSwitch = tierRow.locator("ls-switch");
-        const tierLabel = (await tierSwitch.evaluate((el) => el.shadowRoot.querySelector("#label")?.textContent ?? "")).trim();
         const tierAria = (await tierSwitch.locator("button").getAttribute("aria-label")) ?? "";
         check(
-          "card: the tier switch shows a short visible label and keeps the tier name in its accessible name",
-          tierLabel === "Switch off on low battery" && tierAria === "Switch off on low battery: E2E A",
-          `label=${tierLabel} aria=${tierAria}`
+          "card: the tier switch has no visible label and its accessible name carries the tier name",
+          tierAria === "Switch off on low battery: E2E A",
+          `aria=${tierAria}`
         );
         try {
           await tierRow.locator("ls-switch button").click();

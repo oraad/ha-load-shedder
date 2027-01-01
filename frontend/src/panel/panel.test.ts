@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./load-shedder-household-panel";
-import { normaliseSite } from "./load-shedder-household-panel";
+import { LoadShedderHouseholdPanel, normaliseSite } from "./load-shedder-household-panel";
+import { physicalDeclarations } from "../lib/css-guard.test-util";
 import { createTranslator } from "../i18n";
 import { fetchVersion, subscribeStatus, type StatusPayload } from "./ws";
 import type { HassEntity, HomeAssistant } from "../types/hass";
@@ -531,6 +532,52 @@ describe("panel", () => {
     expect(fx.calls.every(([domain]) => domain === "select")).toBe(true);
   });
 
+  describe("wide layout and header", () => {
+    const css = () => String(LoadShedderHouseholdPanel.styles instanceof Array ? LoadShedderHouseholdPanel.styles.map((s) => (s as { cssText: string }).cssText).join("") : "");
+    const title = (el: Panel) => root(el).querySelector(".ls-header-title")!.textContent!.trim();
+
+    it("puts the cards side by side from 870 px, the shedding card first and not stretched", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home");
+      const el = await mk(fx, { narrow: false });
+      const sheet = css().replace(/\s+/g, " ");
+      expect(sheet).toMatch(
+        /@media \(min-width: 870px\) \{[^@]*\.ls-body \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.6fr\)/
+      );
+      expect(sheet).toMatch(/ls-shedding-card \{[^}]*align-self: start/);
+      const cards = [...root(el).querySelectorAll("ls-shedding-card, ls-tiers-card")].map((c) => c.localName);
+      expect(cards).toEqual(["ls-shedding-card", "ls-tiers-card"]);
+      expect(physicalDeclarations(sheet)).toEqual([]);
+    });
+
+    it("spans banners and alerts over both columns", () => {
+      expect(css().replace(/\s+/g, " ")).toMatch(/ls-banner,\s*ls-alert \{[^}]*grid-column: 1 \/ -1/);
+    });
+
+    it("titles the header 'Load Shedder' for one site and adds the site name for several", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Alpha");
+      const el = await mk(fx);
+      expect(title(el)).toBe("Load Shedder");
+      site(fx.hass, "s2", "Beta", false);
+      el.hass = { ...fx.hass, entities: { ...fx.hass.entities }, devices: { ...fx.hass.devices } };
+      await settle(el);
+      expect(title(el)).toBe("Load Shedder · Alpha");
+    });
+
+    it("renders the admin link as a 48 px icon only link named Admin", async () => {
+      const fx = build();
+      site(fx.hass, "s1", "Home", false);
+      fx.hass.user = { id: "u", is_admin: true };
+      const el = await mk(fx);
+      const a = root(el).querySelector("a.ls-admin-link") as HTMLAnchorElement;
+      expect(a.getAttribute("aria-label")).toBe("Admin");
+      expect(a.textContent).not.toContain("Admin");
+      expect([...a.children].map((c) => c.className)).toEqual(["ls-icon"]);
+      expect(css().replace(/\s+/g, " ")).toMatch(/\.ls-admin-link \{[^}]*min-block-size: 48px[^}]*min-inline-size: 48px/);
+    });
+  });
+
   describe("admin link", () => {
     const link = (el: Panel) => root(el).querySelector("a.ls-admin-link") as HTMLAnchorElement | null;
 
@@ -554,7 +601,7 @@ describe("panel", () => {
       select.dispatchEvent(new Event("change"));
       await settle(el);
       expect(link(el)!.getAttribute("href")).toBe("/load-shedder-admin?config_entry=e1");
-      expect(link(el)!.textContent).toContain("Admin");
+      expect(link(el)!.getAttribute("aria-label")).toBe("Admin");
       select.value = select.options[0]!.value; // Cottage = e2
       select.dispatchEvent(new Event("change"));
       await settle(el);

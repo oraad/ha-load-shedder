@@ -676,6 +676,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         font-weight: 400;
         color: var(--ls-text-secondary);
       }
+      .note .ls-icon {
+        --mdc-icon-size: 16px;
+        flex: none;
+        font-size: 16px;
+        margin-inline-end: 4px;
+      }
       .note:empty {
         margin: 0;
       }
