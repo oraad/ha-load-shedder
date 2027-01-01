@@ -46,7 +46,7 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 - `dir` is `rtl` under `ar` and `ltr` under `en` on the card and the panel host;
 - `--ls-*` variables resolve, `window.customCards` lists the card.
 
-Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" with a "Cancel" button and a specific waiting reason, and under the seeded overload the pump never goes silent; the panel lists the
+Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" with a "Cancel" button (the status sensor carries a specific waiting reason; the row no longer prints it), and under the seeded overload the pump never goes silent; the panel lists the
 three tiers, shows the Load shedding and Tiers cards (header switch, segmented pause control, supply meter), holds the three load rows inside its
 expanded tier rows (opened through each tier's "Devices in …" button), offers no "Keep off" or "Keep on 2 h" button, and no longer has Recent actions (they moved to the admin panel's Trace tab). Also once on the card: toggling a tier switch turns
 its `switch.*` entity off (the switch has no visible label; its accessible name is "Switch off on low battery: {name}") and the tier's pill reads "Only on overload" (a tier with a shed load keeps "Switched off"), then back on; picking "Off" in
