@@ -79,6 +79,21 @@ describe("admin words", () => {
     expect(tierLine(open, draft, ctx(), t, "en")).toBe("runs on Grid · 0 devices");
   });
 
+  it("a tier line names its sources from the working copy, in the language's own list form", () => {
+    const draft = startDraft(siteConfig());
+    draft.working.tiers["t1"] = { ...draft.working.tiers["t1"]!, allowed_sources: ["grid", "gen", "battery"] };
+    draft.working.sources["grid"] = { ...draft.working.sources["grid"]!, name: "Mains" };
+    const line = (lang: "en" | "ar" | "fr") => tierLine(draft.working.tiers["t1"]!, draft, ctx(), t, lang);
+    expect(line("en")).toContain("runs on Mains, Gen, Battery");
+    expect(line("ar")).toContain("Mains، وGen، وBattery");
+    expect(line("fr")).toContain("Mains, Gen et Battery");
+    // A source that has no name anywhere shows what a row of it shows, never its id.
+    draft.working.sources["gen"] = { ...draft.working.sources["gen"]!, name: "" };
+    const open = ctx({ tier_sources: [{ id: "grid", name: "Grid" }] });
+    const text = tierLine(draft.working.tiers["t1"]!, draft, open, t, "en");
+    expect(text).toContain("Mains, New power source, Battery");
+  });
+
   it("removed loads are not counted", () => {
     const draft = startDraft(siteConfig());
     draft.removed.add("l2");

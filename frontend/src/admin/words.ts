@@ -3,6 +3,7 @@
 import type { Lang, Translate } from "../i18n";
 import { overrideLabel, timeOfDay, timeUntil } from "../lib/format";
 import { batteryLine, numberText, powerText } from "./overview/power";
+import { itemTitle } from "./settings/rows";
 import { sourceSensors } from "./settings/summaries";
 import type { Draft } from "./settings/working-copy";
 import type { AdminOverview, Item, SiteContext } from "./ws";
@@ -83,6 +84,16 @@ const sourceName = (draft: Draft, id: string): string => {
   return typeof working === "string" && working !== "" ? working : typeof stored === "string" ? stored : id;
 };
 
+/** A source's name as the working copy has it, else the site's, else what a row of it would be called: never its id. */
+function sourceLabel(draft: Draft, ctx: SiteContext, id: string, t: Translate): string {
+  const working = draft.working.sources[id];
+  const named = working?.["name"];
+  if (typeof named === "string" && named !== "") return named;
+  const site = ctx.tier_sources.find((s) => s.id === id)?.name;
+  if (typeof site === "string" && site !== "") return site;
+  return itemTitle("source", working ?? {}, t);
+}
+
 /** "Off below 40 % battery, back on above 60 % · runs on Grid, Generator · 3 devices". */
 export function tierLine(tier: Item, draft: Draft, ctx: SiteContext, t: Translate, lang: Lang): string {
   const parts: string[] = [];
@@ -98,8 +109,9 @@ export function tierLine(tier: Item, draft: Draft, ctx: SiteContext, t: Translat
     );
   }
   if (Array.isArray(tier["allowed_sources"]) && tier["allowed_sources"].length > 0) {
-    const names = tier["allowed_sources"].map((id) => ctx.tier_sources.find((s) => s.id === id)?.name ?? String(id));
-    parts.push(t("admin.row.runs_on", { names: names.join(", ") }));
+    const names = tier["allowed_sources"].map((id) => sourceLabel(draft, ctx, String(id), t));
+    const list = new Intl.ListFormat(lang, { style: "short", type: "unit" }).format(names);
+    parts.push(t("admin.row.runs_on", { names: list }));
   }
   const id =
     typeof tier["id"] === "string"
