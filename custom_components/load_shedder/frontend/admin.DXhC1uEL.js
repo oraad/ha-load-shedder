@@ -3007,12 +3007,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         <button type="button" class="ls-primary" @click=${this.confirm}>${e(`admin.settings.take_out_of_them`)}</button>
         <button type="button" @click=${()=>b(this,`ls-cancel`,void 0)}>${e(`admin.action.cancel`)}</button>
       </div>
-    </div>`}});var p_=(e,t)=>{let n=e.working.tiers[t]?.level;return typeof n==`number`?n:2**53-1};x(`ls-admin-tier-list`,class extends y{static{this.properties={draft:{attribute:!1},t:{attribute:!1},announcement:{state:!0},dragOrder:{state:!0}}}static{this.styles=[...w,o`
+    </div>`}});var p_=(e,t)=>{let n=e.working.tiers[t]?.level;return typeof n==`number`?n:2**53-1};x(`ls-admin-tier-list`,class extends y{static{this.properties={draft:{attribute:!1},t:{attribute:!1},narrow:{type:Boolean,reflect:!0},announcement:{state:!0},dragOrder:{state:!0}}}static{this.styles=[...w,o`
       li {
         position: relative;
         display: flex;
         align-items: center;
-        gap: var(--ls-space-2);
+        gap: 0;
         border-block-end: 1px solid var(--ls-divider);
       }
       li:last-child {
@@ -3064,6 +3064,27 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         flex: 1 1 0;
         min-inline-size: 0;
       }
+      /*
+       * Phone: handle, then the row (badge, text), with Move up / Move down stacked over the row's reserved end
+       * space, before its chevron. The DOM order stays handle, Move up, Move down, row at both widths.
+       */
+      :host([narrow]) li {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+      }
+      :host([narrow]) .ls-controls {
+        display: contents;
+      }
+      :host([narrow]) .ls-body {
+        grid-column: 2;
+        grid-row: 1 / 3;
+      }
+      :host([narrow]) .ls-controls button {
+        justify-self: end;
+        margin-inline-end: 24px;
+        z-index: 1;
+      }
       .ls-live {
         position: absolute;
         inline-size: 1px;
@@ -3072,7 +3093,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         clip-path: inset(50%);
         white-space: nowrap;
       }
-    `]}constructor(){super(),this.t=e=>e,this.announcement=``}ids(){return Object.keys(this.draft.working.tiers).sort((e,t)=>p_(this.draft,e)-p_(this.draft,t))}nameOf(e){let t=this.draft.working.tiers[e]?.name;return typeof t==`string`&&t!==``?t:e}move(e,t){let n=hp(this.draft,e,t);if(n===this.draft)return;let r=Object.keys(n.working.tiers).filter(e=>!n.removed.has(e)).sort((e,t)=>p_(n,e)-p_(n,t)).indexOf(e);this.refocus={id:e,dir:t<0?`up`:`down`},this.announcement=this.t(`admin.settings.moved`,{name:this.nameOf(e),position:r+1}),b(this,`ls-draft-change`,{draft:n})}liveIds(){return this.ids().filter(e=>!this.draft.removed.has(e))}down(e,t){this.drag={id:e,from:this.liveIds()},this.dragOrder=this.drag.from,t.currentTarget.setPointerCapture?.(t.pointerId)}moveTo(e){if(this.drag===void 0)return;let{id:t,from:n}=this.drag,r=new Map([...this.renderRoot.querySelectorAll(`li[data-id]`)].map(e=>[e.dataset.id??``,e])),i=n.filter(e=>e!==t),a=i.filter(t=>{let n=r.get(t)?.getBoundingClientRect();return n!==void 0&&n.top+n.height/2<e.clientY}).length;this.dragOrder=[...i.slice(0,a),t,...i.slice(a)]}up(){if(this.drag===void 0)return;let{from:e}=this.drag,t=this.dragOrder??e;this.drag=void 0,this.dragOrder=void 0,t.every((t,n)=>t===e[n])||b(this,`ls-draft-change`,{draft:mp(this.draft,t)})}cancel(){this.drag=void 0,this.dragOrder=void 0}updated(e){if(this.refocus!==void 0&&e.has(`draft`)){let{id:e,dir:t}=this.refocus;this.refocus=void 0,this.renderRoot.querySelector(`button[data-id="${e}"][data-dir="${t}"]`)?.focus()}}render(){if(this.draft===void 0)return v;let{t:e}=this,t=this.liveIds();return _`<ul>
+    `]}constructor(){super(),this.t=e=>e,this.announcement=``,this.narrow=!1}ids(){return Object.keys(this.draft.working.tiers).sort((e,t)=>p_(this.draft,e)-p_(this.draft,t))}nameOf(e){let t=this.draft.working.tiers[e]?.name;return typeof t==`string`&&t!==``?t:e}move(e,t){let n=hp(this.draft,e,t);if(n===this.draft)return;let r=Object.keys(n.working.tiers).filter(e=>!n.removed.has(e)).sort((e,t)=>p_(n,e)-p_(n,t)).indexOf(e);this.refocus={id:e,dir:t<0?`up`:`down`},this.announcement=this.t(`admin.settings.moved`,{name:this.nameOf(e),position:r+1}),b(this,`ls-draft-change`,{draft:n})}liveIds(){return this.ids().filter(e=>!this.draft.removed.has(e))}down(e,t){this.drag={id:e,from:this.liveIds()},this.dragOrder=this.drag.from,t.currentTarget.setPointerCapture?.(t.pointerId)}moveTo(e){if(this.drag===void 0)return;let{id:t,from:n}=this.drag,r=new Map([...this.renderRoot.querySelectorAll(`li[data-id]`)].map(e=>[e.dataset.id??``,e])),i=n.filter(e=>e!==t),a=i.filter(t=>{let n=r.get(t)?.getBoundingClientRect();return n!==void 0&&n.top+n.height/2<e.clientY}).length;this.dragOrder=[...i.slice(0,a),t,...i.slice(a)]}up(){if(this.drag===void 0)return;let{from:e}=this.drag,t=this.dragOrder??e;this.drag=void 0,this.dragOrder=void 0,t.every((t,n)=>t===e[n])||b(this,`ls-draft-change`,{draft:mp(this.draft,t)})}cancel(){this.drag=void 0,this.dragOrder=void 0}updated(e){if(this.refocus!==void 0&&e.has(`draft`)){let{id:e,dir:t}=this.refocus;this.refocus=void 0,this.renderRoot.querySelector(`button[data-id="${e}"][data-dir="${t}"]`)?.focus()}}render(){if(this.draft===void 0)return v;let{t:e}=this,t=this.liveIds();return _`<ul>
         ${es([...this.dragOrder??t,...this.ids().filter(e=>this.draft.removed.has(e))],e=>e,n=>{let r=this.nameOf(n),i=this.draft.removed.has(n);return _`<li data-id=${n} class=${this.drag?.id===n?`ls-dragging`:``}>
               ${i?v:_`<div class="ls-controls">
                       <span
@@ -3357,6 +3378,17 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       .ls-tier-rows {
         display: block;
       }
+      /* Phone: the row keeps room at its end for the move buttons, and its chevron moves to the very end. */
+      ls-admin-tier-list[narrow] .ls-lrow-main {
+        position: relative;
+        padding-inline-end: calc(48px + 24px);
+      }
+      ls-admin-tier-list[narrow] .ls-lrow-chev {
+        position: absolute;
+        inset-inline-end: 0;
+        inset-block-start: 50%;
+        translate: 0 -50%;
+      }
       .ls-notice {
         margin-block: 4px;
         color: var(--ls-warning);
@@ -3456,7 +3488,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         ></ls-empty-state>
       </section>`;let i=this.listHost(),a=this.addButton(`add-tier`,t(`admin.tiers.add`),()=>this.add(`tier`));return _`
       <section class="ls-card" data-section="tiers">
-        <ls-admin-tier-list class="ls-tier-rows ls-lrows-flush" .draft=${n} .t=${t}>
+        <ls-admin-tier-list class="ls-tier-rows ls-lrows-flush" ?narrow=${this.narrow} .draft=${n} .t=${t}>
           ${es(r,e=>e,t=>_`<div slot=${t}>${h_(i,this.tierRow(t),e)}</div>`)}
         </ls-admin-tier-list>
         ${this.narrow?v:a}
@@ -3604,7 +3636,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:v}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(_g,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return _`
-      ${this._build!==``&&this._build!==`7d207e96e8a5`?_`<ls-banner
+      ${this._build!==``&&this._build!==`7e6381d5f2a7`?_`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

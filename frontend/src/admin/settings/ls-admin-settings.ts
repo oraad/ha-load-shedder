@@ -129,6 +129,17 @@ export class LsAdminSettings extends LitElement {
       .ls-tier-rows {
         display: block;
       }
+      /* Phone: the row keeps room at its end for the move buttons, and its chevron moves to the very end. */
+      ls-admin-tier-list[narrow] .ls-lrow-main {
+        position: relative;
+        padding-inline-end: calc(48px + 24px);
+      }
+      ls-admin-tier-list[narrow] .ls-lrow-chev {
+        position: absolute;
+        inset-inline-end: 0;
+        inset-block-start: 50%;
+        translate: 0 -50%;
+      }
       .ls-notice {
         margin-block: 4px;
         color: var(--ls-warning);
@@ -842,7 +853,7 @@ export class LsAdminSettings extends LitElement {
     const add = this.addButton("add-tier", t("admin.tiers.add"), () => this.add("tier"));
     return html`
       <section class="ls-card" data-section="tiers">
-        <ls-admin-tier-list class="ls-tier-rows ls-lrows-flush" .draft=${draft} .t=${t}>
+        <ls-admin-tier-list class="ls-tier-rows ls-lrows-flush" ?narrow=${this.narrow} .draft=${draft} .t=${t}>
           ${repeat(
             ids,
             (id) => id,

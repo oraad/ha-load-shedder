@@ -308,6 +308,15 @@ describe("ls-admin-settings", () => {
       expect(card.nextElementSibling!.querySelector("[data-action=add-tier]")).not.toBeNull();
     });
 
+    it("the tier list takes the phone layout only when narrow", async () => {
+      const wide = await mountSettings({ section: "tiers" });
+      expect(root(wide.el).querySelector("ls-admin-tier-list")!.hasAttribute("narrow")).toBe(false);
+      const narrow = await mountSettings({ section: "tiers", narrow: true });
+      expect(root(narrow.el).querySelector("ls-admin-tier-list")!.hasAttribute("narrow")).toBe(true);
+      const css = (LsAdminSettings.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+      expect(css).toMatch(/ls-admin-tier-list\[narrow\] \.ls-lrow-chev\s*{[^}]*inset-inline-end:\s*0/);
+    });
+
     it("a removed tier is muted with Undo and does not open", async () => {
       const draft = removeItem(startDraft(siteConfig()), "t2");
       const { el } = await mountSettings({ section: "tiers" }, draft);

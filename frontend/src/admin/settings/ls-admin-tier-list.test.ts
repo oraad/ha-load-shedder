@@ -151,6 +151,28 @@ describe("ls-admin-tier-list", () => {
     expect(css).toMatch(/\.ls-controls button,\s*\.ls-handle\s*{[^}]*min-block-size:\s*48px/);
   });
 
+  it("narrow: the move buttons stack at the row's end, and the tab order stays handle, up, down, row", async () => {
+    const wide = await mountList();
+    expect(wide.hasAttribute("narrow")).toBe(false);
+    const el = await mount<List>("ls-admin-tier-list", {
+      draft: threeTiers(),
+      t: createTranslator("en").t,
+      narrow: true,
+    });
+    expect(el.hasAttribute("narrow")).toBe(true);
+    const css = (LsAdminTierList.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+    expect(css).toMatch(/:host\(\[narrow\]\) \.ls-body\s*{[^}]*grid-column:\s*2/);
+    expect(css).toMatch(/:host\(\[narrow\]\) \.ls-controls\s*{[^}]*display:\s*contents/);
+    expect(css).toMatch(/\.ls-controls button\[data-dir="up"\]\s*{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1/);
+    expect(css).toMatch(/\.ls-controls button\[data-dir="down"\]\s*{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2/);
+    const li = root(el).querySelector("li[data-id='t1']")!;
+    expect([...li.children].map((c) => c.className)).toEqual(["ls-controls", "ls-body"]);
+    const inControls = [...li.querySelectorAll(".ls-controls > *")].map(
+      (c) => c.getAttribute("data-handle") ?? c.getAttribute("data-dir")
+    );
+    expect(inControls).toEqual(["t1", "up", "down"]);
+  });
+
   it("logical CSS only", () => {
     const css = (LsAdminTierList.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
