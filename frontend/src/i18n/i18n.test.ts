@@ -167,3 +167,86 @@ describe("createTranslator", () => {
     expect(t("supply.runtime", { other: 1 })).toBe("about {hours} left");
   });
 });
+
+describe("plural forms", () => {
+  const test: Record<string, Record<string, string>> = {
+    en: { "n.one": "{count} sensor", "n.other": "{count} sensors", plain: "plain {count}", "x.one": "not plural" },
+    fr: { "n.one": "{count} capteur", "n.other": "{count} capteurs" },
+    ar: {
+      "n.zero": "صفر {count}",
+      "n.one": "واحد {count}",
+      "n.two": "اثنان {count}",
+      "n.few": "قليل {count}",
+      "n.many": "كثير {count}",
+      "n.other": "آخر {count}",
+    },
+  };
+  it("a count picks the English one and other forms", () => {
+    const { t } = buildTranslator("en", test);
+    expect(t("n", { count: 1 })).toBe("1 sensor");
+    expect(t("n", { count: 0 })).toBe("0 sensors");
+    expect(t("n", { count: 3 })).toBe("3 sensors");
+  });
+  it("Arabic picks zero, one, two, few, many and other", () => {
+    const { t } = buildTranslator("ar", test);
+    expect(t("n", { count: 0 })).toBe("صفر 0");
+    expect(t("n", { count: 1 })).toBe("واحد 1");
+    expect(t("n", { count: 2 })).toBe("اثنان 2");
+    expect(t("n", { count: 3 })).toBe("قليل 3");
+    expect(t("n", { count: 11 })).toBe("كثير 11");
+    expect(t("n", { count: 100 })).toBe("آخر 100");
+  });
+  it("French 0 and 1 are one", () => {
+    const { t } = buildTranslator("fr", test);
+    expect(t("n", { count: 0 })).toBe("0 capteur");
+    expect(t("n", { count: 1 })).toBe("1 capteur");
+    expect(t("n", { count: 2 })).toBe("2 capteurs");
+  });
+  it("a missing form falls back to other, then to English", () => {
+    const { t } = buildTranslator("ar", {
+      en: test["en"] ?? {},
+      ar: { "n.other": "آخر {count}", "m.other": "م {count}" },
+    });
+    expect(t("n", { count: 1 })).toBe("آخر 1");
+    const fr = buildTranslator("fr", { en: test["en"] ?? {}, fr: {} });
+    expect(fr.t("n", { count: 1 })).toBe("1 sensor");
+    expect(fr.t("n", { count: 5 })).toBe("5 sensors");
+  });
+  it("a key without plural forms is unchanged", () => {
+    const { t } = buildTranslator("en", test);
+    expect(t("plain", { count: 4 })).toBe("plain 4");
+    expect(t("x", { count: 1 })).toBe("x");
+    expect(t("n")).toBe("n");
+    expect(t("n", { count: "1" })).toBe("n");
+  });
+  it("every plural family has the forms its language needs", () => {
+    const needs: Record<string, string[]> = {
+      en: ["one", "other"],
+      fr: ["one", "other"],
+      ar: ["zero", "one", "two", "few", "many", "other"],
+    };
+    const check = (bundles: Record<string, Record<string, string>>): string[] => {
+      const problems: string[] = [];
+      const forms = /^(.*)\.(zero|one|two|few|many|other)$/;
+      const prefixes = new Set<string>();
+      for (const bundle of Object.values(bundles)) {
+        for (const key of Object.keys(bundle)) {
+          const m = forms.exec(key);
+          if (m?.[2] === "other") prefixes.add(m[1] ?? "");
+        }
+      }
+      for (const [lang, bundle] of Object.entries(bundles)) {
+        for (const prefix of prefixes) {
+          if (`${prefix}` in bundle) problems.push(`${lang}:${prefix} has both plain and plural`);
+          for (const form of needs[lang] ?? []) {
+            if (!(`${prefix}.${form}` in bundle)) problems.push(`${lang}:${prefix}.${form} missing`);
+          }
+        }
+      }
+      return problems;
+    };
+    expect(check({ en, ar, fr })).toEqual([]);
+    expect(check(test)).toEqual([]);
+    expect(check({ en: { "n.other": "a" }, fr: { "n.one": "b", "n.other": "c" }, ar: {} }).length).toBeGreaterThan(0);
+  });
+});
