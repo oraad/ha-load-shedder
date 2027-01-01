@@ -18,6 +18,7 @@ const build = resolve(here, "../../../custom_components/load_shedder/frontend");
 const pwRoot = process.env.PW_FRONTEND ?? "/root/ha-workspace/upstream/frontend";
 const mockup = process.env.MOCKUP ?? "/root/ha-workspace/.superpowers/brainstorm/683912-1798748939/content/household-v2.html";
 
+const mdiRoot = join(pwRoot, "node_modules/@mdi/js");
 const outIndex = process.argv.indexOf("--out");
 const out = resolve(outIndex > 0 ? process.argv[outIndex + 1] : "/tmp/opencode/ls-shots/mock/");
 mkdirSync(out, { recursive: true });
@@ -25,7 +26,10 @@ mkdirSync(out, { recursive: true });
 function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
   const base = join(homedir(), ".cache/ms-playwright");
-  const dir = readdirSync(base).filter((d) => d.startsWith("chromium_headless_shell-")).sort().pop();
+  const dir = readdirSync(base)
+    .filter((d) => d.startsWith("chromium_headless_shell-"))
+    .sort((a, b) => Number(a.split("-")[1]) - Number(b.split("-")[1]))
+    .pop();
   return join(base, dir, "chrome-headless-shell-linux64/chrome-headless-shell");
 }
 
@@ -38,8 +42,9 @@ const server = createServer((req, res) => {
   if (path === "/") file = join(here, "page.html");
   else if (path.startsWith("/mock/")) file = join(here, path.slice(6));
   else if (path.startsWith("/static/")) file = join(build, path.slice(8));
+  else if (path.startsWith("/mdi/")) file = join(mdiRoot, path.slice(5));
   else if (path === "/mockup.html") file = mockup;
-  if (!file || file.includes("..") || !existsSync(file)) {
+  if (!file || !existsSync(file)) {
     res.writeHead(404).end("not found");
     return;
   }
@@ -53,6 +58,13 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const errors = [];
 const browser = await chromium.launch({ executablePath: findChrome() });
+const stop = async () => {
+  await browser.close().catch(() => undefined);
+  server.close();
+};
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => void stop().finally(() => process.exit(130)));
+}
 try {
   const watch = (page, label) => {
     page.on("console", (m) => m.type() === "error" && errors.push(`${label} console: ${m.text()}`));
@@ -76,13 +88,18 @@ try {
   await page.goto(`${base}/mockup.html`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, "mockup-household-v2.png"), fullPage: true });
+  // Element crops for same-width comparison: the phone frame and the wide pair of cards.
+  await page.locator(".phone").screenshot({ path: join(out, "mockup-phone.png") });
+  await page.locator(".grid").first().screenshot({ path: join(out, "mockup-wide.png") });
   await page.close();
+} catch (error) {
+  if (errors.length > 0) console.error(errors.join("\n"));
+  throw error;
 } finally {
-  await browser.close();
-  server.close();
+  await stop();
 }
 if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`9 screenshots in ${out}`);
+console.log(`11 screenshots in ${out}`);

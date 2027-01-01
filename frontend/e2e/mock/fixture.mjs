@@ -1,5 +1,11 @@
 /** The household mockup's example data as a fake `hass` and a fake status feed (runs in the browser). */
 
+/** The feed localises the band text; the mockup shows none for Laundry. */
+const AR_BANDS = {
+  t1: "يُفصل دون 40 % من البطارية · يُعاد وصله فوق 60 %",
+  t2: "يُفصل دون 25 % من البطارية · يُعاد وصله فوق 45 %",
+};
+
 const TIERS = [
   {
     id: "t1",
@@ -36,7 +42,7 @@ const TIERS = [
     level: 3,
     state: "overload_only",
     switchOn: false,
-    band: "Off below 15 % battery · back on above 35 %",
+    band: "",
     eta: false,
     loads: [
       ["l6", "Washing machine"],
@@ -112,9 +118,9 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
           state: tier.state,
           enabled: tier.switchOn,
           reason_text: "",
-          eta: tier.eta ? new Date(now + 25 * 60_000).toISOString() : null,
+          eta: tier.eta ? new Date(now + 25 * 60_000 + 30_000).toISOString() : null,
           load_ids: tier.loads.map(([id]) => id),
-          band_text: tier.band,
+          band_text: language === "ar" ? (AR_BANDS[tier.id] ?? tier.band) : tier.band,
         })),
       },
     ],

@@ -42,6 +42,37 @@
       document.documentElement.classList.toggle("dark", dark);
       document.documentElement.lang = lang;
       document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      // Stand-ins for Home Assistant's own elements, defined before the bundle so the panel takes its real-icon path.
+      const mdi = await import("/mdi/mdi.js");
+      class HaIcon extends HTMLElement {
+        static observedAttributes = ["icon"];
+        constructor() {
+          super();
+          this.attachShadow({ mode: "open" });
+        }
+        set icon(value) {
+          this.setAttribute("icon", value);
+        }
+        get icon() {
+          return this.getAttribute("icon") ?? "";
+        }
+        attributeChangedCallback() {
+          this.connectedCallback();
+        }
+        connectedCallback() {
+          const name = this.icon.replace(/^mdi:/, "").replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());
+          const path = mdi[`mdi${name}`] ?? "";
+          this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;vertical-align:middle;inline-size:var(--mdc-icon-size,24px);block-size:var(--mdc-icon-size,24px)}svg{fill:currentColor;inline-size:100%;block-size:100%}</style><svg viewBox="0 0 24 24" width="var(--mdc-icon-size,24px)" height="var(--mdc-icon-size,24px)" aria-hidden="true"><path d="${path}"/></svg>`;
+        }
+      }
+      customElements.define("ha-icon", HaIcon);
+      class HaCard extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,12px);color:var(--primary-text-color);overflow:hidden}</style><slot></slot>`;
+        }
+      }
+      customElements.define("ha-card", HaCard);
       const manifest = await (await fetch("/static/build-manifest.json")).json();
       await import(`/static/${manifest.panel}`);
       const { hass } = buildFixture({ language: lang, dark, build: manifest.build });
