@@ -1,10 +1,10 @@
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import { adminStyles } from "../admin-styles";
 
-/** The sticky bar under the Settings tab: what changed, what is wrong, and Discard / Save. A conflict replaces it. */
+/** The change card at the bottom of every admin page, sticky: what changed, what is wrong, and Discard / Save. A conflict replaces it. */
 export class LsAdminChangeBar extends LitElement {
   static override properties = {
     count: { type: Number },
@@ -31,10 +31,13 @@ export class LsAdminChangeBar extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--ls-gap);
+        margin-block-start: var(--ls-space-3);
         padding-block: 8px;
-        padding-inline: 16px;
+        padding-inline: 12px;
         background: var(--ls-surface);
-        border-block-start: 2px solid var(--ls-accent);
+        border: 1px solid var(--ls-divider);
+        border-radius: 12px;
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
       }
       .ls-bar.ls-narrow {
         flex-wrap: wrap;
@@ -44,14 +47,32 @@ export class LsAdminChangeBar extends LitElement {
         min-inline-size: 0;
         overflow-wrap: anywhere;
       }
+      .ls-bar-problem {
+        color: var(--ls-error);
+      }
       .ls-bar-actions {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--ls-gap);
+        align-items: center;
+        gap: var(--ls-space-2);
       }
       .ls-bar button {
         min-block-size: 48px;
         min-inline-size: 48px;
+        padding-inline: 14px;
+        border: 0;
+        border-radius: 24px;
+        background: transparent;
+        color: var(--ls-accent);
+        font-weight: 500;
+      }
+      .ls-bar button.ls-bar-save {
+        background: var(--ls-accent);
+        color: var(--text-primary-color, #fff);
+      }
+      .ls-bar button:disabled {
+        opacity: 0.5;
+        cursor: default;
       }
       .ls-conflict {
         font-weight: 600;
@@ -88,15 +109,16 @@ export class LsAdminChangeBar extends LitElement {
     fire(this, name, undefined);
   }
 
-  private counts(): string {
+  /** "2 changes" and, when there are problems, " · 1 problem" with the problem part in the error colour. */
+  private counts(): TemplateResult {
     const { t } = this;
     const changes = this.count === 1 ? t("admin.settings.count_one") : t("admin.settings.count", { count: this.count });
-    if (this.problems === 0) return changes;
+    if (this.problems === 0) return html`${changes}`;
     const problems =
       this.problems === 1
         ? t("admin.settings.problem_count_one")
         : t("admin.settings.problem_count", { count: this.problems });
-    return `${changes} · ${problems}`;
+    return html`${changes} · <span class="ls-bar-problem">${problems}</span>`;
   }
 
   protected override render() {
@@ -137,7 +159,7 @@ export class LsAdminChangeBar extends LitElement {
         <button type="button" ?disabled=${this.busy} @click=${() => this.tell("ls-discard")}>
           ${t("admin.settings.discard")}
         </button>
-        <button type="button" ?disabled=${!this.canSave} @click=${() => this.tell("ls-save")}>
+        <button type="button" class="ls-bar-save" ?disabled=${!this.canSave} @click=${() => this.tell("ls-save")}>
           ${this.saving ? t("admin.settings.saving") : t("admin.settings.save")}
         </button>
       </div>

@@ -66,20 +66,17 @@ export function timeOfDay(iso: string, lang: string): string {
 }
 
 /**
- * The time of `iso` as a clock time when it falls on the local day of `now`, else with weekday and date before it
- * (and the year when it is not this year); empty for an invalid time.
+ * The date of `iso` as a day heading in this language ("Thursday, 17 December", with the year when it is not this
+ * year); empty for an invalid time.
  */
-export function dateTimeOf(iso: string, now: Date, lang: string): string {
+export function dateOf(iso: string, now: Date, lang: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  if (date.toDateString() === now.toDateString()) return timeOfDay(iso, lang);
   const options: Intl.DateTimeFormatOptions = {
-    weekday: "short",
+    weekday: "long",
     day: "numeric",
-    month: "short",
+    month: "long",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
     ...LATIN,
   };
   try {

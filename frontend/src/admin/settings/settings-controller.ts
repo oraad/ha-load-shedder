@@ -51,6 +51,8 @@ export class SettingsController {
   draft: Draft | undefined;
   errors: SiteErrors = {};
   earlierErrors = false;
+  /** The stored site was checked (the empty validate answered): only then are "no problems" and the counts true. */
+  storedChecked = false;
   pending = new Set<string>();
   validating = false;
   saving = false;
@@ -60,6 +62,11 @@ export class SettingsController {
   confirmRemovals: string[] = [];
   /** Counts every draft replacement that does not come from the admin's own edit; the panel uses it as `resetKey`. */
   generation = 0;
+
+  /** The errors of the stored site, as the empty validate after `get` answered them. */
+  get storedErrors(): SiteErrors {
+    return this.baseErrors;
+  }
 
   private latestContext: SiteContext | undefined;
   private entryId = "";
@@ -135,6 +142,7 @@ export class SettingsController {
       this.errors = {};
       this.baseErrors = {};
       this.earlierErrors = false;
+      this.storedChecked = false;
       this.pending = new Set();
       this.entryState = null;
     }
@@ -212,6 +220,7 @@ export class SettingsController {
     this.errors = {};
     this.baseErrors = {};
     this.earlierErrors = false;
+    this.storedChecked = false;
     this.conflicted = false;
     this.conflictNames = [];
     this.entryState = null;
@@ -230,9 +239,16 @@ export class SettingsController {
   private async validateEarlier(): Promise<void> {
     const epoch = this.epoch;
     const session = this.session;
+    const config = this.config;
     try {
       const answer = await validateConfig(this.deps.hass(), this.entryId, NO_CHANGES);
-      if (epoch !== this.epoch || session !== this.session) return;
+      if (session !== this.session) return;
+      if (epoch !== this.epoch) {
+        // An edit-side reset (discard) dropped the answer; the stored site is still unchecked, so ask again.
+        if (config === this.config && !this.busy) await this.validateEarlier();
+        return;
+      }
+      this.storedChecked = true;
       this.baseErrors = answer.errors;
       this.earlierErrors = hasErrors(answer.errors);
       this.latestContext = answer.context;

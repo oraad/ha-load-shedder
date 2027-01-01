@@ -1,0 +1,254 @@
+/**
+ * The admin half of shoot.mjs: the committed admin build with the admin mockups' example data, and both mockups.
+ *
+ * Files: admin-<state>-<route>-<lang>-<theme>-<width>.png for states setup and running; routes list (360 only),
+ * overview, activity and sources-dirty (running only: it needs the edited site); langs en/ar; themes light/dark;
+ * widths 360/1280. And the mockup crops mockup-admin-*.png.
+ *
+ * The route is part of the page URL (`admin.html?state=&lang=&theme=&w=&section=&item=`); every parameter the harness
+ * does not know is passed on untouched, so a later navigation scheme needs no change here. Today's build has tabs and no
+ * `section` handling: where the panel shows `[role=tab]` buttons, the harness clicks the Activity/Trace tab or the
+ * Settings tab itself, so the before-shots show those views.
+ */
+import { join } from "node:path";
+
+const ROUTES = {
+  list: { query: {}, widths: [360], states: ["setup", "running"] },
+  overview: { query: { section: "overview" }, states: ["setup", "running"] },
+  // The Overview with the Water heater's "Why" open (frame 2 of admin-pr2-v1), and with Details open (frame 3).
+  "overview-why": { query: { section: "overview" }, states: ["running"], click: '[data-load="l1"] button.why' },
+  "overview-details": {
+    query: { section: "overview" },
+    states: ["running"],
+    click: "ls-admin-details-card button.toggle",
+  },
+  activity: { query: { section: "activity" }, states: ["setup", "running"] },
+  // The Failed filter hides every record of the running site: the "no results" state (the setup site shows "nothing yet").
+  "activity-none": {
+    query: { section: "activity" },
+    states: ["running"],
+    click: "ls-admin-trace ls-segmented button:nth-of-type(5)",
+  },
+  "sources-dirty": { query: { section: "sources" }, states: ["running"] },
+  // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
+  menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
+};
+
+/** The section titles the panel shows, by language (the top bar names the section on a narrow section page). */
+/** The label of the Grid source's power cap field, by language (`admin.field.source.cap.max_power_w`). */
+const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
+
+const TITLES = {
+  en: { overview: "Overview", activity: "Activity", sources: "Sources" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر" },
+};
+
+export async function runAdmin({ browser, base, out, watch, errors }) {
+  const pass = process.argv.includes("--pass")
+    ? new URLSearchParams(process.argv[process.argv.indexOf("--pass") + 1])
+    : new URLSearchParams();
+  for (const state of ["setup", "running"]) {
+    for (const [route, def] of Object.entries(ROUTES)) {
+      if (!def.states.includes(state)) continue;
+      for (const lang of ["en", "ar"]) {
+        for (const theme of ["light", "dark"]) {
+          for (const width of def.widths ?? [360, 1280]) {
+            const name = `admin-${state}-${route}-${lang}-${theme}-${width}`;
+            const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC" });
+            await page.clock.install({ time: NOW });
+            watch(page, name);
+            const query = new URLSearchParams({ state, lang, theme, w: String(width), ...def.query });
+            for (const [k, v] of pass) query.set(k, v);
+            await page.goto(`${base}/admin.html?${query}`);
+            await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
+            await navigateByTab(page, route, lang, name, def, width);
+            if (def.openMenu) await openMenu(page, name);
+            if (def.click) await page.locator(def.click).first().click();
+            if (route === "sources-dirty") await stage(page, errors, name, lang);
+            await page.waitForTimeout(250);
+            await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+            await page.close();
+          }
+        }
+      }
+    }
+  }
+  await cropMockups(browser, base, out, watch);
+}
+
+/** The moment every run renders at, so relative times ("back in about 25 min", Today/Yesterday) never change. */
+const NOW = new Date("2027-01-01T12:40:00Z");
+
+/** Tab position of a route in today's build (overview, trace, settings). */
+const TAB_INDEX = {
+  overview: 0,
+  "overview-why": 0,
+  "overview-details": 0,
+  activity: 1,
+  "activity-none": 1,
+  "sources-dirty": 2,
+};
+
+/**
+ * Assert the route is shown. With tabs (a build before the section navigation) the route's tab is clicked and must end
+ * up selected. Without tabs, a route with a `section` needs a visible `[aria-current="page"]` item (the navigation's
+ * current row); on a narrow section page the navigation is not on screen, so the top bar must show the back button and
+ * the section's title instead. The `list` route needs the visible list with no current row. Anything else throws: a
+ * shot of the wrong page is worse than none.
+ */
+async function navigateByTab(page, route, lang, name, def, width) {
+  const tabs = page.locator('[role="tab"]');
+  if ((await tabs.count()) > 0) {
+    const index = TAB_INDEX[route];
+    if (index === undefined) return; // `list`: today's build has no list page, the tabs open on Overview
+    const tab = tabs.nth(index);
+    if (route !== "overview") {
+      await tab.click();
+      await page.waitForTimeout(300);
+    }
+    if ((await tab.getAttribute("aria-selected")) !== "true")
+      throw new Error(`${name}: the ${route} tab is not selected`);
+    return;
+  }
+  const narrow = width < 870; // the mock page's narrow breakpoint (admin.html)
+  if (def.query.section === undefined) {
+    if (!narrow) return;
+    const rows = page.locator("ls-admin-nav button[data-section]");
+    if ((await rows.count()) !== 6 || !(await rows.first().isVisible()))
+      throw new Error(`${name}: the list route does not show the list of six sections`);
+    return;
+  }
+  if (narrow) {
+    const title = (await page.locator(".ls-header-title").first().innerText()).trim();
+    const back = page.locator(".ls-header .ls-back");
+    if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
+      throw new Error(
+        `${name}: route section=${def.query.section} is not shown: top bar reads "${title}", expected "${TITLES[lang]?.[def.query.section]}" with a back button`
+      );
+    return;
+  }
+  const marker = page.locator('[aria-current="page"]').first();
+  const text = (await marker.count()) > 0 && (await marker.isVisible()) ? (await marker.innerText()).trim() : "";
+  if (text === "")
+    throw new Error(
+      `${name}: route section=${def.query.section} is not shown: the build has neither tabs nor a visible [aria-current="page"] item`
+    );
+}
+
+/** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */
+async function openMenu(page, name) {
+  await page.locator('ls-admin-menu button[aria-haspopup="menu"]').first().click();
+  const items = page.locator('ls-admin-menu [role="menuitem"]');
+  await page.waitForTimeout(150);
+  if ((await items.count()) !== 3 || !(await items.first().isVisible()))
+    throw new Error(`${name}: the ⋮ menu did not open with its three entries`);
+}
+
+/** Open a section through the navigation: the side card when it is on screen, else back to the phone's list first. */
+async function openSection(page, section) {
+  const row = page.locator(`ls-admin-nav button[data-section="${section}"]`);
+  if ((await row.count()) === 0 || !(await row.first().isVisible())) {
+    await page.locator("button.ls-back").first().click();
+    await page.waitForTimeout(150);
+  }
+  await row.first().click();
+  await page.waitForTimeout(250);
+}
+
+/**
+ * Stage two changes through the UI: the Comfort tier's name on Tiers, and the Grid source's power cap set below zero on Sources
+ * (the mock validate answers a negative cap with one problem on Grid). The shot shows Sources: "2 changes · 1 problem" and the
+ * Sources badge "1". Anything not found is reported, never skipped.
+ */
+async function stage(page, errors, name, lang) {
+  // Playwright selectors pierce open shadow roots. Rows are collapsed: open the one to edit.
+  await openSection(page, "tiers");
+  await page.locator('ls-admin-settings [data-section="tiers"] button', { hasText: "Comfort" }).first().click();
+  await page.waitForTimeout(200);
+  const tier = page.locator('ls-admin-settings [data-section="tiers"] input').first();
+  if ((await tier.count()) === 0) {
+    errors.push(`${name}: could not find the tier name input to stage; see shoot-admin.mjs stage()`);
+    return;
+  }
+  await tier.fill("Comfort rooms");
+  await tier.blur();
+  await openSection(page, "sources");
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click();
+  await page.waitForTimeout(200);
+  // The Grid's "Maximum power" (its label, by language) is set to a negative number: the mock validate rejects it.
+  const source = page
+    .locator('ls-admin-settings [data-row="grid"] ls-admin-field')
+    .filter({ hasText: MAX_POWER[lang] })
+    .locator("input")
+    .first();
+  if ((await source.count()) === 0) {
+    errors.push(`${name}: could not find the Grid's "${MAX_POWER[lang]}" input to stage; see shoot-admin.mjs stage()`);
+    return;
+  }
+  await source.fill("-5");
+  await source.blur();
+  await page.waitForTimeout(900); // the validate debounce
+  const bar = await page.locator("ls-admin-change-bar").evaluate((el) => ({
+    text: (el.shadowRoot.querySelector("[role=status]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    problem: el.shadowRoot.querySelector(".ls-bar-problem")?.textContent?.trim() ?? "",
+  }));
+  // en: "2 changes · 1 problem"; ar: "2 تغييرات · مشكلة واحدة": two changes and a problem part after the "·".
+  if (!bar.text.startsWith("2 ") || bar.problem === "" || !bar.text.includes("·"))
+    errors.push(`${name}: the change bar must show two changes and one problem: "${bar.text}"`);
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click(); // collapse again
+}
+
+/** Crop the two mockups by element bounding boxes (they are HTML fragments, so stable selectors are few). */
+async function cropMockups(browser, base, out, watch) {
+  const shoot = async (page, file, handles) => {
+    const boxes = [];
+    for (const handle of handles) {
+      const box = await handle.boundingBox();
+      if (box === null) throw new Error(`no box for a crop of ${file}`);
+      boxes.push(box);
+    }
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    const right = Math.max(...boxes.map((b) => b.x + b.width));
+    const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+    await page.screenshot({
+      path: join(out, file),
+      fullPage: true,
+      clip: { x, y, width: right - x, height: bottom - y },
+    });
+  };
+  const layout = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  watch(layout, "mockup-admin-layout");
+  await layout.goto(`${base}/mockup-admin-layout.html`);
+  await layout.waitForTimeout(300);
+  await layout.screenshot({ path: join(out, "mockup-admin-layout-c-v2.png"), fullPage: true });
+  await shoot(layout, "mockup-admin-wide-setup.png", [
+    await layout.locator(".ha > .bar").first().elementHandle(),
+    await layout.locator('.ha > div[style*="190px"]').first().elementHandle(),
+  ]);
+  await shoot(layout, "mockup-admin-phone-list.png", [await layout.locator(".phone").first().elementHandle()]);
+  await layout.close();
+
+  const pr2 = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  watch(pr2, "mockup-admin-pr2");
+  await pr2.goto(`${base}/mockup-admin-pr2.html`);
+  await pr2.waitForTimeout(300);
+  await pr2.screenshot({ path: join(out, "mockup-admin-pr2-v1.png"), fullPage: true });
+  const bars = pr2.locator(".ha > .bar");
+  const grids = pr2.locator('.ha > div[style*="190px"]');
+  const phones = pr2.locator(".phone");
+  // Section 1–2 (with the ⋮ menu), 3 (Details), 4 (Activity), 5 (a section page with the change bar), 6 (phones).
+  await shoot(pr2, "mockup-admin-wide-running.png", [
+    await bars.nth(0).elementHandle(),
+    await grids.nth(0).elementHandle(),
+  ]);
+  await shoot(pr2, "mockup-admin-details.png", [await pr2.locator(".ha > .c").first().elementHandle()]);
+  await shoot(pr2, "mockup-admin-activity.png", [
+    await bars.nth(1).elementHandle(),
+    await grids.nth(1).elementHandle(),
+  ]);
+  await shoot(pr2, "mockup-admin-section.png", [await bars.nth(2).elementHandle(), await grids.nth(2).elementHandle()]);
+  await shoot(pr2, "mockup-admin-phone-overview.png", [await phones.nth(0).elementHandle()]);
+  await shoot(pr2, "mockup-admin-phone-activity.png", [await phones.nth(1).elementHandle()]);
+  await pr2.close();
+}

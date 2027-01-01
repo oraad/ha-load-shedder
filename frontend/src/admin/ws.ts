@@ -38,6 +38,8 @@ export interface AdminSource {
   evidence: string;
   flow_w: number | null;
   update_interval_s: number | null;
+  /** The reading of the source's voltage sensor in whole volts; null without a sensor or a reading. */
+  voltage_v: number | null;
   headroom: AdminHeadroom | null;
 }
 
@@ -46,6 +48,10 @@ export interface AdminTier {
   name: string;
   level: number;
   allowed: boolean;
+  /** False while the household switch of the tier is off. */
+  enabled: boolean;
+  /** What load shedding does to the tier now, as the household tier switch shows it. */
+  state: "on" | "switched_off" | "overload_only";
   reason: string;
   reason_text: string;
 }
@@ -74,15 +80,30 @@ export interface AdminGenerator {
   entity_id: string | null;
 }
 
+/** The room under the limit that binds now; the target is the cap times its target percentage. */
+export interface AdminActiveHeadroom {
+  source_id: string;
+  room_w: number | null;
+  room_a: number | null;
+  cap_w: number | null;
+  target_a: number | null;
+  target_w: number | null;
+  limit_kind: "breaker" | "inverter";
+  /** The unit of the cap that sets the room (`w` power, `a` current); the room and the target are in that unit. */
+  binding: "w" | "a" | null;
+}
+
 export interface AdminOverview {
   entry_id: string;
   name: string;
   monitor_only: boolean;
   release_active: boolean;
   paused_until: string | null;
+  /** A pause with no end: the household turned load shedding off until they turn it back on. */
+  paused_open_ended: boolean;
   supply: { state: string; source: string; candidates: string[]; evidence: string };
   sources: AdminSource[];
-  active_headroom: { source_id: string; room_w: number | null; room_a: number | null; cap_w: number | null } | null;
+  active_headroom: AdminActiveHeadroom | null;
   overload: boolean;
   shed_level: number;
   battery: { soc: number | null; runtime_h: number | null } | null;
@@ -105,6 +126,8 @@ export interface TraceRecord {
   outcome: string;
   supply: string | null;
   text: string;
+  /** The reason alone, in words, for a row's second line; the whole `text` when an older server sends none. */
+  reason_text: string;
 }
 
 /** One event of the trace feed: `reset` replaces the list, `removed` is the last event. */
@@ -147,8 +170,37 @@ function normaliseCheck(check: Record<string, unknown>): WhyCheck {
   } as unknown as WhyCheck;
 }
 
+const TIER_STATES = new Set(["on", "switched_off", "overload_only"]);
+
 function normaliseTier(tier: Record<string, unknown>): AdminTier {
-  return { ...tier, level: count(tier["level"]) } as unknown as AdminTier;
+  const enabled = tier["enabled"] !== false;
+  const state =
+    typeof tier["state"] === "string" && TIER_STATES.has(tier["state"])
+      ? tier["state"]
+      : enabled
+        ? "on"
+        : "overload_only";
+  return { ...tier, level: count(tier["level"]), enabled, state } as unknown as AdminTier;
+}
+
+function normaliseSource(source: Record<string, unknown>): AdminSource {
+  const volts = source["voltage_v"];
+  const voltage_v = typeof volts === "number" && Number.isFinite(volts) ? volts : null;
+  return { ...source, voltage_v } as unknown as AdminSource;
+}
+
+const nullableCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+function normaliseActive(raw: unknown): AdminActiveHeadroom | null {
+  if (!isObject(raw)) return null;
+  return {
+    ...raw,
+    target_a: nullableCount(raw["target_a"]),
+    target_w: nullableCount(raw["target_w"]),
+    limit_kind: raw["limit_kind"] === "inverter" ? "inverter" : "breaker",
+    binding: raw["binding"] === "w" || raw["binding"] === "a" ? raw["binding"] : null,
+  } as unknown as AdminActiveHeadroom;
 }
 
 function normaliseLoad(load: Record<string, unknown>): AdminLoad {
@@ -187,15 +239,16 @@ export function normaliseOverview(raw: unknown): AdminOverview {
   return {
     ...overview,
     supply: normaliseSupply(overview["supply"]),
-    sources: withId(overview["sources"]),
+    sources: withId(overview["sources"]).map(normaliseSource),
     generators: withId(overview["generators"]).map(normaliseGenerator),
-    active_headroom: isObject(overview["active_headroom"]) ? overview["active_headroom"] : null,
+    active_headroom: normaliseActive(overview["active_headroom"]),
     tiers: withId(overview["tiers"]).map(normaliseTier),
     loads: withId(overview["loads"]).map(normaliseLoad),
     shed_level: count(overview["shed_level"]),
     overload: flag(overview["overload"]),
     monitor_only: flag(overview["monitor_only"]),
     release_active: flag(overview["release_active"]),
+    paused_open_ended: flag(overview["paused_open_ended"]),
   } as unknown as AdminOverview;
 }
 
@@ -203,6 +256,7 @@ function normaliseRecord(record: Record<string, unknown>): TraceRecord {
   return {
     ...record,
     reason_params: isObject(record["reason_params"]) ? record["reason_params"] : {},
+    reason_text: isString(record["reason_text"]) ? record["reason_text"] : record["text"],
   } as unknown as TraceRecord;
 }
 

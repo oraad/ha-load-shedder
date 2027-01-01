@@ -48,7 +48,6 @@ describe("bundles", () => {
       "tiers.state.overload_only",
       "generator.start",
       "generator.stop",
-      "load.back",
       "load.override_unavailable",
       "load.cancel",
       "load.state_kept_on",
@@ -66,8 +65,6 @@ describe("bundles", () => {
   });
   it("has the admin panel strings in every language", () => {
     for (const key of [
-      "admin.tab.overview",
-      "admin.tab.trace",
       "admin.site",
       "admin.check.supply",
       "admin.check.tier",
@@ -86,7 +83,10 @@ describe("bundles", () => {
       "admin.action.monitor_only_off",
       "admin.action.clear_lockout",
       "admin.action.clear_failed_start",
-      "admin.action.export",
+      "admin.menu.export",
+      "admin.nav.overview",
+      "admin.nav.activity",
+      "admin.menu.more",
       "admin.action.confirm",
       "admin.action.cancel",
       "admin.banner.removed",

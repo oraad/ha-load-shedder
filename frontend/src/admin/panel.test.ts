@@ -4,6 +4,7 @@ import { adminLoad, overview, record } from "./fixtures.test-util";
 import type { AdminOverview, AdminSite, TraceEvent } from "./ws";
 import type { HomeAssistant } from "../types/hass";
 import { siteConfig } from "./settings/config.test-util";
+import type { SiteConfig } from "./ws";
 import { removeItem } from "./settings/operations";
 import { setPath } from "./settings/working-copy";
 import { physicalDeclarations } from "../lib/css-guard.test-util";
@@ -41,6 +42,11 @@ interface ConfigMock {
   saveError: unknown;
   entryState: string;
   validateErrors: Record<string, Record<string, string>>;
+  config: Partial<SiteConfig>;
+  /** While set, `config/get` and the validate answer wait for it. */
+  getGate: Promise<void> | undefined;
+  validateGate: Promise<void> | undefined;
+  validateError: unknown;
 }
 
 const SITES: AdminSite[] = [
@@ -60,6 +66,10 @@ function build(options: Options = {}) {
     saveError: undefined,
     entryState: "setup_retry",
     validateErrors: {},
+    config: {},
+    getGate: undefined,
+    validateGate: undefined,
+    validateError: undefined,
   };
   const hass = {
     states: {},
@@ -80,10 +90,13 @@ function build(options: Options = {}) {
         return { format: "load_shedder", version: 1, entry: { id: message.entry_id }, subentries: [] };
       }
       if (message.type === "load_shedder/admin/config/get") {
+        if (mock.getGate !== undefined) await mock.getGate;
         if (mock.getError !== undefined) throw mock.getError;
-        return siteConfig({ revision: mock.revision });
+        return siteConfig({ revision: mock.revision, ...mock.config });
       }
       if (message.type === "load_shedder/admin/config/validate") {
+        if (mock.validateGate !== undefined) await mock.validateGate;
+        if (mock.validateError !== undefined) throw mock.validateError;
         return { errors: mock.validateErrors, context: siteConfig().context };
       }
       if (message.type === "load_shedder/admin/config/save") {
@@ -176,6 +189,29 @@ async function press(el: Panel, label: RegExp): Promise<void> {
   b!.click();
   await settle(el);
 }
+/** Pick a section in the navigation list. */
+async function go(el: Panel, section: string): Promise<void> {
+  const nav = root(el).querySelector("ls-admin-nav")!;
+  const row = nav.shadowRoot!.querySelector<HTMLElement>(`[data-section="${section}"]`);
+  expect(row, `nav row ${section}`).not.toBeNull();
+  row!.click();
+  await settle(el);
+}
+const menuEl = (el: Panel) => root(el).querySelector("ls-admin-menu") as HTMLElement & { shadowRoot: ShadowRoot };
+const menuTrigger = (el: Panel) =>
+  menuEl(el).shadowRoot.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
+const menuItem = (el: Panel, label: RegExp) =>
+  [...menuEl(el).shadowRoot.querySelectorAll<HTMLElement>("[role=menuitem]")].find((i) => label.test(i.textContent!));
+/** Open the ⋮ menu and choose an entry. */
+async function pressMenu(el: Panel, label: RegExp): Promise<void> {
+  menuTrigger(el).focus();
+  menuTrigger(el).click();
+  await settle(el);
+  const item = menuItem(el, label);
+  expect(item, `menu item ${label}`).toBeDefined();
+  item!.click();
+  await settle(el);
+}
 const confirm = (el: Panel) => root(el).querySelector("ls-admin-confirm") as unknown as HTMLElement & { open: boolean };
 async function answer(el: Panel, event: "ls-confirm" | "ls-cancel"): Promise<void> {
   confirm(el).dispatchEvent(new CustomEvent(event, { bubbles: true, composed: true }));
@@ -229,7 +265,7 @@ describe("site and subscriptions", () => {
   it("does not repeat the trace after a reconnect, however the backend sends the first event", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
     fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
     await settle(el);
@@ -245,7 +281,7 @@ describe("site and subscriptions", () => {
     vi.useFakeTimers();
     const fx = build({ subscribeFails: 1 });
     const el = await mk(fx);
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: Array<{ seq: number }> };
     const stale = fx.subs.find((s) => s.type.endsWith("subscribe_trace"))!;
     stale.emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
@@ -255,6 +291,24 @@ describe("site and subscriptions", () => {
     fx.traceSub().emit({ records: [record({ seq: 1 }), record({ seq: 2 })] } satisfies TraceEvent);
     await settle(el);
     expect(trace.records.map((r) => r.seq)).toEqual([1, 2]);
+  });
+
+  it("moves rows from Today to Yesterday once the clock passes midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 23, 59, 0));
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "activity");
+    fx.traceSub().emit({
+      records: [record({ seq: 1, time: new Date(2026, 11, 19, 23, 50).toISOString() })],
+      reset: true,
+    } satisfies TraceEvent);
+    await settle(el);
+    const heading = () => root(el).querySelector("ls-admin-trace")!.shadowRoot!.querySelector(".ls-day")!.textContent;
+    expect(heading()).toContain("Today");
+    await vi.advanceTimersByTimeAsync(90_000);
+    await settle(el);
+    expect(heading()).toContain("Yesterday");
   });
 
   it("a site switch closes the old subscriptions and opens new ones", async () => {
@@ -299,10 +353,12 @@ describe("site and subscriptions", () => {
   });
 
   it("uses only load_shedder/admin/* and load_shedder/version websocket types", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Export/);
-    await press(el, /Release all/);
+    await pressMenu(el, /Export/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     for (const m of fx.messages) expect(m.type).toMatch(/^load_shedder\/(admin\/|version$)/);
   });
@@ -316,14 +372,11 @@ describe("site and subscriptions", () => {
 });
 
 describe("overview and trace feeds", () => {
-  it("renders the overview, the status line and the trace tab", async () => {
+  it("renders the overview and the activity page", async () => {
     const fx = build();
     const el = await mkLive(fx, { overload: true, shed_level: 2, paused_until: "2026-12-20T14:30:00+00:00" });
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
-    expect(text(el)).toContain("Overload");
-    expect(text(el)).toContain("Shed level 2");
-    expect(text(el)).toContain("Paused until");
-    await press(el, /^Trace/);
+    await go(el, "activity");
     const trace = root(el).querySelector("ls-admin-trace") as unknown as { records: unknown[] };
     expect(trace).not.toBeNull();
     expect(root(el).querySelector("ls-admin-overview")).toBeNull();
@@ -336,10 +389,13 @@ describe("overview and trace feeds", () => {
     expect(trace.records.map((r) => (r as { seq: number }).seq)).toEqual([9]);
   });
 
-  it("shows the monitor-only banner and a no-overload status", async () => {
-    const el = await mkLive(build(), { monitor_only: true });
-    expect(text(el)).toContain("Monitor only is on");
-    expect(text(el)).toContain("No overload");
+  it("no tab row and no status chips", async () => {
+    const el = await mkLive(build(), { monitor_only: true, overload: true, shed_level: 2 });
+    expect(root(el).querySelector("[role=tab], [role=tablist]")).toBeNull();
+    expect(root(el).querySelector(".ls-status, .ls-toolbar")).toBeNull();
+    expect(text(el)).not.toContain("Shed level");
+    expect(text(el)).not.toContain("Monitor only is on");
+    expect(root(el).querySelector("[role=switch]")).toBeNull();
   });
 
   it("keeps rendering when a reload changes the overview (monitor_only flips)", async () => {
@@ -349,7 +405,6 @@ describe("overview and trace feeds", () => {
     sub.emit(overview({ monitor_only: true }));
     await settle(el);
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
-    expect(text(el)).toContain("Monitor only is on");
     sub.emit(overview({ monitor_only: false, loads: [] }));
     await settle(el);
     expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
@@ -372,7 +427,7 @@ describe("overview and trace feeds", () => {
 
   it("shows the error text when rendering fails", async () => {
     const el = await mkLive(build());
-    (el as unknown as { _toolbar: () => never })._toolbar = () => {
+    (el as unknown as { _content: () => never })._content = () => {
       throw new Error("boom");
     };
     (el as unknown as { requestUpdate(): void }).requestUpdate();
@@ -381,11 +436,11 @@ describe("overview and trace feeds", () => {
   });
 });
 
-describe("toolbar actions", () => {
+describe("menu actions", () => {
   it("Release all asks first and calls the action once", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     expect(confirm(el).open).toBe(true);
     expect(fx.calls).toEqual([]);
     await answer(el, "ls-confirm");
@@ -396,47 +451,62 @@ describe("toolbar actions", () => {
   it("cancelling the confirmation calls nothing and returns focus to the button", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-cancel");
     expect(fx.calls).toEqual([]);
-    expect(root(el).activeElement).toBe(button(el, /Release all/));
+    expect(menuEl(el).shadowRoot.activeElement).toBe(menuTrigger(el));
   });
 
   it("returns focus to the button after a confirmation too", async () => {
     const el = await mkLive(build());
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
-    expect(root(el).activeElement).toBe(button(el, /Release all/));
+    expect(menuEl(el).shadowRoot.activeElement).toBe(menuTrigger(el));
   });
 
-  it("disables Release all with a hint when no load is shed", async () => {
-    const el = await mkLive(build(), {
+  it("disables Release all in the menu when no load is shed", async () => {
+    const fx = build();
+    const el = await mkLive(fx, {
       loads: [adminLoad({ state: "on" }), adminLoad({ id: "l3", state: "locked_out" })],
     });
-    expect((button(el, /Release all/) as HTMLButtonElement).disabled).toBe(true);
-    expect(text(el)).toContain("No load is shed");
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Release all/)!.getAttribute("aria-disabled")).toBe("true");
+    menuItem(el, /Release all/)!.click();
+    await settle(el);
+    expect(confirm(el).open).toBe(false);
   });
 
   it("shows Cancel release instead of Release all while a release is active", async () => {
     const fx = build();
     const el = await mkLive(fx, { release_active: true });
-    expect(button(el, /Release all/)).toBeUndefined();
-    expect(text(el)).toContain("Release in progress");
-    await press(el, /Cancel release/);
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Release all/)).toBeUndefined();
+    menuItem(el, /Cancel release/)!.click();
+    await settle(el);
     expect(fx.calls).toEqual([["load_shedder", "cancel_release", { config_entry_id: "e1" }, undefined]]);
   });
 
   it("hides Cancel release while no release is active", async () => {
     const el = await mkLive(build());
-    expect(button(el, /Cancel release/)).toBeUndefined();
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Cancel release/)).toBeUndefined();
   });
 
-  it("the monitor-only switch confirms, then calls the action with the new value", async () => {
+  // The toolbar button is gone; Task 5 wires "Turn off" and the Shedding card to this path. Until then it has no
+  // button, so the confirmation is asked for the way those buttons will.
+  it("the monitor-only confirmation still calls the action with the new value", async () => {
     const fx = build();
     const el = await mkLive(fx);
-    const toggle = root(el).querySelector("[role=switch]") as HTMLElement;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    await press(el, /Monitor only/);
+    const ask = (enabled: boolean) =>
+      (el as unknown as { _ask(p: unknown, e: unknown): void })._ask(
+        { kind: "monitor_only", enabled },
+        { currentTarget: document.body }
+      );
+    ask(true);
+    await settle(el);
     expect(confirm(el).open).toBe(true);
     expect(fx.calls).toEqual([]);
     await answer(el, "ls-confirm");
@@ -446,9 +516,9 @@ describe("toolbar actions", () => {
     // The entry reloads: the same subscription goes on and the panel does not tear down.
     fx.overviewSub().emit(overview({ monitor_only: true }));
     await settle(el);
-    expect((root(el).querySelector("[role=switch]") as HTMLElement).getAttribute("aria-checked")).toBe("true");
     expect(fx.subs.filter((s) => s.unsubscribe.mock.calls.length > 0)).toEqual([]);
-    await press(el, /Monitor only/);
+    ask(false);
+    await settle(el);
     await answer(el, "ls-confirm");
     expect(fx.calls[1]).toEqual([
       "load_shedder",
@@ -468,17 +538,21 @@ describe("toolbar actions", () => {
       );
     fire("clear_lockout");
     fire("clear_failed_start");
+    fire("generator_start");
+    fire("generator_stop");
     await settle(el);
     expect(fx.calls).toEqual([
       ["load_shedder", "clear_lockout", {}, { entity_id: "sensor.x" }],
       ["load_shedder", "clear_failed_start", {}, { entity_id: "sensor.x" }],
+      ["load_shedder", "generator_start", {}, { entity_id: "sensor.x" }],
+      ["load_shedder", "generator_stop", {}, { entity_id: "sensor.x" }],
     ]);
   });
 
   it("shows a service rejection as a banner and never throws", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("denied here");
   });
@@ -486,11 +560,11 @@ describe("toolbar actions", () => {
   it("clears the error banner after a later success", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("denied here");
     fx.hass.callService = async () => undefined;
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).not.toContain("denied here");
   });
@@ -498,7 +572,7 @@ describe("toolbar actions", () => {
   it("shows a generic error text for a rejection without a message", async () => {
     const fx = build({ serviceError: {} });
     const el = await mkLive(fx);
-    await press(el, /Release all/);
+    await pressMenu(el, /Release all/);
     await answer(el, "ls-confirm");
     expect(text(el)).toContain("The action failed");
   });
@@ -528,7 +602,7 @@ describe("export", () => {
     const dl = stubDownload();
     const fx = build({ sites: [{ entry_id: "e1", name: "  My Home #1! " }] });
     const el = await mkLive(fx, { entry_id: "e1", name: "My Home #1!" });
-    await press(el, /Export/);
+    await pressMenu(el, /Export/);
     await settle(el);
     expect(dl.names).toEqual(["load-shedder-my-home-1-2026-12-05.json"]);
     expect(dl.attached).toEqual([true]);
@@ -546,7 +620,7 @@ describe("export", () => {
     const dl = stubDownload();
     const fx = build({ sites: [{ entry_id: "e1", name: "منزل" }] });
     const el = await mkLive(fx, { name: "منزل" });
-    await press(el, /Export|تصدير/);
+    await pressMenu(el, /Export|تصدير/);
     await settle(el);
     expect(dl.names).toEqual(["load-shedder-site-2026-01-02.json"]);
   });
@@ -555,7 +629,7 @@ describe("export", () => {
     stubDownload();
     const fx = build({ exportError: true });
     const el = await mkLive(fx);
-    await press(el, /Export/);
+    await pressMenu(el, /Export/);
     await settle(el);
     expect(text(el)).toContain("The export failed: no export");
   });
@@ -628,6 +702,151 @@ describe("banners and connection", () => {
   });
 });
 
+describe("sections and the address", () => {
+  const nav = (el: Panel) =>
+    root(el).querySelector("ls-admin-nav") as HTMLElement & { variant: string; current: string | undefined };
+
+  it("wide opens on Overview with the side list", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const el = await mkLive(build());
+    expect(nav(el).variant).toBe("side");
+    expect(nav(el).current).toBe("overview");
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    expect(text(el)).toContain("Load Shedder · Home");
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("narrow without a section opens on the list", async () => {
+    const el = await mkLive(build(), {}, { narrow: true });
+    expect(nav(el).variant).toBe("list");
+    expect(nav(el).current).toBeUndefined();
+    expect(root(el).querySelector("ls-admin-overview")).toBeNull();
+    expect(root(el).querySelector("ls-admin-settings")).toBeNull();
+    expect(button(el, /Menu/)).toBeDefined();
+    expect(menuEl(el)).not.toBeNull();
+  });
+
+  it("narrow on a section shows the back bar, and back goes to the list route", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=activity");
+    const el = await mkLive(build(), {}, { narrow: true });
+    expect(root(el).querySelector("ls-admin-trace")).not.toBeNull();
+    expect(root(el).querySelector("ls-admin-nav")).toBeNull();
+    expect(button(el, /Menu/)).toBeUndefined();
+    const back = button(el, /Back/)!;
+    expect(back.closest(".ls-header")!.textContent).toContain("Activity");
+    await press(el, /Back/);
+    expect(location.search).toBe("?config_entry=e1");
+    expect(nav(el).variant).toBe("list");
+  });
+
+  it("the Activity page has its heading and intro", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=activity");
+    const el = await mkLive(build());
+    expect(root(el).querySelector(".ls-page-title")!.textContent).toBe("Activity");
+    expect(root(el).querySelector(".ls-page-intro")!.textContent).toBe("What Load Shedder did, and why. Newest first.");
+  });
+
+  it("picking a section pushes ?section=", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1");
+    const push = vi.spyOn(window.history, "pushState");
+    const el = await mkLive(build());
+    await go(el, "loads");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(nav(el).current).toBe("loads");
+    expect(root(el).querySelector("ls-admin-overview")).toBeNull();
+    expect(root(el).querySelector("ls-admin-settings")).not.toBeNull();
+  });
+
+  it("popstate restores the section", async () => {
+    const el = await mkLive(build());
+    await go(el, "activity");
+    expect(root(el).querySelector("ls-admin-trace")).not.toBeNull();
+    window.history.replaceState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(nav(el).current).toBe("overview");
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    window.history.replaceState(null, "", "/?section=tiers");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(nav(el).current).toBe("tiers");
+  });
+
+  it("route falls back when the item is gone", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l1");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const el = await mkLive(build());
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l1");
+    expect(replace).not.toHaveBeenCalled();
+    {
+      window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=gone");
+      replace.mockClear();
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(location.search).toBe("?config_entry=e1&section=loads");
+      expect(nav(el).current).toBe("loads");
+      expect(root(el).querySelector("ls-admin-settings")).not.toBeNull();
+    }
+  });
+
+  it("a gone item in the initial address is dropped once the site config arrives", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=gone");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const fx = build();
+    const el = await mk(fx);
+    await settle(el);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(nav(el).current).toBe("loads");
+  });
+
+  it("a site switch clears the item", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l1");
+    const el = await mkLive(build());
+    expect(location.search).toContain("item=l1");
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e2&section=loads");
+  });
+
+  it("an unknown section is dropped from the address", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=bogus");
+    const el = await mkLive(build());
+    expect(location.search).toBe("?config_entry=e1");
+    expect(nav(el).current).toBe("overview");
+  });
+
+  it("moving between sections never asks", async () => {
+    const el = await mkLive(build());
+    await go(el, "options");
+    const node = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & {
+      draft: { working: { options: Record<string, unknown> } };
+    };
+    node.dispatchEvent(
+      new CustomEvent("ls-draft-change", {
+        detail: {
+          draft: {
+            ...node.draft,
+            working: { ...node.draft.working, options: setPath(node.draft.working.options, "margin_w", 300) },
+          },
+        },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    await go(el, "overview");
+    expect(confirm(el).open).toBe(false);
+    expect(root(el).querySelector("ls-admin-change-bar")).not.toBeNull();
+  });
+});
+
 describe("layout and language", () => {
   it("shows the menu button when narrow and fires hass-toggle-menu", async () => {
     const fx = build();
@@ -668,7 +887,7 @@ describe("settings", () => {
   }
   async function openSettings(fx: Fx): Promise<Panel> {
     const el = await mkLive(fx);
-    await press(el, /^Settings/);
+    await go(el, "options");
     await settle(el);
     return el;
   }
@@ -684,6 +903,249 @@ describe("settings", () => {
     await settle(el);
   }
 
+  it("the controller opens with the site, not with a section", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    expect(root(el).querySelector("ls-admin-overview")).not.toBeNull();
+    expect(settings(el)).toBeNull();
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+    await go(el, "loads");
+    expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
+  });
+
+  it("Show goes to the section of the first problem and focuses its row", async () => {
+    const fx = build();
+    fx.mock.validateErrors = { l2: { name: "name_required" } };
+    const el = await openSettings(fx);
+    await edit(el);
+    await pressBar(el, /^Show/);
+    await settle(el);
+    expect(location.search).toContain("section=loads");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    const toggle = node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle');
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(node.shadowRoot.activeElement).toBe(toggle);
+  });
+
+  describe("Overview cards", () => {
+    const overviewEl = (el: Panel) =>
+      root(el).querySelector("ls-admin-overview") as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    const inCard = (el: Panel, tag: string, label: string) => {
+      const card = overviewEl(el).shadowRoot.querySelector(tag) as HTMLElement & { shadowRoot: ShadowRoot };
+      return [...card.shadowRoot.querySelectorAll<HTMLElement & { label: string }>("ls-button")].find(
+        (b) => b.label === label
+      );
+    };
+
+    it("Fix goes to the section of the item and opens its row", async () => {
+      const fx = build();
+      fx.mock.validateErrors = { l2: { name: "name_required" } };
+      const el = await mkLive(fx);
+      await settle(el);
+      inCard(el, "ls-admin-setup-card", "Fix")!.click();
+      await settle(el);
+      expect(location.search).toContain("section=loads");
+      const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+      expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe(
+        "true"
+      );
+    });
+
+    it("Start goes to the section of the next step", async () => {
+      const fx = build();
+      fx.mock.config = { tiers: {} };
+      const el = await mkLive(fx);
+      await settle(el);
+      inCard(el, "ls-admin-setup-card", "Start")!.click();
+      await settle(el);
+      expect(location.search).toContain("section=tiers");
+    });
+
+    it("no checklist before the site config is loaded", async () => {
+      const fx = build();
+      fx.mock.getError = { code: "x", message: "down" };
+      const el = await mkLive(fx);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-power-card")).not.toBeNull();
+    });
+
+    it("the monitor-only switch asks before calling the action", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { monitor_only: true });
+      await settle(el);
+      const card = overviewEl(el).shadowRoot.querySelector("ls-admin-shedding-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      card.shadowRoot
+        .querySelector("ls-switch")!
+        .dispatchEvent(
+          new CustomEvent("ls-switch-change", { detail: { checked: false }, bubbles: true, composed: true })
+        );
+      await settle(el);
+      expect(confirm(el).open).toBe(true);
+      expect(fx.calls).toEqual([]);
+      await answer(el, "ls-confirm");
+      expect(fx.calls).toEqual([
+        ["load_shedder", "set_monitor_only", { config_entry_id: "e1", enabled: false }, undefined],
+      ]);
+    });
+
+    it("Release all in the card asks first, then calls the action", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { loads: [adminLoad({ state: "shed" })] });
+      inCard(el, "ls-admin-shedding-card", "Release all")!.click();
+      await settle(el);
+      expect(confirm(el).open).toBe(true);
+      await answer(el, "ls-confirm");
+      expect(fx.calls).toEqual([["load_shedder", "release_all", { config_entry_id: "e1" }, undefined]]);
+    });
+
+    it("focus returns to the card's control after confirm and after cancel", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { loads: [adminLoad({ state: "shed" })] });
+      const card = overviewEl(el).shadowRoot.querySelector("ls-admin-shedding-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const release = card.shadowRoot.querySelector("ls-button") as HTMLElement & { shadowRoot: ShadowRoot };
+      for (const reply of ["ls-confirm", "ls-cancel"] as const) {
+        release.click();
+        await settle(el);
+        await answer(el, reply);
+        await settle(el);
+        expect(release.shadowRoot.activeElement?.tagName).toBe("BUTTON");
+      }
+      const sw = card.shadowRoot.querySelector("ls-switch") as HTMLElement & { shadowRoot: ShadowRoot };
+      sw.dispatchEvent(
+        new CustomEvent("ls-switch-change", { detail: { checked: true }, bubbles: true, composed: true })
+      );
+      await settle(el);
+      await answer(el, "ls-cancel");
+      await settle(el);
+      expect(sw.shadowRoot.activeElement?.tagName).toBe("BUTTON");
+    });
+
+    it("focus moves to the row's own control when the control that was used disappears", async () => {
+      const fx = build();
+      const locked = adminLoad({ id: "l1", state: "locked_out", entity_id: "sensor.x" });
+      const el = await mkLive(fx, { loads: [locked] });
+      const tiers = overviewEl(el).shadowRoot.querySelector("ls-admin-tiers-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const clear = tiers.shadowRoot.querySelector("ls-button") as HTMLElement;
+      clear.focus();
+      clear.click();
+      await settle(el);
+      fx.overviewSub().emit(overview({ loads: [adminLoad({ id: "l1", state: "on", entity_id: "sensor.x" })] }));
+      await settle(el);
+      const why = tiers.shadowRoot.querySelector('[data-load="l1"] button.why') as HTMLElement;
+      expect(tiers.shadowRoot.querySelector("ls-button")).toBeNull();
+      expect(tiers.shadowRoot.activeElement).toBe(why);
+    });
+
+    it("a generator button that disappears hands focus to its row", async () => {
+      const fx = build();
+      const gens = (state: string) => [{ id: "s1", name: "Generator", state, entity_id: "sensor.g" }];
+      const el = await mkLive(fx, { generators: gens("running") });
+      const sources = overviewEl(el).shadowRoot.querySelector("ls-admin-sources-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const stop = sources.shadowRoot.querySelector("ls-button") as HTMLElement;
+      stop.focus();
+      stop.click();
+      await settle(el);
+      fx.overviewSub().emit(overview({ generators: gens("cooldown") }));
+      await settle(el);
+      expect(sources.shadowRoot.querySelector("ls-button")).toBeNull();
+      expect(sources.shadowRoot.activeElement).toBe(sources.shadowRoot.querySelector('[data-source="s1"] button.open'));
+    });
+
+    it("Cancel release in the card calls the action at once", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { release_active: true });
+      inCard(el, "ls-admin-shedding-card", "Cancel release")!.click();
+      await settle(el);
+      expect(fx.calls).toEqual([["load_shedder", "cancel_release", { config_entry_id: "e1" }, undefined]]);
+    });
+
+    it("the phone list shows the status card", async () => {
+      const el = await mkLive(build(), { monitor_only: true }, { narrow: true });
+      const card = root(el).querySelector("ls-admin-status-card") as HTMLElement & { shadowRoot: ShadowRoot };
+      expect(card).not.toBeNull();
+      expect(card.shadowRoot.textContent).toContain("monitor only");
+    });
+  });
+
+  it("the change bar shows on Overview and Activity while there are changes", async () => {
+    const el = await openSettings(build());
+    await edit(el);
+    await go(el, "overview");
+    expect(bar(el)).not.toBeNull();
+    await go(el, "activity");
+    expect(bar(el)).not.toBeNull();
+    expect(barText(el)).toContain("1 change");
+  });
+
+  it("badges: problem count on Sources, Set up on Tiers and Loads, none before the site config loads", async () => {
+    const badges = (el: Panel) => {
+      const n = root(el).querySelector("ls-admin-nav") as unknown as HTMLElement & {
+        shadowRoot: ShadowRoot;
+        badges: Record<string, { tone: string; label: string; accessible?: string }>;
+      };
+      return n.badges;
+    };
+    const failing = build();
+    failing.mock.getError = { code: "unknown_error", message: "boom" };
+    expect(badges(await mkLive(failing))).toEqual({});
+    const fx = build();
+    fx.mock.validateErrors = { grid: { cap: "x" } };
+    fx.mock.config = { tiers: {}, loads: {} };
+    const el = await mkLive(fx);
+    expect(badges(el)).toEqual({
+      sources: { tone: "error", label: "1", accessible: "1 problem" },
+      tiers: { tone: "warning", label: "Set up" },
+      loads: { tone: "warning", label: "Set up" },
+    });
+    const pill = root(el)
+      .querySelector("ls-admin-nav")!
+      .shadowRoot!.querySelector("[data-section=sources] ls-status-pill");
+    expect(pill).not.toBeNull();
+  });
+
+  it("an item in the address opens its row", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    const el = await mkLive(build());
+    await settle(el);
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("an item of another section corrects the address to that section", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=tiers&item=l2");
+    const el = await mkLive(build());
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l2");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')).not.toBeNull();
+  });
+
+  it("an item on Overview moves to its own section and opens there", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=overview&item=l1");
+    const el = await mkLive(build());
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads&item=l1");
+    const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(node.shadowRoot.querySelector('[data-row="l1"] ls-admin-item-editor')).not.toBeNull();
+  });
+
+  it("section pages show a heading and one line under it", async () => {
+    const el = await mkLive(build());
+    await go(el, "tiers");
+    expect(root(el).querySelector("h2.ls-page-title")?.textContent).toBe("Tiers");
+    expect(text(el)).toContain("Groups of devices that are switched off together, in order.");
+    await go(el, "options");
+    expect(text(el)).toContain("Settings for the whole site.");
+  });
+
   it("opens the Settings tab with no change bar while clean", async () => {
     const fx = build();
     const el = await openSettings(fx);
@@ -697,9 +1159,9 @@ describe("settings", () => {
     const el = await openSettings(fx);
     await edit(el);
     expect(barText(el)).toContain("1 change");
-    await press(el, /^Overview/);
+    await go(el, "overview");
     expect(confirm(el).open).toBe(false);
-    await press(el, /^Settings/);
+    await go(el, "options");
     expect(settings(el).draft.working.options["margin_w"]).toBe(300);
     expect(barText(el)).toContain("1 change");
     expect(fx.messages.filter((m) => m.type.endsWith("config/get"))).toHaveLength(1);
@@ -715,7 +1177,7 @@ describe("settings", () => {
     expect(settings(el).hasAttribute("inert")).toBe(false);
   });
 
-  it("site switch asks when dirty", async () => {
+  it("switching site with changes still asks", async () => {
     const fx = build();
     const el = await openSettings(fx);
     await edit(el);
@@ -916,7 +1378,7 @@ describe("settings", () => {
 
   it("renders under ar with dir rtl and no physical CSS", async () => {
     const el = await mkLive(build({ language: "ar" }));
-    await press(el, /^الإعدادات/);
+    await go(el, "options");
     await edit(el);
     expect(el.getAttribute("dir")).toBe("rtl");
     expect(bar(el)).not.toBeNull();
@@ -926,5 +1388,199 @@ describe("settings", () => {
       .map((s) => s.cssText)
       .join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
+  });
+});
+
+describe("final review fixes", () => {
+  const overviewEl = (el: Panel) =>
+    root(el).querySelector("ls-admin-overview") as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+  const cardOf = (el: Panel, tag: string) =>
+    overviewEl(el).shadowRoot.querySelector(tag) as HTMLElement & { shadowRoot: ShadowRoot };
+  const navOf = (el: Panel) =>
+    root(el).querySelector("ls-admin-nav") as unknown as HTMLElement & {
+      shadowRoot: ShadowRoot;
+      badges: Record<string, unknown>;
+    };
+  const gate = () => {
+    let open!: () => void;
+    const promise = new Promise<void>((resolve) => (open = resolve));
+    return { promise, open };
+  };
+
+  describe("the stored site is checked before the checklist and badges speak", () => {
+    it("shows neither while the check is pending, then both", async () => {
+      const fx = build();
+      fx.mock.config = { tiers: {}, loads: {} };
+      const g = gate();
+      fx.mock.validateGate = g.promise;
+      const el = await mkLive(fx);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+      expect(navOf(el).badges).toEqual({});
+      g.open();
+      await settle(el);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).not.toBeNull();
+      expect(Object.keys(navOf(el).badges)).toEqual(["tiers", "loads"]);
+    });
+
+    it("shows neither when the check fails", async () => {
+      const fx = build();
+      fx.mock.config = { tiers: {}, loads: {} };
+      fx.mock.validateError = { code: "unknown_error", message: "boom" };
+      const el = await mkLive(fx);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+      expect(navOf(el).badges).toEqual({});
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-power-card")).not.toBeNull();
+    });
+  });
+
+  it("a Sources row opens its item before the site configuration has loaded", async () => {
+    const fx = build();
+    const g = gate();
+    fx.mock.getGate = g.promise;
+    const el = await mkLive(fx);
+    fx.overviewSub().emit(overview({ sources: [{ ...overview().sources[0]!, id: "grid", name: "Grid" }] }));
+    await settle(el);
+    cardOf(el, "ls-admin-sources-card")
+      .shadowRoot.querySelector<HTMLElement>("[data-source=grid] button.open")!
+      .click();
+    await settle(el);
+    expect(location.search).toContain("section=sources");
+    expect(location.search).toContain("item=grid");
+    g.open();
+    await settle(el);
+    const page = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    expect(page.shadowRoot.querySelector('[data-row="grid"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe(
+      "true"
+    );
+  });
+
+  describe("the site in the address", () => {
+    it("a site switch writes config_entry with a replace, not a new entry", async () => {
+      window.history.replaceState(null, "", "/?config_entry=e1&section=loads");
+      const push = vi.spyOn(window.history, "pushState");
+      const el = await mkLive(build());
+      const select = root(el).querySelector("select") as HTMLSelectElement;
+      select.value = "e2";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle(el);
+      expect(location.search).toBe("?config_entry=e2&section=loads");
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it("back to another site goes through the picker and asks first when there are unsaved changes", async () => {
+      window.history.replaceState(null, "", "/?config_entry=e1&section=options");
+      const fx = build();
+      const el = await mkLive(fx);
+      const page = root(el).querySelector("ls-admin-settings") as unknown as HTMLElement & {
+        draft: { working: { options: Record<string, unknown> } };
+      };
+      page.dispatchEvent(
+        new CustomEvent("ls-draft-change", {
+          detail: {
+            draft: {
+              ...page.draft,
+              working: { ...page.draft.working, options: setPath(page.draft.working.options, "margin_w", 321) },
+            },
+          },
+          bubbles: true,
+          composed: true,
+        })
+      );
+      await settle(el);
+      window.history.replaceState(null, "", "/?config_entry=e2&section=options");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(confirm(el).open).toBe(true);
+      expect(fx.subs.some((s) => s.entryId === "e2")).toBe(false);
+      expect(location.search).toBe("?config_entry=e1&section=options");
+      await answer(el, "ls-confirm");
+      expect(fx.overviewSub("e2")).toBeDefined();
+      expect(location.search).toBe("?config_entry=e2&section=options");
+    });
+
+    it("back to another site without changes just switches", async () => {
+      window.history.replaceState(null, "", "/?config_entry=e1");
+      const fx = build();
+      const el = await mkLive(fx);
+      window.history.replaceState(null, "", "/?config_entry=e2");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await settle(el);
+      expect(fx.overviewSub("e2")).toBeDefined();
+      expect(confirm(el).open).toBe(false);
+    });
+  });
+
+  it("going to the section already shown adds no history entry", async () => {
+    const el = await mkLive(build());
+    await go(el, "tiers");
+    const push = vi.spyOn(window.history, "pushState");
+    await go(el, "tiers");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  describe("focus never falls to the page", () => {
+    const shedding = (el: Panel) => cardOf(el, "ls-admin-shedding-card");
+
+    it("after Release all from the card it lands on Cancel release", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { loads: [adminLoad({ state: "shed" })] });
+      const release = shedding(el).shadowRoot.querySelector("ls-button") as HTMLElement;
+      release.focus();
+      release.click();
+      await settle(el);
+      await answer(el, "ls-confirm");
+      fx.overviewSub().emit(overview({ release_active: true, loads: [adminLoad({ state: "shed" })] }));
+      await settle(el);
+      const cancel = shedding(el).shadowRoot.querySelector("ls-button") as HTMLElement & { label: string };
+      expect(cancel.label).toBe("Cancel release");
+      expect(shedding(el).shadowRoot.activeElement).toBe(cancel);
+    });
+
+    it("after Cancel release it lands on the Monitor only switch", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { release_active: true, loads: [adminLoad({ state: "on" })] });
+      const cancel = shedding(el).shadowRoot.querySelector("ls-button") as HTMLElement;
+      cancel.focus();
+      cancel.click();
+      await settle(el);
+      fx.overviewSub().emit(overview({ release_active: false, loads: [adminLoad({ state: "on" })] }));
+      await settle(el);
+      expect(shedding(el).shadowRoot.querySelector("ls-button")).toBeNull();
+      expect(shedding(el).shadowRoot.activeElement).toBe(shedding(el).shadowRoot.querySelector("ls-switch"));
+    });
+
+    it("after the checklist's Turn off completes the setup it lands on the Monitor only switch", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { monitor_only: true });
+      const setup = cardOf(el, "ls-admin-setup-card");
+      const off = [...setup.shadowRoot.querySelectorAll<HTMLElement & { label: string }>("ls-button")].find(
+        (b) => b.label === "Turn off"
+      )!;
+      expect(off).toBeDefined();
+      off.focus();
+      off.click();
+      await settle(el);
+      await answer(el, "ls-confirm");
+      fx.overviewSub().emit(overview({ monitor_only: false }));
+      await settle(el);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+      expect(shedding(el).shadowRoot.activeElement).toBe(shedding(el).shadowRoot.querySelector("ls-switch"));
+    });
+  });
+
+  it("the Activity filters start over on another site", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "activity");
+    const trace = () =>
+      root(el).querySelector("ls-admin-trace") as unknown as HTMLElement & { target: string; outcome: string };
+    trace().target = "l1";
+    trace().outcome = "failed";
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    expect(trace().target).toBe("all");
+    expect(trace().outcome).toBe("all");
   });
 });

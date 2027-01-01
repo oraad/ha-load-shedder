@@ -1,19 +1,39 @@
-import { LitElement, html, nothing } from "lit";
+import { LitElement, css, html, nothing } from "lit";
+import "../components/ls-card";
+import "../components/ls-empty-state";
+import "../components/ls-segmented";
+import "../components/ls-status-pill";
 import { define } from "../components/events";
+import type { LsTone } from "../components/ls-status-pill";
 import type { Lang, Translate } from "../i18n";
-import { dateTimeOf } from "../lib/format";
+import { dateOf, timeOfDay } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import { adminStyles } from "./admin-styles";
 import type { TraceRecord } from "./ws";
 
 export type OutcomeGroup = "applied" | "would" | "refused" | "failed";
 const GROUPS: OutcomeGroup[] = ["applied", "would", "refused", "failed"];
-const GROUP_ICONS: Record<OutcomeGroup, string> = {
-  applied: "mdi:check-circle",
-  would: "mdi:information-outline",
-  refused: "mdi:alert-circle-outline",
-  failed: "mdi:close-circle",
+const GROUP_TONES: Record<OutcomeGroup, LsTone> = {
+  applied: "ok",
+  would: "neutral",
+  refused: "error",
+  failed: "error",
 };
+const ACTION_ICONS: Record<string, string> = {
+  tier_off: "mdi:format-list-numbered",
+  tier_on: "mdi:format-list-numbered",
+  gen_start: "mdi:engine",
+  gen_stop: "mdi:engine",
+  floor_reset: "mdi:battery-alert",
+};
+const ACTION_ICON_DEFAULT = "mdi:power-plug";
+const GENERATOR_ACTIONS = new Set(["gen_start", "gen_stop"]);
+
+interface DayGroup {
+  key: string;
+  heading: string;
+  records: TraceRecord[];
+}
 
 /**
  * Group a backend outcome (coordinator/actuator.py `Outcome`, plus `would_start`/`would_stop`/`applied`/`error` of the
@@ -31,7 +51,7 @@ export function outcomeGroup(outcome: string): OutcomeGroup {
   return "failed";
 }
 
-/** The decision trace of one site: newest first, filterable by target and outcome group. */
+/** The activity of one site: what Load Shedder did, and why, newest first, grouped by day and filterable. */
 export class LsAdminTrace extends LitElement {
   static override properties = {
     records: { attribute: false },
@@ -42,7 +62,107 @@ export class LsAdminTrace extends LitElement {
     outcome: { state: true },
     showForget: { state: true },
   };
-  static override styles = adminStyles;
+  static override styles = [
+    ...adminStyles,
+    css`
+      :host {
+        display: block;
+      }
+      .ls-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--ls-space-3);
+        margin-block-end: var(--ls-space-3);
+      }
+      .ls-target {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--ls-space-2);
+        font-size: var(--ls-font-small);
+      }
+      ls-segmented {
+        flex: 1 1 320px;
+        min-inline-size: 0;
+      }
+      /* On a phone the five words wrap at the space, never inside a word. */
+      ls-segmented::part(segment) {
+        overflow-wrap: normal;
+        word-break: normal;
+        min-inline-size: min-content;
+        padding-inline: var(--ls-space-1);
+      }
+      .ls-check {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--ls-space-2);
+        min-block-size: 48px;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+      }
+      .ls-check input {
+        inline-size: 20px;
+        block-size: 20px;
+        margin: 0;
+      }
+      .ls-day {
+        margin-block: var(--ls-space-3) var(--ls-space-1);
+        margin-inline: 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        font-weight: 500;
+      }
+      section.ls-group:first-child .ls-day {
+        margin-block-start: 0;
+      }
+      li.ls-row {
+        display: flex;
+        align-items: center;
+        gap: var(--ls-space-3);
+        padding-block: var(--ls-space-2);
+        border-block-end: 0;
+        border-block-start: 1px solid var(--ls-divider);
+      }
+      .ls-time {
+        flex: none;
+        inline-size: 56px;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        white-space: nowrap;
+      }
+      .ls-action-icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        inline-size: 28px;
+        block-size: 28px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--ls-text-secondary) 16%, transparent);
+        color: var(--ls-text-secondary);
+        --mdc-icon-size: 16px;
+      }
+      .ls-action-icon.ls-generator {
+        background: color-mix(in srgb, var(--ls-info) 16%, transparent);
+        color: var(--ls-info);
+      }
+      .ls-what {
+        flex: 1 1 0;
+        min-inline-size: 0;
+      }
+      .ls-title {
+        overflow-wrap: anywhere;
+      }
+      .ls-reason {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        overflow-wrap: anywhere;
+      }
+      li.ls-row ls-status-pill {
+        flex: none;
+      }
+    `,
+  ];
 
   declare records: TraceRecord[] | undefined;
   declare now: Date;
@@ -66,14 +186,60 @@ export class LsAdminTrace extends LitElement {
     return record.target_name === "" ? this.t("admin.trace.target_removed") : record.target_name;
   }
 
-  private actionLabel(action: string): string {
-    const key = `admin.trace.action.${action}`;
-    const label = this.t(key);
-    return label === key ? action : label;
+  /** The action in words with the target's name: "Water heater switched off". */
+  private rowTitle(record: TraceRecord): string {
+    const key = `admin.trace.action.${record.action}`;
+    const target = this.targetName(record);
+    const label = this.t(key, { target });
+    return label === key ? `${target}: ${record.action}` : label;
   }
 
-  private change(field: "target" | "outcome", event: Event): void {
-    this[field] = (event.target as HTMLSelectElement).value;
+  /** The server's reason is a sentence part ("the supply limit was exceeded"); start it with a capital where the language has them. */
+  private sentence(text: string): string {
+    const [first = ""] = Array.from(text);
+    return first.toLocaleUpperCase(this.lang) + text.slice(first.length);
+  }
+
+  private dayOf(iso: string): { key: string; heading: string } {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return { key: "", heading: "" };
+    const yesterday = new Date(this.now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const key = date.toDateString();
+    if (key === this.now.toDateString()) return { key, heading: this.t("admin.trace.day.today") };
+    if (key === yesterday.toDateString()) return { key, heading: this.t("admin.trace.day.yesterday") };
+    return { key, heading: dateOf(iso, this.now, this.lang) };
+  }
+
+  private groups(records: TraceRecord[]): DayGroup[] {
+    const groups: DayGroup[] = [];
+    for (const record of records) {
+      const day = this.dayOf(record.time);
+      const last = groups[groups.length - 1];
+      if (last !== undefined && last.key === day.key) last.records.push(record);
+      else groups.push({ ...day, records: [record] });
+    }
+    return groups;
+  }
+
+  private row(record: TraceRecord) {
+    const group = outcomeGroup(record.outcome);
+    const icon = ACTION_ICONS[record.action] ?? ACTION_ICON_DEFAULT;
+    const generator = GENERATOR_ACTIONS.has(record.action);
+    return html`<li class="ls-row ls-item" data-action=${record.action}>
+      <time class="ls-time" datetime=${record.time}>${timeOfDay(record.time, this.lang)}</time>
+      <span class="ls-action-icon ${generator ? "ls-generator" : ""}">${renderIcon(icon)}</span>
+      <div class="ls-what">
+        <div class="ls-title">${this.rowTitle(record)}</div>
+        ${record.reason_text === "" ? nothing : html`<div class="ls-reason">${this.sentence(record.reason_text)}</div>`}
+      </div>
+      <ls-status-pill .tone=${GROUP_TONES[group]} .label=${this.t(`admin.trace.filter.${group}`)}></ls-status-pill>
+    </li>`;
+  }
+
+  private showAll(): void {
+    this.target = "all";
+    this.outcome = "all";
   }
 
   protected override render() {
@@ -89,51 +255,69 @@ export class LsAdminTrace extends LitElement {
           (this.outcome === "all" || outcomeGroup(record.outcome) === this.outcome)
       )
       .sort((a, b) => b.seq - a.seq);
+    const options = [
+      { value: "all", label: t("admin.trace.filter.all") },
+      ...GROUPS.map((group) => ({ value: group, label: t(`admin.trace.filter.${group}`) })),
+    ];
     return html`
-      <h3>${t("admin.trace.title")}</h3>
-      <div class="ls-row">
-        <label
+      <div class="ls-filters">
+        <label class="ls-target"
           >${t("admin.trace.filter_target")}
-          <select name="target" .value=${this.target} @change=${(e: Event) => this.change("target", e)}>
+          <select
+            name="target"
+            .value=${this.target}
+            @change=${(e: Event) => (this.target = (e.target as HTMLSelectElement).value)}
+          >
             <option value="all">${t("admin.trace.filter.all")}</option>
-            ${[...targets].sort((a, b) => a[1].localeCompare(b[1], this.lang)).map(([id, name]) => html`<option value=${id} ?selected=${id === this.target}>${name}</option>`)}
+            ${[...targets]
+              .sort((a, b) => a[1].localeCompare(b[1], this.lang))
+              .map(([id, name]) => html`<option value=${id} ?selected=${id === this.target}>${name}</option>`)}
           </select></label
         >
-        <label
-          >${t("admin.trace.filter_outcome")}
-          <select name="outcome" .value=${this.outcome} @change=${(e: Event) => this.change("outcome", e)}>
-            <option value="all">${t("admin.trace.filter.all")}</option>
-            ${GROUPS.map((group) => html`<option value=${group} ?selected=${group === this.outcome}>${t(`admin.trace.filter.${group}`)}</option>`)}
-          </select></label
+        <ls-segmented
+          .options=${options}
+          .value=${this.outcome}
+          .label=${t("admin.trace.filter_outcome")}
+          @ls-segmented-change=${(e: CustomEvent<{ value: string }>) => (this.outcome = e.detail.value)}
+        ></ls-segmented>
+        <label class="ls-check"
+          ><input
+            type="checkbox"
+            name="forget"
+            .checked=${this.showForget}
+            @change=${(e: Event) => (this.showForget = (e.target as HTMLInputElement).checked)}
+          />${t("admin.trace.show_forget")}</label
         >
-        <button
-          type="button"
-          aria-pressed=${this.showForget ? "true" : "false"}
-          @click=${() => (this.showForget = !this.showForget)}
-        >
-          ${t("admin.trace.show_forget")}
-        </button>
       </div>
-      ${
-        visible.length === 0
-          ? html`<div class="ls-text ls-secondary">${t("admin.empty.trace")}</div>`
-          : html`<ul>
-              ${visible.map((record) => {
-                const group = outcomeGroup(record.outcome);
-                return html`<li class="ls-item">
-                  <div class="ls-row">
-                    <time datetime=${record.time}>${dateTimeOf(record.time, this.now, this.lang)}</time>
-                    <strong class="ls-grow">${this.targetName(record)}</strong>
-                    <span>${this.actionLabel(record.action)}</span>
-                    <span class="ls-state"
-                      >${renderIcon(GROUP_ICONS[group])}<span>${t(`admin.trace.filter.${group}`)}</span></span
-                    >
-                  </div>
-                  ${record.text === "" ? nothing : html`<div class="ls-text ls-secondary">${record.text}</div>`}
-                </li>`;
-              })}
-            </ul>`
-      }
+      <ls-card>
+        ${
+          shown.length === 0
+            ? html`<ls-empty-state
+                variant="nothing-yet"
+                icon="mdi:history"
+                .heading=${t("admin.trace.empty.nothing.title")}
+                .text=${t("admin.trace.empty.nothing.text")}
+              ></ls-empty-state>`
+            : visible.length === 0
+              ? html`<ls-empty-state
+                  variant="no-results"
+                  icon="mdi:filter-off-outline"
+                  .heading=${t("admin.trace.empty.none.title")}
+                  .text=${t("admin.trace.empty.none.text")}
+                  .actionLabel=${t("admin.trace.show_all")}
+                  @ls-empty-action=${() => this.showAll()}
+                ></ls-empty-state>`
+              : this.groups(visible).map(
+                  (group) =>
+                    html`<section class="ls-group">
+                      ${group.heading === "" ? nothing : html`<h3 class="ls-day">${group.heading}</h3>`}
+                      <ul>
+                        ${group.records.map((record) => this.row(record))}
+                      </ul>
+                    </section>`
+                )
+        }
+      </ls-card>
     `;
   }
 }

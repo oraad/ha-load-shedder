@@ -1,10 +1,15 @@
-// The C2a Settings scenario: add a generator from suggestions that shares the grid's input, set the group to ATS, one Save.
+// The C2a Sources scenario: add a generator from suggestions that shares the grid's input, set the group to ATS, one Save.
 const ADMIN = "load-shedder-admin-panel";
 const SETTINGS = `${ADMIN} ls-admin-settings`;
 
-/** Open the Settings tab and wait for the Sources section. */
+/** Open the Sources section through the navigation (a phone goes back to the list first) and wait for its rows. */
 export async function openSettings(page, sleep) {
-  await page.locator(`${ADMIN} [role=tab]`).nth(2).click();
+  const nav = page.locator(`${ADMIN} ls-admin-nav button[data-section="sources"]`);
+  if (!(await nav.isVisible())) {
+    await page.locator(`${ADMIN} button.ls-back`).click();
+    await nav.waitFor({ timeout: 10000 });
+  }
+  await nav.click();
   await page.locator(`${SETTINGS} [data-section=sources] [data-row]`).first().waitFor({ timeout: 30000 });
   await sleep(1000);
 }
@@ -20,7 +25,7 @@ async function pick(page, label, text, sleep) {
 
 /**
  * Screenshots and overflow checks of the Sources section: an open row, then the add panel's check view.
- * Leaves the Settings tab without a pending change.
+ * Leaves the Sources section without a pending change.
  */
 export async function sourceShots({ page, tag, width, snap, check, overflow, sleep }) {
   const sources = page.locator(`${SETTINGS} [data-section=sources]`);

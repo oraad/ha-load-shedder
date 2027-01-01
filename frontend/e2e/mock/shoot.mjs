@@ -2,11 +2,12 @@
  * Render the committed household panel build with the mockup's example data, and the mockup itself, to PNG files.
  *
  *   node e2e/mock/shoot.mjs [--out <dir>] [--open]   (default /tmp/opencode/ls-shots/mock/)
+ *   node e2e/mock/shoot.mjs --panel admin [--out <dir>]   (the admin panel and both admin mockups)
  *
  * --open also writes panel-*-open.png with every tier's device list opened.
  *
  * Env: PW_FRONTEND (a checkout holding node_modules/@playwright/test), CHROME (chrome-headless-shell),
- * MOCKUP (the mockup HTML file). Exits non-zero on a console error or page error.
+ * MOCKUP (the mockup HTML file), MOCKUP_ADMIN_DIR (the folder of the two admin mockups). Exits non-zero on a console error or page error.
  */
 import { createServer } from "node:http";
 import { existsSync, readFileSync, mkdirSync, readdirSync } from "node:fs";
@@ -19,6 +20,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const build = resolve(here, "../../../custom_components/load_shedder/frontend");
 const pwRoot = process.env.PW_FRONTEND ?? "/root/ha-workspace/upstream/frontend";
 const mockup = process.env.MOCKUP ?? "/root/ha-workspace/.superpowers/brainstorm/683912-1798748939/content/household-v2.html";
+
+const adminMockups = process.env.MOCKUP_ADMIN_DIR ?? "/root/ha-workspace/.superpowers/brainstorm/683912-1798748939/content";
+const panelIndex = process.argv.indexOf("--panel");
+const panelMode = panelIndex > 0 ? process.argv[panelIndex + 1] : "household";
+if (panelMode !== "household" && panelMode !== "admin") throw new Error(`--panel household|admin, not ${panelMode}`);
 
 const mdiRoot = join(pwRoot, "node_modules/@mdi/js");
 const openToo = process.argv.includes("--open");
@@ -47,13 +53,16 @@ const server = createServer((req, res) => {
   else if (path.startsWith("/static/")) file = join(build, path.slice(8));
   else if (path.startsWith("/mdi/")) file = join(mdiRoot, path.slice(5));
   else if (path === "/mockup.html") file = mockup;
+  else if (path === "/mockup-admin-layout.html") file = join(adminMockups, "admin-layout-c-v2.html");
+  else if (path === "/mockup-admin-pr2.html") file = join(adminMockups, "admin-pr2-v1.html");
+  else if (path === "/admin.html") file = join(here, "admin.html");
   if (!file || !existsSync(file)) {
     res.writeHead(404).end("not found");
     return;
   }
   let body = readFileSync(file);
   // The mockup is an HTML fragment without a head: tell the browser its encoding.
-  if (path === "/mockup.html") body = Buffer.concat([Buffer.from('<meta charset="utf-8">'), body]);
+  if (path.startsWith("/mockup")) body = Buffer.concat([Buffer.from('<meta charset="utf-8">'), body]);
   res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(body);
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
@@ -73,6 +82,10 @@ try {
     page.on("console", (m) => m.type() === "error" && errors.push(`${label} console: ${m.text()}`));
     page.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
   };
+  if (panelMode === "admin") {
+    const { runAdmin } = await import("./shoot-admin.mjs");
+    await runAdmin({ browser, base, out, watch, errors });
+  } else {
   for (const lang of ["en", "ar"]) {
     for (const theme of ["light", "dark"]) {
       for (const width of [360, 1280]) {
@@ -152,6 +165,7 @@ try {
   await page.locator(".phone").screenshot({ path: join(out, "mockup-phone.png") });
   await page.locator(".grid").first().screenshot({ path: join(out, "mockup-wide.png") });
   await page.close();
+  }
 } catch (error) {
   if (errors.length > 0) console.error(errors.join("\n"));
   throw error;

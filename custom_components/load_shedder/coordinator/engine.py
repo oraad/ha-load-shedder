@@ -209,7 +209,11 @@ def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
             room_a = amps_from_watts(room_w, active.live_v or active.nominal_v, 1.0)
         else:
             room_a = amps_from_watts(room_w, active.low_v, active.pf)
-    return ActiveHeadroom(active.source_id, room_w, room_a, cap_w)
+    share = cap.target_pct / 100
+    target_a = None if cap.max_current_a is None else cap.max_current_a * share
+    target_w = None if cap_w is None else cap_w * share
+    limit_kind = "inverter" if active.source_id == _BATTERY else "breaker"
+    return ActiveHeadroom(active.source_id, room_w, room_a, cap_w, target_a, target_w, limit_kind, headroom.binding)
 
 
 def _parse_time(value: str) -> datetime | None:

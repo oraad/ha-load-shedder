@@ -33,6 +33,8 @@ import {
 import { HA_PATH, renderRow, type RowHost } from "./rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
+export type EditorSection = "sources" | "tiers" | "loads" | "options";
+
 type Kind = "options" | "tiers" | "loads" | "sources" | "input_groups";
 
 const levelOf = (item: Item | undefined): number => (typeof item?.["level"] === "number" ? item["level"] : 0);
@@ -48,6 +50,7 @@ export class LsAdminSettings extends LitElement {
     ctx: { attribute: false },
     errors: { attribute: false },
     narrow: { type: Boolean },
+    section: { type: String },
     resetKey: { attribute: false },
     t: { attribute: false },
     lang: { attribute: false },
@@ -141,6 +144,8 @@ export class LsAdminSettings extends LitElement {
   declare ctx: SiteContext;
   declare errors: SiteErrors;
   declare narrow: boolean;
+  /** The one section this page shows; `undefined` shows every block. */
+  declare section: EditorSection | undefined;
   declare resetKey: unknown;
   declare t: Translate;
   declare lang: Lang;
@@ -159,6 +164,7 @@ export class LsAdminSettings extends LitElement {
     super();
     this.errors = {};
     this.narrow = false;
+    this.section = undefined;
     this.t = (key) => key;
     this.lang = "en";
     this.openRows = new Set();
@@ -327,6 +333,10 @@ export class LsAdminSettings extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues): void {
+    // The site options page is that one editor, shown open.
+    if (changed.has("section") && this.section === "options" && !this.openRows.has("options")) {
+      this.openRows = new Set(this.openRows).add("options");
+    }
     if (changed.has("resetKey") && changed.get("resetKey") !== undefined) {
       this.clearPending("all");
       this.suggestions = {};
@@ -484,17 +494,31 @@ export class LsAdminSettings extends LitElement {
     this.commit(draft);
   }
 
-  /** Open the first row (in page order) that has a problem and put focus on it. */
-  async showFirstProblem(): Promise<void> {
-    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")];
-    const row = rows.find((el) => Object.keys(this.errors[el.dataset["row"] ?? ""] ?? {}).length > 0);
-    const id = row?.dataset["row"];
-    if (id === undefined) return;
+  private async reveal(id: string): Promise<void> {
     if (!this.openRows.has(id) && !this.draft.removed.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
     const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-row-toggle`);
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
+  }
+
+  /** Open the first row (in page order) that has a problem and put focus on it. */
+  async showFirstProblem(): Promise<void> {
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")];
+    const row = rows.find((el) => Object.keys(this.errors[el.dataset["row"] ?? ""] ?? {}).length > 0);
+    const id = row?.dataset["row"];
+    if (id !== undefined) await this.reveal(id);
+  }
+
+  /** Open and focus an item's row; `false` when the item is not on this page. */
+  async openRow(id: string): Promise<boolean> {
+    await this.updateComplete;
+    const present = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-row]")].some(
+      (el) => el.dataset["row"] === id
+    );
+    if (!present) return false;
+    await this.reveal(id);
+    return true;
   }
 
   private leave(event: Event): void {
@@ -570,6 +594,7 @@ export class LsAdminSettings extends LitElement {
     const changes = buildChanges(draft, (type, item) => fieldRefs(type, item, this.ctx), this.nameOf);
     const changed = new Set(changes.items.map((c) => c.id));
     if (changes.options !== undefined) changed.add("options");
+    const show = (section: EditorSection): boolean => this.section === undefined || this.section === section;
     const columns = `ls-rows ${this.narrow ? "ls-narrow" : ""}`;
     const prompt = this.promptTier;
     const promptName = prompt === undefined ? "" : str(draft.working.tiers[prompt]?.["name"]) || prompt;
@@ -588,95 +613,126 @@ export class LsAdminSettings extends LitElement {
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
       @focusout=${this.onFocusOut}
     >
-      <section class="ls-section" data-section="options">
-        <h3>${t("admin.settings.section.options")}</h3>
-        ${renderRow(this.rowHost(), "options", "options", draft.working.options, changed)}
-      </section>
-      <section class="ls-section" data-section="sources">
-        <h3>${t("admin.settings.section.sources")}</h3>
-        ${
-          this.addingSource
-            ? html`<ls-admin-source-add
-                .hass=${this.hass}
-                .entryId=${this.entryId}
-                .draft=${draft}
-                .ctx=${this.ctx}
-                .t=${t}
-                .lang=${this.lang}
-                @ls-source-staged=${this.onSourceStaged}
-                @ls-cancel=${(e: Event) => {
-                  e.stopPropagation();
-                  this.closeAdd();
-                }}
-              ></ls-admin-source-add>`
-            : nothing
-        }
-        ${this.renderSourcePrompt()}
-        <div class=${columns}>
-          ${repeat(
-            Object.keys(draft.working.sources),
-            (id) => id,
-            (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
-          )}
-        </div>
-        <button type="button" data-action="add-source" @click=${() => (this.addingSource = true)}>
-          ${t("admin.settings.add_source")}
-        </button>
-      </section>
-      <section class="ls-section" data-section="input_groups">
-        <h3>${t("admin.settings.section.input_groups")}</h3>
-        <div class=${columns}>
-          ${repeat(
-            Object.keys(draft.working.input_groups),
-            (id) => id,
-            (id) => renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
-          )}
-        </div>
-        <button type="button" data-action="add-group" @click=${() => this.addGroupRow()}>
-          ${t("admin.settings.add_group")}
-        </button>
-      </section>
-      <section class="ls-section" data-section="tiers">
-        <h3>${t("admin.settings.section.tiers")}</h3>
-        ${
-          prompt === undefined
-            ? nothing
-            : html`<ls-admin-remove-prompt
-                open
-                .tierName=${promptName}
-                .loadNames=${tierDependants(draft, prompt).map((id) => str(draft.working.loads[id]?.["name"]) || id)}
-                .targets=${this.tierIds()
-                  .filter((id) => id !== prompt && !draft.removed.has(id))
-                  .map((id) => ({ id, label: str(draft.working.tiers[id]?.["name"]) || id }))}
-                .t=${t}
-              ></ls-admin-remove-prompt>`
-        }
-        <ls-admin-tier-list .draft=${draft} .t=${t}>
-          ${repeat(
-            this.tierIds(),
-            (id) => id,
-            (id) =>
-              html`<div slot=${id}>
-                ${renderRow(this.rowHost(), "tier", id, draft.working.tiers[id] as Item, changed)}
-              </div>`
-          )}
-        </ls-admin-tier-list>
-        <button type="button" data-action="add-tier" @click=${() => this.add("tier")}>
-          ${t("admin.settings.add_tier")}
-        </button>
-      </section>
-      <section class="ls-section" data-section="loads">
-        <h3>${t("admin.settings.section.loads")}</h3>
-        ${this.renderLoads(changed)}
-        <button
-          type="button"
-          data-action="add-load"
-          ?disabled=${this.tierIds().every((id) => draft.removed.has(id))}
-          @click=${() => this.add("load")}
-        >
-          ${t("admin.settings.add_load")}
-        </button>
-      </section>
+      ${
+        show("options")
+          ? html`
+              <section class="ls-section" data-section="options">
+                ${this.section === "options" ? nothing : html`<h3>${t("admin.settings.section.options")}</h3>`}
+                ${renderRow(this.rowHost(), "options", "options", draft.working.options, changed)}
+              </section>
+            `
+          : nothing
+      }
+      ${
+        show("sources")
+          ? html`
+              <section class="ls-section" data-section="sources">
+                ${this.section === "sources" ? nothing : html`<h3>${t("admin.settings.section.sources")}</h3>`}
+                ${
+                  this.addingSource
+                    ? html`<ls-admin-source-add
+                        .hass=${this.hass}
+                        .entryId=${this.entryId}
+                        .draft=${draft}
+                        .ctx=${this.ctx}
+                        .t=${t}
+                        .lang=${this.lang}
+                        @ls-source-staged=${this.onSourceStaged}
+                        @ls-cancel=${(e: Event) => {
+                          e.stopPropagation();
+                          this.closeAdd();
+                        }}
+                      ></ls-admin-source-add>`
+                    : nothing
+                }
+                ${this.renderSourcePrompt()}
+                <div class=${columns}>
+                  ${repeat(
+                    Object.keys(draft.working.sources),
+                    (id) => id,
+                    (id) => renderRow(this.rowHost(), "source", id, draft.working.sources[id] as Item, changed)
+                  )}
+                </div>
+                <button type="button" data-action="add-source" @click=${() => (this.addingSource = true)}>
+                  ${t("admin.settings.add_source")}
+                </button>
+              </section>
+            `
+          : nothing
+      }
+      ${
+        show("sources")
+          ? html`
+              <section class="ls-section" data-section="input_groups">
+                <h3>${t("admin.settings.section.input_groups")}</h3>
+                <div class=${columns}>
+                  ${repeat(
+                    Object.keys(draft.working.input_groups),
+                    (id) => id,
+                    (id) =>
+                      renderRow(this.rowHost(), "input_group", id, draft.working.input_groups[id] as Item, changed)
+                  )}
+                </div>
+                <button type="button" data-action="add-group" @click=${() => this.addGroupRow()}>
+                  ${t("admin.settings.add_group")}
+                </button>
+              </section>
+            `
+          : nothing
+      }
+      ${
+        show("tiers")
+          ? html`
+              <section class="ls-section" data-section="tiers">
+                ${this.section === "tiers" ? nothing : html`<h3>${t("admin.settings.section.tiers")}</h3>`}
+                ${
+                  prompt === undefined
+                    ? nothing
+                    : html`<ls-admin-remove-prompt
+                        open
+                        .tierName=${promptName}
+                        .loadNames=${tierDependants(draft, prompt).map((id) => str(draft.working.loads[id]?.["name"]) || id)}
+                        .targets=${this.tierIds()
+                          .filter((id) => id !== prompt && !draft.removed.has(id))
+                          .map((id) => ({ id, label: str(draft.working.tiers[id]?.["name"]) || id }))}
+                        .t=${t}
+                      ></ls-admin-remove-prompt>`
+                }
+                <ls-admin-tier-list .draft=${draft} .t=${t}>
+                  ${repeat(
+                    this.tierIds(),
+                    (id) => id,
+                    (id) =>
+                      html`<div slot=${id}>
+                        ${renderRow(this.rowHost(), "tier", id, draft.working.tiers[id] as Item, changed)}
+                      </div>`
+                  )}
+                </ls-admin-tier-list>
+                <button type="button" data-action="add-tier" @click=${() => this.add("tier")}>
+                  ${t("admin.settings.add_tier")}
+                </button>
+              </section>
+            `
+          : nothing
+      }
+      ${
+        show("loads")
+          ? html`
+              <section class="ls-section" data-section="loads">
+                ${this.section === "loads" ? nothing : html`<h3>${t("admin.settings.section.loads")}</h3>`}
+                ${this.renderLoads(changed)}
+                <button
+                  type="button"
+                  data-action="add-load"
+                  ?disabled=${this.tierIds().every((id) => draft.removed.has(id))}
+                  @click=${() => this.add("load")}
+                >
+                  ${t("admin.settings.add_load")}
+                </button>
+              </section>
+            `
+          : nothing
+      }
     </div>`;
   }
 }

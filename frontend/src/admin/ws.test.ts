@@ -66,10 +66,18 @@ describe("admin ws calls", () => {
     expect(msg).toEqual({ type: "load_shedder/admin/subscribe_trace", entry_id: "e1" });
     expect(opts).toEqual({ resubscribe: false });
     const record = { seq: 1, text: "t", time: "2026-01-01T00:00:00Z", reason_params: {} };
+    const withReason = { ...record, seq: 2, reason_text: "the supply limit was exceeded" };
     cb?.({ records: [record, 5], reset: true });
+    cb?.({ records: [withReason] });
     cb?.({ records: [], removed: true });
     cb?.({});
-    expect(seen).toEqual([{ records: [record], reset: true }, { records: [], removed: true }, { records: [] }]);
+    // An older server sends no reason_text: the second line falls back to the whole text.
+    expect(seen).toEqual([
+      { records: [{ ...record, reason_text: "t" }], reset: true },
+      { records: [withReason] },
+      { records: [], removed: true },
+      { records: [] },
+    ]);
   });
 });
 
@@ -204,8 +212,49 @@ describe("normaliseOverview", () => {
     it("defaults active_headroom to null and keeps a good one", () => {
       expect(normaliseOverview({}).active_headroom).toBeNull();
       expect(normaliseOverview({ active_headroom: "x" }).active_headroom).toBeNull();
-      const good = { source_id: "s", room_w: 1, room_a: null, cap_w: 2 };
+      const good = {
+        source_id: "s",
+        room_w: 1,
+        room_a: null,
+        cap_w: 2,
+        target_a: 10,
+        target_w: 2300,
+        limit_kind: "inverter",
+        binding: "w",
+      };
       expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
+      const odd = normaliseOverview({ active_headroom: { ...good, binding: "x" } }).active_headroom;
+      expect(odd?.binding).toBeNull();
+    });
+
+    it("fills missing new fields", () => {
+      const o = normaliseOverview({
+        active_headroom: { source_id: "s", room_w: 1, room_a: null, cap_w: 2 },
+        sources: [{ id: "s" }, { id: "t", voltage_v: "x" }, { id: "u", voltage_v: 236 }],
+        tiers: [{ id: "a" }, { id: "b", enabled: false }, { id: "c", enabled: true }],
+      });
+      expect(o.active_headroom).toEqual({
+        source_id: "s",
+        room_w: 1,
+        room_a: null,
+        cap_w: 2,
+        target_a: null,
+        target_w: null,
+        limit_kind: "breaker",
+        binding: null,
+      });
+      expect(o.paused_open_ended).toBe(false);
+      expect(normaliseOverview({ paused_open_ended: true }).paused_open_ended).toBe(true);
+      expect(o.sources.map((s) => s.voltage_v)).toEqual([null, null, 236]);
+      expect(o.tiers.map((t) => t.enabled)).toEqual([true, false, true]);
+      expect(o.tiers.map((t) => t.state)).toEqual(["on", "overload_only", "on"]);
+      const given = normaliseOverview({
+        tiers: [
+          { id: "a", enabled: true, state: "switched_off" },
+          { id: "b", state: "zz" },
+        ],
+      });
+      expect(given.tiers.map((t) => t.state)).toEqual(["switched_off", "on"]);
     });
 
     it("coerces tier level and load tier_level to finite numbers", () => {

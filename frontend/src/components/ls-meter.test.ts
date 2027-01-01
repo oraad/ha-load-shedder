@@ -28,6 +28,9 @@ describe("ls-meter", () => {
     expect(meter(el)!.classList.contains("error")).toBe(true);
     expect(meter(el)!.getAttribute("aria-valuenow")).toBe("100");
   });
+  it("draws a normal level in the success colour", () => {
+    expect(LsMeter.styles.toString().replace(/\s+/g, " ")).toMatch(/\.ok \.fill \{ background: var\(--ls-success\)/);
+  });
   it("is ok below the thresholds and clamps negatives", async () => {
     const el = await mount<El>("ls-meter", { value: -5, label: "low" });
     expect(meter(el)!.classList.contains("ok")).toBe(true);

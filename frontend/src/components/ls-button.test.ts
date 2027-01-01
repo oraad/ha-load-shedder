@@ -53,6 +53,17 @@ describe("ls-button", () => {
     button(el).click();
     expect(clicks).toBe(0);
   });
+  it("names the button for assistive technology when asked", async () => {
+    const plain = await mount<El>("ls-button", { label: "Fix" });
+    expect(button(plain).hasAttribute("aria-label")).toBe(false);
+    const named = await mount<El>("ls-button", { label: "Fix", accessibleLabel: "Fix Grid" });
+    expect(button(named).getAttribute("aria-label")).toBe("Fix Grid");
+  });
+  it("focuses its inner button", async () => {
+    const el = await mount<El>("ls-button", { label: "Save" });
+    el.focus();
+    expect(el.shadowRoot.activeElement).toBe(button(el));
+  });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsButton.styles.cssText)).toEqual([]);
   });

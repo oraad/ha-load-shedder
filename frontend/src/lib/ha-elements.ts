@@ -21,6 +21,15 @@ const GLYPHS: Record<string, string> = {
   play: "▶️",
   "check-circle": "✔️",
   "close-circle": "✖️",
+  "format-list-numbered": "☰",
+  engine: "⚙️",
+  "battery-alert": "🪫",
+  history: "🕒",
+  "filter-off-outline": "⊘",
+  menu: "☰",
+  "dots-vertical": "⋮",
+  "arrow-left": "←",
+  "chevron-right": "›",
 };
 
 const UNKNOWN_GLYPH = "•";
