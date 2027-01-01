@@ -911,17 +911,21 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         font-weight: 600;
         overflow-wrap: anywhere;
       }
-    `]}constructor(){super(),this.uid=`ls-picker-${so++}`,this.filter={},this.multiple=!1,this.value=null,this.usedBy={},this.label=``,this.error=``,this.t=e=>e,this.lang=`en`,this.disabled=!1,this.help=``,this.secondary=``,this.editing=!1,this.open=!1,this.query=``,this.active=-1}updated(e){e.has(`editing`)&&this.editing&&this.renderRoot.querySelector(`input`)?.focus(),!e.has(`active`)||!this.open||this.active<0||this.renderRoot.querySelector(`#${this.uid}-opt-${this.active}`)?.scrollIntoView({block:`nearest`})}chosen(){return Array.isArray(this.value)?this.value:typeof this.value==`string`&&this.value!==``?[this.value]:[]}shown(){return this.open?oo(io(this.hass,this.filter),this.query,void 0,this.lang):{matches:[],more:!1}}emit(e){x(this,`ls-field-change`,{value:e})}close(){this.editing=!1,this.open=!1,this.query=``,this.active=-1}pick(e){if(this.multiple){let t=this.chosen();this.emit(t.includes(e)?t.filter(t=>t!==e):[...t,e])}else this.emit(e);this.close()}removeId(e){this.emit(this.multiple?this.chosen().filter(t=>t!==e):null)}onInput(e){this.query=e.target.value,this.open=!0,this.active=-1}onKey(e){let t=this.shown().matches.length;switch(e.key){case`ArrowDown`:case`ArrowUp`:{if(e.preventDefault(),!this.open){this.open=!0;return}if(t===0)return;let n=e.key===`ArrowDown`?1:-1;this.active=this.active<0?n===1?0:t-1:Math.min(t-1,Math.max(0,this.active+n));return}case`Home`:case`End`:if(!this.open||t===0)return;e.preventDefault(),this.active=e.key===`Home`?0:t-1;return;case`Enter`:{if(!this.open)return;e.preventDefault();let t=this.shown().matches[this.active];t!==void 0&&this.pick(t.entity_id);return}case`Escape`:if(!this.open)return;e.preventDefault(),e.stopPropagation(),this.close()}}onBlur(){this.close(),x(this,`ls-field-blur`,void 0)}renderBox(e,t){let n=this.hass.states[e]!==void 0;return g`<button
+    `]}constructor(){super(),this.uid=`ls-picker-${so++}`,this.refocusBox=!1,this.filter={},this.multiple=!1,this.value=null,this.usedBy={},this.label=``,this.error=``,this.t=e=>e,this.lang=`en`,this.disabled=!1,this.help=``,this.secondary=``,this.editing=!1,this.open=!1,this.query=``,this.active=-1}updated(e){if(e.has(`editing`)&&this.editing&&(this.refocusBox=!1,this.renderRoot.querySelector(`input`)?.focus()),this.refocusBox){let e=this.renderRoot.querySelector(`[data-box]`);e!==null&&(this.refocusBox=!1,e.focus())}!e.has(`active`)||!this.open||this.active<0||this.renderRoot.querySelector(`#${this.uid}-opt-${this.active}`)?.scrollIntoView({block:`nearest`})}chosen(){return Array.isArray(this.value)?this.value:typeof this.value==`string`&&this.value!==``?[this.value]:[]}shown(){return this.open?oo(io(this.hass,this.filter),this.query,void 0,this.lang):{matches:[],more:!1}}emit(e){x(this,`ls-field-change`,{value:e})}close(e=!1){e&&!this.multiple&&(this.refocusBox=!0),this.editing=!1,this.open=!1,this.query=``,this.active=-1}pick(e){if(this.multiple){let t=this.chosen();this.emit(t.includes(e)?t.filter(t=>t!==e):[...t,e])}else this.emit(e);this.close(!0)}removeId(e){this.emit(this.multiple?this.chosen().filter(t=>t!==e):null)}onInput(e){this.query=e.target.value,this.open=!0,this.active=-1}onKey(e){let t=this.shown().matches.length;switch(e.key){case`ArrowDown`:case`ArrowUp`:{if(e.preventDefault(),!this.open){this.open=!0;return}if(t===0)return;let n=e.key===`ArrowDown`?1:-1;this.active=this.active<0?n===1?0:t-1:Math.min(t-1,Math.max(0,this.active+n));return}case`Home`:case`End`:if(!this.open||t===0)return;e.preventDefault(),this.active=e.key===`Home`?0:t-1;return;case`Enter`:{if(!this.open)return;e.preventDefault();let t=this.shown().matches[this.active];t!==void 0&&this.pick(t.entity_id);return}case`Escape`:if(!this.open)return;e.preventDefault(),e.stopPropagation(),this.close(!0)}}onBlur(){this.close(),x(this,`ls-field-blur`,void 0)}showsBox(e){return!this.multiple&&e.length>0&&!this.editing}describedBy(e){let t=[this.help===``?``:`${this.uid}-help`,this.error===``?``:e].filter(e=>e!==``);return t.length===0?void 0:t.join(` `)}renderBox(e,t){let n=this.hass.states[e]!==void 0;return g`<button
         type="button"
+        id="${this.uid}-box"
         class="ls-box"
         data-box
         aria-haspopup="listbox"
+        aria-expanded="false"
+        aria-labelledby="${this.uid}-label ${this.uid}-value"
         aria-invalid=${this.error===``?_:`true`}
-        aria-describedby=${this.error===``?_:t}
+        aria-describedby=${this.describedBy(t)??_}
         ?disabled=${this.disabled}
         @click=${()=>{this.editing=!0,this.open=!0}}
       >
-        ${n?g`<span>${ro(this.hass,e)}</span>`:g`<bdi>${e}</bdi> <span class="ls-missing">⚠ ${this.t(`admin.picker.missing`)}</span>`}
+        ${n?g`<span id="${this.uid}-value">${ro(this.hass,e)}</span>`:g`<span id="${this.uid}-value"><bdi>${e}</bdi></span>
+                <span class="ls-missing">⚠ ${this.t(`admin.picker.missing`)}</span>`}
         <span aria-hidden="true">▾</span>
       </button>
       ${this.secondary===`entity_id`&&n?g`<bdi class="ls-secondary">${e}</bdi>`:_}`}renderChip(e){let t=this.hass.states[e]!==void 0,n=ro(this.hass,e);return g`<span class="ls-chip"
@@ -946,10 +950,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       <span class="ls-secondary" dir="ltr">${o}</span>
       ${i===void 0?_:g`<span class="ls-secondary">${this.t(`admin.picker.used_by`,{name:i})}</span>`}
     </div>`}render(){let e=this.chosen(),{matches:t,more:n}=this.shown(),r=`${this.uid}-list`,i=`${this.uid}-error`;return g`<div class="ls-field">
-      <label class="ls-field-label" for=${this.uid}>${this.label}</label>
+      <label id="${this.uid}-label" class="ls-field-label" for=${this.showsBox(e)?`${this.uid}-box`:this.uid}
+        >${this.label}</label
+      >
       ${e.length===0||!this.multiple?_:g`<div class="ls-chips">${e.map(e=>this.renderChip(e))}</div>`}
-      ${!this.multiple&&e.length>0&&!this.editing?this.renderBox(e[0],i):_}
-      <div class="ls-combo" ?hidden=${!this.multiple&&e.length>0&&!this.editing}>
+      ${this.showsBox(e)?this.renderBox(e[0],i):_}
+      <div class="ls-combo" ?hidden=${this.showsBox(e)}>
         <input
           id=${this.uid}
           type="text"
@@ -960,7 +966,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
           aria-controls=${r}
           aria-activedescendant=${this.open&&this.active>=0?`${this.uid}-opt-${this.active}`:_}
           aria-invalid=${this.error===``?_:`true`}
-          aria-describedby=${this.error===``?_:i}
+          aria-describedby=${this.describedBy(i)??_}
           placeholder=${this.t(`admin.picker.search`)}
           .value=${this.query}
           ?disabled=${this.disabled}
@@ -983,7 +989,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
           ${n?g`<div class="ls-note">${this.t(`admin.picker.narrow`)}</div>`:_}
         </div>
       </div>
-      ${this.help===``?_:g`<div class="ls-help">${this.help}</div>`}
+      ${this.help===``?_:g`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
       ${this.error===``?_:g`<div id=${i} class="ls-error" role="alert">
               <span aria-hidden="true">⚠</span><span>${this.error}</span>
             </div>`}
@@ -3834,7 +3840,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(ah,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`4ab1b965b5cd`?g`<ls-banner
+      ${this._build!==``&&this._build!==`8070fa0be84e`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

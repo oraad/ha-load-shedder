@@ -35,6 +35,7 @@ const ROUTES = {
   sources: { query: { section: "sources" }, states: ["running", "setup", "blank"] },
   tiers: { query: { section: "tiers" }, states: ["running", "setup", "blank"] },
   loads: { query: { section: "loads" }, states: ["running", "setup", "blank"] },
+  options: { query: { section: "options" }, states: ["running"] },
   // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
   "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
   "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
@@ -79,8 +80,8 @@ const ROUTES = {
 const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
 
 const TITLES = {
-  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads" },
-  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال" },
+  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads", options: "Site options" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال", options: "إعدادات الموقع" },
 };
 
 export async function runAdmin({ browser, base, out, watch, errors }) {

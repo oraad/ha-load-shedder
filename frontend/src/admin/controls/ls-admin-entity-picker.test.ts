@@ -223,4 +223,47 @@ describe("ls-admin-entity-picker", () => {
     expect(input(el).getAttribute("aria-expanded")).toBe("true");
     expect(options(el).length).toBeGreaterThan(0);
   });
+
+  it("the box is named by the field label", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a", help: "Some help." }));
+    const box = el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!;
+    const names = box
+      .getAttribute("aria-labelledby")!
+      .split(" ")
+      .map((id) => el.shadowRoot!.getElementById(id)!.textContent!.trim());
+    expect(names).toEqual(["Sensor", "Alpha"]);
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(el.shadowRoot!.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("Some help.");
+    expect(el.shadowRoot!.querySelector("label")!.getAttribute("for")).toBe(box.id);
+  });
+
+  it("a pick returns focus to the box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a" }));
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    await type(el, "Beta");
+    await key(el, "ArrowDown");
+    await key(el, "Enter");
+    el.value = "sensor.b";
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(el.shadowRoot!.querySelector("[data-box]"));
+  });
+
+  it("Escape returns focus to the box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a" }));
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    await key(el, "Escape");
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(el.shadowRoot!.querySelector("[data-box]"));
+  });
+
+  it("blur does not steal focus back to the box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ value: "sensor.a" }));
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    input(el).dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).not.toBe(el.shadowRoot!.querySelector("[data-box]"));
+  });
 });
