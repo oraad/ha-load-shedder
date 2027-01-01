@@ -1759,6 +1759,24 @@ describe("item page", () => {
     expect(rows(el)).toContain("l1");
   });
 
+  it("cancelling the remove prompt returns focus to the item menu button", async () => {
+    const { el } = await openAt("&section=tiers&item=t1");
+    const h = header(el)!;
+    const trigger = h.shadowRoot.querySelector<HTMLButtonElement>("button.trigger")!;
+    trigger.focus();
+    trigger.click();
+    await settle(el);
+    h.shadowRoot.querySelector<HTMLElement>('[data-action="remove"]')!.click();
+    await settle(el);
+    const prompt = page(el).shadowRoot.querySelector("ls-admin-remove-prompt") as HTMLElement & { open: boolean };
+    expect(prompt.open).toBe(true);
+    (document.activeElement as HTMLElement | null)?.blur();
+    prompt.dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+    await settle(el);
+    expect(page(el).shadowRoot.querySelector("ls-admin-remove-prompt")).toBeNull();
+    expect(h.shadowRoot.activeElement).toBe(h.shadowRoot.querySelector(".trigger"));
+  });
+
   it("the menu's Remove goes back to the section with the row marked", async () => {
     const { el } = await openAt("&section=loads&item=l2");
     const h = header(el)!;
