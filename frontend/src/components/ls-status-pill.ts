@@ -29,18 +29,20 @@ export class LsStatusPill extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: var(--ls-space-1);
-      padding-block: var(--ls-space-1);
-      padding-inline: var(--ls-space-3);
-      border: 1px solid var(--ls-pill-color);
-      border-radius: 999px;
-      color: var(--ls-text);
-      font-size: var(--ls-font-small);
+      padding-block: 2px;
+      padding-inline: var(--ls-space-2);
+      --ls-pill-tint: color-mix(in srgb, var(--ls-pill-color) 16%, transparent);
+      background: var(--ls-pill-tint);
+      border: 0;
+      border-radius: 10px;
+      color: color-mix(in srgb, var(--ls-pill-color) 75%, var(--ls-text));
+      font-size: 12px;
       font-weight: 500;
       overflow-wrap: break-word;
     }
     .pill .ls-icon {
-      color: var(--ls-pill-color);
-      --mdc-icon-size: 18px;
+      color: inherit;
+      --mdc-icon-size: 14px;
     }
     .ok {
       --ls-pill-color: var(--ls-success);

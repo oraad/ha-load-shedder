@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import "./ls-tier-row";
 import { physicalDeclarations } from "../lib/css-guard.test-util";
 import type { FeedTier } from "../panel/ws";
+import { timeOfDay } from "../lib/format";
 import { en, listen, load, mount, stubHaIcon, tier } from "./helpers.test-util";
 import type { TierState } from "../lib/hass-model";
 import { LsTierRow } from "./ls-tier-row";
@@ -37,9 +38,19 @@ describe("ls-tier-row", () => {
     expect(pill.label).toBe(label);
     expect(pill.tone).toBe(tone);
   });
-  it("shows the level and the name", async () => {
-    expect(text(await mk({ tier: tier({ level: 2, name: "Extras" }) }))).toContain("Extras");
-    expect(text(await mk({ tier: tier({ level: 2 }) }))).toContain("2");
+  it("header: round level badge, visually hidden tier text, name, pill, labelled switch, no chevron or head button", async () => {
+    const el = await mk({ tier: tier({ level: 1, name: "Comfort", state: "switched_off" }) });
+    const lvl = q(el, ".lvl")!;
+    expect(lvl.textContent!.trim()).toBe("1");
+    expect(lvl.getAttribute("aria-hidden")).toBe("true");
+    expect(q(el, ".sr-only")!.textContent).toBe("Tier 1");
+    expect(q(el, ".name")!.textContent).toBe("Comfort");
+    expect(q(el, "ls-status-pill")!.label).toBe("Switched off");
+    const sw = q(el, "ls-switch")!;
+    expect(sw.label).toBe("");
+    expect(sw.accessibleLabel).toBe("Switch off on low battery: Comfort");
+    expect(el.shadowRoot.querySelectorAll("ha-icon")).toHaveLength(0);
+    expect(q(el, "button.head")).toBeNull();
   });
   it("the switch reflects the tier and fires ls-switch-toggle", async () => {
     const el = await mk({ tier: tier({ enabled: false, state: "overload_only" }) });
@@ -49,13 +60,6 @@ describe("ls-tier-row", () => {
     sw.dispatchEvent(new CustomEvent("ls-switch-change", { detail: { checked: true }, bubbles: true }));
     stop();
     expect(seen.map((e) => e.detail)).toEqual([{ entityId: "switch.comfort", on: true }]);
-  });
-  it("shows a short visible switch label and names the switch after the tier", async () => {
-    const sw = q(await mk({ tier: tier({ name: "Comfort" }) }), "ls-switch")!;
-    expect(sw.hasAttribute("compact")).toBe(false);
-    expect(sw.label).toBe("Switch off on low battery");
-    expect(sw.accessibleLabel).toBe("Switch off on low battery: Comfort");
-    expect(sw.accessibleLabel.startsWith(sw.label)).toBe(true);
   });
   describe("without a switch entity", () => {
     const bare = (over: Record<string, unknown> = {}) =>
@@ -83,9 +87,6 @@ describe("ls-tier-row", () => {
   it("disables the switch of an unavailable tier", async () => {
     expect(q(await mk({ tier: tier({ available: false, state: "unknown" }) }), "ls-switch")!.disabled).toBe(true);
   });
-  it("does not repeat the help line in the row", async () => {
-    expect(text(await mk())).not.toContain("Turn a tier's switch off");
-  });
   it("shows the band text only when there is some", async () => {
     expect(text(await mk({ feedTier: feedTier({ band_text: "Switched off below 35 %" }) }))).toContain("Switched off below 35 %");
     expect(q(await mk({ feedTier: feedTier() }), ".band")).toBeNull();
@@ -96,11 +97,11 @@ describe("ls-tier-row", () => {
       feedTier: feedTier({ state: "switched_off", reason_text: "Battery low", eta: "2026-12-19T12:12:00Z" }),
     });
     expect(text(el)).toContain("Battery low");
-    expect(text(el)).toContain("Back in about 12 min");
+    expect(text(el)).toContain("Back on in about 12 min");
     expect(text(await mk({ feedTier: feedTier({ reason_text: "Battery low" }) }))).not.toContain("Battery low");
   });
   it("lists the device names", async () => {
-    expect(text(await mk({ loads: [load({ name: "Heater" }), load({ deviceId: "d2", name: "Pump" })] }))).toContain("Heater, Pump");
+    expect(text(await mk({ loads: [load({ name: "Heater" }), load({ deviceId: "d2", name: "Pump" })] }))).toContain("Heater · Pump");
   });
   it("names the loads that are still switched off when needed, only when the tier switch is off", async () => {
     const off = await mk({ tier: tier({ enabled: false, state: "overload_only" }), refusing: ["Heater", "Pump"] });
@@ -108,16 +109,34 @@ describe("ls-tier-row", () => {
     expect(text(await mk({ refusing: ["Heater"] }))).not.toContain("Still switched off when needed");
     expect(text(await mk({ tier: tier({ enabled: false, state: "overload_only" }) }))).not.toContain("Still switched off when needed");
   });
-  it("is a disclosure that shows one load row per load", async () => {
+  it("shows who turned the tier off and when, only when the switch is off", async () => {
+    const since = "2026-12-19T12:40:00+00:00";
+    const off = (over: Record<string, unknown>) => tier({ enabled: false, state: "overload_only", ...over });
+    const at = timeOfDay(since, "en");
+    expect(text(await mk({ tier: off({ disabledBy: "Omar", disabledSince: since }) }))).toContain(`Turned off by Omar at ${at}`);
+    const anon = text(await mk({ tier: off({ disabledSince: since }) }));
+    expect(anon).toContain(`Turned off at ${at}`);
+    expect(anon).not.toContain("Turned off by");
+    expect(text(await mk({ tier: off({ disabledBy: "Omar" }) }))).not.toContain("Turned off");
+    expect(text(await mk({ tier: tier({ disabledBy: "Omar", disabledSince: since }) }))).not.toContain("Turned off");
+  });
+  it("renders no empty line elements", async () => {
+    const el = await mk({ tier: tier(), loads: [] });
+    expect(el.shadowRoot.querySelectorAll(".line")).toHaveLength(0);
+    expect(q(el, "button.devices")).toBeNull();
+  });
+  it("the devices line is a disclosure button that shows one load row per load", async () => {
     const el = await mk({ loads: [load({ name: "A" }), load({ deviceId: "d2", name: "B" })] });
-    const btn = q(el, "button[aria-expanded]")!;
+    const btn = q(el, "button.devices")!;
+    expect(btn.getAttribute("aria-label")).toBe("Devices in Comfort");
+    expect(btn.textContent).toContain("A · B");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(el.shadowRoot.querySelectorAll("ls-load-row")).toHaveLength(0);
+    expect(el.shadowRoot.getElementById(btn.getAttribute("aria-controls")!)!.hasAttribute("hidden")).toBe(true);
     btn.click();
     await (el as any).updateComplete;
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(el.shadowRoot.querySelectorAll("ls-load-row")).toHaveLength(2);
-    expect(el.shadowRoot.getElementById(btn.getAttribute("aria-controls")!)).not.toBeNull();
     btn.click();
     await (el as any).updateComplete;
     expect(btn.getAttribute("aria-expanded")).toBe("false");
@@ -125,9 +144,9 @@ describe("ls-tier-row", () => {
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(String(LsTierRow.styles instanceof Array ? LsTierRow.styles.join("") : LsTierRow.styles))).toEqual([]);
   });
-  it("lets the switch move under the name on a narrow screen", () => {
+  it("is a container and lays the header out as a grid with a wide variant", () => {
     const css = LsTierRow.styles.map((x) => x.cssText).join("");
-    expect(css).toMatch(/\.top\s*\{[^}]*flex-wrap:\s*wrap;/);
-    expect(css).toMatch(/button\.head\s*\{[^}]*flex:\s*1 1 12rem;/);
+    expect(css).toMatch(/:host\s*\{[^}]*container-type:\s*inline-size;/);
+    expect(css).toMatch(/@container \(min-width:\s*520px\)/);
   });
 });

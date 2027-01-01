@@ -255,7 +255,7 @@ describe("panel", () => {
       updateComplete: Promise<boolean>;
     };
     await tierRow.updateComplete;
-    (tierRow.shadowRoot!.querySelector("button.head") as HTMLButtonElement).click();
+    (tierRow.shadowRoot!.querySelector("button.devices") as HTMLButtonElement).click();
     await tierRow.updateComplete;
     const row = tierRow.shadowRoot!.querySelector("ls-load-row")!;
     row.dispatchEvent(

@@ -1,0 +1,962 @@
+var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&&`adoptedStyleSheets`in Document.prototype&&`replace`in CSSStyleSheet.prototype,n=Symbol(),r=new WeakMap,i=class{constructor(e,t,r){if(this._$cssResult$=!0,r!==n)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=e,this.t=t}get styleSheet(){let e=this.o,n=this.t;if(t&&e===void 0){let t=n!==void 0&&n.length===1;t&&(e=r.get(n)),e===void 0&&((this.o=e=new CSSStyleSheet).replaceSync(this.cssText),t&&r.set(n,e))}return e}toString(){return this.cssText}},a=e=>new i(typeof e==`string`?e:e+``,void 0,n),o=(e,...t)=>new i(e.length===1?e[0]:t.reduce((t,n,r)=>t+(e=>{if(!0===e._$cssResult$)return e.cssText;if(typeof e==`number`)return e;throw Error(`Value passed to 'css' function must be a 'css' function result: `+e+`. Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.`)})(n)+e[r+1],e[0]),e,n),s=(n,r)=>{if(t)n.adoptedStyleSheets=r.map(e=>e instanceof CSSStyleSheet?e:e.styleSheet);else for(let t of r){let r=document.createElement(`style`),i=e.litNonce;i!==void 0&&r.setAttribute(`nonce`,i),r.textContent=t.cssText,n.appendChild(r)}},c=t?e=>e:e=>e instanceof CSSStyleSheet?(e=>{let t=``;for(let n of e.cssRules)t+=n.cssText;return a(t)})(e):e,{is:l,defineProperty:u,getOwnPropertyDescriptor:d,getOwnPropertyNames:f,getOwnPropertySymbols:p,getPrototypeOf:ee}=Object,m=globalThis,te=m.trustedTypes,ne=te?te.emptyScript:``,re=m.reactiveElementPolyfillSupport,h=(e,t)=>e,g={toAttribute(e,t){switch(t){case Boolean:e=e?ne:null;break;case Object:case Array:e=e==null?e:JSON.stringify(e)}return e},fromAttribute(e,t){let n=e;switch(t){case Boolean:n=e!==null;break;case Number:n=e===null?null:Number(e);break;case Object:case Array:try{n=JSON.parse(e)}catch{n=null}}return n}},ie=(e,t)=>!l(e,t),ae={attribute:!0,type:String,converter:g,reflect:!1,useDefault:!1,hasChanged:ie};Symbol.metadata??=Symbol(`metadata`),m.litPropertyMetadata??=new WeakMap;var _=class extends HTMLElement{static addInitializer(e){this._$Ei(),(this.l??=[]).push(e)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(e,t=ae){if(t.state&&(t.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(e)&&((t=Object.create(t)).wrapped=!0),this.elementProperties.set(e,t),!t.noAccessor){let n=Symbol(),r=this.getPropertyDescriptor(e,n,t);r!==void 0&&u(this.prototype,e,r)}}static getPropertyDescriptor(e,t,n){let{get:r,set:i}=d(this.prototype,e)??{get(){return this[t]},set(e){this[t]=e}};return{get:r,set(t){let a=r?.call(this);i?.call(this,t),this.requestUpdate(e,a,n)},configurable:!0,enumerable:!0}}static getPropertyOptions(e){return this.elementProperties.get(e)??ae}static _$Ei(){if(this.hasOwnProperty(h(`elementProperties`)))return;let e=ee(this);e.finalize(),e.l!==void 0&&(this.l=[...e.l]),this.elementProperties=new Map(e.elementProperties)}static finalize(){if(this.hasOwnProperty(h(`finalized`)))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(h(`properties`))){let e=this.properties,t=[...f(e),...p(e)];for(let n of t)this.createProperty(n,e[n])}let e=this[Symbol.metadata];if(e!==null){let t=litPropertyMetadata.get(e);if(t!==void 0)for(let[e,n]of t)this.elementProperties.set(e,n)}this._$Eh=new Map;for(let[e,t]of this.elementProperties){let n=this._$Eu(e,t);n!==void 0&&this._$Eh.set(n,e)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(e){let t=[];if(Array.isArray(e)){let n=new Set(e.flat(1/0).reverse());for(let e of n)t.unshift(c(e))}else e!==void 0&&t.push(c(e));return t}static _$Eu(e,t){let n=t.attribute;return!1===n?void 0:typeof n==`string`?n:typeof e==`string`?e.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(e=>this.enableUpdating=e),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(e=>e(this))}addController(e){(this._$EO??=new Set).add(e),this.renderRoot!==void 0&&this.isConnected&&e.hostConnected?.()}removeController(e){this._$EO?.delete(e)}_$E_(){let e=new Map,t=this.constructor.elementProperties;for(let n of t.keys())this.hasOwnProperty(n)&&(e.set(n,this[n]),delete this[n]);e.size>0&&(this._$Ep=e)}createRenderRoot(){let e=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return s(e,this.constructor.elementStyles),e}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(e=>e.hostConnected?.())}enableUpdating(e){}disconnectedCallback(){this._$EO?.forEach(e=>e.hostDisconnected?.())}attributeChangedCallback(e,t,n){this._$AK(e,n)}_$ET(e,t){let n=this.constructor.elementProperties.get(e),r=this.constructor._$Eu(e,n);if(r!==void 0&&!0===n.reflect){let i=(n.converter?.toAttribute===void 0?g:n.converter).toAttribute(t,n.type);this._$Em=e,i==null?this.removeAttribute(r):this.setAttribute(r,i),this._$Em=null}}_$AK(e,t){let n=this.constructor,r=n._$Eh.get(e);if(r!==void 0&&this._$Em!==r){let e=n.getPropertyOptions(r),i=typeof e.converter==`function`?{fromAttribute:e.converter}:e.converter?.fromAttribute===void 0?g:e.converter;this._$Em=r;let a=i.fromAttribute(t,e.type);this[r]=a??this._$Ej?.get(r)??a,this._$Em=null}}requestUpdate(e,t,n,r=!1,i){if(e!==void 0){let a=this.constructor;if(!1===r&&(i=this[e]),n??=a.getPropertyOptions(e),!((n.hasChanged??ie)(i,t)||n.useDefault&&n.reflect&&i===this._$Ej?.get(e)&&!this.hasAttribute(a._$Eu(e,n))))return;this.C(e,t,n)}!1===this.isUpdatePending&&(this._$ES=this._$EP())}C(e,t,{useDefault:n,reflect:r,wrapped:i},a){n&&!(this._$Ej??=new Map).has(e)&&(this._$Ej.set(e,a??t??this[e]),!0!==i||a!==void 0)||(this._$AL.has(e)||(this.hasUpdated||n||(t=void 0),this._$AL.set(e,t)),!0===r&&this._$Em!==e&&(this._$Eq??=new Set).add(e))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(e){Promise.reject(e)}let e=this.scheduleUpdate();return e!=null&&await e,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[e,t]of this._$Ep)this[e]=t;this._$Ep=void 0}let e=this.constructor.elementProperties;if(e.size>0)for(let[t,n]of e){let{wrapped:e}=n,r=this[t];!0!==e||this._$AL.has(t)||r===void 0||this.C(t,void 0,n,r)}}let e=!1,t=this._$AL;try{(e=this.shouldUpdate(t))?(this.willUpdate(t),this._$EO?.forEach(e=>e.hostUpdate?.()),this.update(t)):this._$EM()}catch(t){throw e=!1,this._$EM(),t}e&&this._$AE(t)}willUpdate(e){}_$AE(e){this._$EO?.forEach(e=>e.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(e)),this.updated(e)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(e){return!0}update(e){this._$Eq&&=this._$Eq.forEach(e=>this._$ET(e,this[e])),this._$EM()}updated(e){}firstUpdated(e){}};_.elementStyles=[],_.shadowRootOptions={mode:`open`},_[h(`elementProperties`)]=new Map,_[h(`finalized`)]=new Map,re?.({ReactiveElement:_}),(m.reactiveElementVersions??=[]).push(`2.1.2`);var v=globalThis,y=e=>e,b=v.trustedTypes,oe=b?b.createPolicy(`lit-html`,{createHTML:e=>e}):void 0,se=`$lit$`,x=`lit$${Math.random().toFixed(9).slice(2)}$`,ce=`?`+x,le=`<${ce}>`,S=document,C=()=>S.createComment(``),w=e=>e===null||typeof e!=`object`&&typeof e!=`function`,T=Array.isArray,ue=e=>T(e)||typeof e?.[Symbol.iterator]==`function`,E=`[ 	
+\f\r]`,D=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,de=/-->/g,et=/>/g,O=RegExp(`>|${E}(?:([^\\s"'>=/]+)(${E}*=${E}*(?:[^ 	
+\r"'\`<>=]|("|')|))|$)`,`g`),tt=/'/g,nt=/"/g,rt=/^(?:script|style|textarea|title)$/i,k=(e=>(t,...n)=>({_$litType$:e,strings:t,values:n}))(1),A=Symbol.for(`lit-noChange`),j=Symbol.for(`lit-nothing`),M=new WeakMap,N=S.createTreeWalker(S,129);function it(e,t){if(!T(e)||!e.hasOwnProperty(`raw`))throw Error(`invalid template strings array`);return oe===void 0?t:oe.createHTML(t)}var at=(e,t)=>{let n=e.length-1,r=[],i,a=t===2?`<svg>`:t===3?`<math>`:``,o=D;for(let t=0;t<n;t++){let n=e[t],s,c,l=-1,u=0;for(;u<n.length&&(o.lastIndex=u,(c=o.exec(n))!==null);)u=o.lastIndex,o===D?c[1]===`!--`?o=de:c[1]===void 0?c[2]===void 0?c[3]!==void 0&&(o=O):(rt.test(c[2])&&(i=RegExp(`</`+c[2],`g`)),o=O):o=et:o===O?c[0]===`>`?(o=i??D,l=-1):c[1]===void 0?l=-2:(l=o.lastIndex-c[2].length,s=c[1],o=c[3]===void 0?O:c[3]===`"`?nt:tt):o===nt||o===tt?o=O:o===de||o===et?o=D:(o=O,i=void 0);let d=o===O&&e[t+1].startsWith(`/>`)?` `:``;a+=o===D?n+le:l>=0?(r.push(s),n.slice(0,l)+se+n.slice(l)+x+d):n+x+(l===-2?t:d)}return[it(e,a+(e[n]||`<?>`)+(t===2?`</svg>`:t===3?`</math>`:``)),r]},P=class e{constructor({strings:t,_$litType$:n},r){let i;this.parts=[];let a=0,o=0,s=t.length-1,c=this.parts,[l,u]=at(t,n);if(this.el=e.createElement(l,r),N.currentNode=this.el.content,n===2||n===3){let e=this.el.content.firstChild;e.replaceWith(...e.childNodes)}for(;(i=N.nextNode())!==null&&c.length<s;){if(i.nodeType===1){if(i.hasAttributes())for(let e of i.getAttributeNames())if(e.endsWith(se)){let t=u[o++],n=i.getAttribute(e).split(x),r=/([.?@])?(.*)/.exec(t);c.push({type:1,index:a,name:r[2],strings:n,ctor:r[1]===`.`?st:r[1]===`?`?ct:r[1]===`@`?lt:L}),i.removeAttribute(e)}else e.startsWith(x)&&(c.push({type:6,index:a}),i.removeAttribute(e));if(rt.test(i.tagName)){let e=i.textContent.split(x),t=e.length-1;if(t>0){i.textContent=b?b.emptyScript:``;for(let n=0;n<t;n++)i.append(e[n],C()),N.nextNode(),c.push({type:2,index:++a});i.append(e[t],C())}}}else if(i.nodeType===8){if(i.data===ce)c.push({type:2,index:a});else{let e=-1;for(;(e=i.data.indexOf(x,e+1))!==-1;)c.push({type:7,index:a}),e+=x.length-1}}a++}}static createElement(e,t){let n=S.createElement(`template`);return n.innerHTML=e,n}};function F(e,t,n=e,r){if(t===A)return t;let i=r===void 0?n._$Cl:n._$Co?.[r],a=w(t)?void 0:t._$litDirective$;return i?.constructor!==a&&(i?._$AO?.(!1),a===void 0?i=void 0:(i=new a(e))._$AT(e,n,r),r===void 0?n._$Cl=i:(n._$Co??=[])[r]=i),i!==void 0&&(t=F(e,i._$AS(e,t.values),i,r)),t}var ot=class{constructor(e,t){this._$AV=[],this._$AN=void 0,this._$AD=e,this._$AM=t}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(e){let{el:{content:t},parts:n}=this._$AD,r=(e?.creationScope??S).importNode(t,!0);N.currentNode=r;let i=N.nextNode(),a=0,o=0,s=n[0];for(;s!==void 0;){if(a===s.index){let t;s.type===2?t=new I(i,i.nextSibling,this,e):s.type===1?t=new s.ctor(i,s.name,s.strings,this,e):s.type===6&&(t=new ut(i,this,e)),this._$AV.push(t),s=n[++o]}a!==s?.index&&(i=N.nextNode(),a++)}return N.currentNode=S,r}p(e){let t=0;for(let n of this._$AV)n!==void 0&&(n.strings===void 0?n._$AI(e[t]):(n._$AI(e,n,t),t+=n.strings.length-2)),t++}},I=class e{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(e,t,n,r){this.type=2,this._$AH=j,this._$AN=void 0,this._$AA=e,this._$AB=t,this._$AM=n,this.options=r,this._$Cv=r?.isConnected??!0}get parentNode(){let e=this._$AA.parentNode,t=this._$AM;return t!==void 0&&e?.nodeType===11&&(e=t.parentNode),e}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(e,t=this){e=F(this,e,t),w(e)?e===j||e==null||e===``?(this._$AH!==j&&this._$AR(),this._$AH=j):e!==this._$AH&&e!==A&&this._(e):e._$litType$===void 0?e.nodeType===void 0?ue(e)?this.k(e):this._(e):this.T(e):this.$(e)}O(e){return this._$AA.parentNode.insertBefore(e,this._$AB)}T(e){this._$AH!==e&&(this._$AR(),this._$AH=this.O(e))}_(e){this._$AH!==j&&w(this._$AH)?this._$AA.nextSibling.data=e:this.T(S.createTextNode(e)),this._$AH=e}$(e){let{values:t,_$litType$:n}=e,r=typeof n==`number`?this._$AC(e):(n.el===void 0&&(n.el=P.createElement(it(n.h,n.h[0]),this.options)),n);if(this._$AH?._$AD===r)this._$AH.p(t);else{let e=new ot(r,this),n=e.u(this.options);e.p(t),this.T(n),this._$AH=e}}_$AC(e){let t=M.get(e.strings);return t===void 0&&M.set(e.strings,t=new P(e)),t}k(t){T(this._$AH)||(this._$AH=[],this._$AR());let n=this._$AH,r,i=0;for(let a of t)i===n.length?n.push(r=new e(this.O(C()),this.O(C()),this,this.options)):r=n[i],r._$AI(a),i++;i<n.length&&(this._$AR(r&&r._$AB.nextSibling,i),n.length=i)}_$AR(e=this._$AA.nextSibling,t){for(this._$AP?.(!1,!0,t);e!==this._$AB;){let t=y(e).nextSibling;y(e).remove(),e=t}}setConnected(e){this._$AM===void 0&&(this._$Cv=e,this._$AP?.(e))}},L=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(e,t,n,r,i){this.type=1,this._$AH=j,this._$AN=void 0,this.element=e,this.name=t,this._$AM=r,this.options=i,n.length>2||n[0]!==``||n[1]!==``?(this._$AH=Array(n.length-1).fill(new String),this.strings=n):this._$AH=j}_$AI(e,t=this,n,r){let i=this.strings,a=!1;if(i===void 0)e=F(this,e,t,0),(a=!w(e)||e!==this._$AH&&e!==A)&&(this._$AH=e);else{let r=e,o,s;for(e=i[0],o=0;o<i.length-1;o++)(s=F(this,r[n+o],t,o))===A&&(s=this._$AH[o]),a||=!w(s)||s!==this._$AH[o],s===j?e=j:e!==j&&(e+=(s??``)+i[o+1]),this._$AH[o]=s}a&&!r&&this.j(e)}j(e){e===j?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,e??``)}},st=class extends L{constructor(){super(...arguments),this.type=3}j(e){this.element[this.name]=e===j?void 0:e}},ct=class extends L{constructor(){super(...arguments),this.type=4}j(e){this.element.toggleAttribute(this.name,!!e&&e!==j)}},lt=class extends L{constructor(e,t,n,r,i){super(e,t,n,r,i),this.type=5}_$AI(e,t=this){if((e=F(this,e,t,0)??j)===A)return;let n=this._$AH,r=e===j&&n!==j||e.capture!==n.capture||e.once!==n.once||e.passive!==n.passive,i=e!==j&&(n===j||r);r&&this.element.removeEventListener(this.name,this,n),i&&this.element.addEventListener(this.name,this,e),this._$AH=e}handleEvent(e){typeof this._$AH==`function`?this._$AH.call(this.options?.host??this.element,e):this._$AH.handleEvent(e)}},ut=class{constructor(e,t,n){this.element=e,this.type=6,this._$AN=void 0,this._$AM=t,this.options=n}get _$AU(){return this._$AM._$AU}_$AI(e){F(this,e)}};(0,v.litHtmlPolyfillSupport)?.(P,I),(v.litHtmlVersions??=[]).push(`3.3.3`);var dt=(e,t,n)=>{let r=n?.renderBefore??t,i=r._$litPart$;if(i===void 0){let e=n?.renderBefore??null;r._$litPart$=i=new I(t.insertBefore(C(),e),e,void 0,n??{})}return i._$AI(e),i},R=globalThis,z=class extends _{constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let e=super.createRenderRoot();return this.renderOptions.renderBefore??=e.firstChild,e}update(e){let t=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(e),this._$Do=dt(t,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return A}};z._$litElement$=!0,z.finalized=!0,R.litElementHydrateSupport?.({LitElement:z}),(0,R.litElementPolyfillSupport)?.({LitElement:z}),(R.litElementVersions??=[]).push(`4.2.2`);var en={"power-plug":`🔌`,"power-plug-off":`⊘`,battery:`🔋`,"transmission-tower":`⌁`,flash:`⚡️`,"solar-power":`☀️`,"generator-stationary":`⚙️`,"clock-outline":`🕒`,lock:`🔒`,"help-circle":`❓`,"alert-circle-outline":`⚠️`,"information-outline":`ℹ️`,pause:`⏸️`,play:`▶️`,"check-circle":`✔️`,"close-circle":`✖️`},tn=`•`;function B(e){return customElements.get(`ha-icon`)===void 0?k`<span class="ls-icon" aria-hidden="true">${en[e.replace(/^mdi:/,``)]??tn}</span>`:k`<ha-icon class="ls-icon" icon=${e.trim()===``?`mdi:help-circle`:e} aria-hidden="true"></ha-icon>`}function nn(e){window.history.pushState(null,``,e),window.dispatchEvent(new CustomEvent(`location-changed`,{detail:{replace:!1}}))}var V=o`
+  :host {
+    --ls-text: var(--primary-text-color, #212121);
+    --ls-text-secondary: var(--secondary-text-color, #727272);
+    --ls-divider: var(--divider-color, #e0e0e0);
+    --ls-accent: var(--primary-color, #03a9f4);
+    --ls-accent-text: var(--text-primary-color, #ffffff);
+    --ls-surface: var(--card-background-color, #ffffff);
+    --ls-warning: var(--warning-color, #ffa600);
+    --ls-error: var(--error-color, #db4437);
+    --ls-info: var(--info-color, #2196f3);
+    --ls-success: var(--success-color, #43a047);
+    --ls-radius: var(--ha-card-border-radius, 12px);
+    --ls-gap: 12px;
+    --ls-space-1: var(--ha-space-1, 4px);
+    --ls-space-2: var(--ha-space-2, 8px);
+    --ls-space-3: var(--ha-space-3, 12px);
+    --ls-space-4: var(--ha-space-4, 16px);
+    --ls-space-5: var(--ha-space-5, 20px);
+    --ls-space-6: var(--ha-space-6, 24px);
+    --ls-space-7: var(--ha-space-7, 28px);
+    --ls-space-8: var(--ha-space-8, 32px);
+    --ls-font-title: 1.25rem;
+    --ls-font-heading: 1.05rem;
+    --ls-font-body: 1rem;
+    --ls-font-small: 0.875rem;
+    display: block;
+    color: var(--ls-text);
+  }
+
+  .ls-container {
+    container-type: inline-size;
+    container-name: ls;
+    padding-block: 16px;
+    padding-inline: 16px;
+  }
+  .ls-plain-card {
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-divider);
+    border-radius: var(--ls-radius);
+  }
+
+  .ls-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ls-gap);
+  }
+  @container ls (max-width: 419.98px) {
+    .ls-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .ls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-gap);
+    min-inline-size: 0;
+    min-block-size: 48px;
+    padding-block: 4px;
+  }
+  .ls-row > *,
+  .ls-text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .ls-grow {
+    flex: 1 1 12ch;
+  }
+  .ls-secondary {
+    color: var(--ls-text-secondary);
+  }
+
+  button,
+  .ls-button {
+    box-sizing: border-box;
+    min-block-size: 48px;
+    min-inline-size: 48px;
+    padding-inline: 16px;
+    padding-block: 8px;
+    font: inherit;
+    color: var(--ls-text);
+    background: transparent;
+    border: 1px solid var(--divider-color, #e0e0e0);
+    border-radius: var(--ls-radius);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  button:focus-visible,
+  .ls-button:focus-visible {
+    outline: 2px solid var(--ls-accent);
+    outline-offset: 2px;
+  }
+  button.ls-primary {
+    background: var(--ls-accent);
+    color: var(--ls-accent-text);
+    border-color: var(--ls-accent);
+    font-weight: 600;
+  }
+  button[aria-disabled="true"] {
+    background: transparent;
+    color: var(--ls-text);
+    border: 2px dashed var(--ls-accent);
+    cursor: default;
+  }
+  button[aria-pressed="true"],
+  .ls-button[aria-pressed="true"] {
+    background: transparent;
+    color: var(--ls-text);
+    border-color: var(--ls-accent);
+    box-shadow: inset 0 0 0 2px var(--ls-accent);
+    font-weight: 600;
+  }
+  button:disabled,
+  .ls-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .ls-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    --mdc-icon-size: 24px;
+  }
+
+  .ls-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    color: var(--ls-state-color, var(--ls-text));
+    font-weight: 600;
+  }
+  ${a([[`on`,`var(--success-color, #43a047)`],[`shed`,`var(--warning-color, #ffa600)`],[`restoring`,`var(--info-color, #2196f3)`],[`override`,`var(--primary-color, #03a9f4)`],[`locked_out`,`var(--error-color, #db4437)`],[`unmanaged`,`var(--secondary-text-color, #727272)`],[`undetermined`,`var(--secondary-text-color, #727272)`],[`unavailable`,`var(--disabled-text-color, #bdbdbd)`]].map(([e,t])=>`.ls-state-${e} { --ls-state-color: ${t}; }`).join(`
+`))}
+
+  .ls-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ls-gap);
+    min-inline-size: 0;
+    padding-block: 8px;
+    padding-inline: 12px;
+    border: 1px solid var(--ls-warning);
+    border-radius: var(--ls-radius);
+    overflow-wrap: anywhere;
+  }
+  .ls-banner-error {
+    border-color: var(--ls-error);
+  }
+`;function H(e,t,n){e.dispatchEvent(new CustomEvent(t,{detail:n,bubbles:!0,composed:!0}))}function U(e,t){customElements.get(e)||customElements.define(e,t)}U(`ls-button`,class extends z{static{this.properties={variant:{type:String},busy:{type:Boolean},disabled:{type:Boolean},label:{type:String},icon:{type:String}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: inline-block;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--ls-space-2);
+      box-sizing: border-box;
+      min-block-size: 48px;
+      min-inline-size: 48px;
+      padding-block: var(--ls-space-2);
+      padding-inline: var(--ls-space-4);
+      font: inherit;
+      font-weight: 500;
+      border-radius: var(--ls-radius);
+      border: 1px solid transparent;
+      cursor: pointer;
+      background: transparent;
+      color: var(--ls-accent);
+    }
+    button.filled {
+      background: var(--ls-accent);
+      color: var(--ls-accent-text);
+      border-color: var(--ls-accent);
+    }
+    button.outlined {
+      border-color: var(--ls-accent);
+    }
+    button.danger {
+      background: var(--ls-error);
+      color: var(--ls-accent-text);
+      border-color: var(--ls-error);
+    }
+    button:focus-visible {
+      outline: 2px solid var(--ls-accent);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    button[aria-busy="true"] {
+      cursor: progress;
+    }
+    .spinner {
+      inline-size: 1em;
+      block-size: 1em;
+      border: 2px solid currentcolor;
+      border-block-start-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner {
+        animation: none;
+      }
+    }
+  `}constructor(){super(),this._guard=e=>{(this.busy||this.disabled)&&(e.stopImmediatePropagation(),e.preventDefault())},this.variant=`outlined`,this.busy=!1,this.disabled=!1,this.label=``,this.addEventListener(`click`,this._guard,!0)}render(){let e=this.busy?k`<span class="spinner" aria-hidden="true"></span>`:this.icon===void 0||this.icon===``?j:B(this.icon);return k`<button
+      type="button"
+      class=${this.variant}
+      ?disabled=${this.disabled}
+      aria-busy=${this.busy?`true`:j}
+    >
+      ${e}<span>${this.label}</span>
+    </button>`}});var rn={info:`mdi:information-outline`,warning:`mdi:alert-circle-outline`,error:`mdi:close-circle`,success:`mdi:check-circle`};U(`ls-alert`,class extends z{static{this.properties={tone:{type:String},text:{type:String},actionLabel:{type:String}}}static{this.styles=o`
+    ${V}
+    .alert {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--ls-space-3);
+      min-inline-size: 0;
+      padding-block: var(--ls-space-2);
+      padding-inline: var(--ls-space-3);
+      border: 1px solid var(--ls-alert-color);
+      border-inline-start-width: 4px;
+      border-radius: var(--ls-radius);
+      overflow-wrap: anywhere;
+    }
+    .alert .ls-icon {
+      color: var(--ls-alert-color);
+    }
+    .info {
+      --ls-alert-color: var(--ls-info);
+    }
+    .warning {
+      --ls-alert-color: var(--ls-warning);
+    }
+    .error {
+      --ls-alert-color: var(--ls-error);
+    }
+    .success {
+      --ls-alert-color: var(--ls-success);
+    }
+  `}constructor(){super(),this.tone=`info`,this.text=``}render(){if(this.text===``)return j;let e=this.tone===`error`||this.tone===`warning`?`alert`:`status`,t=this.actionLabel??``;return k`<div class="alert ${this.tone}" role=${e}>
+      ${B(rn[this.tone])}<span class="ls-grow">${this.text}</span>${t===``?j:k`<ls-button
+              variant="outlined"
+              .label=${t}
+              @click=${()=>H(this,`ls-alert-action`,void 0)}
+            ></ls-button>`}
+    </div>`}}),U(`ls-banner`,class extends z{static{this.properties={kind:{type:String},text:{type:String},actionLabel:{type:String}}}static{this.styles=o`
+    :host {
+      display: block;
+    }
+  `}constructor(){super(),this.kind=`info`,this.text=``,this.actionLabel=``}render(){return this.text===``?j:k`<ls-alert
+      .tone=${this.kind===`warning`?`warning`:`info`}
+      .text=${this.text}
+      .actionLabel=${this.actionLabel}
+      @ls-alert-action=${e=>{e.stopPropagation(),H(this,`ls-banner-action`,void 0)}}
+    ></ls-alert>`}});var an={numberingSystem:`latn`};function on(e){let t={numeric:`always`,style:`short`,...an};try{return new Intl.RelativeTimeFormat(e,t)}catch{return new Intl.RelativeTimeFormat(`en`,t)}}function W(e,t){let n=Math.floor(e/60),r=e%60;return n===0?t(`duration.min`,{n:r}):r===0?t(`duration.hour`,{n}):t(`duration.hour_min`,{h:n,m:r})}function sn(e,t,n){if(e===void 0)return``;let r=(Date.parse(e)-t.getTime())/1e3;return r>0?W(Math.ceil(r/60),n):``}function cn(e,t,n,r){if(e===void 0)return``;let i=Date.parse(e);if(Number.isNaN(i))return``;let a=(i-t.getTime())/1e3;return a>0?`${function(e){let t=e.formatToParts(1234567,`minute`),n=t.findIndex(e=>e.type===`integer`);return t.slice(0,Math.max(n,0)).map(e=>e.value).join(``)}(on(n))}${W(Math.ceil(a/60),r)}`:``}function G(e,t){let n=new Date(e);if(Number.isNaN(n.getTime()))return``;let r={timeStyle:`short`,...an};try{return new Intl.DateTimeFormat(t,r).format(n)}catch{return new Intl.DateTimeFormat(`en`,r).format(n)}}function K(e,t){if(!e.startsWith(t))return;let n=e.slice(t.length),r=/^\d+$/.test(n)?Number(n):NaN;return r>0?r:void 0}function ln(e,t){if(e===`automatic`)return t(`override.automatic`);if(e===`keep_off`)return t(`override.keep_off`);let n=K(e,`keep_on_`);return n===void 0?e:t(`override.keep_on`,{duration:W(n,t)})}U(`ls-card`,class extends z{static{this.properties={heading:{type:String},headingNote:{type:String},level:{type:Number},_hasActions:{state:!0}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: block;
+      box-sizing: border-box;
+      min-inline-size: 0;
+      background: var(--ls-surface);
+      border: 1px solid var(--divider-color, #e0e0e0);
+      border-radius: var(--ha-card-border-radius, 12px);
+      box-shadow: var(--ha-card-box-shadow, none);
+    }
+    .card {
+      padding-block: var(--ls-space-4);
+      padding-inline: var(--ls-space-4);
+      min-inline-size: 0;
+    }
+    h2,
+    h3 {
+      margin-block: 0 var(--ls-space-2);
+      margin-inline: 0;
+      font-size: var(--ls-font-heading);
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .note {
+      color: var(--ls-text-secondary);
+      font-size: var(--ls-font-small);
+      font-weight: 400;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--ls-space-2);
+      margin-block-start: var(--ls-space-4);
+    }
+  `}constructor(){super(),this._onActionsChange=e=>{this._hasActions=e.target.assignedNodes({flatten:!0}).length>0},this.level=2,this._hasActions=!1}firstUpdated(){this._hasActions=this.querySelector(`:scope > [slot="actions"]`)!==null}render(){let e=this.heading??``,t=this.headingNote??``,n=t===``?e:k`${e} <span class="note">${t}</span>`;return k`<div class="card">
+      ${e===``?j:this.level===3?k`<h3>${n}</h3>`:k`<h2>${n}</h2>`}
+      <slot></slot>
+      <slot name="actions" class=${this._hasActions?`actions`:``} @slotchange=${this._onActionsChange}></slot>
+    </div>`}});var un={ok:`mdi:check-circle`,warning:`mdi:alert-circle-outline`,error:`mdi:close-circle`,neutral:`mdi:information-outline`};U(`ls-status-pill`,class extends z{static{this.properties={tone:{type:String},label:{type:String},icon:{type:String}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: inline-block;
+      min-inline-size: 0;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ls-space-1);
+      padding-block: 2px;
+      padding-inline: var(--ls-space-2);
+      --ls-pill-tint: color-mix(in srgb, var(--ls-pill-color) 16%, transparent);
+      background: var(--ls-pill-tint);
+      border: 0;
+      border-radius: 10px;
+      color: color-mix(in srgb, var(--ls-pill-color) 75%, var(--ls-text));
+      font-size: 12px;
+      font-weight: 500;
+      overflow-wrap: break-word;
+    }
+    .pill .ls-icon {
+      color: inherit;
+      --mdc-icon-size: 14px;
+    }
+    .ok {
+      --ls-pill-color: var(--ls-success);
+    }
+    .warning {
+      --ls-pill-color: var(--ls-warning);
+    }
+    .error {
+      --ls-pill-color: var(--ls-error);
+    }
+    .neutral {
+      --ls-pill-color: var(--ls-text-secondary);
+    }
+  `}constructor(){super(),this.tone=`neutral`,this.label=``}render(){let e=this.icon===void 0||this.icon===``?un[this.tone]:this.icon;return k`<span class="pill ${this.tone}">${B(e)}<span>${this.label}</span></span>`}});var dn={running:`ok`,failed:`error`,unavailable:`neutral`},er={idle:`mdi:generator-stationary`,start_requested:`mdi:clock-outline`,starting:`mdi:clock-outline`,running:`mdi:play`,cooldown:`mdi:pause`,failed:`mdi:close-circle`,unavailable:`mdi:alert-circle-outline`};U(`ls-generator-controls`,class extends z{static{this.properties={generator:{attribute:!1},t:{attribute:!1}}}static{this.styles=V}constructor(){super(),this.t=e=>e}request(e){this.generator!==void 0&&H(this,`ls-generator-request`,{deviceId:this.generator.deviceId,kind:e})}render(){let e=this.generator;if(e===void 0)return j;let t=this.t,n=`generator.state.${e.state}`,r=t(n)===n?e.state:t(n);return k`
+      <div class="ls-row">
+        <span class="ls-grow">${e.name}</span>
+        <ls-status-pill
+          tone=${dn[e.state]??`neutral`}
+          icon=${er[e.state]??`mdi:help-circle`}
+          label=${r}
+        ></ls-status-pill>
+      </div>
+      ${e.mayStart?k`<div class="ls-row">
+              <button
+                type="button"
+                aria-label=${`${t(`generator.start`)}: ${e.name}`}
+                @click=${()=>this.request(`start`)}
+              >
+                ${t(`generator.start`)}
+              </button>
+              <button
+                type="button"
+                aria-label=${`${t(`generator.stop`)}: ${e.name}`}
+                @click=${()=>this.request(`stop`)}
+              >
+                ${t(`generator.stop`)}
+              </button>
+            </div>`:j}
+    `}}),U(`ls-meter`,class extends z{static{this.properties={value:{attribute:!1},label:{type:String},name:{type:String},warnAt:{type:Number},errorAt:{type:Number}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: block;
+    }
+    .bar {
+      block-size: 10px;
+      border-radius: 5px;
+      background: var(--ls-divider);
+      overflow: hidden;
+    }
+    .fill {
+      block-size: 100%;
+      background: var(--ls-accent);
+    }
+    .warning .fill {
+      background: var(--ls-warning);
+    }
+    .error .fill {
+      background: var(--ls-error);
+    }
+    .label {
+      margin-block-start: var(--ls-space-1);
+      color: var(--ls-text-secondary);
+      font-size: var(--ls-font-small);
+      overflow-wrap: anywhere;
+    }
+  `}constructor(){super(),this.value=null,this.label=``,this.name=``,this.warnAt=90,this.errorAt=100}render(){if(this.value===null)return k`<div class="label">${this.label}</div>`;let e=Math.min(100,Math.max(0,this.value));return k`<div
+        class="bar ${this.value>=this.errorAt?`error`:this.value>=this.warnAt?`warning`:`ok`}"
+        role="meter"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-label=${this.name===``?j:this.name}
+        aria-valuenow=${e}
+        aria-valuetext=${this.label}
+      >
+        <div class="fill" style="inline-size: ${e}%"></div>
+      </div>
+      ${this.label===``?j:k`<div class="label">${this.label}</div>`}`}}),U(`ls-segmented`,class extends z{static{this.properties={options:{attribute:!1},value:{type:String},label:{type:String},disabled:{type:Boolean}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: block;
+    }
+    .group {
+      display: flex;
+      box-sizing: border-box;
+      inline-size: 100%;
+      border: 1px solid var(--ls-divider);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    button {
+      box-sizing: border-box;
+      flex: 1 1 0;
+      min-block-size: 48px;
+      min-inline-size: 0;
+      padding-block: var(--ls-space-2);
+      padding-inline: var(--ls-space-2);
+      font: inherit;
+      font-weight: 500;
+      color: var(--ls-text);
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      cursor: pointer;
+    }
+    button[aria-checked="true"] {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+      color: var(--ls-accent);
+    }
+    button:focus-visible {
+      outline: 2px solid var(--ls-accent);
+      outline-offset: -4px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  `}constructor(){super(),this._onKey=e=>{if(this.disabled||this.options.length===0)return;let t=[...this.shadowRoot?.querySelectorAll(`button`)??[]],n=t.indexOf(e.target);if(n===-1)return;let r=this.options.length-1,i=this._isRtl()?`ArrowLeft`:`ArrowRight`,a=this._isRtl()?`ArrowRight`:`ArrowLeft`,o;if(e.key===i||e.key===`ArrowDown`)o=n===r?0:n+1;else if(e.key===a||e.key===`ArrowUp`)o=n===0?r:n-1;else if(e.key===`Home`)o=0;else if(e.key===`End`)o=r;else return;e.preventDefault(),t[o]?.focus(),this._select(this.options[o].value)},this.options=[],this.value=``,this.label=``,this.disabled=!1}render(){let e=this.options.findIndex(e=>e.value===this.value),t=e===-1?0:e;return k`<div class="group" role="radiogroup" aria-label=${this.label===``?j:this.label} @keydown=${this._onKey}>
+      ${this.options.map((n,r)=>k`<button
+          type="button"
+          role="radio"
+          part=${r===e?`segment selected`:`segment`}
+          aria-checked=${r===e?`true`:`false`}
+          tabindex=${r===t?0:-1}
+          ?disabled=${this.disabled}
+          @click=${()=>this._select(n.value)}
+        >
+          ${n.label}
+        </button>`)}
+    </div>`}_select(e){this.disabled||H(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),U(`ls-switch`,class extends z{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},accessibleLabel:{type:String}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: inline-block;
+      flex: none;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ls-space-3);
+      box-sizing: border-box;
+      min-block-size: 48px;
+      min-inline-size: 48px;
+      padding-block: var(--ls-space-2);
+      padding-inline: var(--ls-space-1);
+      font: inherit;
+      color: var(--ls-text);
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+    }
+    .track {
+      position: relative;
+      flex: none;
+      inline-size: 40px;
+      block-size: 24px;
+      border-radius: 12px;
+      box-sizing: border-box;
+      border: 1px solid var(--ls-text-secondary);
+      background: transparent;
+      transition: background 0.15s;
+    }
+    .thumb {
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-start: 2px;
+      inline-size: 18px;
+      block-size: 18px;
+      border-radius: 50%;
+      background: var(--ls-text-secondary);
+      transition: inset-inline-start 0.15s;
+    }
+    button[aria-checked="true"] .track {
+      background: var(--ls-accent);
+      border-color: var(--ls-accent);
+    }
+    button[aria-checked="true"] .thumb {
+      background: var(--ls-accent-text);
+      inset-inline-start: 18px;
+    }
+    button:focus-visible {
+      outline: 2px solid var(--ls-accent);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .track,
+      .thumb {
+        transition: none;
+      }
+    }
+  `}constructor(){super(),this._onClick=()=>{this.disabled||H(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``,this.accessibleLabel=``}render(){return k`<button
+      type="button"
+      role="switch"
+      aria-checked=${this.checked?`true`:`false`}
+      aria-labelledby=${this.accessibleLabel===``&&this.label!==``?`label`:j}
+      aria-label=${this.accessibleLabel===``?j:this.accessibleLabel}
+      ?disabled=${this.disabled}
+      @click=${this._onClick}
+    >
+      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      ${this.label===``?j:k`<span id="label">${this.label}</span>`}
+    </button>`}});function tr(e,t){if(!Number.isFinite(e))return;let n=Math.round(e*60);return n>=1?t(`supply.runtime`,{hours:n>=60?t(`duration.hour`,{n:Math.round(e)}):t(`duration.min`,{n})}):t(`supply.runtime_none`)}function nr(e,t){let n=e=>e===`automatic`?0:e===`pause_until_resumed`?2:1;return[...e.options].sort((e,t)=>n(e)-n(t)).map(e=>{if(e===`automatic`)return{value:e,label:t(`shedding.on`)};if(e===`pause_until_resumed`)return{value:e,label:t(`shedding.off`)};let n=K(e,`pause_`);return{value:e,label:n===void 0?e:t(`shedding.off_for`,{duration:W(n,t)})}})}U(`ls-shedding-card`,class extends z{static{this.properties={site:{attribute:!1},feed:{attribute:!1},t:{attribute:!1},lang:{type:String},now:{attribute:!1},error:{type:String},showPause:{type:Boolean},showGenerators:{type:Boolean}}}static{this.styles=[V,o`
+      .head {
+        display: flex;
+        align-items: center;
+        gap: var(--ls-space-3);
+        min-inline-size: 0;
+      }
+      .head .titles {
+        flex: 1 1 auto;
+        min-inline-size: 0;
+      }
+      h2 {
+        margin-block: 0;
+        margin-inline: 0;
+        font-size: 16px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      .status {
+        margin-block-start: 4px;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+        overflow-wrap: anywhere;
+      }
+      .stack {
+        margin-block-start: var(--ls-space-3);
+        display: grid;
+        gap: var(--ls-space-3);
+        min-inline-size: 0;
+      }
+      .line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--ls-space-2);
+        color: var(--ls-text-secondary);
+        overflow-wrap: anywhere;
+      }
+      .line.strong {
+        color: var(--ls-text);
+        font-weight: 600;
+      }
+    `]}constructor(){super(),this.t=e=>e,this.lang=`en`,this.now=new Date,this.showPause=!0,this.showGenerators=!0}_choose(e,t){H(this,`ls-select-option`,{entityId:e.entityId,option:t})}_status(e){let t=this.t,n=[e.supplyText===``?t(`shedding.supply_unknown`):t(`shedding.status_supply`,{supply:e.supplyText})],r=e.tiers.filter(e=>e.state===`switched_off`).length;return r>0&&n.push(t(`shedding.tiers_off`,{n:r})),k`<div class="status">${n.join(` · `)}</div>`}_meter(){let e=this.feed;if(e===void 0)return j;let t=e.limit_pct;return k`<ls-meter
+      .value=${t}
+      .warnAt=${80}
+      .label=${t===null?this.t(`shedding.limit_unknown`):this.t(`shedding.limit_pct`,{pct:t})}
+      .name=${this.t(`shedding.meter_name`)}
+    ></ls-meter>`}_pausedLine(e){if(e.current===`automatic`)return j;let t=this.t,n=this.feed?.paused_until,r=n==null?``:G(n,this.lang),i=r===``?e.current===`pause_until_resumed`||this.feed?.pause_open_ended===!0?t(`shedding.paused_open`):t(`shedding.paused`):t(`shedding.paused_until`,{time:r});return k`<div class="line strong">${B(`mdi:pause`)}<span>${i}</span></div>`}render(){let e=this.site;if(e===void 0)return j;let t=this.t,n=e.pause!==void 0&&e.pause.available&&e.pause.options.length>0?e.pause:void 0,r=this.showPause?n:void 0,i=this.showPause&&e.pause!==void 0&&n===void 0,a=e.batteryRuntimeH===void 0?void 0:tr(e.batteryRuntimeH,t),o=this.showGenerators?e.generators.filter(e=>e.mayStart):[];return k`<ls-card>
+      <div class="head">
+        <div class="titles"><h2>${t(`shedding.title`)}</h2>${this._status(e)}</div>
+        ${r===void 0?j:k`<ls-switch
+                .checked=${r.current===`automatic`}
+                .label=${``}
+                .accessibleLabel=${t(`shedding.title`)}
+                @ls-switch-change=${e=>this._choose(r,e.detail.checked?`automatic`:`pause_until_resumed`)}
+              ></ls-switch>`}
+      </div>
+      <div class="stack">
+        ${e.monitorOnly?k`<div class="line" role="status">${B(`mdi:information-outline`)}<span>${t(`supply.monitor_only`)}</span></div>`:j}
+        ${this._meter()}
+        ${a===void 0?j:k`<div class="line">${B(`mdi:battery`)}<span>${a}</span></div>`}
+        ${r===void 0?j:k`<ls-segmented
+                  .options=${nr(r,t)}
+                  .value=${r.current}
+                  .label=${t(`shedding.mode`)}
+                  @ls-segmented-change=${e=>this._choose(r,e.detail.value)}
+                ></ls-segmented>
+                ${this._pausedLine(r)}`}
+        ${i?k`<div class="line pause-unavailable">${B(`mdi:pause-circle-outline`)}<span>${t(`shedding.pause_unavailable`)}</span></div>`:j}
+        ${this.error===void 0?j:k`<ls-alert tone="error" text=${this.error===``?t(`common.error_generic`):t(`common.error`,{message:this.error})}></ls-alert>`}
+        ${o.map(e=>k`<ls-generator-controls .generator=${e} .t=${t}></ls-generator-controls>`)}
+      </div>
+    </ls-card>`}});var rr=`load_shedder`,ir=[`on`,`shed`,`restoring`,`override`,`locked_out`,`unmanaged`,`undetermined`],ar=[`on`,`switched_off`,`overload_only`],or=new Set([`unavailable`,`unknown`]);function sr(e){let t=new Map;for(let n of Object.values(e.entities??{})){if(n.platform!==rr||!n.device_id||!n.translation_key)continue;let e=t.get(n.device_id)??new Map;e.set(n.translation_key,n.entity_id),t.set(n.device_id,e)}return t}function q(e,t){return t===void 0?void 0:e.states?.[t]}function J(e){return e===void 0||or.has(e.state)?void 0:e.state}function cr(e){return typeof e==`string`?e:``}function lr(e){return typeof e==`string`&&!Number.isNaN(Date.parse(e))?e:void 0}function Y(e){if(typeof e==`number`)return Number.isFinite(e)?e:void 0;if(typeof e!=`string`||e.trim()===``)return;let t=Number(e);return Number.isFinite(t)?t:void 0}function X(e){let t=e.identifiers;if(Array.isArray(t)){for(let e of t)if(Array.isArray(e)&&e.length===2&&e[0]===rr&&typeof e[1]==`string`)return e[1]}}function Z(e){return e.name_by_user||e.name||e.id}function ur(e,t){if(t===void 0)return;let n=q(e,t),r=n?.attributes?.options;return{entityId:t,options:Array.isArray(r)?r.filter(e=>typeof e==`string`):[],current:J(n)??``,available:J(n)!==void 0}}function dr(e,t,n){let r=n.get(`status`)??``,i=q(e,r),a=J(i),o=a!==void 0,s=i?.attributes??{},c=o?ir.includes(a)?a:`undetermined`:`unavailable`,l={deviceId:t.id,name:Z(t),statusEntityId:r,state:c,available:o,reasonText:o?cr(s.reason_text):``,turnOnRequested:o&&s.turn_on_requested===!0,tierName:cr(s.tier),tierLevel:Y(s.tier_level)??0},u=X(t);u!==void 0&&(l.subentryId=u);let d=o?lr(s.eta):void 0;d!==void 0&&(l.etaIso=d);let f=o?lr(s.override_until):void 0;f!==void 0&&(l.overrideUntilIso=f);let p=ur(e,n.get(`override`));return p!==void 0&&(l.override=p),l}function ei(e,t,n){let r=n.get(`generator_state`)??``,i=q(e,r);return{deviceId:t.id,name:Z(t),stateEntityId:r,state:J(i)??`unavailable`,mayStart:i?.attributes?.household_may_start===!0&&J(i)!==void 0}}var Q=new WeakSet;function ti(e,t,n){let r=n.get(`tier_shedding`)??``,i=q(e,r),a=J(i),o=i?.attributes??{},s=o.tier_state,c={deviceId:t.id,name:Z(t),level:Y(o.tier_level)??0,switchEntityId:r,enabled:a===`on`,available:a!==void 0,state:a!==void 0&&typeof s==`string`&&ar.includes(s)?s:`unknown`},l=o.disabled_by;typeof l==`string`&&l!==``&&(c.disabledBy=l);let u=o.disabled_since;typeof u==`string`&&u!==``&&(c.disabledSince=u),Y(o.tier_level)===void 0&&Q.add(c);let d=X(t);return d!==void 0&&(c.subentryId=d),c}function ni(e,t,n){let r=n.get(`supply_source`),i=q(e,r),a={deviceId:t.id,name:Z(t),supplyText:J(i)??``,monitorOnly:i?.attributes?.monitor_only===!0,loads:[],generators:[],tiers:[]},o=X(t);o!==void 0&&(a.entryId=o),r!==void 0&&(a.supplyEntityId=r);let s=Y(J(q(e,n.get(`battery_runtime`))));s!==void 0&&(a.batteryRuntimeH=s);let c=ur(e,n.get(`pause`));return c!==void 0&&(a.pause=c),a}function ri(e){let t=new Set(e.tiers.map(e=>e.level));for(let n of e.loads)n.tierLevel<=0||t.has(n.tierLevel)||(t.add(n.tierLevel),e.tiers.push({deviceId:`tier-level-${n.tierLevel}`,name:n.tierName,level:n.tierLevel,switchEntityId:``,enabled:!1,available:!1,state:`unknown`}))}function ii(e){let t=sr(e),n=e.devices??{},r=new Map;for(let[i,a]of t){let t=n[i];t!==void 0&&a.has(`supply_source`)&&r.set(i,ni(e,t,a))}for(let[i,a]of t){let t=n[i],o=t?.via_device_id?r.get(t.via_device_id):void 0;t!==void 0&&o!==void 0&&(a.has(`status`)&&o.loads.push(dr(e,t,a)),a.has(`generator_state`)&&o.generators.push(ei(e,t,a)),a.has(`tier_shedding`)&&o.tiers.push(ti(e,t,a)))}let i=(e,t)=>e.name.localeCompare(t.name);for(let e of r.values())ri(e),e.loads.sort((e,t)=>Number(!e.available)-Number(!t.available)||e.tierLevel-t.tierLevel||i(e,t)),e.generators.sort(i),e.tiers.sort((e,t)=>Number(Q.has(e))-Number(Q.has(t))||e.level-t.level||i(e,t));return[...r.values()].sort(i)}function ai(e,t,n){return n===void 0?e.filter(e=>e.tierLevel===t.level):n.load_ids.map(t=>e.find(e=>e.subentryId===t)).filter(e=>e!==void 0)}function oi(e,t,n){return t===void 0||n===void 0?[]:n.load_ids.filter(e=>t.loads.some(t=>t.id===e&&!t.override_allowed)).map(t=>e.find(e=>e.subentryId===t)?.name).filter(e=>e!==void 0)}U(`ls-empty-state`,class extends z{static{this.properties={variant:{type:String},icon:{type:String},heading:{type:String},text:{type:String},actionLabel:{type:String}}}static{this.styles=o`
+    ${V}
+    :host {
+      display: block;
+    }
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--ls-space-2);
+      padding-block: var(--ls-space-6);
+      padding-inline: var(--ls-space-4);
+      text-align: center;
+    }
+    .empty .ls-icon {
+      color: var(--ls-text-secondary);
+      --mdc-icon-size: 48px;
+      font-size: 48px;
+    }
+    h3 {
+      margin: 0;
+      font-size: var(--ls-font-heading);
+      font-weight: 500;
+    }
+    p {
+      margin: 0;
+      color: var(--ls-text-secondary);
+      font-size: var(--ls-font-body);
+    }
+  `}constructor(){super(),this.variant=`nothing-yet`,this.heading=``,this.text=``}render(){let e=this.icon!==void 0&&this.icon!==``,t=this.actionLabel!==void 0&&this.actionLabel!==``;return k`<div class="empty ${this.variant}">
+      ${e?B(this.icon):j}
+      <h3>${this.heading}</h3>
+      <p>${this.text}</p>
+      ${t?k`<ls-button
+            variant="outlined"
+            .label=${this.actionLabel}
+            @click=${()=>H(this,`ls-empty-action`,{})}
+          ></ls-button>`:j}
+    </div>`}});var si={on:`mdi:power-plug`,shed:`mdi:power-plug-off`,restoring:`mdi:clock-outline`,override:`mdi:check-circle`,locked_out:`mdi:lock`,unmanaged:`mdi:information-outline`,undetermined:`mdi:help-circle`,unavailable:`mdi:alert-circle-outline`},ci={on:`ok`,shed:`warning`,restoring:`neutral`,override:`ok`,locked_out:`error`,unmanaged:`neutral`,undetermined:`neutral`,unavailable:`neutral`};U(`ls-load-row`,class extends z{static{this.properties={load:{attribute:!1},now:{attribute:!1},t:{attribute:!1},lang:{type:String}}}static{this.styles=V}constructor(){super(),this.now=new Date,this.t=e=>e,this.lang=`en`}buttons(e){let t=e.override;return!e.available||t===void 0||!t.available?[]:t.options.filter(t=>!(e.state===`locked_out`&&t.startsWith(`keep_on_`)))}turnOnOptions(e,t){return e.state===`shed`?t.filter(e=>K(e,`keep_on_`)!==void 0).sort((e,t)=>(K(e,`keep_on_`)??0)-(K(t,`keep_on_`)??0)):[]}select(e,t){H(this,`ls-select-option`,{entityId:e.override?.entityId??``,option:t})}pressable(e,t){return k`<button
+      type="button"
+      aria-pressed=${e.override?.current===t?`true`:`false`}
+      @click=${()=>this.select(e,t)}
+    >
+      ${ln(t,this.t)}
+    </button>`}overrideUnavailable(e){return e.available&&e.override!==void 0&&!e.override.available}render(){let e=this.load;if(e===void 0)return j;let t=this.t,n=cn(e.etaIso,this.now,this.lang,t),r=this.buttons(e),i=this.turnOnOptions(e,r),a=i[0],o=r.filter(e=>!e.startsWith(`keep_on_`)||a===void 0),s=e.turnOnRequested||e.state===`restoring`;return k`
+      <div class="ls-row">
+        <span class="ls-grow"><strong>${e.name}</strong></span>
+        <ls-status-pill
+          tone=${ci[e.state]??`neutral`}
+          icon=${si[e.state]??`mdi:help-circle`}
+          label=${t(`state.${e.state}`)}
+        ></ls-status-pill>
+      </div>
+      ${e.reasonText===``?j:k`<div class="ls-text ls-secondary">${e.reasonText}</div>`}
+      ${n===``?j:k`<div class="ls-text ls-secondary">${t(`load.back`,{eta:n})}</div>`}
+      ${i.length>0||e.turnOnRequested?k`<div class="ls-text ls-state" aria-live="polite">
+              ${e.turnOnRequested?k`${B(`mdi:timer-sand`)}<span>${t(`load.requested`)}</span>`:j}
+            </div>`:j}
+      ${s?k`<div class="ls-text ls-secondary">${t(`load.may_shed_again`)}</div>`:j}
+      ${e.overrideUntilIso===void 0?j:k`<div class="ls-text ls-secondary">
+              ${t(`load.override_until`,{time:G(e.overrideUntilIso,this.lang)})}
+            </div>`}
+      ${this.overrideUnavailable(e)?k`<div class="ls-text ls-secondary">${t(`load.override_unavailable`)}</div>`:j}
+      ${a===void 0?j:k`<div class="ls-row">
+              <button
+                type="button"
+                class="ls-primary"
+                aria-label=${t(`load.turn_on_now_named`,{name:e.name,duration:W(K(a,`keep_on_`)??0,t)})}
+                aria-disabled=${e.turnOnRequested?`true`:j}
+                @click=${()=>{e.turnOnRequested||this.select(e,a)}}
+              >
+                ${t(`load.turn_on_now`)} · ${W(K(a,`keep_on_`)??0,t)}
+              </button>
+            </div>`}
+      ${i.length<2?j:k`<div class="ls-row" role="group" aria-label=${`${e.name}: ${t(`load.keep_on_longer`)}`}>
+              ${i.slice(1).map(t=>this.pressable(e,t))}
+            </div>`}
+      ${o.length===0?j:k`<div class="ls-row" role="group" aria-label=${`${e.name}: ${t(`load.override`)}`}>
+              ${o.map(t=>this.pressable(e,t))}
+            </div>`}
+    `}});var li={on:`ok`,switched_off:`warning`,overload_only:`neutral`,unknown:`neutral`};U(`ls-tier-row`,class extends z{static{this.properties={tier:{attribute:!1},feedTier:{attribute:!1},loads:{attribute:!1},refusing:{attribute:!1},t:{attribute:!1},lang:{type:String},now:{attribute:!1},_open:{state:!0}}}static{this.styles=[V,o`
+      :host {
+        display: block;
+        container-type: inline-size;
+        padding-block: var(--ls-space-2);
+        border-block-start: 1px solid var(--ls-divider);
+      }
+      :host(:first-of-type) {
+        border-block-start: 0;
+      }
+      .top {
+        display: grid;
+        grid-template-columns: 22px minmax(min-content, 1fr) minmax(0, auto) auto;
+        grid-template-areas:
+          "lvl name pill switch"
+          ". band band band";
+        align-items: center;
+        column-gap: 10px;
+        min-inline-size: 0;
+      }
+      .lvl {
+        grid-area: lvl;
+        box-sizing: border-box;
+        inline-size: 22px;
+        block-size: 22px;
+        border-radius: 50%;
+        background: var(--ls-divider);
+        color: var(--ls-text-secondary);
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 22px;
+        text-align: center;
+      }
+      .sr-only {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .name {
+        grid-area: name;
+        font-weight: 600;
+        overflow-wrap: break-word;
+      }
+      .band {
+        grid-area: band;
+        margin-block-end: var(--ls-space-1);
+        font-size: 12.5px;
+        overflow-wrap: anywhere;
+      }
+      ls-status-pill {
+        grid-area: pill;
+      }
+      ls-switch {
+        grid-area: switch;
+        justify-self: end;
+      }
+      .line {
+        margin-block-start: 2px;
+        padding-inline-start: 32px;
+        color: var(--ls-text-secondary);
+        font-size: 12.5px;
+        overflow-wrap: anywhere;
+      }
+      button.devices {
+        display: block;
+        inline-size: 100%;
+        box-sizing: border-box;
+        min-block-size: 48px;
+        margin-block: -12px;
+        padding-block: 0;
+        padding-inline: 32px 0;
+        border: 0;
+        background: none;
+        color: var(--ls-text-secondary);
+        font: inherit;
+        font-size: 12.5px;
+        text-align: start;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+      }
+      button.devices:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: -2px;
+      }
+      .loads {
+        margin-block-start: var(--ls-space-2);
+        display: grid;
+        gap: var(--ls-space-2);
+      }
+      @container (min-width: 520px) {
+        .top {
+          grid-template-columns: 22px auto minmax(0, 1fr) auto auto;
+          grid-template-areas: "lvl name band pill switch";
+        }
+        .band {
+          margin-block-end: 0;
+          color: var(--ls-text-secondary);
+        }
+        .band::before {
+          content: "· ";
+        }
+      }
+    `]}constructor(){super(),this.loads=[],this.refusing=[],this.t=e=>e,this.lang=`en`,this.now=new Date,this._open=!1}render(){let e=this.tier;if(e===void 0)return j;let t=this.t,n=this.feedTier,r=e.switchEntityId!==``,i=r?e.state:n?.state,a=i===`switched_off`?sn(n?.eta??void 0,this.now,t):``,o=i===`switched_off`?n?.reason_text??``:``,s=this.loads.map(e=>e.name).join(` · `),c=`loads-${e.deviceId}`,l=r&&!e.enabled&&e.disabledSince!==void 0?G(e.disabledSince,this.lang):``,u=l===``?``:e.disabledBy===void 0?t(`tiers.turned_off_at`,{time:l}):t(`tiers.turned_off_by`,{name:e.disabledBy,time:l}),d=n?.band_text??``;return k`
+      <div class="top">
+        <span class="lvl" aria-hidden="true">${e.level}</span>
+        <span class="sr-only">${t(`tiers.level`,{level:e.level})}</span>
+        <span class="name">${e.name}</span>
+        ${d===``?j:k`<span class="band">${d}</span>`}
+        ${i===void 0||!(i in li)?j:k`<ls-status-pill tone=${li[i]} label=${t(`tiers.state.${i}`)}></ls-status-pill>`}
+        ${r?k`<ls-switch
+                .checked=${e.enabled}
+                .disabled=${!e.available}
+                .label=${``}
+                .accessibleLabel=${t(`tiers.switch`,{name:e.name})}
+                @ls-switch-change=${t=>H(this,`ls-switch-toggle`,{entityId:e.switchEntityId,on:t.detail.checked})}
+              ></ls-switch>`:j}
+      </div>
+      ${o===``?j:k`<div class="line">${o}</div>`}
+      ${a===``?j:k`<div class="line">${t(`tiers.back`,{eta:a})}</div>`}
+      ${u===``?j:k`<div class="line">${u}</div>`}
+      ${r&&!e.enabled&&this.refusing.length>0?k`<div class="line">${t(`tiers.refuses`,{names:this.refusing.join(`, `)})}</div>`:j}
+      ${s===``?j:k`<button
+              type="button"
+              class="devices"
+              aria-expanded=${this._open?`true`:`false`}
+              aria-controls=${c}
+              aria-label=${t(`tiers.devices`,{name:e.name})}
+              @click=${()=>this._open=!this._open}
+            >
+              ${s}
+            </button>`}
+      ${this._open?k`<div class="loads" id=${c}>
+              ${this.loads.map(e=>k`<ls-load-row .load=${e} .now=${this.now} .t=${t} .lang=${this.lang}></ls-load-row>`)}
+            </div>`:k`<div id=${c} hidden></div>`}
+    `}}),U(`ls-tiers-card`,class extends z{static{this.properties={site:{attribute:!1},feed:{attribute:!1},t:{attribute:!1},lang:{type:String},now:{attribute:!1},isAdmin:{type:Boolean}}}static{this.styles=[V]}constructor(){super(),this.t=e=>e,this.lang=`en`,this.now=new Date,this.isAdmin=!1}render(){let e=this.site;if(e===void 0)return j;let t=this.t;if(e.tiers.length===0)return k`<ls-card heading=${t(`tiers.title`)}>
+        <ls-empty-state
+          variant="nothing-yet"
+          icon="mdi:layers-outline"
+          heading=${t(`tiers.empty_heading`)}
+          text=${this.isAdmin?t(`tiers.empty_text_admin`):t(`tiers.empty_text`)}
+          actionLabel=${this.isAdmin?t(`tiers.open_admin`):``}
+          @ls-empty-action=${()=>H(this,`ls-open-admin`,{})}
+        ></ls-empty-state>
+      </ls-card>`;let n=e.tiers.map(e=>e.level).filter(e=>e>0),r=n.length===0?``:`· ${t(`tiers.order`,{level:Math.min(...n)})}`;return k`<ls-card heading=${t(`tiers.title`)} .headingNote=${r}>
+      ${e.tiers.map(n=>{let r=this.feed?.tiers.find(e=>e.id===n.subentryId)??(n.switchEntityId===``?this.feed?.tiers.find(e=>e.level===n.level):void 0);return k`<ls-tier-row
+          .tier=${n}
+          .feedTier=${r}
+          .loads=${ai(e.loads,n,r)}
+          .refusing=${oi(e.loads,this.feed,r)}
+          .t=${t}
+          .lang=${this.lang}
+          .now=${this.now}
+        ></ls-tier-row>`})}
+    </ls-card>`}});var ui={en:{"common.not_set_up":`Load Shedder is not set up`,"common.site_missing":`The selected site was not found`,"common.several_sites":`Several sites found. Showing the first; choose one in the card settings.`,"common.showing_site":`Showing {name}.`,"common.unavailable":`Unavailable`,"common.error":`The action failed: {message}`,"common.error_generic":`The action failed`,"duration.min":`{n} min`,"duration.hour":`{n} h`,"duration.hour_min":`{h} h {m} min`,"supply.title":`Supply`,"supply.runtime":`about {hours} left`,"supply.runtime_none":`less than a minute left`,"supply.monitor_only":`Monitor only: nothing is switched`,"shedding.title":`Load shedding`,"shedding.mode":`Load shedding mode`,"shedding.on":`On`,"shedding.off":`Off`,"shedding.off_for":`Off {duration}`,"shedding.tiers_off":`Tiers switched off: {n}`,"shedding.status_supply":`On {supply}`,"shedding.supply_unknown":`Supply unavailable`,"shedding.limit_pct":`{pct} % of the limit`,"shedding.limit_unknown":`Limit unknown`,"shedding.meter_name":`Supply load`,"shedding.paused_until":`Paused until {time}`,"shedding.paused_open":`Paused until turned back on`,"shedding.paused":`Paused`,"shedding.pause_unavailable":`Pausing isn't available right now`,"tiers.title":`Tiers`,"tiers.level":`Tier {level}`,"tiers.state.on":`On`,"tiers.state.switched_off":`Switched off`,"tiers.state.overload_only":`Only on overload`,"tiers.state.unknown":`Unknown`,"tiers.back":`Back on in about {eta}`,"tiers.order":`switched off from {level} up`,"tiers.turned_off_by":`Turned off by {name} at {time}`,"tiers.turned_off_at":`Turned off at {time}`,"tiers.devices":`Devices in {name}`,"tiers.switch":`Switch off on low battery: {name}`,"tiers.refuses":`Still switched off when needed: {names}`,"tiers.empty_heading":`Load Shedder isn't set up yet`,"tiers.empty_text":`Ask whoever manages Home Assistant to set it up.`,"tiers.empty_text_admin":`Add your power sources, tiers and loads in the admin panel.`,"tiers.open_admin":`Open the admin panel`,"state.on":`On`,"state.shed":`Shed`,"state.restoring":`Restoring`,"state.override":`Override`,"state.locked_out":`Locked out`,"state.unmanaged":`Unmanaged`,"state.undetermined":`Undetermined`,"state.unavailable":`Unavailable`,"load.back":`Back {eta}`,"load.override_until":`Override until {time}`,"load.override":`Override`,"load.turn_on_now":`Turn on now`,"load.turn_on_now_named":`Turn on now · {duration}, {name}`,"load.keep_on_longer":`Or keep on longer`,"load.requested":`Requested…`,"load.may_shed_again":`May be switched off again if the supply is overloaded.`,"load.override_unavailable":`Override unavailable`,"override.automatic":`Automatic`,"override.keep_on":`Keep on {duration}`,"override.keep_off":`Keep off`,"generator.title":`Generator`,"generator.start":`Start generator`,"generator.stop":`Stop generator`,"generator.state.idle":`Idle`,"generator.state.start_requested":`Start requested`,"generator.state.starting":`Starting`,"generator.state.running":`Running`,"generator.state.cooldown":`Cooling down`,"generator.state.failed":`Failed`,"generator.state.unavailable":`Unavailable`,"banner.connection_lost":`Connection lost`,"banner.reload_needed":`The integration was updated. Reload this page.`,"banner.reload":`Reload`,"panel.site":`Site`,"panel.admin":`Admin`,"panel.menu":`Menu`,"panel.connecting":`Connecting to live updates…`,"card.site":`Site`,"card.title":`Title`,"card.show_generators":`Show generators`,"card.show_pause":`Show pause control`,"card.show_tiers":`Show tiers`,"admin.tab.overview":`Overview`,"admin.tab.trace":`Trace`,"admin.site":`Site`,"admin.sites_empty":`No sites are set up`,"admin.not_admin":`This panel is for administrators only`,"admin.title":`Load Shedder administration`,"admin.check.supply":`Supply`,"admin.check.tier":`Tier`,"admin.check.guard":`Overload guard`,"admin.check.restore":`Restore`,"admin.check.lockout":`Lockout`,"admin.check.override":`Override`,"admin.check.release":`Release`,"admin.check.monitor_only":`Monitor only`,"admin.result.ok":`OK`,"admin.result.blocks":`Blocks`,"admin.result.info":`Note`,"admin.why.title":`Why now`,"admin.why.eta":`Expected {time}`,"admin.source.title":`Sources`,"admin.source.available":`Available`,"admin.source.connected":`Connected`,"admin.source.starting":`Starting`,"admin.source.flow":`Flow`,"admin.source.headroom":`Headroom`,"admin.source.update_interval":`Update interval`,"admin.source.yes":`Yes`,"admin.source.no":`No`,"admin.source.unknown":`Unknown`,"admin.action.release_all":`Release all`,"admin.action.cancel_release":`Cancel release`,"admin.action.monitor_only_on":`Monitor only on`,"admin.action.monitor_only_off":`Monitor only off`,"admin.action.clear_lockout":`Clear lockout`,"admin.action.clear_failed_start":`Clear failed start`,"admin.action.export":`Export`,"admin.action.confirm":`Confirm`,"admin.action.cancel":`Cancel`,"admin.confirm.release_all":`Release all shed loads? They are restored one after another, and the supply may become overloaded.`,"admin.confirm.monitor_only_on":`Turn monitor only on? Nothing is switched until you turn it off.`,"admin.confirm.monitor_only_off":`Turn monitor only off? Loads are switched again.`,"admin.banner.removed":`This site was removed. Choose another site.`,"admin.banner.site_not_loaded":`The requested site is not loaded. Showing the first site instead.`,"admin.banner.render_error":`This view could not be drawn. Use the load_shedder.* actions in Developer tools instead.`,"admin.empty.loads":`No loads`,"admin.empty.sources":`No sources`,"admin.empty.tiers":`No tiers`,"admin.empty.checks":`No checks`,"admin.empty.trace":`No decisions recorded yet`,"admin.trace.title":`Decision trace`,"admin.trace.filter":`Filter`,"admin.trace.filter.all":`All`,"admin.trace.filter.applied":`Applied`,"admin.trace.filter.would":`Would apply`,"admin.trace.filter.refused":`Refused`,"admin.trace.filter.failed":`Failed`,"admin.export.title":`Export configuration`,"admin.export.failed":`The export failed: {message}`,"admin.supply.candidates":`Candidates: {names}`,"admin.supply.evidence":`Evidence: {text}`,"admin.source.interval_value":`{n} s`,"admin.source.watts":`{value} W`,"admin.source.amps":`{value} A`,"admin.source.cap":`Active limit: {value} W`,"admin.source.over_target":`Over target`,"admin.source.over_cap":`Over active limit`,"admin.battery.line":`Battery {soc} %`,"admin.battery.runtime":`Battery runtime {hours} h`,"admin.tier.allowed":`Allowed`,"admin.tier.shed":`Shed`,"admin.tier.level":`Level {level}`,"admin.load.tier_missing":`Tier missing`,"admin.load.why_toggle":`Why now: {name}`,"admin.trace.filter_target":`Target`,"admin.trace.filter_outcome":`Outcome`,"admin.trace.target_removed":`Removed target`,"admin.trace.show_forget":`Show internal entries`,"admin.trace.action.shed":`Shed`,"admin.trace.action.restore":`Restore`,"admin.trace.action.gen_start":`Start generator`,"admin.trace.action.gen_stop":`Stop generator`,"admin.trace.action.forget":`Forget`,"admin.trace.action.tier_off":`Tier load shedding turned off`,"admin.trace.action.tier_on":`Tier load shedding turned back on`,"admin.trace.action.floor_reset":`Battery floor reset`,"admin.source.binding_w":`Limited by power`,"admin.source.binding_a":`Limited by current`,"admin.status.overload":`Overload`,"admin.status.no_overload":`No overload`,"admin.status.shed_level":`Shed level {level}`,"admin.status.paused_until":`Paused until {time}`,"admin.status.release_active":`Release in progress`,"admin.banner.monitor_only":`Monitor only is on. Nothing is switched.`,"admin.release.none_shed":`No load is shed`,"admin.toolbar.monitor_only":`Monitor only`,"admin.toolbar.on":`On`,"admin.toolbar.off":`Off`,"admin.confirm.title":`Please confirm`,"admin.sites_loading":`Loading sites…`,"admin.field.default":`(default)`,"admin.field.not_a_number":`Enter a number.`,"admin.field.not_a_time":`Enter a time such as 22:00.`,"admin.field.remove_value":`Remove {value}`,"admin.field.add_value":`Add`,"admin.field.none":`Not set`,"admin.field.on":`On`,"admin.field.off":`Off`,"admin.picker.search":`Search by name or entity ID`,"admin.picker.no_match":`No matching entity.`,"admin.picker.narrow":`Type to narrow the list`,"admin.picker.used_by":`Used by {name}`,"admin.picker.missing":`Missing`,"admin.picker.remove":`Remove {name}`,"admin.live.unavailable":`Unavailable`,"admin.error.action_required":`Choose what to do when this load is shed.`,"admin.error.allowed_sources_required":`Choose at least one source.`,"admin.error.band_hysteresis":`Restore above must be higher than shed below.`,"admin.error.band_incomplete":`Enter both values or neither.`,"admin.error.battery_exists":`The site already has a battery.`,"admin.error.battery_level_required":`Choose either a state-of-charge sensor or a voltage sensor.`,"admin.error.cap_required":`Enter a maximum current or a maximum power.`,"admin.error.entity_in_use":`Another load already manages this entity.`,"admin.error.evidence_required":`Choose at least one sensor that shows whether power is there: a power, current or voltage sensor, an on/off sensor or a status sensor.`,"admin.error.hold_needs_switch":`Hold mode needs a switch or toggle helper output. Choose one, or switch to pulse.`,"admin.error.house_load_entity_required":`Choose the house load sensor.`,"admin.error.invalid_duration":`Enter whole minutes greater than 0.`,"admin.error.invalid_format":`This value is not valid.`,"admin.error.invalid_position_map":`Map each state to one of the members.`,"admin.error.invalid_state_map":`Use only connected, running, starting or off as values, in a list of state: value pairs.`,"admin.error.level_in_use":`Another tier already has this level.`,"admin.error.member_in_other_group":`A source can be in only one group.`,"admin.error.members_required":`Choose at least two sources.`,"admin.error.min_v_above_nominal":`The lowest voltage must not be above the nominal voltage.`,"admin.error.name_required":`Enter a name.`,"admin.error.out_of_range":`Outside the allowed range.`,"admin.error.preferred_required":`Choose the preferred source from the members.`,"admin.error.preset_needs_percent":`Presets are in percent. Enter the voltages yourself for a battery measured in volts.`,"admin.error.rated_required":`Enter the rated power, above 0 W.`,"admin.error.role_taken":`This sensor does the same job as another chosen sensor. Choose one sensor for each job.`,"admin.error.sensor_unusable":`This sensor cannot be used here. Choose a power, current or voltage sensor, an on/off sensor or a status sensor.`,"admin.error.threshold_required":`A voltage sensor needs a threshold.`,"admin.error.tier_missing":`This tier no longer exists.`,"admin.error.tolerant_incomplete":`A tolerant cap needs both the allowed overload and how long it is allowed.`,"admin.error.value_required":`Choose a value.`,"admin.error.unknown":`Problem: {code}`,"admin.settings.advanced":`Advanced`,"admin.settings.topic.options.general":`General`,"admin.settings.topic.options.house_load":`House load`,"admin.settings.topic.options.advanced":`Timing`,"admin.settings.topic.tier.tier":`Tier`,"admin.settings.topic.tier.advanced":`Battery band and rules`,"admin.settings.topic.load.target":`Target`,"admin.settings.topic.load.action":`Shed action`,"admin.settings.topic.load.power":`Power`,"admin.settings.topic.load.advanced":`Tuning`,"admin.field.options.margin_w":`Safety margin`,"admin.field.options.nominal_v":`Nominal voltage`,"admin.field.options.battery_floor_pct":`Battery floor`,"admin.field.options.notify_targets":`Notify`,"admin.field.options.override_durations_min":`Override durations`,"admin.field.options.pause_durations_min":`Pause durations`,"admin.field.options.house_load.mode":`Source`,"admin.field.options.house_load.entity_id":`House load sensor`,"admin.field.options.restore_gap_s":`Restore gap`,"admin.field.options.settle_s":`Settle time`,"admin.field.options.slow_sensor_warn_s":`Slow sensor warning`,"admin.field.options.notify_rate_limit_s":`Notification rate limit`,"admin.field.tier.name":`Name`,"admin.field.tier.level":`Level`,"admin.field.tier.allowed_sources":`Allowed sources`,"admin.field.tier.preset":`Preset`,"admin.field.tier.shed_below":`Shed below`,"admin.field.tier.restore_above":`Restore above`,"admin.field.tier.band_applies_on":`Apply the band on`,"admin.field.tier.permission_entity":`Permission`,"admin.field.tier.surplus_min_w":`Minimum surplus`,"admin.field.tier.stale_policy":`When readings go stale`,"admin.field.load.name":`Name`,"admin.field.load.entity_id":`Target entity`,"admin.field.load.tier_id":`Tier`,"admin.field.load.order":`Order`,"admin.field.load.action":`Action`,"admin.field.load.power_entity":`Power sensor`,"admin.field.load.current_entity":`Current sensor`,"admin.field.load.rated_w":`Rated power`,"admin.field.load.surge_factor":`Surge factor`,"admin.field.load.min_on_s":`Minimum on time`,"admin.field.load.min_off_s":`Minimum off time`,"admin.field.load.related_entities":`Related entities`,"admin.field.load.override_allowed":`Allow manual override`,"admin.field.choice.house_load_mode.none":`Not used`,"admin.field.choice.house_load_mode.measured":`Measured by a sensor`,"admin.field.choice.house_load_mode.derived":`Derived from the supply`,"admin.field.choice.house_load_mode.sum_of_loads":`Sum of the managed loads`,"admin.field.choice.stale_policy.hold":`Hold the loads as they are`,"admin.field.choice.stale_policy.shed":`Shed the loads`,"admin.field.choice.tier_preset.none":`No preset`,"admin.field.choice.tier_preset.conservative":`Conservative (25 / 40)`,"admin.field.choice.tier_preset.balanced":`Balanced (35 / 50)`,"admin.field.choice.tier_preset.aggressive":`Aggressive (45 / 60)`,"admin.field.choice.tier_preset.custom":`Custom`,"admin.field.choice.shed_action.turn_off":`Turn off`,"admin.field.choice.shed_action.set_hvac_mode":`Set the HVAC mode`,"admin.field.choice.shed_action.set_preset":`Set the preset`,"admin.field.choice.shed_action.set_temperature":`Set the temperature`,"admin.field.choice.shed_action.set_operation_mode":`Set the operation mode`,"admin.field.choice.shed_action.set_water_temperature":`Set the water temperature`,"admin.field.choice.shed_action.set_number":`Set the number`,"admin.field.choice.shed_action.set_option":`Select an option`,"admin.settings.allow_battery_hint":`A band only counts while this tier may run on the battery, and the battery is not allowed yet.`,"admin.settings.allow_battery":`Allow battery`,"admin.settings.action_value":`Value`,"admin.tab.settings":`Settings`,"admin.settings.section.options":`Site options`,"admin.settings.section.sources":`Sources`,"admin.settings.section.input_groups":`Input groups`,"admin.settings.section.tiers":`Tiers`,"admin.settings.section.loads":`Loads`,"admin.settings.add_tier":`+ Add tier`,"admin.settings.add_load":`+ Add load`,"admin.settings.changed":`changed`,"admin.settings.problem":`{count} problem`,"admin.settings.problems":`{count} problems`,"admin.settings.will_be_removed":`will be removed`,"admin.settings.undo":`Undo`,"admin.settings.remove":`Remove`,"admin.settings.revert":`Revert this item`,"admin.settings.open_in_ha":`Open in Home Assistant`,"admin.settings.move_up":`Move {name} up`,"admin.settings.move_down":`Move {name} down`,"admin.settings.drag":`Drag to reorder`,"admin.settings.moved":`{name} moved to position {position}`,"admin.settings.remove_tier_title":`Remove tier {name}? It still has loads.`,"admin.settings.move_loads_to":`Move its loads to`,"admin.settings.remove_loads_too":`Remove them too`,"admin.settings.action_reset":`The target changed, so the shed action was reset.`,"admin.settings.remove_source_title":`Remove source {name}? It is still in use.`,"admin.settings.take_out_of_them":`Remove it and take it out of them`,"admin.settings.used_by_tiers":`Allowed in tiers: {names}`,"admin.settings.used_by_groups":`Member of input groups: {names}`,"admin.settings.remove_group_too":`Also remove input group {name}, which would be left with one source`,"admin.settings.row_menu":`More actions`,"admin.settings.new_tier":`New tier`,"admin.settings.new_load":`New load`,"admin.settings.sensors":`Sensors: {count}`,"admin.settings.state_map.state":`State {state}`,"admin.settings.state_map.unmapped":`Not mapped`,"admin.settings.work_out_roles":`Work out roles`,"admin.settings.reverse_direction":`Reverse direction`,"admin.settings.roles_stale":`Sensors changed — work out roles again`,"admin.settings.role.flow":`power flow`,"admin.settings.role.line_live":`line presence (on/off)`,"admin.settings.role.status":`status`,"admin.settings.role.hint":`hint`,"admin.settings.role.line_voltage":`line voltage (shows the line is live)`,"admin.settings.role.voltage":`voltage (converts between watts and amps)`,"admin.settings.role.current":`current`,"admin.settings.role.soc":`state of charge`,"admin.settings.role.battery_voltage":`battery voltage`,"admin.settings.role.battery_power":`battery power`,"admin.settings.role.capacity":`capacity`,"admin.settings.role.solar":`solar power`,"admin.settings.note.battery_voltage_dropped":`The battery voltage sensor is ignored because a state-of-charge sensor was chosen.`,"admin.settings.note.cannot_tell_apart":`Load Shedder cannot tell the two sources apart without a sensor of their own; while the input is live it assumes the tighter limit.`,"admin.settings.note.slow_sensor":`This sensor updates slowly, so a strict cap may react too late. If the inverter enforces the limit itself, set that under Breaker limit; otherwise choose a faster flow sensor.`,"admin.settings.members":`Members: {count}`,"admin.settings.suggest_failed":`Could not look up this target. Pick it again once the entity exists.`,"admin.settings.changes_region":`Unsaved changes`,"admin.settings.count":`{count} changes`,"admin.settings.count_one":`1 change`,"admin.settings.problem_count":`{count} problems`,"admin.settings.problem_count_one":`1 problem`,"admin.settings.show":`Show`,"admin.settings.discard":`Discard`,"admin.settings.save":`Save`,"admin.settings.saving":`Saving…`,"admin.settings.conflict":`This site was changed somewhere else, so your edits cannot be saved on top of it. Affected:`,"admin.settings.reload":`Reload`,"admin.settings.keep_editing":`Keep my edits for now`,"admin.settings.discard_confirm":`Discard all your unsaved changes?`,"admin.settings.leave_confirm":`Your unsaved changes stay in this browser tab. Leave this page?`,"admin.settings.remove_warning":`Removing deletes the devices, entities and history of these items:`,"admin.settings.earlier_problems":`This site has problems saved earlier. Fix them to save.`,"admin.settings.restore":`You have unsaved changes from earlier in this browser tab.`,"admin.settings.restore_action":`Restore`,"admin.settings.restore_stale":`Your earlier unsaved changes no longer fit this site and were dropped.`,"admin.settings.save_failed":`Saving failed; nothing was changed`,"admin.settings.not_back":`The site has not come back after saving (state: {state}). Check it in Home Assistant.`,"admin.settings.not_loaded":`This site is not loaded right now. Your changes are kept.`,"admin.settings.load_failed":`The site could not be read. Trying again…`,"admin.settings.reloading":`Saved. Reloading the site…`,"admin.settings.loading":`Loading the site…`,"admin.settings.entry_state.loaded":`Loaded`,"admin.settings.entry_state.setup_in_progress":`Setting up`,"admin.settings.entry_state.setup_error":`Setup failed`,"admin.settings.entry_state.setup_retry":`Waiting to retry setup`,"admin.settings.entry_state.not_loaded":`Not loaded`,"admin.settings.entry_state.failed_unload":`Unload failed`,"admin.settings.entry_state.migration_error":`Migration failed`,"admin.settings.entry_state.unload_in_progress":`Unloading`,"admin.settings.topic.source.sensors":`Name and sensors`,"admin.settings.topic.source.shared":`Shared input`,"admin.settings.topic.source.limit":`Breaker limit`,"admin.settings.topic.source.generator":`Generator control`,"admin.settings.topic.source.advanced":`Advanced`,"admin.settings.topic.input_group.members":`Name and sources`,"admin.settings.topic.input_group.input":`Input sensor`,"admin.settings.topic.input_group.mode":`Mode`,"admin.settings.topic.input_group.position":`Switch position`,"admin.field.source.name":`Name`,"admin.field.source.sensors":`Sensors`,"admin.field.source.group":`Shares an inverter input with`,"admin.field.source.cap.max_current_a":`Maximum current`,"admin.field.source.cap.max_power_w":`Maximum power`,"admin.field.source.cap.target_pct":`Target`,"admin.field.source.cap.profile":`Profile`,"admin.field.source.cap.tolerant_over_pct":`Allowed overload`,"admin.field.source.cap.tolerant_duration_s":`Allowed for`,"admin.field.source.cap.inverter_enforced":`Inverter enforces the limit`,"admin.field.source.cap.inverter_limit_entity":`Inverter limit entity`,"admin.field.source.generator.output_entity":`Start output`,"admin.field.source.generator.output_mode":`Output mode`,"admin.field.source.generator.starting":`Starting sensor`,"admin.field.source.generator.starting.state_map":`Starting sensor states`,"admin.field.source.generator.warmup_s":`Warm-up`,"admin.field.source.generator.start_soc_below":`Start when battery below`,"admin.field.source.generator.start_load_above_w":`Start when house load above`,"admin.field.source.generator.start_permission_entity":`Start permission`,"admin.field.source.generator.stop_soc_above":`Stop when battery above`,"admin.field.source.generator.stop_load_below_w":`Stop when house load below`,"admin.field.source.generator.stop_when_source_available":`Stop when this source is back`,"admin.field.source.generator.quiet_start":`Quiet hours from`,"admin.field.source.generator.quiet_end":`Quiet hours until`,"admin.field.source.generator.quiet_start_soc_below":`Quiet hours: start when battery below`,"admin.field.source.generator.quiet_start_load_above_w":`Quiet hours: start when house load above`,"admin.field.source.generator.min_run_s":`Minimum run`,"admin.field.source.generator.max_run_s":`Maximum run`,"admin.field.source.generator.cooldown_s":`Cool-down`,"admin.field.source.generator.rest_s":`Rest`,"admin.field.source.generator.fail_start_s":`Failed start after`,"admin.field.source.generator.fail_stop_s":`Failed stop after`,"admin.field.source.generator.household_may_start":`Household may start it`,"admin.field.source.flow.threshold":`Power flow threshold`,"admin.field.source.flow.sign":`Power flow direction`,"admin.field.source.flow.max_age_s":`Power flow maximum age`,"admin.field.source.evidence:line_live.threshold":`Line live threshold`,"admin.field.source.evidence:line_live.on_states":`Line live states`,"admin.field.source.evidence:line_live.max_age_s":`Line live maximum age`,"admin.field.source.evidence:hint.entity_id":`Hint sensor`,"admin.field.source.evidence:status.state_map":`Status sensor states`,"admin.field.source.evidence:hint.state_map":`Hint sensor states`,"admin.field.source.voltage.nominal_v":`Nominal voltage`,"admin.field.source.voltage.min_v":`Lowest voltage`,"admin.field.source.voltage.pf_estimate":`Power factor`,"admin.field.source.battery.power_sign":`Power direction`,"admin.field.source.battery.capacity_kwh":`Capacity`,"admin.field.source.battery.inverter_limit_w":`Inverter limit`,"admin.field.source.battery.inverter_output_entity":`Inverter output`,"admin.field.input_group.name":`Name`,"admin.field.input_group.members":`Sources`,"admin.field.input_group.input_present.entity_id":`Input sensor`,"admin.field.input_group.input_present.threshold":`Threshold`,"admin.field.input_group.input_present.on_states":`On states`,"admin.field.input_group.input_present.max_age_s":`Maximum age`,"admin.field.input_group.mode":`Mode`,"admin.field.input_group.preferred":`Preferred source`,"admin.field.input_group.position.entity_id":`Position sensor`,"admin.field.choice.cap_profile.strict":`Strict`,"admin.field.choice.cap_profile.tolerant":`Tolerant`,"admin.field.choice.output_mode.hold":`Hold`,"admin.field.choice.output_mode.pulse":`Pulse`,"admin.field.choice.sign.normal":`Normal`,"admin.field.choice.sign.reversed":`Reversed`,"admin.field.choice.group_mode.manual":`Manual`,"admin.field.choice.group_mode.ats":`Automatic transfer switch`,"admin.field.choice.status_value.connected":`Connected`,"admin.field.choice.status_value.running":`Running`,"admin.field.choice.status_value.starting":`Starting`,"admin.field.choice.status_value.off":`Off`,"admin.settings.add_source":`+ Add power source`,"admin.settings.source_kind":`What kind of power source?`,"admin.field.choice.source_kind.grid":`Grid`,"admin.field.choice.source_kind.generator":`Generator`,"admin.field.choice.source_kind.battery":`Battery`,"admin.field.choice.source_kind.solar":`Solar`,"admin.settings.breaker_size":`Breaker size`,"admin.settings.shares_input_with":`Shares an inverter input with`,"admin.settings.shares_none":`Does not share`,"admin.settings.can_start":`Load Shedder can start it`,"admin.settings.output_entity":`Start output`,"admin.settings.may_start":`Household may start it`,"admin.settings.input_sensor":`Sensor that shows the shared input is live`,"admin.settings.position_map":`Which source is connected in each state`,"admin.settings.use_map":`Use this map`,"admin.settings.working":`Working out the roles…`,"admin.settings.add_to_changes":`Add to changes`,"admin.settings.new_source":`New power source`,"admin.settings.new_group":`New input group`,"admin.error.infer_failed":`Load Shedder could not work this out. Try again.`,"admin.error.other_source_edited":`{name} has unsaved changes — save or revert them first.`,"admin.settings.add_group":`+ Add input group`,"admin.settings.shared.none":`Does not share an input`,"admin.settings.shared.join":`Join {name}`,"admin.settings.shared.form":`Share with {name}`,"admin.settings.group_must_go":`Leaving leaves this input group with one source, so the group has to go too.`,"admin.settings.remove_group":`Remove the group`,"admin.settings.position_sensor":`Sensor that shows which source is connected`},ar:{"common.not_set_up":`Load Shedder غير مُعدّ`,"common.site_missing":`لم يُعثر على الموقع المحدد`,"common.several_sites":`يوجد أكثر من موقع. يُعرض الأول؛ اختر موقعًا من إعدادات البطاقة.`,"common.showing_site":`المعروض: {name}.`,"common.unavailable":`غير متاح`,"common.error":`فشل الإجراء: {message}`,"common.error_generic":`فشل الإجراء`,"duration.min":`{n} د`,"duration.hour":`{n} س`,"duration.hour_min":`{h} س {m} د`,"supply.title":`التغذية`,"supply.runtime":`يتبقى نحو {hours}`,"supply.runtime_none":`يتبقى أقل من دقيقة`,"supply.monitor_only":`المراقبة فقط: لا يتم فصل أي حمل`,"shedding.title":`فصل الأحمال`,"shedding.mode":`وضع فصل الأحمال`,"shedding.on":`يعمل`,"shedding.off":`متوقف`,"shedding.off_for":`متوقف {duration}`,"shedding.tiers_off":`مستويات مفصولة: {n}`,"shedding.status_supply":`يعمل على {supply}`,"shedding.supply_unknown":`التغذية غير متاحة`,"shedding.limit_pct":`{pct} % من الحد`,"shedding.limit_unknown":`الحد غير معروف`,"shedding.meter_name":`حمل التغذية`,"shedding.paused_until":`متوقف مؤقتًا حتى {time}`,"shedding.paused_open":`متوقف مؤقتًا حتى إعادة التفعيل`,"shedding.paused":`متوقف مؤقتًا`,"shedding.pause_unavailable":`الإيقاف المؤقت غير متاح الآن`,"tiers.title":`المستويات`,"tiers.level":`المستوى {level}`,"tiers.state.on":`متصل`,"tiers.state.switched_off":`مفصول`,"tiers.state.overload_only":`فقط عند الحمل الزائد`,"tiers.state.unknown":`غير معروف`,"tiers.back":`يُعاد وصله خلال نحو {eta}`,"tiers.order":`يُفصل بدءًا من المستوى {level} فما فوق`,"tiers.turned_off_by":`أوقفه {name} عند {time}`,"tiers.turned_off_at":`أُوقف عند {time}`,"tiers.devices":`الأحمال في {name}`,"tiers.switch":`فصل عند انخفاض البطارية: {name}`,"tiers.refuses":`تبقى مفصولة عند الحاجة: {names}`,"tiers.empty_heading":`لم يتم إعداد Load Shedder بعد`,"tiers.empty_text":`اطلب من مدير Home Assistant إعداده.`,"tiers.empty_text_admin":`أضف مصادر الطاقة والمستويات والأحمال من لوحة الإدارة.`,"tiers.open_admin":`فتح لوحة الإدارة`,"state.on":`يعمل`,"state.shed":`مفصول`,"state.restoring":`تتم إعادة الوصل`,"state.override":`تجاوز`,"state.locked_out":`مقفل`,"state.unmanaged":`غير مُدار`,"state.undetermined":`غير محدد`,"state.unavailable":`غير متاح`,"load.back":`يعود {eta}`,"load.override_until":`التجاوز حتى {time}`,"load.override":`تجاوز`,"load.turn_on_now":`تشغيل الآن`,"load.turn_on_now_named":`تشغيل الآن · {duration}، {name}`,"load.keep_on_longer":`أو إبقاؤه مشغّلًا لمدة أطول`,"load.requested":`تم الطلب…`,"load.may_shed_again":`قد يُفصل مجددًا عند زيادة الحمل على مصدر التغذية.`,"load.override_unavailable":`التجاوز غير متاح`,"override.automatic":`تلقائي`,"override.keep_on":`إبقاؤه مشغّلًا {duration}`,"override.keep_off":`إبقاؤه متوقفًا`,"generator.title":`المولّد`,"generator.start":`تشغيل المولّد`,"generator.stop":`إيقاف المولّد`,"generator.state.idle":`خامل`,"generator.state.start_requested":`طُلب التشغيل`,"generator.state.starting":`جارٍ بدء التشغيل`,"generator.state.running":`قيد التشغيل`,"generator.state.cooldown":`قيد التبريد`,"generator.state.failed":`فشل`,"generator.state.unavailable":`غير متاح`,"banner.connection_lost":`انقطع الاتصال`,"banner.reload_needed":`تم تحديث التكامل. أعد تحميل هذه الصفحة.`,"banner.reload":`إعادة التحميل`,"panel.site":`الموقع`,"panel.admin":`لوحة الإدارة`,"panel.menu":`القائمة`,"panel.connecting":`جارٍ الاتصال بالتحديثات الحية…`,"card.site":`الموقع`,"card.title":`العنوان`,"card.show_generators":`إظهار المولّدات`,"card.show_pause":`إظهار التحكم بالإيقاف المؤقت`,"card.show_tiers":`إظهار المستويات`,"admin.tab.overview":`نظرة عامة`,"admin.tab.trace":`سجل القرارات`,"admin.site":`الموقع`,"admin.sites_empty":`لا توجد مواقع مُعدّة`,"admin.not_admin":`هذه اللوحة للمشرفين فقط`,"admin.title":`إدارة Load Shedder`,"admin.check.supply":`التغذية`,"admin.check.tier":`مستوى الأولوية`,"admin.check.guard":`حماية الحمل الزائد`,"admin.check.restore":`إعادة الوصل`,"admin.check.lockout":`القفل`,"admin.check.override":`التجاوز`,"admin.check.release":`رفع الفصل`,"admin.check.monitor_only":`المراقبة فقط`,"admin.result.ok":`سليم`,"admin.result.blocks":`يمنع`,"admin.result.info":`ملاحظة`,"admin.why.title":`لماذا الآن`,"admin.why.eta":`متوقع {time}`,"admin.source.title":`المصادر`,"admin.source.available":`متاح`,"admin.source.connected":`متصل`,"admin.source.starting":`جارٍ بدء التشغيل`,"admin.source.flow":`التدفق`,"admin.source.headroom":`القدرة المتاحة`,"admin.source.update_interval":`الفاصل بين التحديثات`,"admin.source.yes":`نعم`,"admin.source.no":`لا`,"admin.source.unknown":`غير معروف`,"admin.action.release_all":`رفع الفصل عن الكل`,"admin.action.cancel_release":`إلغاء رفع الفصل`,"admin.action.monitor_only_on":`تشغيل وضع المراقبة فقط`,"admin.action.monitor_only_off":`إيقاف وضع المراقبة فقط`,"admin.action.clear_lockout":`مسح القفل`,"admin.action.clear_failed_start":`مسح فشل التشغيل`,"admin.action.export":`تصدير`,"admin.action.confirm":`تأكيد`,"admin.action.cancel":`إلغاء`,"admin.confirm.release_all":`رفع الفصل عن كل الأحمال المفصولة؟ تتم إعادة وصلها تباعًا، وقد يحدث حمل زائد على التغذية.`,"admin.confirm.monitor_only_on":`تشغيل وضع المراقبة فقط؟ لن يُفصل أي حمل أو يُوصل حتى تُوقفه.`,"admin.confirm.monitor_only_off":`إيقاف وضع المراقبة فقط؟ ستُفصل الأحمال وتُوصل من جديد.`,"admin.banner.removed":`أُزيل هذا الموقع. اختر موقعًا آخر.`,"admin.banner.site_not_loaded":`الموقع المطلوب غير محمّل. يُعرض الموقع الأول بدلًا منه.`,"admin.banner.render_error":`تعذّر عرض هذه الواجهة. استخدم إجراءات load_shedder.* في أدوات المطور بدلًا منها.`,"admin.empty.loads":`لا توجد أحمال`,"admin.empty.sources":`لا توجد مصادر`,"admin.empty.tiers":`لا توجد مستويات أولوية`,"admin.empty.checks":`لا توجد فحوصات`,"admin.empty.trace":`لم تُسجَّل قرارات بعد`,"admin.trace.title":`سجل القرارات`,"admin.trace.filter":`تصفية`,"admin.trace.filter.all":`الكل`,"admin.trace.filter.applied":`منفَّذ`,"admin.trace.filter.would":`كان سيُنفَّذ`,"admin.trace.filter.refused":`مرفوض`,"admin.trace.filter.failed":`فشل`,"admin.export.title":`تصدير الإعدادات`,"admin.export.failed":`فشل التصدير: {message}`,"admin.supply.candidates":`المصادر المرشحة: {names}`,"admin.supply.evidence":`الدلائل: {text}`,"admin.source.interval_value":`{n} ث`,"admin.source.watts":`{value} W`,"admin.source.amps":`{value} A`,"admin.source.cap":`الحد الفعّال: {value} W`,"admin.source.over_target":`فوق الهدف`,"admin.source.over_cap":`فوق الحد الفعّال`,"admin.battery.line":`البطارية {soc} %`,"admin.battery.runtime":`مدة عمل البطارية {hours} س`,"admin.tier.allowed":`مسموح`,"admin.tier.shed":`مفصول`,"admin.tier.level":`الرتبة {level}`,"admin.load.tier_missing":`مستوى الأولوية مفقود`,"admin.load.why_toggle":`لماذا الآن: {name}`,"admin.trace.filter_target":`الهدف`,"admin.trace.filter_outcome":`النتيجة`,"admin.trace.target_removed":`هدف محذوف`,"admin.trace.show_forget":`عرض الإدخالات الداخلية`,"admin.trace.action.shed":`فصل`,"admin.trace.action.restore":`إعادة الوصل`,"admin.trace.action.gen_start":`تشغيل المولّد`,"admin.trace.action.gen_stop":`إيقاف المولّد`,"admin.trace.action.forget":`نسيان`,"admin.trace.action.tier_off":`تم إيقاف فصل أحمال المستوى`,"admin.trace.action.tier_on":`أُعيد تفعيل فصل أحمال المستوى`,"admin.trace.action.floor_reset":`إعادة ضبط حد البطارية الأدنى`,"admin.source.binding_w":`مقيَّد بالقدرة`,"admin.source.binding_a":`مقيَّد بالتيار`,"admin.status.overload":`حمل زائد`,"admin.status.no_overload":`لا يوجد حمل زائد`,"admin.status.shed_level":`مستوى الفصل {level}`,"admin.status.paused_until":`متوقف مؤقتًا حتى {time}`,"admin.status.release_active":`رفع الفصل جارٍ`,"admin.banner.monitor_only":`وضع المراقبة فقط مفعّل. لن يُفصل أي حمل أو يُوصل.`,"admin.release.none_shed":`لا يوجد حمل مفصول`,"admin.toolbar.monitor_only":`المراقبة فقط`,"admin.toolbar.on":`مفعّل`,"admin.toolbar.off":`معطّل`,"admin.confirm.title":`تأكيد`,"admin.sites_loading":`جارٍ تحميل المواقع…`,"admin.field.default":`(افتراضي)`,"admin.field.not_a_number":`أدخل رقمًا.`,"admin.field.not_a_time":`أدخل وقتًا مثل ٢٢:٠٠.`,"admin.field.remove_value":`إزالة {value}`,"admin.field.add_value":`إضافة`,"admin.field.none":`غير محدد`,"admin.field.on":`مفعّل`,"admin.field.off":`معطّل`,"admin.picker.search":`ابحث بالاسم أو معرّف الكيان`,"admin.picker.no_match":`لا يوجد كيان مطابق.`,"admin.picker.narrow":`اكتب لتضييق القائمة`,"admin.picker.used_by":`مستخدم في {name}`,"admin.picker.missing":`مفقود`,"admin.picker.remove":`إزالة {name}`,"admin.live.unavailable":`غير متاح`,"admin.error.action_required":`اختر ما يُفعل عند فصل هذا الحمل.`,"admin.error.allowed_sources_required":`اختر مصدرًا واحدًا على الأقل.`,"admin.error.band_hysteresis":`يجب أن تكون قيمة "إعادة الوصل فوق" أعلى من قيمة "الفصل تحت".`,"admin.error.band_incomplete":`أدخل القيمتين معًا أو اتركهما فارغتين.`,"admin.error.battery_exists":`للموقع بطارية بالفعل.`,"admin.error.battery_level_required":`اختر مستشعر حالة الشحن أو مستشعر الجهد.`,"admin.error.cap_required":`أدخل أقصى تيار أو أقصى قدرة.`,"admin.error.entity_in_use":`حمل آخر يدير هذا الكيان بالفعل.`,"admin.error.evidence_required":`اختر مستشعرًا واحدًا على الأقل يدل على وجود الكهرباء: مستشعر قدرة أو تيار أو جهد، أو مستشعر تشغيل/إيقاف، أو مستشعر حالة.`,"admin.error.hold_needs_switch":`الوضع المستمر يحتاج إلى مخرج من نوع مفتاح أو مدخل بوليني. اختر واحدًا منهما أو انتقل إلى وضع النبضة.`,"admin.error.house_load_entity_required":`اختر مستشعر حمل المنزل.`,"admin.error.invalid_duration":`أدخل عدد دقائق صحيحًا أكبر من 0.`,"admin.error.invalid_format":`هذه القيمة غير صالحة.`,"admin.error.invalid_position_map":`اربط كل حالة بأحد الأعضاء.`,"admin.error.invalid_state_map":`استخدم القيم connected أو running أو starting أو off فقط، في قائمة أزواج بالشكل حالة: قيمة.`,"admin.error.level_in_use":`لمستوى أولوية آخر هذه الرتبة بالفعل.`,"admin.error.member_in_other_group":`يمكن أن يكون المصدر في مجموعة واحدة فقط.`,"admin.error.members_required":`اختر مصدرين على الأقل.`,"admin.error.min_v_above_nominal":`يجب ألا يزيد أدنى جهد على الجهد الاسمي.`,"admin.error.name_required":`أدخل اسمًا.`,"admin.error.out_of_range":`خارج النطاق المسموح.`,"admin.error.preferred_required":`اختر المصدر المفضّل من بين الأعضاء.`,"admin.error.preset_needs_percent":`قيم الضبط المسبق بالنسبة المئوية. أدخل قيم الجهد بنفسك إذا كانت البطارية تُقاس بالفولت.`,"admin.error.rated_required":`أدخل القدرة المقنّنة، أعلى من 0 W.`,"admin.error.role_taken":`هذا المستشعر يؤدي الوظيفة نفسها التي يؤديها مستشعر آخر مختار. اختر مستشعرًا واحدًا لكل وظيفة.`,"admin.error.sensor_unusable":`لا يمكن استخدام هذا المستشعر هنا. اختر مستشعر قدرة أو تيار أو جهد، أو مستشعر تشغيل/إيقاف، أو مستشعر حالة.`,"admin.error.threshold_required":`مستشعر الجهد يحتاج إلى عتبة.`,"admin.error.tier_missing":`مستوى الأولوية هذا لم يعد موجودًا.`,"admin.error.tolerant_incomplete":`الحد المتسامح يحتاج إلى الحمل الزائد المسموح ومدة السماح به معًا.`,"admin.error.value_required":`اختر قيمة.`,"admin.error.unknown":`مشكلة: {code}`,"admin.settings.advanced":`متقدم`,"admin.settings.topic.options.general":`عام`,"admin.settings.topic.options.house_load":`حمل المنزل`,"admin.settings.topic.options.advanced":`التوقيت`,"admin.settings.topic.tier.tier":`مستوى الأولوية`,"admin.settings.topic.tier.advanced":`نطاق البطارية والقواعد`,"admin.settings.topic.load.target":`الهدف`,"admin.settings.topic.load.action":`إجراء الفصل`,"admin.settings.topic.load.power":`القدرة`,"admin.settings.topic.load.advanced":`الضبط`,"admin.field.options.margin_w":`هامش الأمان`,"admin.field.options.nominal_v":`الجهد الاسمي`,"admin.field.options.battery_floor_pct":`الحد الأدنى للبطارية`,"admin.field.options.notify_targets":`خدمات الإشعار`,"admin.field.options.override_durations_min":`مدد التجاوز`,"admin.field.options.pause_durations_min":`مدد الإيقاف المؤقت`,"admin.field.options.house_load.mode":`المصدر`,"admin.field.options.house_load.entity_id":`مستشعر حمل المنزل`,"admin.field.options.restore_gap_s":`الفاصل بين عمليات إعادة الوصل`,"admin.field.options.settle_s":`مدة الاستقرار`,"admin.field.options.slow_sensor_warn_s":`تحذير المستشعر البطيء`,"admin.field.options.notify_rate_limit_s":`حد معدل الإشعارات`,"admin.field.tier.name":`الاسم`,"admin.field.tier.level":`الرتبة`,"admin.field.tier.allowed_sources":`المصادر المسموحة`,"admin.field.tier.preset":`الضبط المسبق`,"admin.field.tier.shed_below":`الفصل تحت`,"admin.field.tier.restore_above":`إعادة الوصل فوق`,"admin.field.tier.band_applies_on":`تطبيق النطاق على`,"admin.field.tier.permission_entity":`الإذن`,"admin.field.tier.surplus_min_w":`أدنى فائض`,"admin.field.tier.stale_policy":`عندما تصبح القراءات قديمة`,"admin.field.load.name":`الاسم`,"admin.field.load.entity_id":`الكيان المستهدف`,"admin.field.load.tier_id":`مستوى الأولوية`,"admin.field.load.order":`الترتيب`,"admin.field.load.action":`الإجراء`,"admin.field.load.power_entity":`مستشعر القدرة`,"admin.field.load.current_entity":`مستشعر التيار`,"admin.field.load.rated_w":`القدرة المقنّنة`,"admin.field.load.surge_factor":`معامل الإقلاع`,"admin.field.load.min_on_s":`أقل مدة وصل`,"admin.field.load.min_off_s":`أقل مدة إيقاف`,"admin.field.load.related_entities":`الكيانات المرتبطة`,"admin.field.load.override_allowed":`السماح بالتجاوز اليدوي`,"admin.field.choice.house_load_mode.none":`غير مستخدم`,"admin.field.choice.house_load_mode.measured":`مقيس بمستشعر`,"admin.field.choice.house_load_mode.derived":`مشتق من التغذية`,"admin.field.choice.house_load_mode.sum_of_loads":`مجموع الأحمال المُدارة`,"admin.field.choice.stale_policy.hold":`إبقاء الأحمال كما هي`,"admin.field.choice.stale_policy.shed":`فصل الأحمال`,"admin.field.choice.tier_preset.none":`بدون ضبط مسبق`,"admin.field.choice.tier_preset.conservative":`متحفظ (25 / 40)`,"admin.field.choice.tier_preset.balanced":`متوازن (35 / 50)`,"admin.field.choice.tier_preset.aggressive":`جريء (45 / 60)`,"admin.field.choice.tier_preset.custom":`مخصّص`,"admin.field.choice.shed_action.turn_off":`إيقاف`,"admin.field.choice.shed_action.set_hvac_mode":`ضبط وضع التكييف`,"admin.field.choice.shed_action.set_preset":`تطبيق الضبط المسبق`,"admin.field.choice.shed_action.set_temperature":`ضبط درجة الحرارة`,"admin.field.choice.shed_action.set_operation_mode":`ضبط وضع التشغيل`,"admin.field.choice.shed_action.set_water_temperature":`ضبط درجة حرارة الماء`,"admin.field.choice.shed_action.set_number":`ضبط الرقم`,"admin.field.choice.shed_action.set_option":`اختيار خيار`,"admin.settings.allow_battery_hint":`لا يُحتسب النطاق إلا عندما يُسمح لهذا المستوى بالعمل على البطارية، والبطارية غير مسموحة بعد.`,"admin.settings.allow_battery":`السماح بالبطارية`,"admin.settings.action_value":`القيمة`,"admin.tab.settings":`الإعدادات`,"admin.settings.section.options":`إعدادات الموقع`,"admin.settings.section.sources":`المصادر`,"admin.settings.section.input_groups":`مجموعات المدخل`,"admin.settings.section.tiers":`مستويات الأولوية`,"admin.settings.section.loads":`الأحمال`,"admin.settings.add_tier":`+ إضافة مستوى أولوية`,"admin.settings.add_load":`+ إضافة حمل`,"admin.settings.changed":`معدّل`,"admin.settings.problem":`{count} مشكلة`,"admin.settings.problems":`{count} مشكلات`,"admin.settings.will_be_removed":`سيُحذف`,"admin.settings.undo":`تراجع`,"admin.settings.remove":`حذف`,"admin.settings.revert":`التراجع عن تعديلات هذا العنصر`,"admin.settings.open_in_ha":`فتح في Home Assistant`,"admin.settings.move_up":`نقل {name} إلى الأعلى`,"admin.settings.move_down":`نقل {name} إلى الأسفل`,"admin.settings.drag":`اسحب لإعادة الترتيب`,"admin.settings.moved":`نُقل {name} إلى الموضع {position}`,"admin.settings.remove_tier_title":`حذف مستوى الأولوية {name}؟ ما زالت فيه أحمال.`,"admin.settings.move_loads_to":`نقل أحماله إلى`,"admin.settings.remove_loads_too":`حذفها أيضًا`,"admin.settings.action_reset":`تغيّر الهدف، لذلك أُعيد ضبط إجراء الفصل.`,"admin.settings.remove_source_title":`حذف المصدر {name}؟ ما زال قيد الاستخدام.`,"admin.settings.take_out_of_them":`حذفه وإخراجه منها`,"admin.settings.used_by_tiers":`مسموح في مستويات الأولوية: {names}`,"admin.settings.used_by_groups":`عضو في مجموعات المدخل: {names}`,"admin.settings.remove_group_too":`حذف مجموعة مدخل {name} أيضًا، إذ سيبقى فيها مصدر واحد`,"admin.settings.row_menu":`إجراءات إضافية`,"admin.settings.new_tier":`مستوى أولوية جديد`,"admin.settings.new_load":`حمل جديد`,"admin.settings.sensors":`المستشعرات: {count}`,"admin.settings.state_map.state":`الحالة {state}`,"admin.settings.state_map.unmapped":`غير مرتبطة`,"admin.settings.work_out_roles":`استنتاج الأدوار`,"admin.settings.reverse_direction":`عكس الاتجاه`,"admin.settings.roles_stale":`تغيّرت المستشعرات — استنتج الأدوار مرة أخرى`,"admin.settings.role.flow":`تدفق القدرة`,"admin.settings.role.line_live":`وجود الجهد على الخط (تشغيل/إيقاف)`,"admin.settings.role.status":`الحالة`,"admin.settings.role.hint":`تلميح`,"admin.settings.role.line_voltage":`جهد الخط (يدل على أن الخط مكهرب)`,"admin.settings.role.voltage":`الجهد (للتحويل بين الواط والأمبير)`,"admin.settings.role.current":`التيار`,"admin.settings.role.soc":`حالة الشحن`,"admin.settings.role.battery_voltage":`جهد البطارية`,"admin.settings.role.battery_power":`قدرة البطارية`,"admin.settings.role.capacity":`السعة`,"admin.settings.role.solar":`القدرة الشمسية`,"admin.settings.note.battery_voltage_dropped":`تم تجاهل مستشعر جهد البطارية لأنك اخترت مستشعر حالة الشحن.`,"admin.settings.note.cannot_tell_apart":`لا يستطيع Load Shedder التمييز بين المصدرين دون مستشعر خاص بكل منهما؛ وما دام المدخل حيًّا فإنه يفترض الحد الأضيق.`,"admin.settings.note.slow_sensor":`يُحدَّث هذا المستشعر ببطء، لذا قد يتأخر الحد الصارم في التفاعل. إذا كان العاكس يفرض الحد بنفسه، فاضبط ذلك ضمن حد القاطع؛ وإلا فاختر مستشعر تدفق أسرع.`,"admin.settings.members":`الأعضاء: {count}`,"admin.settings.suggest_failed":`تعذّر البحث عن هذا الهدف. اخترْه مجددًا بعد أن يصبح الكيان موجودًا.`,"admin.settings.changes_region":`تغييرات غير محفوظة`,"admin.settings.count":`{count} تغييرات`,"admin.settings.count_one":`تغيير واحد`,"admin.settings.problem_count":`{count} مشكلات`,"admin.settings.problem_count_one":`مشكلة واحدة`,"admin.settings.show":`عرض`,"admin.settings.discard":`تجاهل`,"admin.settings.save":`حفظ`,"admin.settings.saving":`جارٍ الحفظ…`,"admin.settings.conflict":`تم تغيير هذا الموقع من مكان آخر، لذا لا يمكن حفظ تعديلاتك فوقه. المتأثر:`,"admin.settings.reload":`إعادة التحميل`,"admin.settings.keep_editing":`إبقاء تعديلاتي الآن`,"admin.settings.discard_confirm":`هل تريد تجاهل جميع التغييرات غير المحفوظة؟`,"admin.settings.leave_confirm":`تبقى تغييراتك غير المحفوظة في علامة تبويب المتصفح هذه. هل تريد مغادرة الصفحة؟`,"admin.settings.remove_warning":`يؤدي الحذف إلى مسح الأجهزة والكيانات والسجل الخاصة بهذه العناصر:`,"admin.settings.earlier_problems":`في هذا الموقع مشكلات محفوظة سابقًا. أصلحها لتتمكن من الحفظ.`,"admin.settings.restore":`لديك تغييرات غير محفوظة من وقت سابق في علامة تبويب المتصفح هذه.`,"admin.settings.restore_action":`استرجاع`,"admin.settings.restore_stale":`لم تعد تغييراتك السابقة غير المحفوظة مناسبة لهذا الموقع فتم تجاهلها.`,"admin.settings.save_failed":`فشل الحفظ؛ لم يتغير شيء`,"admin.settings.not_back":`لم يعد الموقع بعد الحفظ (الحالة: {state}). تحقق منه في Home Assistant.`,"admin.settings.not_loaded":`هذا الموقع غير محمّل حاليًا. تعديلاتك محفوظة.`,"admin.settings.load_failed":`تعذّرت قراءة الموقع. جارٍ إعادة المحاولة…`,"admin.settings.reloading":`تم الحفظ. جارٍ إعادة تحميل الموقع…`,"admin.settings.loading":`جارٍ تحميل الموقع…`,"admin.settings.entry_state.loaded":`محمّل`,"admin.settings.entry_state.setup_in_progress":`قيد الإعداد`,"admin.settings.entry_state.setup_error":`فشل الإعداد`,"admin.settings.entry_state.setup_retry":`بانتظار إعادة محاولة الإعداد`,"admin.settings.entry_state.not_loaded":`غير محمّل`,"admin.settings.entry_state.failed_unload":`فشل التفريغ`,"admin.settings.entry_state.migration_error":`فشل الترحيل`,"admin.settings.entry_state.unload_in_progress":`قيد التفريغ`,"admin.settings.topic.source.sensors":`الاسم والمستشعرات`,"admin.settings.topic.source.shared":`المدخل المشترك`,"admin.settings.topic.source.limit":`حد القاطع`,"admin.settings.topic.source.generator":`التحكم بالمولّد`,"admin.settings.topic.source.advanced":`متقدم`,"admin.settings.topic.input_group.members":`الاسم والمصادر`,"admin.settings.topic.input_group.input":`مستشعر المدخل`,"admin.settings.topic.input_group.mode":`الوضع`,"admin.settings.topic.input_group.position":`وضع المفتاح`,"admin.field.source.name":`الاسم`,"admin.field.source.sensors":`المستشعرات`,"admin.field.source.group":`يشارك مدخل العاكس مع`,"admin.field.source.cap.max_current_a":`أقصى تيار`,"admin.field.source.cap.max_power_w":`أقصى قدرة`,"admin.field.source.cap.target_pct":`الهدف`,"admin.field.source.cap.profile":`النمط`,"admin.field.source.cap.tolerant_over_pct":`الحمل الزائد المسموح`,"admin.field.source.cap.tolerant_duration_s":`مسموح لمدة`,"admin.field.source.cap.inverter_enforced":`العاكس يفرض الحد`,"admin.field.source.cap.inverter_limit_entity":`كيان حد العاكس`,"admin.field.source.generator.output_entity":`مخرج التشغيل`,"admin.field.source.generator.output_mode":`وضع المخرج`,"admin.field.source.generator.starting":`مستشعر بدء التشغيل`,"admin.field.source.generator.starting.state_map":`حالات مستشعر بدء التشغيل`,"admin.field.source.generator.warmup_s":`فترة الإحماء`,"admin.field.source.generator.start_soc_below":`التشغيل عند هبوط البطارية عن`,"admin.field.source.generator.start_load_above_w":`التشغيل عند ارتفاع حمل المنزل عن`,"admin.field.source.generator.start_permission_entity":`إذن التشغيل`,"admin.field.source.generator.stop_soc_above":`الإيقاف عند ارتفاع البطارية عن`,"admin.field.source.generator.stop_load_below_w":`الإيقاف عند هبوط حمل المنزل عن`,"admin.field.source.generator.stop_when_source_available":`الإيقاف عند عودة هذا المصدر`,"admin.field.source.generator.quiet_start":`ساعات الهدوء من`,"admin.field.source.generator.quiet_end":`ساعات الهدوء حتى`,"admin.field.source.generator.quiet_start_soc_below":`ساعات الهدوء: التشغيل عند هبوط البطارية عن`,"admin.field.source.generator.quiet_start_load_above_w":`ساعات الهدوء: التشغيل عند ارتفاع حمل المنزل عن`,"admin.field.source.generator.min_run_s":`أقل مدة تشغيل`,"admin.field.source.generator.max_run_s":`أقصى مدة تشغيل`,"admin.field.source.generator.cooldown_s":`مدة التبريد`,"admin.field.source.generator.rest_s":`الراحة`,"admin.field.source.generator.fail_start_s":`فشل التشغيل بعد`,"admin.field.source.generator.fail_stop_s":`فشل الإيقاف بعد`,"admin.field.source.generator.household_may_start":`يُسمح لأفراد المنزل بتشغيله`,"admin.field.source.flow.threshold":`عتبة تدفق القدرة`,"admin.field.source.flow.sign":`اتجاه تدفق القدرة`,"admin.field.source.flow.max_age_s":`أقصى عمر لقراءة التدفق`,"admin.field.source.evidence:line_live.threshold":`عتبة وجود الخط`,"admin.field.source.evidence:line_live.on_states":`حالات وجود الخط`,"admin.field.source.evidence:line_live.max_age_s":`أقصى عمر لقراءة الخط`,"admin.field.source.evidence:hint.entity_id":`مستشعر التلميح`,"admin.field.source.evidence:status.state_map":`حالات مستشعر الحالة`,"admin.field.source.evidence:hint.state_map":`حالات مستشعر التلميح`,"admin.field.source.voltage.nominal_v":`الجهد الاسمي`,"admin.field.source.voltage.min_v":`أدنى جهد`,"admin.field.source.voltage.pf_estimate":`معامل القدرة`,"admin.field.source.battery.power_sign":`اتجاه القدرة`,"admin.field.source.battery.capacity_kwh":`السعة`,"admin.field.source.battery.inverter_limit_w":`حد العاكس`,"admin.field.source.battery.inverter_output_entity":`خرج العاكس`,"admin.field.input_group.name":`الاسم`,"admin.field.input_group.members":`المصادر`,"admin.field.input_group.input_present.entity_id":`مستشعر المدخل`,"admin.field.input_group.input_present.threshold":`العتبة`,"admin.field.input_group.input_present.on_states":`حالات التشغيل`,"admin.field.input_group.input_present.max_age_s":`أقصى عمر للقراءة`,"admin.field.input_group.mode":`الوضع`,"admin.field.input_group.preferred":`المصدر المفضّل`,"admin.field.input_group.position.entity_id":`مستشعر الوضع`,"admin.field.choice.cap_profile.strict":`صارم`,"admin.field.choice.cap_profile.tolerant":`متسامح`,"admin.field.choice.output_mode.hold":`مستمر`,"admin.field.choice.output_mode.pulse":`نبضة`,"admin.field.choice.sign.normal":`عادي`,"admin.field.choice.sign.reversed":`معكوس`,"admin.field.choice.group_mode.manual":`يدوي`,"admin.field.choice.group_mode.ats":`مفتاح تحويل تلقائي`,"admin.field.choice.status_value.connected":`متصل`,"admin.field.choice.status_value.running":`يعمل`,"admin.field.choice.status_value.starting":`يبدأ`,"admin.field.choice.status_value.off":`متوقف`,"admin.settings.add_source":`+ إضافة مصدر طاقة`,"admin.settings.source_kind":`ما نوع مصدر الطاقة؟`,"admin.field.choice.source_kind.grid":`الشبكة`,"admin.field.choice.source_kind.generator":`المولّد`,"admin.field.choice.source_kind.battery":`البطارية`,"admin.field.choice.source_kind.solar":`الطاقة الشمسية`,"admin.settings.breaker_size":`سعة القاطع`,"admin.settings.shares_input_with":`يشارك مدخل العاكس مع`,"admin.settings.shares_none":`لا يشارك`,"admin.settings.can_start":`يستطيع Load Shedder تشغيله`,"admin.settings.output_entity":`مخرج التشغيل`,"admin.settings.may_start":`يُسمح لأفراد المنزل بتشغيله`,"admin.settings.input_sensor":`مستشعر يبيّن أن المدخل المشترك موصول`,"admin.settings.position_map":`أي مصدر موصول في كل حالة`,"admin.settings.use_map":`استخدام هذه الخريطة`,"admin.settings.working":`جارٍ استنتاج الأدوار…`,"admin.settings.add_to_changes":`إضافة إلى التغييرات`,"admin.settings.new_source":`مصدر طاقة جديد`,"admin.settings.new_group":`مجموعة مدخل جديدة`,"admin.error.infer_failed":`تعذّر على Load Shedder استنتاج ذلك. حاول مرة أخرى.`,"admin.error.other_source_edited":`في {name} تعديلات غير محفوظة. احفظها أو تراجع عنها أولًا.`,"admin.settings.add_group":`+ إضافة مجموعة مدخل`,"admin.settings.shared.none":`لا يشارك مدخلاً`,"admin.settings.shared.join":`الانضمام إلى {name}`,"admin.settings.shared.form":`المشاركة مع {name}`,"admin.settings.group_must_go":`مغادرة المجموعة تترك فيها مصدراً واحداً، لذا تُحذف المجموعة أيضاً.`,"admin.settings.remove_group":`حذف المجموعة`,"admin.settings.position_sensor":`مستشعر يبيّن أي مصدر موصول`},fr:{"common.not_set_up":`Load Shedder n'est pas configuré`,"common.site_missing":`Le site choisi est introuvable`,"common.several_sites":`Plusieurs sites trouvés. Le premier est affiché ; choisissez-en un dans les réglages de la carte.`,"common.showing_site":`Affichage : {name}.`,"common.unavailable":`Indisponible`,"common.error":`L'action a échoué : {message}`,"common.error_generic":`L'action a échoué`,"duration.min":`{n} min`,"duration.hour":`{n} h`,"duration.hour_min":`{h} h {m} min`,"supply.title":`Alimentation`,"supply.runtime":`il reste environ {hours}`,"supply.runtime_none":`il reste moins d'une minute`,"supply.monitor_only":`Observation seule : aucune charge n'est délestée`,"shedding.title":`Délestage`,"shedding.mode":`Mode de délestage`,"shedding.on":`Activé`,"shedding.off":`Désactivé`,"shedding.off_for":`Désactivé {duration}`,"shedding.tiers_off":`Paliers délestés : {n}`,"shedding.status_supply":`Sur {supply}`,"shedding.supply_unknown":`Alimentation indisponible`,"shedding.limit_pct":`{pct} % de la limite`,"shedding.limit_unknown":`Limite inconnue`,"shedding.meter_name":`Charge de l'alimentation`,"shedding.paused_until":`En pause jusqu'à {time}`,"shedding.paused_open":`En pause jusqu'à la réactivation`,"shedding.paused":`En pause`,"shedding.pause_unavailable":`La pause n'est pas disponible pour le moment`,"tiers.title":`Paliers`,"tiers.level":`Palier {level}`,"tiers.state.on":`Alimenté`,"tiers.state.switched_off":`Délesté`,"tiers.state.overload_only":`Seulement en cas de surcharge`,"tiers.state.unknown":`Inconnu`,"tiers.back":`Rétabli dans environ {eta}`,"tiers.order":`délestés à partir du palier {level}`,"tiers.turned_off_by":`Désactivé par {name} à {time}`,"tiers.turned_off_at":`Désactivé à {time}`,"tiers.devices":`Charges de {name}`,"tiers.switch":`Délester si batterie faible : {name}`,"tiers.refuses":`Restent délestées si nécessaire : {names}`,"tiers.empty_heading":`Load Shedder n'est pas encore configuré`,"tiers.empty_text":`Demandez à la personne qui gère Home Assistant de le configurer.`,"tiers.empty_text_admin":`Ajoutez vos sources d'alimentation, paliers et charges dans le panneau d'administration.`,"tiers.open_admin":`Ouvrir le panneau d'administration`,"state.on":`Allumée`,"state.shed":`Délestée`,"state.restoring":`Rétablissement`,"state.override":`Forçage`,"state.locked_out":`Verrouillée`,"state.unmanaged":`Non gérée`,"state.undetermined":`Indéterminée`,"state.unavailable":`Indisponible`,"load.back":`Retour {eta}`,"load.override_until":`Forçage jusqu'à {time}`,"load.override":`Forçage`,"load.turn_on_now":`Allumer maintenant`,"load.turn_on_now_named":`Allumer maintenant · {duration}, {name}`,"load.keep_on_longer":`Ou la maintenir allumée plus longtemps`,"load.requested":`Demandé…`,"load.may_shed_again":`Peut être délestée de nouveau si l'alimentation est en surcharge.`,"load.override_unavailable":`Forçage indisponible`,"override.automatic":`Automatique`,"override.keep_on":`Garder allumée {duration}`,"override.keep_off":`Garder éteinte`,"generator.title":`Groupe électrogène`,"generator.start":`Démarrer le groupe électrogène`,"generator.stop":`Arrêter le groupe électrogène`,"generator.state.idle":`À l'arrêt`,"generator.state.start_requested":`Démarrage demandé`,"generator.state.starting":`Démarrage`,"generator.state.running":`En marche`,"generator.state.cooldown":`Refroidissement`,"generator.state.failed":`En échec`,"generator.state.unavailable":`Indisponible`,"banner.connection_lost":`Connexion perdue`,"banner.reload_needed":`L'intégration a été mise à jour. Rechargez cette page.`,"banner.reload":`Recharger`,"panel.site":`Site`,"panel.admin":`Administration`,"panel.menu":`Menu`,"panel.connecting":`Connexion aux mises à jour en direct…`,"card.site":`Site`,"card.title":`Titre`,"card.show_generators":`Afficher les groupes électrogènes`,"card.show_pause":`Afficher la commande de pause`,"card.show_tiers":`Afficher les paliers`,"admin.tab.overview":`Vue d'ensemble`,"admin.tab.trace":`Trace`,"admin.site":`Site`,"admin.sites_empty":`Aucun site configuré`,"admin.not_admin":`Ce panneau est réservé aux administrateurs`,"admin.title":`Administration de Load Shedder`,"admin.check.supply":`Alimentation`,"admin.check.tier":`Palier de priorité`,"admin.check.guard":`Protection contre la surcharge`,"admin.check.restore":`Rétablissement`,"admin.check.lockout":`Verrouillage`,"admin.check.override":`Forçage`,"admin.check.release":`Levée du délestage`,"admin.check.monitor_only":`Observation seule`,"admin.result.ok":`OK`,"admin.result.blocks":`Bloque`,"admin.result.info":`Remarque`,"admin.why.title":`Pourquoi maintenant`,"admin.why.eta":`Prévu {time}`,"admin.source.title":`Sources`,"admin.source.available":`Disponible`,"admin.source.connected":`Connecté`,"admin.source.starting":`Démarrage`,"admin.source.flow":`Flux`,"admin.source.headroom":`Puissance disponible`,"admin.source.update_interval":`Intervalle de mise à jour`,"admin.source.yes":`Oui`,"admin.source.no":`Non`,"admin.source.unknown":`Inconnu`,"admin.action.release_all":`Rétablir tout`,"admin.action.cancel_release":`Annuler le rétablissement`,"admin.action.monitor_only_on":`Activer l'observation seule`,"admin.action.monitor_only_off":`Désactiver l'observation seule`,"admin.action.clear_lockout":`Lever le verrouillage`,"admin.action.clear_failed_start":`Effacer l'échec de démarrage`,"admin.action.export":`Exporter`,"admin.action.confirm":`Confirmer`,"admin.action.cancel":`Annuler`,"admin.confirm.release_all":`Rétablir toutes les charges délestées ? Elles sont rétablies l'une après l'autre et l'alimentation peut être en surcharge.`,"admin.confirm.monitor_only_on":`Activer l'observation seule ? Rien n'est commuté tant que vous ne la désactivez pas.`,"admin.confirm.monitor_only_off":`Désactiver l'observation seule ? Les charges sont de nouveau commutées.`,"admin.banner.removed":`Ce site a été supprimé. Choisissez un autre site.`,"admin.banner.site_not_loaded":`Le site demandé n'est pas chargé. Le premier site est affiché à la place.`,"admin.banner.render_error":`Cette vue n'a pas pu être affichée. Utilisez plutôt les actions load_shedder.* des outils de développement.`,"admin.empty.loads":`Aucune charge`,"admin.empty.sources":`Aucune source`,"admin.empty.tiers":`Aucun palier`,"admin.empty.checks":`Aucune vérification`,"admin.empty.trace":`Aucune décision enregistrée`,"admin.trace.title":`Trace des décisions`,"admin.trace.filter":`Filtre`,"admin.trace.filter.all":`Tout`,"admin.trace.filter.applied":`Appliqué`,"admin.trace.filter.would":`Aurait été appliqué`,"admin.trace.filter.refused":`Refusé`,"admin.trace.filter.failed":`En échec`,"admin.export.title":`Exporter la configuration`,"admin.export.failed":`L'export a échoué : {message}`,"admin.supply.candidates":`Candidats : {names}`,"admin.supply.evidence":`Indices : {text}`,"admin.source.interval_value":`{n} s`,"admin.source.watts":`{value} W`,"admin.source.amps":`{value} A`,"admin.source.cap":`Limite active : {value} W`,"admin.source.over_target":`Au-dessus de la cible`,"admin.source.over_cap":`Au-dessus de la limite active`,"admin.battery.line":`Batterie {soc} %`,"admin.battery.runtime":`Autonomie de la batterie {hours} h`,"admin.tier.allowed":`Autorisé`,"admin.tier.shed":`Délesté`,"admin.tier.level":`Niveau {level}`,"admin.load.tier_missing":`Palier introuvable`,"admin.load.why_toggle":`Pourquoi maintenant : {name}`,"admin.trace.filter_target":`Cible`,"admin.trace.filter_outcome":`Résultat`,"admin.trace.target_removed":`Cible supprimée`,"admin.trace.show_forget":`Afficher les entrées internes`,"admin.trace.action.shed":`Délestage`,"admin.trace.action.restore":`Rétablissement`,"admin.trace.action.gen_start":`Démarrage du groupe électrogène`,"admin.trace.action.gen_stop":`Arrêt du groupe électrogène`,"admin.trace.action.forget":`Oubli`,"admin.trace.action.tier_off":`Délestage du palier désactivé`,"admin.trace.action.tier_on":`Délestage du palier réactivé`,"admin.trace.action.floor_reset":`Seuil minimal de la batterie réinitialisé`,"admin.source.binding_w":`Limité par la puissance`,"admin.source.binding_a":`Limité par le courant`,"admin.status.overload":`Surcharge`,"admin.status.no_overload":`Pas de surcharge`,"admin.status.shed_level":`Niveau de délestage {level}`,"admin.status.paused_until":`En pause jusqu'à {time}`,"admin.status.release_active":`Rétablissement en cours`,"admin.banner.monitor_only":`L'observation seule est activée. Rien n'est commuté.`,"admin.release.none_shed":`Aucune charge délestée`,"admin.toolbar.monitor_only":`Observation seule`,"admin.toolbar.on":`Activée`,"admin.toolbar.off":`Désactivée`,"admin.confirm.title":`Confirmation`,"admin.sites_loading":`Chargement des sites…`,"admin.field.default":`(par défaut)`,"admin.field.not_a_number":`Saisissez un nombre.`,"admin.field.not_a_time":`Saisissez une heure, par exemple 22:00.`,"admin.field.remove_value":`Retirer {value}`,"admin.field.add_value":`Ajouter`,"admin.field.none":`Non défini`,"admin.field.on":`Activé`,"admin.field.off":`Désactivé`,"admin.picker.search":`Rechercher par nom ou identifiant d'entité`,"admin.picker.no_match":`Aucune entité correspondante.`,"admin.picker.narrow":`Saisissez pour affiner la liste`,"admin.picker.used_by":`Utilisé par {name}`,"admin.picker.missing":`Introuvable`,"admin.picker.remove":`Retirer {name}`,"admin.live.unavailable":`Indisponible`,"admin.error.action_required":`Choisissez ce qu'il faut faire lors du délestage de cette charge.`,"admin.error.allowed_sources_required":`Choisissez au moins une source.`,"admin.error.band_hysteresis":`«\xA0Rétablir au-dessus de\xA0» doit être supérieur à «\xA0Délester sous\xA0».`,"admin.error.band_incomplete":`Saisissez les deux valeurs ou aucune.`,"admin.error.battery_exists":`Le site a déjà une batterie.`,"admin.error.battery_level_required":`Choisissez un capteur d'état de charge ou un capteur de tension.`,"admin.error.cap_required":`Saisissez un courant maximal ou une puissance maximale.`,"admin.error.entity_in_use":`Une autre charge gère déjà cette entité.`,"admin.error.evidence_required":`Choisissez au moins un capteur qui indique si l'alimentation est présente\xA0: capteur de puissance, de courant ou de tension, capteur marche/arrêt ou capteur de statut.`,"admin.error.hold_needs_switch":`Le mode «\xA0Maintien\xA0» nécessite une sortie de type interrupteur ou entrée logique. Choisissez-en une, ou passez en mode «\xA0Impulsion\xA0».`,"admin.error.house_load_entity_required":`Choisissez le capteur de consommation de la maison.`,"admin.error.invalid_duration":`Saisissez un nombre entier de minutes supérieur à 0.`,"admin.error.invalid_format":`Cette valeur n'est pas valide.`,"admin.error.invalid_position_map":`Associez chaque état à l'un des membres.`,"admin.error.invalid_state_map":`Utilisez uniquement connected, running, starting ou off comme valeurs, dans une liste de paires état\xA0: valeur.`,"admin.error.level_in_use":`Un autre palier a déjà ce niveau.`,"admin.error.member_in_other_group":`Une source ne peut être que dans un seul groupe.`,"admin.error.members_required":`Choisissez au moins deux sources.`,"admin.error.min_v_above_nominal":`La tension minimale ne doit pas dépasser la tension nominale.`,"admin.error.name_required":`Saisissez un nom.`,"admin.error.out_of_range":`En dehors de la plage autorisée.`,"admin.error.preferred_required":`Choisissez la source préférée parmi les membres.`,"admin.error.preset_needs_percent":`Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts.`,"admin.error.rated_required":`Saisissez la puissance nominale, supérieure à 0\xA0W.`,"admin.error.role_taken":`Ce capteur a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle.`,"admin.error.sensor_unusable":`Ce capteur ne peut pas être utilisé ici. Choisissez un capteur de puissance, de courant ou de tension, un capteur marche/arrêt ou un capteur de statut.`,"admin.error.threshold_required":`Un capteur de tension nécessite un seuil.`,"admin.error.tier_missing":`Ce palier n'existe plus.`,"admin.error.tolerant_incomplete":`Une limite tolérante nécessite la surcharge admise et la durée pendant laquelle elle est admise.`,"admin.error.value_required":`Choisissez une valeur.`,"admin.error.unknown":`Problème : {code}`,"admin.settings.advanced":`Avancé`,"admin.settings.topic.options.general":`Général`,"admin.settings.topic.options.house_load":`Consommation de la maison`,"admin.settings.topic.options.advanced":`Délais`,"admin.settings.topic.tier.tier":`Palier de priorité`,"admin.settings.topic.tier.advanced":`Plage batterie et règles`,"admin.settings.topic.load.target":`Cible`,"admin.settings.topic.load.action":`Action de délestage`,"admin.settings.topic.load.power":`Puissance`,"admin.settings.topic.load.advanced":`Réglages`,"admin.field.options.margin_w":`Marge de sécurité`,"admin.field.options.nominal_v":`Tension nominale`,"admin.field.options.battery_floor_pct":`Seuil bas de la batterie`,"admin.field.options.notify_targets":`Destinataires des notifications`,"admin.field.options.override_durations_min":`Durées de forçage`,"admin.field.options.pause_durations_min":`Durées de pause`,"admin.field.options.house_load.mode":`Source`,"admin.field.options.house_load.entity_id":`Capteur de consommation de la maison`,"admin.field.options.restore_gap_s":`Délai entre rétablissements`,"admin.field.options.settle_s":`Temps de stabilisation`,"admin.field.options.slow_sensor_warn_s":`Alerte capteur lent`,"admin.field.options.notify_rate_limit_s":`Limite de fréquence des notifications`,"admin.field.tier.name":`Nom`,"admin.field.tier.level":`Niveau`,"admin.field.tier.allowed_sources":`Sources autorisées`,"admin.field.tier.preset":`Préréglage`,"admin.field.tier.shed_below":`Délester sous`,"admin.field.tier.restore_above":`Rétablir au-dessus de`,"admin.field.tier.band_applies_on":`Appliquer la plage sur`,"admin.field.tier.permission_entity":`Autorisation`,"admin.field.tier.surplus_min_w":`Surplus minimal`,"admin.field.tier.stale_policy":`Quand les mesures sont périmées`,"admin.field.load.name":`Nom`,"admin.field.load.entity_id":`Entité cible`,"admin.field.load.tier_id":`Palier`,"admin.field.load.order":`Ordre`,"admin.field.load.action":`Action`,"admin.field.load.power_entity":`Capteur de puissance`,"admin.field.load.current_entity":`Capteur de courant`,"admin.field.load.rated_w":`Puissance nominale`,"admin.field.load.surge_factor":`Facteur d'appel`,"admin.field.load.min_on_s":`Durée minimale d'allumage`,"admin.field.load.min_off_s":`Durée minimale d'arrêt`,"admin.field.load.related_entities":`Entités associées`,"admin.field.load.override_allowed":`Autoriser le forçage manuel`,"admin.field.choice.house_load_mode.none":`Non utilisée`,"admin.field.choice.house_load_mode.measured":`Mesurée par un capteur`,"admin.field.choice.house_load_mode.derived":`Déduite de l'alimentation`,"admin.field.choice.house_load_mode.sum_of_loads":`Somme des charges gérées`,"admin.field.choice.stale_policy.hold":`Laisser les charges en l'état`,"admin.field.choice.stale_policy.shed":`Délester les charges`,"admin.field.choice.tier_preset.none":`Aucun préréglage`,"admin.field.choice.tier_preset.conservative":`Prudent (25 / 40)`,"admin.field.choice.tier_preset.balanced":`Équilibré (35 / 50)`,"admin.field.choice.tier_preset.aggressive":`Agressif (45 / 60)`,"admin.field.choice.tier_preset.custom":`Personnalisé`,"admin.field.choice.shed_action.turn_off":`Éteindre`,"admin.field.choice.shed_action.set_hvac_mode":`Régler le mode CVC`,"admin.field.choice.shed_action.set_preset":`Régler le préréglage`,"admin.field.choice.shed_action.set_temperature":`Régler la température`,"admin.field.choice.shed_action.set_operation_mode":`Régler le mode de fonctionnement`,"admin.field.choice.shed_action.set_water_temperature":`Régler la température de l'eau`,"admin.field.choice.shed_action.set_number":`Régler le nombre`,"admin.field.choice.shed_action.set_option":`Sélectionner une option`,"admin.settings.allow_battery_hint":`La plage ne compte que si ce palier peut fonctionner sur batterie, et la batterie n'est pas encore autorisée.`,"admin.settings.allow_battery":`Autoriser la batterie`,"admin.settings.action_value":`Valeur`,"admin.tab.settings":`Paramètres`,"admin.settings.section.options":`Paramètres du site`,"admin.settings.section.sources":`Sources`,"admin.settings.section.input_groups":`Groupes d'entrée`,"admin.settings.section.tiers":`Paliers`,"admin.settings.section.loads":`Charges`,"admin.settings.add_tier":`+ Ajouter un palier`,"admin.settings.add_load":`+ Ajouter une charge`,"admin.settings.changed":`modifié`,"admin.settings.problem":`{count} problème`,"admin.settings.problems":`{count} problèmes`,"admin.settings.will_be_removed":`sera supprimé`,"admin.settings.undo":`Annuler la suppression`,"admin.settings.remove":`Supprimer`,"admin.settings.revert":`Annuler les modifications de cet élément`,"admin.settings.open_in_ha":`Ouvrir dans Home Assistant`,"admin.settings.move_up":`Monter {name}`,"admin.settings.move_down":`Descendre {name}`,"admin.settings.drag":`Glisser pour réordonner`,"admin.settings.moved":`{name} déplacé à la position {position}`,"admin.settings.remove_tier_title":`Supprimer le palier {name} ? Il contient encore des charges.`,"admin.settings.move_loads_to":`Déplacer ses charges vers`,"admin.settings.remove_loads_too":`Les supprimer aussi`,"admin.settings.action_reset":`La cible a changé, l'action de délestage a donc été réinitialisée.`,"admin.settings.remove_source_title":`Supprimer la source {name} ? Elle est encore utilisée.`,"admin.settings.take_out_of_them":`La supprimer et la retirer de ceux-ci`,"admin.settings.used_by_tiers":`Autorisée dans les paliers : {names}`,"admin.settings.used_by_groups":`Membre des groupes d'entrée : {names}`,"admin.settings.remove_group_too":`Supprimer aussi le groupe d'entrée {name}, qui n'aurait plus qu'une source`,"admin.settings.row_menu":`Autres actions`,"admin.settings.new_tier":`Nouveau palier`,"admin.settings.new_load":`Nouvelle charge`,"admin.settings.sensors":`Capteurs : {count}`,"admin.settings.state_map.state":`État {state}`,"admin.settings.state_map.unmapped":`Non associé`,"admin.settings.work_out_roles":`Déterminer les rôles`,"admin.settings.reverse_direction":`Inverser le sens`,"admin.settings.roles_stale":`Capteurs modifiés — déterminez à nouveau les rôles`,"admin.settings.role.flow":`flux de puissance`,"admin.settings.role.line_live":`présence de tension sur la ligne (marche/arrêt)`,"admin.settings.role.status":`statut`,"admin.settings.role.hint":`indice`,"admin.settings.role.line_voltage":`tension de ligne (indique que la ligne est sous tension)`,"admin.settings.role.voltage":`tension (conversion entre watts et ampères)`,"admin.settings.role.current":`courant`,"admin.settings.role.soc":`état de charge`,"admin.settings.role.battery_voltage":`tension de la batterie`,"admin.settings.role.battery_power":`puissance de la batterie`,"admin.settings.role.capacity":`capacité`,"admin.settings.role.solar":`puissance solaire`,"admin.settings.note.battery_voltage_dropped":`Le capteur de tension de la batterie est ignoré car un capteur d'état de charge a été choisi.`,"admin.settings.note.cannot_tell_apart":`Load Shedder ne peut pas distinguer les deux sources sans capteur propre à chacune ; tant que l'entrée est sous tension, il applique la limite la plus basse.`,"admin.settings.note.slow_sensor":`Ce capteur se met à jour lentement, une limite stricte peut donc réagir trop tard. Si l'onduleur impose lui-même la limite, réglez-le sous Limite du disjoncteur ; sinon choisissez un capteur de flux plus rapide.`,"admin.settings.members":`Membres : {count}`,"admin.settings.suggest_failed":`Impossible de rechercher cette cible. Choisissez-la à nouveau quand l'entité existera.`,"admin.settings.changes_region":`Modifications non enregistrées`,"admin.settings.count":`{count} modifications`,"admin.settings.count_one":`1 modification`,"admin.settings.problem_count":`{count} problèmes`,"admin.settings.problem_count_one":`1 problème`,"admin.settings.show":`Afficher`,"admin.settings.discard":`Abandonner`,"admin.settings.save":`Enregistrer`,"admin.settings.saving":`Enregistrement…`,"admin.settings.conflict":`Ce site a été modifié ailleurs : vos modifications ne peuvent pas être enregistrées par-dessus. Concerné :`,"admin.settings.reload":`Recharger`,"admin.settings.keep_editing":`Garder mes modifications pour l'instant`,"admin.settings.discard_confirm":`Abandonner toutes vos modifications non enregistrées ?`,"admin.settings.leave_confirm":`Vos modifications non enregistrées restent dans cet onglet du navigateur. Quitter cette page ?`,"admin.settings.remove_warning":`La suppression efface les appareils, les entités et l'historique de ces éléments :`,"admin.settings.earlier_problems":`Ce site a des problèmes enregistrés auparavant. Corrigez-les pour enregistrer.`,"admin.settings.restore":`Vous avez des modifications non enregistrées dans cet onglet du navigateur.`,"admin.settings.restore_action":`Restaurer`,"admin.settings.restore_stale":`Vos anciennes modifications non enregistrées ne correspondent plus à ce site et ont été abandonnées.`,"admin.settings.save_failed":`L'enregistrement a échoué ; rien n'a été modifié`,"admin.settings.not_back":`Le site n'est pas revenu après l'enregistrement (état : {state}). Vérifiez-le dans Home Assistant.`,"admin.settings.not_loaded":`Ce site n'est pas chargé pour le moment. Vos modifications sont conservées.`,"admin.settings.load_failed":`Le site n'a pas pu être lu. Nouvelle tentative…`,"admin.settings.reloading":`Enregistré. Rechargement du site…`,"admin.settings.loading":`Chargement du site…`,"admin.settings.entry_state.loaded":`Chargé`,"admin.settings.entry_state.setup_in_progress":`Configuration en cours`,"admin.settings.entry_state.setup_error":`Échec de la configuration`,"admin.settings.entry_state.setup_retry":`Nouvelle tentative en attente`,"admin.settings.entry_state.not_loaded":`Non chargé`,"admin.settings.entry_state.failed_unload":`Échec du déchargement`,"admin.settings.entry_state.migration_error":`Échec de la migration`,"admin.settings.entry_state.unload_in_progress":`Déchargement en cours`,"admin.settings.topic.source.sensors":`Nom et capteurs`,"admin.settings.topic.source.shared":`Entrée partagée`,"admin.settings.topic.source.limit":`Limite du disjoncteur`,"admin.settings.topic.source.generator":`Contrôle du groupe électrogène`,"admin.settings.topic.source.advanced":`Avancé`,"admin.settings.topic.input_group.members":`Nom et sources`,"admin.settings.topic.input_group.input":`Capteur d'entrée`,"admin.settings.topic.input_group.mode":`Mode`,"admin.settings.topic.input_group.position":`Position de l'inverseur`,"admin.field.source.name":`Nom`,"admin.field.source.sensors":`Capteurs`,"admin.field.source.group":`Partage une entrée d'onduleur avec`,"admin.field.source.cap.max_current_a":`Courant maximal`,"admin.field.source.cap.max_power_w":`Puissance maximale`,"admin.field.source.cap.target_pct":`Cible`,"admin.field.source.cap.profile":`Profil`,"admin.field.source.cap.tolerant_over_pct":`Surcharge admise`,"admin.field.source.cap.tolerant_duration_s":`Admise pendant`,"admin.field.source.cap.inverter_enforced":`L'onduleur impose la limite`,"admin.field.source.cap.inverter_limit_entity":`Entité de limite de l'onduleur`,"admin.field.source.generator.output_entity":`Sortie de démarrage`,"admin.field.source.generator.output_mode":`Mode de la sortie`,"admin.field.source.generator.starting":`Capteur de démarrage`,"admin.field.source.generator.starting.state_map":`États du capteur de démarrage`,"admin.field.source.generator.warmup_s":`Montée en température`,"admin.field.source.generator.start_soc_below":`Démarrer quand la batterie est sous`,"admin.field.source.generator.start_load_above_w":`Démarrer quand la consommation dépasse`,"admin.field.source.generator.start_permission_entity":`Autorisation de démarrage`,"admin.field.source.generator.stop_soc_above":`Arrêter quand la batterie est au-dessus de`,"admin.field.source.generator.stop_load_below_w":`Arrêter quand la consommation est sous`,"admin.field.source.generator.stop_when_source_available":`Arrêter au retour de cette source`,"admin.field.source.generator.quiet_start":`Heures calmes de`,"admin.field.source.generator.quiet_end":`Heures calmes jusqu'à`,"admin.field.source.generator.quiet_start_soc_below":`Heures calmes : démarrer quand la batterie est sous`,"admin.field.source.generator.quiet_start_load_above_w":`Heures calmes : démarrer quand la consommation dépasse`,"admin.field.source.generator.min_run_s":`Durée de marche minimale`,"admin.field.source.generator.max_run_s":`Durée de marche maximale`,"admin.field.source.generator.cooldown_s":`Refroidissement`,"admin.field.source.generator.rest_s":`Repos`,"admin.field.source.generator.fail_start_s":`Échec de démarrage après`,"admin.field.source.generator.fail_stop_s":`Échec d'arrêt après`,"admin.field.source.generator.household_may_start":`Les habitants peuvent le démarrer`,"admin.field.source.flow.threshold":`Seuil du flux de puissance`,"admin.field.source.flow.sign":`Sens du flux de puissance`,"admin.field.source.flow.max_age_s":`Âge maximal du flux de puissance`,"admin.field.source.evidence:line_live.threshold":`Seuil de présence de la ligne`,"admin.field.source.evidence:line_live.on_states":`États de présence de la ligne`,"admin.field.source.evidence:line_live.max_age_s":`Âge maximal de la présence de la ligne`,"admin.field.source.evidence:hint.entity_id":`Capteur indice`,"admin.field.source.evidence:status.state_map":`États du capteur de statut`,"admin.field.source.evidence:hint.state_map":`États du capteur indice`,"admin.field.source.voltage.nominal_v":`Tension nominale`,"admin.field.source.voltage.min_v":`Tension minimale`,"admin.field.source.voltage.pf_estimate":`Facteur de puissance`,"admin.field.source.battery.power_sign":`Sens de la puissance`,"admin.field.source.battery.capacity_kwh":`Capacité`,"admin.field.source.battery.inverter_limit_w":`Limite de l'onduleur`,"admin.field.source.battery.inverter_output_entity":`Sortie de l'onduleur`,"admin.field.input_group.name":`Nom`,"admin.field.input_group.members":`Sources`,"admin.field.input_group.input_present.entity_id":`Capteur d'entrée`,"admin.field.input_group.input_present.threshold":`Seuil`,"admin.field.input_group.input_present.on_states":`États « actif »`,"admin.field.input_group.input_present.max_age_s":`Âge maximal`,"admin.field.input_group.mode":`Mode`,"admin.field.input_group.preferred":`Source préférée`,"admin.field.input_group.position.entity_id":`Capteur de position`,"admin.field.choice.cap_profile.strict":`Strict`,"admin.field.choice.cap_profile.tolerant":`Tolérant`,"admin.field.choice.output_mode.hold":`Maintien`,"admin.field.choice.output_mode.pulse":`Impulsion`,"admin.field.choice.sign.normal":`Normal`,"admin.field.choice.sign.reversed":`Inversé`,"admin.field.choice.group_mode.manual":`Manuel`,"admin.field.choice.group_mode.ats":`Inverseur de source automatique`,"admin.field.choice.status_value.connected":`Connecté`,"admin.field.choice.status_value.running":`En marche`,"admin.field.choice.status_value.starting":`Démarrage`,"admin.field.choice.status_value.off":`Arrêté`,"admin.settings.add_source":`+ Ajouter une source d'énergie`,"admin.settings.source_kind":`Quel type de source d'énergie ?`,"admin.field.choice.source_kind.grid":`Réseau`,"admin.field.choice.source_kind.generator":`Groupe électrogène`,"admin.field.choice.source_kind.battery":`Batterie`,"admin.field.choice.source_kind.solar":`Solaire`,"admin.settings.breaker_size":`Calibre du disjoncteur`,"admin.settings.shares_input_with":`Partage une entrée de l'onduleur avec`,"admin.settings.shares_none":`Ne partage pas`,"admin.settings.can_start":`Load Shedder peut le démarrer`,"admin.settings.output_entity":`Sortie de démarrage`,"admin.settings.may_start":`Les habitants peuvent le démarrer`,"admin.settings.input_sensor":`Capteur qui indique que l'entrée partagée est sous tension`,"admin.settings.position_map":`Quelle source est connectée dans chaque état`,"admin.settings.use_map":`Utiliser cette correspondance`,"admin.settings.working":`Détermination des rôles…`,"admin.settings.add_to_changes":`Ajouter aux modifications`,"admin.settings.new_source":`Nouvelle source d'énergie`,"admin.settings.new_group":`Nouveau groupe d'entrée`,"admin.error.infer_failed":`Load Shedder n'a pas pu le déterminer. Réessayez.`,"admin.error.other_source_edited":`{name} a des modifications non enregistrées : enregistrez-les ou annulez-les d'abord.`,"admin.settings.add_group":`+ Ajouter un groupe d'entrée`,"admin.settings.shared.none":`Ne partage pas d'entrée`,"admin.settings.shared.join":`Rejoindre {name}`,"admin.settings.shared.form":`Partager avec {name}`,"admin.settings.group_must_go":`Quitter le groupe n'y laisse qu'une source : le groupe doit donc être supprimé aussi.`,"admin.settings.remove_group":`Supprimer le groupe`,"admin.settings.position_sensor":`Capteur qui indique quelle source est connectée`}},di=new Set([`ar`]);function ea(e,t){let n=e.toLowerCase().split(/[-_]/)[0]??``,r=n===`ar`||n===`fr`?n:`en`,i=t[r]??{},a=t.en??{};return{t:(e,t)=>{let n=i[e]??a[e]??e;return t===void 0?n:n.replace(/\{(\w+)\}/g,(e,n)=>n in t?String(t[n]):e)},dir:di.has(r)?`rtl`:`ltr`,lang:r}}function ta(e){return ea(e,ui)}var na=3e4;function ra(e){return e instanceof Error?e.message:typeof e==`string`?e:typeof e==`object`&&e&&`message`in e&&typeof e.message==`string`?e.message:``}var ia=class{constructor(e,t){this._host=e,this._getHass=t,this.error=void 0,this.now=new Date,e.addController(this)}hostConnected(){this._timer===void 0&&(this._timer=setInterval(()=>{this.now=new Date,this._host.requestUpdate()},na))}hostDisconnected(){this._timer!==void 0&&clearInterval(this._timer),this._timer=void 0}onSelect(e){this._call(`select`,`select_option`,{option:e.detail.option},{entity_id:e.detail.entityId})}onSwitch(e){let{entityId:t,on:n}=e.detail;this._call(`switch`,n?`turn_on`:`turn_off`,{},{entity_id:t})}onGenerator(e){let{deviceId:t,kind:n}=e.detail;this._call(`load_shedder`,`generator_${n}`,{},{device_id:t})}async _call(e,t,n,r){try{await this._getHass()?.callService(e,t,n,r,!1),this.error=void 0}catch(e){this.error=ra(e)}this._host.requestUpdate()}};function aa(e,t,n){let r={type:`load_shedder/subscribe_status`};return t!==void 0&&(r.entry_id=t),e.connection.subscribeMessage(n,r,{resubscribe:!1})}function oa(e){return e.callWS({type:`load_shedder/version`})}var sa=1e3,ca=3e4;function la(e){return typeof e==`object`&&!!e}var $=e=>typeof e==`string`;function ua(e){let t={...e};return typeof t.tier_level==`number`&&Number.isFinite(t.tier_level)||delete t.tier_level,$(t.tier)||delete t.tier,typeof t.override_allowed!=`boolean`&&(t.override_allowed=!0),t}function da(e){if(!$(e.id)||!Array.isArray(e.load_ids))return;let t=e.level,n=e.eta;return{id:e.id,name:$(e.name)?e.name:``,level:typeof t==`number`&&Number.isFinite(t)?t:0,state:$(e.state)?e.state:`unknown`,enabled:e.enabled===!0,reason_text:$(e.reason_text)?e.reason_text:``,eta:$(n)?n:null,load_ids:e.load_ids.filter($),band_text:$(e.band_text)?e.band_text:``}}function eo(e){let t=e=>Array.isArray(e)?e.filter(la):[],n=t(e.tiers).map(da).filter(e=>e!==void 0).sort((e,t)=>e.level-t.level),r=e.limit_pct,i=e.paused_until;return{...e,loads:t(e.loads).map(ua),tiers:n,limit_pct:typeof r==`number`&&Number.isFinite(r)?r:null,pause_open_ended:e.pause_open_ended===!0,paused_until:$(i)?i:null}}U(`load-shedder-household-panel`,class extends z{static{this.properties={narrow:{type:Boolean},route:{attribute:!1},panel:{attribute:!1},_sites:{state:!0},_selected:{state:!0},_feed:{state:!0},_build:{state:!0},_lost:{state:!0}}}static{this.styles=[V,o`
+      :host {
+        display: block;
+        min-block-size: 100%;
+        background: var(--primary-background-color, transparent);
+      }
+      .ls-header {
+        display: flex;
+        align-items: center;
+        gap: var(--ls-gap);
+        min-block-size: 56px;
+        padding-inline: 8px;
+        background: var(--app-header-background-color, var(--ls-surface));
+        color: var(--app-header-text-color, var(--ls-text));
+        border-block-end: 1px solid var(--ls-divider);
+      }
+      .ls-header-title {
+        flex: 1 1 auto;
+        min-inline-size: 0;
+        font-size: 1.2em;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .ls-admin-link {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-block-size: 48px;
+        min-inline-size: 48px;
+        padding-inline: 12px;
+        color: inherit;
+        text-decoration: none;
+        border-radius: var(--ls-radius);
+      }
+      select {
+        box-sizing: border-box;
+        min-block-size: 48px;
+        padding-inline: 12px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      .ls-body {
+        display: grid;
+        gap: var(--ls-gap);
+        max-inline-size: 1100px;
+        margin-inline: auto;
+        padding-block: 16px;
+        padding-inline: 16px;
+      }
+    `]}constructor(){super(),this.reload=()=>location.reload(),this._translator=ta(`en`),this._watch=[],this._actions=new ia(this,()=>this._hass),this._generation=0,this._running=!1,this._attempt=0,this._firstEvent=!1,this._onDisconnected=()=>{this._running&&(this._lost=!0)},this._onReady=()=>{let e=this._hass;if(!this._running||e===void 0)return;this._generation+=1,this._retry!==void 0&&clearTimeout(this._retry),this._retry=void 0;let t=this._unsubscribe;this._unsubscribe=void 0;try{Promise.resolve(t?.()).catch(()=>void 0)}catch{}this._attempt=0,this._connect(e,this._generation,!0)},this.narrow=!1,this._sites=[],this._selected=void 0,this._feed=void 0,this._build=``,this._lost=!1}set hass(e){let t=this._hass;this._hass=e,this._start(),t!==void 0&&t.entities===e.entities&&t.devices===e.devices&&t.language===e.language&&this._watch.every(([t,n])=>e.states?.[t]===n)||(t?.language!==e.language&&(this._translator=ta(e.language)),this._watch=Object.values(e.entities??{}).filter(e=>e.platform===`load_shedder`).map(t=>[t.entity_id,e.states?.[t.entity_id]]),this._sites=ii(e))}connectedCallback(){super.connectedCallback(),this._start()}disconnectedCallback(){super.disconnectedCallback(),this._stop()}_start(){let e=this._hass;!this._running&&e!==void 0&&this.isConnected&&(this._running=!0,this._listening=e.connection,this._listening?.addEventListener?.(`disconnected`,this._onDisconnected),this._listening?.addEventListener?.(`ready`,this._onReady),this._connect(e,++this._generation,!1),this._readBuild(e,this._generation))}_stop(){this._running=!1,this._generation+=1,this._listening?.removeEventListener?.(`disconnected`,this._onDisconnected),this._listening?.removeEventListener?.(`ready`,this._onReady),this._listening=void 0,this._retry!==void 0&&clearTimeout(this._retry),this._retry=void 0,this._unsubscribe?.(),this._unsubscribe=void 0,this._attempt=0,this._feedVersion=void 0,this._firstEvent=!1}_connect(e,t,n){this._firstEvent=n,aa(e,void 0,n=>{t===this._generation&&this._onFeed(n,e)}).then(e=>{t===this._generation?(this._unsubscribe=e,this._attempt=0,this._lost=!1):e()},()=>{if(t!==this._generation)return;this._lost=!0;let n=Math.min(sa*2**this._attempt,ca);this._attempt+=1,this._retry=setTimeout(()=>{this._retry=void 0,t===this._generation&&this._connect(this._hass??e,t,!0)},n)})}_readBuild(e,t){oa(e).then(e=>{t===this._generation&&typeof e?.build==`string`&&(this._build=e.build)},()=>void 0)}_onFeed(e,t){typeof e==`object`&&e&&Array.isArray(e.sites)&&(this._lost=!1,this._feed={...e,sites:e.sites.filter(la).map(eo)},(this._firstEvent||this._feedVersion!==void 0&&this._feedVersion!==e.version)&&this._readBuild(this._hass??t,this._generation),this._firstEvent=!1,this._feedVersion=e.version)}_site(){return this._sites.find(e=>e.deviceId===this._selected)??this._sites[0]}_feedSite(e){let t=this._feed?.sites??[];return e.entryId===void 0?t.find(t=>t.name===e.name)??(t.length===1&&this._sites.length===1?t[0]:void 0):t.find(t=>t.entry_id===e.entryId)}willUpdate(){this.setAttribute(`dir`,this._translator.dir)}_header(e){let{t}=this._translator,n=this._adminPath(e);return k`<div class="ls-header">
+      ${this.narrow?k`<button
+              type="button"
+              aria-label=${t(`panel.menu`)}
+              @click=${()=>H(this,`hass-toggle-menu`,void 0)}
+            >
+              ${B(`mdi:menu`)}
+            </button>`:j}
+      <div class="ls-header-title">${e?.name??`Load Shedder`}</div>
+      ${this._sites.length>1?k`<select
+              aria-label=${t(`panel.site`)}
+              @change=${e=>this._selected=e.target.value}
+            >
+              ${this._sites.map(t=>k`<option value=${t.deviceId} ?selected=${t.deviceId===e?.deviceId}>${t.name}</option>`)}
+            </select>`:j}
+      ${n?k`<a class="ls-admin-link" href=${n}>
+              ${B(`mdi:cog`)}<span>${t(`panel.admin`)}</span>
+            </a>`:j}
+    </div>`}_adminPath(e){if(!this._isAdmin())return;let t=e?this._feedSite(e)?.entry_id:void 0;return t?`/load-shedder-admin?config_entry=${encodeURIComponent(t)}`:`/load-shedder-admin`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return k`
+      ${this._build!==``&&this._build!==`7a662bb6db18`?k`<ls-banner
+              kind="warning"
+              .text=${e(`banner.reload_needed`)}
+              .actionLabel=${e(`banner.reload`)}
+              @ls-banner-action=${()=>this.reload()}
+            ></ls-banner>`:j}
+      ${this._lost?k`<ls-banner kind="warning" .text=${e(`banner.connection_lost`)}></ls-banner>`:j}
+      ${this._feed===void 0&&!this._lost?k`<ls-banner kind="info" .text=${e(`panel.connecting`)}></ls-banner>`:j}
+    `}_errorAlert(){let{t:e}=this._translator,t=this._actions.error;return t===void 0?j:k`<ls-alert
+      tone="error"
+      text=${t===``?e(`common.error_generic`):e(`common.error`,{message:t})}
+    ></ls-alert>`}render(){if(this._hass===void 0)return j;let{t:e,lang:t}=this._translator,n=this._site();if(n===void 0)return k`${this._header(void 0)}
+        <div class="ls-body">
+          <ls-banner kind="info" .text=${e(`common.not_set_up`)}></ls-banner>${this._errorAlert()}
+        </div>`;let r=this._feedSite(n);return k`
+      ${this._header(n)}
+      <div
+        class="ls-body ls-container"
+        @ls-select-option=${e=>this._actions.onSelect(e)}
+        @ls-generator-request=${e=>this._actions.onGenerator(e)}
+        @ls-switch-toggle=${e=>this._actions.onSwitch(e)}
+        @ls-open-admin=${()=>{let e=this._adminPath(n);e!==void 0&&nn(e)}}
+      >
+        ${this._banners()}
+        <ls-shedding-card
+          .site=${n}
+          .feed=${r}
+          .t=${e}
+          .lang=${t}
+          .now=${this._actions.now}
+          .error=${this._actions.error}
+        ></ls-shedding-card>
+        <ls-tiers-card
+          .site=${n}
+          .feed=${r}
+          .t=${e}
+          .lang=${t}
+          .now=${this._actions.now}
+          .isAdmin=${this._isAdmin()}
+        ></ls-tiers-card>
+      </div>
+    `}});

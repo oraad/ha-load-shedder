@@ -81,7 +81,7 @@ const rows = async (el: Card): Promise<HTMLElement[]> => {
   const tierRows = [...tiers.shadowRoot!.querySelectorAll("ls-tier-row")] as Updating[];
   for (const row of tierRows) {
     await row.updateComplete;
-    const head = row.shadowRoot!.querySelector("button.head") as HTMLButtonElement;
+    const head = row.shadowRoot!.querySelector("button.devices") as HTMLButtonElement;
     if (head.getAttribute("aria-expanded") !== "true") head.click();
     await row.updateComplete;
   }
