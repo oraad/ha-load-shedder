@@ -5,10 +5,10 @@ import "../../components/ls-empty-state";
 import "../../components/ls-status-pill";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
-import { overrideLabel, timeOfDay, timeUntil } from "../../lib/format";
 import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 import "../ls-admin-load-why";
+import { loadLive } from "../words";
 import type { AdminLoad, AdminOverview, AdminTier } from "../ws";
 import type { AdminActionDetail } from "./actions";
 
@@ -144,21 +144,8 @@ export class LsAdminTiersCard extends LitElement {
 
   /** What the load does now: the state in words, the server's reason, and when it is expected back. */
   private line(load: AdminLoad): string {
-    const { t, lang, now } = this;
-    const reason = load.reason_text ?? "";
-    if (load.state === "override") {
-      if (load.override_mode === "keep_off") return t("load.state_kept_off");
-      const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
-      if (time !== "") return t("load.kept_on_until", { time });
-      return load.override_mode === null ? t("load.state_kept_on") : overrideLabel(`${load.override_mode}`, t);
-    }
-    const parts: string[] = [];
-    const key = `state.${load.state}`;
-    parts.push(load.state === "shed" ? t("tiers.state.switched_off") : t(key) === key ? load.state : t(key));
-    if (reason !== "") parts.push(reason);
-    const eta = timeUntil(load.eta ?? undefined, now, t);
-    if (eta !== "") parts.push(t("admin.load.back_in", { eta }));
-    return parts.join(" · ");
+    if (this.overview === undefined) return "";
+    return loadLive(this.overview, load.id, this.now.getTime(), this.t, this.lang)?.text ?? "";
   }
 
   private load(load: AdminLoad): TemplateResult {

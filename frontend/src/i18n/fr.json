@@ -540,5 +540,13 @@
   "admin.details.limit": "Limite active : {value}",
   "admin.supply.removed": "Appareil ou source supprimé",
   "admin.details.room_over": "dépassement de {room}",
-  "admin.details.room_over_target": "dépassement de {room} au-delà de la cible de {target}"
+  "admin.details.room_over_target": "dépassement de {room} au-delà de la cible de {target}",
+  "admin.row.sensors.one": "{count} capteur",
+  "admin.row.sensors.other": "{count} capteurs",
+  "admin.row.devices.one": "{count} appareil",
+  "admin.row.devices.other": "{count} appareils",
+  "admin.row.band": "Coupé sous {shed} {unit} de batterie, rétabli au-dessus de {restore} {unit}",
+  "admin.row.runs_on": "alimenté par {names}",
+  "admin.row.no_sources": "Aucune source pour l'instant",
+  "admin.row.no_device": "Aucun appareil choisi pour l'instant"
 }

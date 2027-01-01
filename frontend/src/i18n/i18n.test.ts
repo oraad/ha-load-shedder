@@ -8,8 +8,11 @@ const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)
 
 describe("bundles", () => {
   const bundles: Record<string, Record<string, string>> = { ar, fr };
+  /** A plural family counts once, whatever forms its language has. */
+  const family = (key: string): string => key.replace(/\.(zero|one|two|few|many|other)$/, "");
+  const families = (bundle: Record<string, string>): string[] => [...new Set(Object.keys(bundle).map(family))].sort();
   it.each(Object.keys(bundles))("%s has exactly the English keys", (lang) => {
-    expect(Object.keys(bundles[lang] ?? {}).sort()).toEqual(Object.keys(en).sort());
+    expect(families(bundles[lang] ?? {})).toEqual(families(en));
   });
   it.each(["en", "ar", "fr"])("%s has no empty value", (lang) => {
     const bundle: Record<string, string> = { en, ar, fr }[lang] ?? {};
@@ -19,7 +22,15 @@ describe("bundles", () => {
   });
   it.each(Object.keys(bundles))("%s keeps the placeholders of every key", (lang) => {
     for (const [key, value] of Object.entries(en)) {
+      if (key !== family(key)) continue;
       expect(placeholders(bundles[lang]?.[key] ?? ""), `${lang}:${key}`).toEqual(placeholders(value));
+    }
+    // A plural form may leave `{count}` out ("one device", "two devices"); it may not add or drop any other.
+    const withoutCount = (text: string): string[] => placeholders(text).filter((name) => name !== "count");
+    for (const [key, value] of Object.entries(bundles[lang] ?? {})) {
+      if (key === family(key)) continue;
+      const reference = en[`${family(key)}.other` as keyof typeof en] as string;
+      expect(withoutCount(value), `${lang}:${key}`).toEqual(withoutCount(reference));
     }
   });
   it("has every key the later tasks need", () => {

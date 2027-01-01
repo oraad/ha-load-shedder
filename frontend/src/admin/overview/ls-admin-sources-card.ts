@@ -8,14 +8,8 @@ import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 import type { AdminGenerator, AdminOverview, AdminSource, SiteErrors } from "../ws";
 import type { AdminActionDetail } from "./actions";
-import { batteryLine, powerText } from "./power";
+import { kindIcon, sourceLive } from "../words";
 
-const KIND_ICONS: Record<string, string> = {
-  grid: "mdi:transmission-tower",
-  solar: "mdi:white-balance-sunny",
-  battery: "mdi:battery",
-  generator: "mdi:generator-stationary",
-};
 const STOPPABLE = new Set(["running", "starting", "start_requested"]);
 
 /** "Sources": one row per source, with its state in words. Fires `ls-fix` `{ id, section }` and `ls-admin-action`. */
@@ -120,25 +114,6 @@ export class LsAdminSourcesCard extends LitElement {
     return this.overview?.generators.find((generator) => generator.id === source.id);
   }
 
-  /** The state of a source in words: what the household would say, never an id. */
-  private line(source: AdminSource, generator: AdminGenerator | undefined): string {
-    const { t, lang } = this;
-    const flow = source.flow_w === null || source.flow_w === undefined ? "" : powerText(source.flow_w, lang, t);
-    if (generator !== undefined) {
-      const key = `generator.state.${generator.state}`;
-      const word = t(key) === key ? generator.state : t(key);
-      return generator.state === "running" && flow !== "" ? `${word} · ${flow}` : word;
-    }
-    if (source.available === null) return t("admin.source.cant_tell");
-    if (source.starting) return t("admin.source.starting");
-    if (!source.available) return t("admin.source.not_live");
-    if (source.kind === "battery") {
-      const battery = batteryLine(this.overview?.battery, lang, t);
-      if (battery !== "") return battery;
-    }
-    return flow === "" ? t("admin.source.live") : flow;
-  }
-
   private act(action: AdminActionDetail["action"], entityId: string, sourceId: string, event: Event): void {
     fire<AdminActionDetail>(this, "ls-admin-action", {
       action,
@@ -177,8 +152,13 @@ export class LsAdminSourcesCard extends LitElement {
     const open = (e: Event) => fire(this, "ls-fix", { id: source.id, section: "sources", trigger: e.currentTarget });
     return html`<div class="row" data-source=${source.id}>
       <button type="button" class="open" @click=${open}>
-        <span class="ico ${live ? "" : "off"}">${renderIcon(KIND_ICONS[source.kind] ?? "mdi:flash")}</span>
-        <span class="text"><b>${source.name}</b><span class="sec">${this.line(source, generator)}</span></span>
+        <span class="ico ${live ? "" : "off"}">${renderIcon(kindIcon(source.kind))}</span>
+        <span class="text"
+          ><b>${source.name}</b
+          ><span class="sec"
+            >${this.overview === undefined ? "" : (sourceLive(this.overview, source.id, t, this.lang)?.text ?? "")}</span
+          ></span
+        >
         ${problem ? html`<ls-status-pill tone="error" .label=${t("admin.source.problem")}></ls-status-pill>` : nothing}
       </button>
       ${this.button(source, generator)}

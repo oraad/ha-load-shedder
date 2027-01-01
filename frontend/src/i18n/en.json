@@ -540,5 +540,13 @@
   "admin.details.limit": "Active limit: {value}",
   "admin.supply.removed": "Removed device or source",
   "admin.details.room_over": "over by {room}",
-  "admin.details.room_over_target": "over by {room} past the {target} target"
+  "admin.details.room_over_target": "over by {room} past the {target} target",
+  "admin.row.sensors.one": "{count} sensor",
+  "admin.row.sensors.other": "{count} sensors",
+  "admin.row.devices.one": "{count} device",
+  "admin.row.devices.other": "{count} devices",
+  "admin.row.band": "Off below {shed} {unit} battery, back on above {restore} {unit}",
+  "admin.row.runs_on": "runs on {names}",
+  "admin.row.no_sources": "No sources yet",
+  "admin.row.no_device": "No device chosen yet"
 }
