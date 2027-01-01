@@ -83,6 +83,19 @@ describe("ls-admin-tier-list", () => {
     changes.stop();
   });
 
+  it("a finished drag fires exactly one change, and a stray pointerup adds none", async () => {
+    const el = await mountList();
+    stubRows(el);
+    const changes = listen("ls-draft-change");
+    const handle = root(el).querySelector<HTMLElement>("[data-handle='t1']")!;
+    handle.dispatchEvent(pointer("pointerdown", 40));
+    handle.dispatchEvent(pointer("pointermove", 260));
+    handle.dispatchEvent(pointer("pointerup", 260));
+    handle.dispatchEvent(pointer("pointerup", 260));
+    expect(changes.seen).toHaveLength(1);
+    changes.stop();
+  });
+
   it("a drag that ends where it began fires nothing", async () => {
     const el = await mountList();
     stubRows(el);
@@ -117,6 +130,25 @@ describe("ls-admin-tier-list", () => {
       "t3",
     ]);
     changes.stop();
+  });
+
+  it("Move up and Move down are always visible: no clipping, 48 px, labelled", async () => {
+    const el = await mountList();
+    const css = (LsAdminTierList.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+    const controls = css
+      .split("}")
+      .filter((rule) => rule.includes(".ls-controls") || rule.includes(".ls-handle"))
+      .join("}");
+    expect(controls).not.toMatch(/clip-path|clip:|visibility:\s*hidden|display:\s*none|position:\s*absolute/);
+    expect(css).not.toMatch(/focus-within/);
+    const buttons = [...root(el).querySelectorAll<HTMLButtonElement>(".ls-controls button")];
+    expect(buttons).toHaveLength(6);
+    for (const b of buttons) {
+      expect(b.hidden).toBe(false);
+      expect(b.getAttribute("aria-label")).toMatch(/^Move .+ (up|down)$/);
+      expect(b.getAttribute("style")).toBeNull();
+    }
+    expect(css).toMatch(/\.ls-controls button,\s*\.ls-handle\s*{[^}]*min-block-size:\s*48px/);
   });
 
   it("logical CSS only", () => {

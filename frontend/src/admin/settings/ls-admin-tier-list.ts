@@ -41,8 +41,21 @@ export class LsAdminTierList extends LitElement {
         outline: 2px solid var(--ls-accent);
       }
       .ls-controls {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: repeat(2, 48px);
+        grid-template-rows: repeat(2, 48px);
+      }
+      .ls-controls .ls-handle {
+        grid-column: 1;
+        grid-row: 1 / 3;
+      }
+      .ls-controls button[data-dir="up"] {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      .ls-controls button[data-dir="down"] {
+        grid-column: 2;
+        grid-row: 2;
       }
       .ls-controls button,
       .ls-handle {
@@ -58,17 +71,6 @@ export class LsAdminTierList extends LitElement {
         color: var(--ls-text-secondary);
         font: inherit;
         cursor: pointer;
-      }
-      /* Only the handle is drawn; Move up and Move down stay in the tab order and show while one of them has focus. */
-      .ls-controls:not(:focus-within) button {
-        position: absolute;
-        inline-size: 1px;
-        block-size: 1px;
-        min-inline-size: 0;
-        min-block-size: 0;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
       }
       .ls-handle {
         cursor: grab;
