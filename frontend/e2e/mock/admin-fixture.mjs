@@ -200,33 +200,47 @@ function runningOverview() {
       limit_kind: "breaker",
     },
     shed_level: 1,
+    // As the engine reports them: the policy's decision per tier (`on`), and a tier whose household switch is off reads
+    // `allowed: true` with the `tier_switch` reason (coordinator/engine.py).
     tiers: [
       {
         id: "t1",
         name: "Comfort",
         level: 1,
-        allowed: false,
-        enabled: false,
-        reason: "switched_off",
-        reason_text: "Switched off by Omar",
+        allowed: true,
+        enabled: true,
+        reason: "on",
+        reason_text: "back to normal",
       },
-      { id: "t2", name: "Kitchen", level: 2, allowed: true, enabled: true, reason: "", reason_text: "" },
+      {
+        id: "t2",
+        name: "Kitchen",
+        level: 2,
+        allowed: true,
+        enabled: true,
+        reason: "on",
+        reason_text: "back to normal",
+      },
       {
         id: "t3",
         name: "Laundry",
         level: 3,
-        allowed: false,
-        enabled: true,
-        reason: "overload_only",
-        reason_text: "Only on overload",
+        allowed: true,
+        enabled: false,
+        reason: "tier_switch",
+        reason_text: "load shedding is off for this tier",
       },
     ],
     loads: [
       load("l1", "Water heater", "t1", 1, "shed", {
-        reason: "over_target",
-        reason_text: "The generator is near its target",
+        reason: "overload",
+        reason_text: "the supply limit was exceeded",
         eta: at(13, 5),
-        why: [...why, check("restore", "info", "Expected back about 13:05", { eta: at(13, 5) })],
+        why: [
+          check("guard", "blocks", "the supply limit was exceeded", { reason: "overload" }),
+          check("tier", "ok", "back to normal", { reason: "on" }),
+          check("restore", "blocks", "waiting its turn to come back", { reason: "waiting_restore", eta: at(13, 5) }),
+        ],
       }),
       load("l2", "Living room AC", "t1", 1, "on"),
       load("l3", "Bedroom AC", "t1", 1, "override", { override_mode: "keep_on", override_until: at(14, 0) }),
@@ -234,59 +248,53 @@ function runningOverview() {
       load("l5", "Kettle", "t2", 2, "on"),
       load("l6", "Washing machine", "t3", 3, "on"),
       load("l7", "Dryer", "t3", 3, "locked_out", {
-        reason: "failed_starts",
-        reason_text: "Locked out after 3 failed starts",
-        why: [check("lockout", "blocks", "Locked out after 3 failed starts", { reason: "failed_starts" })],
+        reason: "locked_out",
+        reason_text: "it is locked out after repeated overloads",
+        why: [check("lockout", "blocks", "it is locked out after repeated overloads", { reason: "locked_out" })],
       }),
     ],
   };
 }
 
 function runningTrace() {
-  const rec = (seq, time, action, target, target_name, reason, outcome, text) => ({
+  // Record shapes as coordinator/engine.py `_record` writes them. `text` is the detail line (the panel composes the title
+  // from the action and `target_name`). The engine records no override refusal in the trace (they go to the logbook), so
+  // the Refused row is the nearest real record: a shed whose state could not be read (`snapshot_unavailable`).
+  const rec = (seq, time, action, target, target_name, reason, outcome, text, reason_params = {}) => ({
     seq,
     time,
     action,
     target,
     target_name,
     reason,
-    reason_params: {},
+    reason_params,
     outcome,
-    supply: null,
+    supply: "gen",
     text,
   });
   return [
-    rec(
-      1,
-      at(21, 15, -1),
-      "restore",
-      "l7",
-      "Dryer",
-      "room",
-      "applied",
-      "Dryer turned back on: enough room on the grid"
-    ),
+    rec(1, at(21, 15, -1), "restore", "l7", "Dryer", "on", "applied", "Enough room on the grid"),
     rec(
       2,
       at(11, 52),
       "shed",
       "l3",
       "Bedroom AC",
-      "battery_floor",
       "snapshot_unavailable",
-      "Bedroom AC: keep on. Refused: the battery is below its floor"
+      "snapshot_unavailable",
+      "Its state cannot be read"
     ),
-    rec(3, at(12, 10), "gen_start", "gen", "Generator", "grid_down", "applied", "Generator started: grid went down"),
-    rec(4, at(12, 31), "tier_off", "t3", "Laundry", "switch", "applied", "Laundry: load shedding turned off by Omar"),
+    rec(3, at(12, 10), "gen_start", "gen", "Generator", "generator_start_condition", "applied", "Grid went down"),
+    rec(4, at(12, 31), "tier_off", "t3", "Laundry", "tier_switch", "applied", "Load shedding turned off"),
     rec(
       5,
       at(12, 40),
       "shed",
       "l1",
       "Water heater",
-      "over_target",
+      "overload",
       "applied",
-      "Water heater switched off: the generator was over its 10 A target (10.4 A)"
+      "The generator was over its 10 A target (10.4 A)"
     ),
   ];
 }
@@ -300,15 +308,23 @@ function siteConfig(state) {
       grid: {
         kind: "grid",
         name: "Grid",
-        evidence: [{ entity_id: "sensor.grid_status", role: "status" }],
+        evidence: state === "setup" ? [] : [{ entity_id: "sensor.grid_status", role: "status" }],
+        flow: { entity_id: "sensor.grid_power" },
         cap: { max_power_w: null, max_current_a: 40 },
       },
-      battery: { kind: "battery", name: "Battery", evidence: [], battery: { soc_entity: "sensor.battery_soc" } },
+      battery: {
+        kind: "battery",
+        name: "Battery",
+        evidence: [],
+        battery: { soc_entity: "sensor.battery_soc", voltage_entity: "sensor.battery_voltage" },
+      },
       solar: { kind: "solar", name: "Solar", evidence: [{ entity_id: "sensor.solar_w", role: "flow" }] },
       gen: {
         kind: "generator",
         name: "Generator",
         evidence: [{ entity_id: "binary_sensor.generator_running", role: "status" }],
+        flow: { entity_id: "sensor.generator_power" },
+        voltage: { voltage_entity: "sensor.generator_voltage" },
         generator: { starting: null, output_entity: "switch.generator", min_run_s: 0, cooldown_s: 0 },
       },
     },
@@ -371,7 +387,7 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
   const trace = state === "setup" ? [] : runningTrace();
   const config = siteConfig(state);
   // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
-  const baseErrors = state === "setup" ? { grid: { evidence: "evidence_required" } } : {};
+  const baseErrors = state === "setup" ? { grid: { sensors: "evidence_required" } } : {};
 
   const answer = async (msg) => {
     calls.ws.push(msg.type);

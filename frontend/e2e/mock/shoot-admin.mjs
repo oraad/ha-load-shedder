@@ -19,9 +19,6 @@ const ROUTES = {
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
 };
 
-/** Text of the tab buttons a build without `section` handling has (en only: the harness clicks before shooting). */
-const TAB_BY_ROUTE = { activity: /^\s*(trace|activity)\s*$/i, "sources-dirty": /^\s*settings\s*$/i };
-
 export async function runAdmin({ browser, base, out, watch, errors }) {
   const pass = process.argv.includes("--pass")
     ? new URLSearchParams(process.argv[process.argv.indexOf("--pass") + 1])
@@ -33,13 +30,14 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
         for (const theme of ["light", "dark"]) {
           for (const width of def.widths ?? [360, 1280]) {
             const name = `admin-${state}-${route}-${lang}-${theme}-${width}`;
-            const page = await browser.newPage({ viewport: { width, height: 900 } });
+            const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC" });
+            await page.clock.install({ time: NOW });
             watch(page, name);
             const query = new URLSearchParams({ state, lang, theme, w: String(width), ...def.query });
             for (const [k, v] of pass) query.set(k, v);
             await page.goto(`${base}/admin.html?${query}`);
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
-            await navigateByTab(page, route, lang, errors, name);
+            await navigateByTab(page, route, lang, name, def);
             if (route === "sources-dirty") await stage(page, errors, name);
             await page.waitForTimeout(250);
             await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
@@ -52,21 +50,38 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
   await cropMockups(browser, base, out, watch);
 }
 
-/** A build that has no `section` handling shows tabs: click the tab the route stands for. */
-async function navigateByTab(page, route, lang, errors, name) {
-  const wanted = TAB_BY_ROUTE[route];
-  if (wanted === undefined) return;
+/** The moment every run renders at, so relative times ("back in about 25 min", Today/Yesterday) never change. */
+const NOW = new Date("2027-01-01T12:40:00Z");
+
+/** Tab position of a route in today's build (overview, trace, settings). */
+const TAB_INDEX = { overview: 0, activity: 1, "sources-dirty": 2 };
+
+/**
+ * Show the route and assert it is shown. With tabs (a build without `section` handling) the route's tab is clicked and
+ * must end up selected. Without tabs, a route with a `section` needs a visible `[aria-current="page"]` marker with
+ * text (the navigation's current item). Anything else throws: a shot of the wrong page is worse than none.
+ */
+async function navigateByTab(page, route, lang, name, def) {
   const tabs = page.locator('[role="tab"]');
-  if ((await tabs.count()) === 0) return; // a build with its own navigation shows the route itself
-  // The labels are translated: pick by position (overview, trace, settings) when the language is not English.
-  const index = route === "activity" ? 1 : 2;
-  const tab = lang === "en" ? tabs.filter({ hasText: wanted }).first() : tabs.nth(index);
-  if ((await tab.count()) === 0) {
-    errors.push(`${name}: no tab for route ${route}`);
+  if ((await tabs.count()) > 0) {
+    const index = TAB_INDEX[route];
+    if (index === undefined) return; // `list`: today's build has no list page, the tabs open on Overview
+    const tab = tabs.nth(index);
+    if (route !== "overview") {
+      await tab.click();
+      await page.waitForTimeout(300);
+    }
+    if ((await tab.getAttribute("aria-selected")) !== "true")
+      throw new Error(`${name}: the ${route} tab is not selected`);
     return;
   }
-  await tab.click();
-  await page.waitForTimeout(300);
+  if (def.query.section === undefined) return;
+  const marker = page.locator('[aria-current="page"]').first();
+  const text = (await marker.count()) > 0 && (await marker.isVisible()) ? (await marker.innerText()).trim() : "";
+  if (text === "")
+    throw new Error(
+      `${name}: route section=${def.query.section} is not shown: the build has neither tabs nor a visible [aria-current="page"] item`
+    );
 }
 
 /**
