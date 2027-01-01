@@ -1356,9 +1356,6 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         border-block-end: 0;
         border-block-start: 1px solid var(--ls-divider);
       }
-      li.ls-row:first-child {
-        border-block-start: 0;
-      }
       .ls-time {
         flex: none;
         inline-size: 56px;
@@ -1397,7 +1394,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       li.ls-row ls-status-pill {
         flex: none;
       }
-    `]}constructor(){super(),this.now=new Date,this.t=e=>e,this.lang=`en`,this.target=`all`,this.outcome=`all`,this.showForget=!1}targetName(e){return e.target_name===``?this.t(`admin.trace.target_removed`):e.target_name}rowTitle(e){let t=`admin.trace.action.${e.action}`,n=this.targetName(e),r=this.t(t,{target:n});return r===t?`${n}: ${e.action}`:r}sentence(e){return e.charAt(0).toLocaleUpperCase(this.lang)+e.slice(1)}dayOf(e){let t=new Date(e);if(Number.isNaN(t.getTime()))return{key:``,heading:``};let n=new Date(this.now);n.setDate(n.getDate()-1);let r=t.toDateString();return r===this.now.toDateString()?{key:r,heading:this.t(`admin.trace.day.today`)}:r===n.toDateString()?{key:r,heading:this.t(`admin.trace.day.yesterday`)}:{key:r,heading:gr(e,this.now,this.lang)}}groups(e){let t=[];for(let n of e){let e=this.dayOf(n.time),r=t[t.length-1];r!==void 0&&r.key===e.key?r.records.push(n):t.push({...e,records:[n]})}return t}row(e){let t=aa(e.outcome),n=na[e.action]??ra,r=ia.has(e.action);return _`<li class="ls-row ls-item" data-action=${e.action}>
+    `]}constructor(){super(),this.now=new Date,this.t=e=>e,this.lang=`en`,this.target=`all`,this.outcome=`all`,this.showForget=!1}targetName(e){return e.target_name===``?this.t(`admin.trace.target_removed`):e.target_name}rowTitle(e){let t=`admin.trace.action.${e.action}`,n=this.targetName(e),r=this.t(t,{target:n});return r===t?`${n}: ${e.action}`:r}sentence(e){let[t=``]=Array.from(e);return t.toLocaleUpperCase(this.lang)+e.slice(t.length)}dayOf(e){let t=new Date(e);if(Number.isNaN(t.getTime()))return{key:``,heading:``};let n=new Date(this.now);n.setDate(n.getDate()-1);let r=t.toDateString();return r===this.now.toDateString()?{key:r,heading:this.t(`admin.trace.day.today`)}:r===n.toDateString()?{key:r,heading:this.t(`admin.trace.day.yesterday`)}:{key:r,heading:gr(e,this.now,this.lang)}}groups(e){let t=[];for(let n of e){let e=this.dayOf(n.time),r=t[t.length-1];r!==void 0&&r.key===e.key?r.records.push(n):t.push({...e,records:[n]})}return t}row(e){let t=aa(e.outcome),n=na[e.action]??ra,r=ia.has(e.action);return _`<li class="ls-row ls-item" data-action=${e.action}>
       <time class="ls-time" datetime=${e.time}>${hr(e.time,this.lang)}</time>
       <span class="ls-action-icon ${r?`ls-generator`:``}">${C(n)}</span>
       <div class="ls-what">
@@ -3204,7 +3201,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:y}
     </div>`}_onMenu(e){switch(this._selected,e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(rg,e)}}async _cancelRelease(){let e=this._selected;e!==void 0&&await this._service(`cancel_release`,{config_entry_id:e})}_banners(){let{t:e}=this._translator;return _`
-      ${this._build!==``&&this._build!==`1de259d60ecb`?_`<ls-banner
+      ${this._build!==``&&this._build!==`69a946ce3c40`?_`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

@@ -261,6 +261,19 @@ describe("ls-admin-trace", () => {
     expect(items(el)[0]!.querySelector(".ls-reason")!.textContent!.trim()).toBe("Battery 78 %, at the 20 % floor");
   });
 
+  it("capitalises the first character as a whole, even one outside the basic plane", async () => {
+    const el = await trace([record({ reason_text: "\u{10428}x" })]);
+    expect(items(el)[0]!.querySelector(".ls-reason")!.textContent!.trim()).toBe("\u{10400}x");
+  });
+
+  it("draws a rule between each day heading and its first row", async () => {
+    const el = await trace([record({ seq: 1 })]);
+    const ctor = el.constructor as unknown as { elementStyles: { cssText: string }[] };
+    const css = ctor.elementStyles.map((s) => s.cssText).join("\n");
+    expect(css).toContain("border-block-start: 1px solid var(--ls-divider)");
+    expect(css).not.toContain("li.ls-row:first-child");
+  });
+
   it("omits the reason line when a record has none", async () => {
     const el = await trace([record({ reason_text: "" })]);
     expect(items(el)[0]!.querySelector(".ls-reason")).toBeNull();

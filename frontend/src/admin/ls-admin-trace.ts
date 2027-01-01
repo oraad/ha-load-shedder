@@ -123,9 +123,6 @@ export class LsAdminTrace extends LitElement {
         border-block-end: 0;
         border-block-start: 1px solid var(--ls-divider);
       }
-      li.ls-row:first-child {
-        border-block-start: 0;
-      }
       .ls-time {
         flex: none;
         inline-size: 56px;
@@ -199,7 +196,8 @@ export class LsAdminTrace extends LitElement {
 
   /** The server's reason is a sentence part ("the supply limit was exceeded"); start it with a capital where the language has them. */
   private sentence(text: string): string {
-    return text.charAt(0).toLocaleUpperCase(this.lang) + text.slice(1);
+    const [first = ""] = Array.from(text);
+    return first.toLocaleUpperCase(this.lang) + text.slice(first.length);
   }
 
   private dayOf(iso: string): { key: string; heading: string } {

@@ -283,6 +283,24 @@ describe("site and subscriptions", () => {
     expect(trace.records.map((r) => r.seq)).toEqual([1, 2]);
   });
 
+  it("moves rows from Today to Yesterday once the clock passes midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 23, 59, 0));
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "activity");
+    fx.traceSub().emit({
+      records: [record({ seq: 1, time: new Date(2026, 11, 19, 23, 50).toISOString() })],
+      reset: true,
+    } satisfies TraceEvent);
+    await settle(el);
+    const heading = () => root(el).querySelector("ls-admin-trace")!.shadowRoot!.querySelector(".ls-day")!.textContent;
+    expect(heading()).toContain("Today");
+    await vi.advanceTimersByTimeAsync(90_000);
+    await settle(el);
+    expect(heading()).toContain("Yesterday");
+  });
+
   it("a site switch closes the old subscriptions and opens new ones", async () => {
     const fx = build();
     const el = await mkLive(fx);
