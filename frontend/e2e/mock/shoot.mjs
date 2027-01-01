@@ -1,7 +1,9 @@
 /**
  * Render the committed household panel build with the mockup's example data, and the mockup itself, to PNG files.
  *
- *   node e2e/mock/shoot.mjs [--out <dir>]      (default /tmp/opencode/ls-shots/mock/)
+ *   node e2e/mock/shoot.mjs [--out <dir>] [--open]   (default /tmp/opencode/ls-shots/mock/)
+ *
+ * --open also writes panel-*-open.png with every tier's device list opened.
  *
  * Env: PW_FRONTEND (a checkout holding node_modules/@playwright/test), CHROME (chrome-headless-shell),
  * MOCKUP (the mockup HTML file). Exits non-zero on a console error or page error.
@@ -19,6 +21,7 @@ const pwRoot = process.env.PW_FRONTEND ?? "/root/ha-workspace/upstream/frontend"
 const mockup = process.env.MOCKUP ?? "/root/ha-workspace/.superpowers/brainstorm/683912-1798748939/content/household-v2.html";
 
 const mdiRoot = join(pwRoot, "node_modules/@mdi/js");
+const openToo = process.argv.includes("--open");
 const outIndex = process.argv.indexOf("--out");
 const out = resolve(outIndex > 0 ? process.argv[outIndex + 1] : "/tmp/opencode/ls-shots/mock/");
 mkdirSync(out, { recursive: true });
@@ -79,6 +82,12 @@ try {
         await page.goto(`${base}/?lang=${lang}&theme=${theme}&w=${width}`);
         await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
         await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+        if (openToo) {
+          // Playwright selectors pierce the open shadow roots.
+          for (const button of await page.locator("button.devices").all()) await button.click();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: join(out, `${name}-open.png`), fullPage: true });
+        }
         await page.close();
       }
     }
@@ -102,4 +111,4 @@ if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`11 screenshots in ${out}`);
+console.log(`screenshots in ${out}`);

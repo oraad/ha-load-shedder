@@ -81,12 +81,15 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
     ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tier.switchOn ? "on" : "off", attributes);
     for (const [id, name] of tier.loads) {
       dev(`dev_${id}`, name, id, "site");
-      ent(`sensor.${id}_status`, `dev_${id}`, "status", tier.loadState, {
+      // One Comfort load is kept on by hand, so its row shows the end time and Cancel.
+      const kept = id === "l3";
+      ent(`sensor.${id}_status`, `dev_${id}`, "status", kept ? "override" : tier.loadState, {
         tier: tier.name,
         tier_level: tier.level,
         reason_text: "",
+        ...(kept ? { override_until: new Date(now + 95 * 60_000).toISOString() } : {}),
       });
-      ent(`select.${id}_override`, `dev_${id}`, "override", "automatic", {
+      ent(`select.${id}_override`, `dev_${id}`, "override", kept ? "keep_on_120" : "automatic", {
         options: ["automatic", "keep_on_120", "keep_off"],
       });
     }
@@ -107,7 +110,7 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
             name,
             tier: tier.name,
             tier_level: tier.level,
-            state: tier.loadState,
+            state: id === "l3" ? "override" : tier.loadState,
             override_allowed: true,
           }))
         ),
