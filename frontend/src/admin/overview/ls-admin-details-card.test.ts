@@ -63,7 +63,7 @@ describe("ls-admin-details-card", () => {
     });
     const text = await open(el);
     expect(text).toContain("Over target Grid");
-    expect(text).toContain("Over the active limit Grid");
+    expect(text).toContain("Over the active limit Grid · Active limit: 3 kW");
   });
 
   it("shows the battery when present", async () => {
@@ -78,6 +78,8 @@ describe("ls-admin-details-card", () => {
     expect(await open(el)).toContain("Readings update about every 3 min");
     const fast = await card({ sources: [source({ update_interval_s: 5.4 })] });
     expect(await open(fast)).toContain("about every 5 s");
+    expect(await open(await card({ sources: [source({ update_interval_s: 30 })] }))).toContain("about every 30 s");
+    expect(await open(await card({ sources: [source({ update_interval_s: 120 })] }))).toContain("about every 2 min");
   });
 
   it("no raw floats or ids in the details", async () => {

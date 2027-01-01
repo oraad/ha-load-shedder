@@ -35,10 +35,17 @@ export class LsAdminTiersCard extends LitElement {
         align-items: center;
         gap: var(--ls-space-3);
         padding-block: var(--ls-space-2);
-        border-block-start: 1px solid var(--ls-divider);
+      }
+      .tier {
+        margin-block-start: var(--ls-space-1);
       }
       .tier:first-of-type {
-        border-block-start: 0;
+        margin-block-start: 0;
+      }
+      [data-tier] + [data-tier] {
+        border-block-start: 1px solid var(--ls-divider);
+        margin-block-start: var(--ls-space-2);
+        padding-block-start: var(--ls-space-1);
       }
       .lvl {
         display: inline-flex;
@@ -146,11 +153,8 @@ export class LsAdminTiersCard extends LitElement {
       return load.override_mode === null ? t("load.state_kept_on") : overrideLabel(`${load.override_mode}`, t);
     }
     const parts: string[] = [];
-    if (load.state === "shed") parts.push(t("tiers.state.switched_off"));
-    else if (load.state !== "locked_out" || reason === "") {
-      const key = `state.${load.state}`;
-      parts.push(t(key) === key ? load.state : t(key));
-    }
+    const key = `state.${load.state}`;
+    parts.push(load.state === "shed" ? t("tiers.state.switched_off") : t(key) === key ? load.state : t(key));
     if (reason !== "") parts.push(reason);
     const eta = timeUntil(load.eta ?? undefined, now, t);
     if (eta !== "") parts.push(t("admin.load.back_in", { eta }));
@@ -174,7 +178,8 @@ export class LsAdminTiersCard extends LitElement {
                   fire<AdminActionDetail>(this, "ls-admin-action", {
                     action: "clear_lockout",
                     entityId,
-                    trigger: e.currentTarget,
+                    trigger: e.currentTarget as HTMLElement,
+                    fallback: () => this.shadowRoot?.querySelector<HTMLElement>(`[data-load="${load.id}"] button.why`),
                   })}
               ></ls-button>`
             : nothing

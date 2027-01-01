@@ -533,5 +533,6 @@
   "admin.details.battery": "Battery",
   "admin.details.readings": "Readings update",
   "admin.details.every_min": "about every {n} min",
-  "admin.details.every_s": "about every {n} s"
+  "admin.details.every_s": "about every {n} s",
+  "admin.details.limit": "Active limit: {value}"
 }

@@ -989,6 +989,41 @@ describe("settings", () => {
       expect(sw.shadowRoot.activeElement?.tagName).toBe("BUTTON");
     });
 
+    it("focus moves to the row's own control when the control that was used disappears", async () => {
+      const fx = build();
+      const locked = adminLoad({ id: "l1", state: "locked_out", entity_id: "sensor.x" });
+      const el = await mkLive(fx, { loads: [locked] });
+      const tiers = overviewEl(el).shadowRoot.querySelector("ls-admin-tiers-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const clear = tiers.shadowRoot.querySelector("ls-button") as HTMLElement;
+      clear.focus();
+      clear.click();
+      await settle(el);
+      fx.overviewSub().emit(overview({ loads: [adminLoad({ id: "l1", state: "on", entity_id: "sensor.x" })] }));
+      await settle(el);
+      const why = tiers.shadowRoot.querySelector('[data-load="l1"] button.why') as HTMLElement;
+      expect(tiers.shadowRoot.querySelector("ls-button")).toBeNull();
+      expect(tiers.shadowRoot.activeElement).toBe(why);
+    });
+
+    it("a generator button that disappears hands focus to its row", async () => {
+      const fx = build();
+      const gens = (state: string) => [{ id: "s1", name: "Generator", state, entity_id: "sensor.g" }];
+      const el = await mkLive(fx, { generators: gens("running") });
+      const sources = overviewEl(el).shadowRoot.querySelector("ls-admin-sources-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      const stop = sources.shadowRoot.querySelector("ls-button") as HTMLElement;
+      stop.focus();
+      stop.click();
+      await settle(el);
+      fx.overviewSub().emit(overview({ generators: gens("cooldown") }));
+      await settle(el);
+      expect(sources.shadowRoot.querySelector("ls-button")).toBeNull();
+      expect(sources.shadowRoot.activeElement).toBe(sources.shadowRoot.querySelector('[data-source="s1"] button.open'));
+    });
+
     it("Cancel release in the card calls the action at once", async () => {
       const fx = build();
       const el = await mkLive(fx, { release_active: true });

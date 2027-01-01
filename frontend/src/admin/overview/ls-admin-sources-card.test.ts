@@ -94,4 +94,25 @@ describe("ls-admin-sources-card", () => {
     const ctor = customElements.get("ls-admin-sources-card") as unknown as { elementStyles: { cssText: string }[] };
     expect(ctor.elementStyles.flatMap((s) => physicalDeclarations(s.cssText))).toEqual([]);
   });
+
+  it("a generator's state word wins over an unknown presence; starting wins over not live", async () => {
+    const gen = await card({
+      sources: [source({ id: "gen", name: "Generator", kind: "generator", available: null, flow_w: null })],
+      generators: [{ id: "gen", name: "Generator", state: "idle", entity_id: "sensor.g" }],
+    });
+    expect(deepText(rowOf(gen, "gen"))).toContain("Idle");
+    expect(deepText(rowOf(gen, "gen"))).not.toContain("Can't tell");
+    const starting = await card({
+      sources: [source({ id: "sun", name: "Solar", kind: "solar", available: false, starting: true })],
+    });
+    expect(deepText(rowOf(starting, "sun"))).toContain("Starting");
+  });
+
+  it("names the row's open button as the focus fallback", async () => {
+    const el = await card();
+    const seen = listen("ls-admin-action");
+    (rowOf(el, "gen").querySelector("ls-button") as HTMLElement).click();
+    seen.stop();
+    expect(seen.seen[0]!.detail.fallback()).toBe(rowOf(el, "gen").querySelector("button.open"));
+  });
 });

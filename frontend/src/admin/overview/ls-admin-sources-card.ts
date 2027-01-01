@@ -124,23 +124,28 @@ export class LsAdminSourcesCard extends LitElement {
   private line(source: AdminSource, generator: AdminGenerator | undefined): string {
     const { t, lang } = this;
     const flow = source.flow_w === null || source.flow_w === undefined ? "" : powerText(source.flow_w, lang, t);
-    if (source.available === null) return t("admin.source.cant_tell");
     if (generator !== undefined) {
       const key = `generator.state.${generator.state}`;
       const word = t(key) === key ? generator.state : t(key);
       return generator.state === "running" && flow !== "" ? `${word} · ${flow}` : word;
     }
+    if (source.available === null) return t("admin.source.cant_tell");
+    if (source.starting) return t("admin.source.starting");
     if (!source.available) return t("admin.source.not_live");
     if (source.kind === "battery") {
       const battery = batteryLine(this.overview?.battery, lang, t);
       if (battery !== "") return battery;
     }
-    if (source.starting) return t("admin.source.starting");
     return flow === "" ? t("admin.source.live") : flow;
   }
 
-  private act(action: AdminActionDetail["action"], entityId: string, event: Event): void {
-    fire<AdminActionDetail>(this, "ls-admin-action", { action, entityId, trigger: event.currentTarget });
+  private act(action: AdminActionDetail["action"], entityId: string, sourceId: string, event: Event): void {
+    fire<AdminActionDetail>(this, "ls-admin-action", {
+      action,
+      entityId,
+      trigger: event.currentTarget as HTMLElement,
+      fallback: () => this.shadowRoot?.querySelector<HTMLElement>(`[data-source="${sourceId}"] button.open`),
+    });
   }
 
   private button(source: AdminSource, generator: AdminGenerator | undefined) {
@@ -152,7 +157,7 @@ export class LsAdminSourcesCard extends LitElement {
       return html`<ls-button
         .label=${t("admin.action.clear_failed_start")}
         .accessibleLabel=${t("admin.action.clear_failed_start_named", { name })}
-        @click=${(e: Event) => this.act("clear_failed_start", entityId, e)}
+        @click=${(e: Event) => this.act("clear_failed_start", entityId, source.id, e)}
       ></ls-button>`;
     }
     const stop = STOPPABLE.has(generator.state);
@@ -160,7 +165,7 @@ export class LsAdminSourcesCard extends LitElement {
     return html`<ls-button
       .label=${t(stop ? "admin.generator.stop" : "admin.generator.start")}
       .accessibleLabel=${t(stop ? "admin.generator.stop_named" : "admin.generator.start_named", { name })}
-      @click=${(e: Event) => this.act(stop ? "generator_stop" : "generator_start", entityId, e)}
+      @click=${(e: Event) => this.act(stop ? "generator_stop" : "generator_start", entityId, source.id, e)}
     ></ls-button>`;
   }
 

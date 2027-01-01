@@ -2,6 +2,8 @@
 export interface AdminActionDetail {
   action: "clear_lockout" | "clear_failed_start" | "generator_start" | "generator_stop";
   entityId: string;
-  /** The control that was used, so focus can return to it. */
-  trigger?: EventTarget | null;
+  /** The control that was used; focus stays on it while it exists. */
+  trigger?: HTMLElement | null;
+  /** Where focus goes when the trigger is gone after the action (the row's own control). Called after the update. */
+  fallback?: () => HTMLElement | null | undefined;
 }

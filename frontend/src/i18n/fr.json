@@ -527,11 +527,12 @@
   "admin.details.supply_value": "{source} : {evidence}",
   "admin.details.also_possible": "Aussi possible",
   "admin.details.none": "Aucune",
-  "admin.details.room": "Marge de {name}",
+  "admin.details.room": "Puissance disponible de {name}",
   "admin.details.room_left": "{room} restants",
   "admin.details.room_target": "{room} restants avant la cible de {target}",
   "admin.details.battery": "Batterie",
   "admin.details.readings": "Mise à jour des mesures",
   "admin.details.every_min": "environ toutes les {n} min",
-  "admin.details.every_s": "environ toutes les {n} s"
+  "admin.details.every_s": "environ toutes les {n} s",
+  "admin.details.limit": "Limite active : {value}"
 }

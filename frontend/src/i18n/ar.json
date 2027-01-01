@@ -533,5 +533,6 @@
   "admin.details.battery": "البطارية",
   "admin.details.readings": "تحديث القراءات",
   "admin.details.every_min": "كل {n} دقيقة تقريبًا",
-  "admin.details.every_s": "كل {n} ثانية تقريبًا"
+  "admin.details.every_s": "كل {n} ثانية تقريبًا",
+  "admin.details.limit": "الحد الفعّال: {value}"
 }

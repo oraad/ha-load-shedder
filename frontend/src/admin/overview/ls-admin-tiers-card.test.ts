@@ -114,7 +114,7 @@ describe("ls-admin-tiers-card", () => {
     expect(seen.seen.map((e) => [e.detail.action, e.detail.entityId])).toEqual([
       ["clear_lockout", "sensor.heater_status"],
     ]);
-    expect(deepText(loadRow(el, "l1"))).not.toContain("Locked out · it is locked out");
+    expect(deepText(loadRow(el, "l1"))).toContain("Locked out · it is locked out after repeated overloads");
   });
 
   it("no tiers shows Create a tier", async () => {

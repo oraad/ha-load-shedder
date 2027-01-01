@@ -5,7 +5,7 @@ import type { Lang, Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 import type { AdminOverview } from "../ws";
-import { activeSource, batteryLine, numberText } from "./power";
+import { activeSource, batteryLine, numberText, powerText } from "./power";
 
 interface DetailRow {
   label: string;
@@ -113,19 +113,24 @@ export class LsAdminDetailsCard extends LitElement {
       ["over_cap", "admin.source.over_cap"],
     ] as const) {
       const names = o.sources.filter((source) => source.headroom?.[flag] === true).map((source) => source.name);
-      if (names.length > 0) rows.push({ label: t(key), value: names.join(", ") });
+      if (names.length === 0) continue;
+      const cap = flag === "over_cap" ? o.active_headroom?.cap_w : null;
+      const value = names.join(", ");
+      rows.push({
+        label: t(key),
+        value: cap == null ? value : `${value} · ${t("admin.details.limit", { value: powerText(cap, lang, t) })}`,
+      });
     }
     const battery = batteryLine(o.battery, lang, t);
     if (battery !== "") rows.push({ label: t("admin.details.battery"), value: battery });
     const interval = Math.max(0, ...o.sources.map((source) => source.update_interval_s ?? 0));
     if (interval > 0) {
-      const minutes = Math.round(interval / 60);
       rows.push({
         label: t("admin.details.readings"),
         value:
-          minutes >= 1
-            ? t("admin.details.every_min", { n: numberText(minutes, lang) })
-            : t("admin.details.every_s", { n: numberText(Math.max(1, Math.round(interval)), lang) }),
+          interval < 90
+            ? t("admin.details.every_s", { n: numberText(Math.max(1, Math.round(interval)), lang) })
+            : t("admin.details.every_min", { n: numberText(Math.round(interval / 60), lang) }),
       });
     }
     return rows;

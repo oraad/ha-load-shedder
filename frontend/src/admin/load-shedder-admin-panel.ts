@@ -48,6 +48,8 @@ import {
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30_000;
 const TICK_MS = 30_000;
+/** How long the panel waits for the feed to remove the control an action was started from. */
+const REFOCUS_MS = 5000;
 const REVOKE_DELAY_MS = 1000;
 /** The pause before the first read of a site is tried again. */
 const OPEN_RETRY_MS = 5000;
@@ -204,6 +206,8 @@ export class LoadShedderAdminPanel extends LitElement {
   private _retry: ReturnType<typeof setTimeout> | undefined;
   private _attempt = 0;
   private _trigger: HTMLElement | undefined;
+  private _refocus: { trigger: HTMLElement; fallback: () => HTMLElement | null | undefined } | undefined;
+  private _refocusTimer: ReturnType<typeof setTimeout> | undefined;
   private _listening: HomeAssistant["connection"] | undefined;
   private readonly _settings = new SettingsController(this, {
     hass: () => this._hass as HomeAssistant,
@@ -407,6 +411,7 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   protected override updated(): void {
+    if (this._refocus !== undefined) void this._restoreFocus();
     this._syncGuard();
     this._openItem();
   }
@@ -613,8 +618,34 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _onAction(event: CustomEvent<AdminActionDetail>): void {
-    const { action, entityId } = event.detail;
-    void this._service(action, {}, { entity_id: entityId });
+    const { action, entityId, trigger, fallback } = event.detail;
+    void this._service(action, {}, { entity_id: entityId }).then(() => {
+      if (trigger === undefined || trigger === null || fallback === undefined) return;
+      // The overview feed answers later: wait for it, but not for ever.
+      clearTimeout(this._refocusTimer);
+      this._refocus = { trigger, fallback };
+      this._refocusTimer = setTimeout(() => (this._refocus = undefined), REFOCUS_MS);
+      void this._restoreFocus();
+    });
+  }
+
+  /** After an action the control that was used may be gone (Clear lockout once cleared): focus the row's own one. */
+  private async _restoreFocus(): Promise<void> {
+    const wanted = this._refocus;
+    const overview = this.shadowRoot?.querySelector("ls-admin-overview") as
+      (HTMLElement & { updateComplete: Promise<boolean> }) | null | undefined;
+    if (wanted === undefined || !overview) return;
+    await overview.updateComplete;
+    const cards = [...(overview.shadowRoot?.querySelectorAll(".ls-cards > *") ?? [])] as Array<
+      HTMLElement & { updateComplete?: Promise<boolean> }
+    >;
+    await Promise.all(cards.map((card) => card.updateComplete));
+    if (this._refocus !== wanted || wanted.trigger.isConnected) return;
+    this._refocus = undefined;
+    clearTimeout(this._refocusTimer);
+    // Focus the admin moved elsewhere in the meantime is left alone.
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    wanted.fallback()?.focus();
   }
 
   private async _export(): Promise<void> {
