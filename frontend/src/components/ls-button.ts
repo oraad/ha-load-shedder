@@ -32,7 +32,7 @@ export class LsButton extends LitElement {
       padding-inline: var(--ls-space-4);
       font: inherit;
       font-weight: 500;
-      border-radius: var(--ls-radius);
+      border-radius: 24px;
       border: 1px solid transparent;
       cursor: pointer;
       background: transparent;

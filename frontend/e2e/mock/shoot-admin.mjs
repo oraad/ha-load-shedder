@@ -30,6 +30,16 @@ const ROUTES = {
     click: "ls-admin-trace ls-segmented button:nth-of-type(5)",
   },
   "sources-dirty": { query: { section: "sources" }, states: ["running"] },
+  // The 3a pages (admin-pr3a-v1): the section pages, and the empty sections of frame 5 (setup has no tiers and no loads,
+  // blank has no sources at all).
+  sources: { query: { section: "sources" }, states: ["running", "setup", "blank"] },
+  tiers: { query: { section: "tiers" }, states: ["running", "setup", "blank"] },
+  loads: { query: { section: "loads" }, states: ["running", "setup", "blank"] },
+  // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
+  "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
+  "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
+  "item-tier": { query: { section: "tiers", item: "t1" }, states: ["running"], item: "t1" },
+  "item-load": { query: { section: "loads", item: "l1" }, states: ["running"], item: "l1" },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
 };
@@ -39,15 +49,16 @@ const ROUTES = {
 const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
 
 const TITLES = {
-  en: { overview: "Overview", activity: "Activity", sources: "Sources" },
-  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر" },
+  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال" },
 };
 
 export async function runAdmin({ browser, base, out, watch, errors }) {
   const pass = process.argv.includes("--pass")
     ? new URLSearchParams(process.argv[process.argv.indexOf("--pass") + 1])
     : new URLSearchParams();
-  for (const state of ["setup", "running"]) {
+  const mockupsOnly = process.argv.includes("--mockups-only");
+  for (const state of mockupsOnly ? [] : ["setup", "running", "blank"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       for (const lang of ["en", "ar"]) {
@@ -62,6 +73,8 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await page.goto(`${base}/admin.html?${query}`);
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
             await navigateByTab(page, route, lang, name, def, width);
+            if (def.item) await assertItemPage(page, name, def.item);
+            if (def.itemMenu) await openItemMenu(page, name, def.item);
             if (def.openMenu) await openMenu(page, name);
             if (def.click) await page.locator(def.click).first().click();
             if (route === "sources-dirty") await stage(page, errors, name, lang);
@@ -119,6 +132,8 @@ async function navigateByTab(page, route, lang, name, def, width) {
     return;
   }
   if (narrow) {
+    // An item page's top bar is the item header, not the section's: assertItemPage checks that page.
+    if (def.item !== undefined) return;
     const title = (await page.locator(".ls-header-title").first().innerText()).trim();
     const back = page.locator(".ls-header .ls-back");
     if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
@@ -135,6 +150,31 @@ async function navigateByTab(page, route, lang, name, def, width) {
     );
 }
 
+/**
+ * Assert the page is the own page of the item `id`: its header (`ls-admin-item-header[data-item="<id>"]`) is visible
+ * and has a visible Back button. Anything else throws: the shot would show the section page or another item.
+ */
+async function assertItemPage(page, name, id) {
+  const header = page.locator(`ls-admin-item-header[data-item="${id}"]`);
+  if ((await header.count()) !== 1 || !(await header.isVisible()))
+    throw new Error(`${name}: item=${id} is not shown: no visible ls-admin-item-header[data-item="${id}"]`);
+  const back = header.locator("button.back");
+  if ((await back.count()) === 0 || !(await back.first().isVisible()))
+    throw new Error(`${name}: the item page of ${id} has no visible Back button`);
+}
+
+/** Open the item header's ⋮ menu and assert its entries (revert, open in Home Assistant, remove) are on screen. */
+async function openItemMenu(page, name, id) {
+  const header = page.locator(`ls-admin-item-header[data-item="${id}"]`);
+  const button = header.locator('button[aria-haspopup="menu"]');
+  if ((await button.count()) === 0) throw new Error(`${name}: item ${id} has no ⋮ menu button to open`);
+  await button.first().click();
+  await page.waitForTimeout(150);
+  const items = header.locator('[role="menu"] [role="menuitem"]');
+  if ((await items.count()) !== 3 || !(await items.first().isVisible()))
+    throw new Error(`${name}: the item ⋮ menu did not open with its three entries`);
+}
+
 /** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */
 async function openMenu(page, name) {
   await page.locator('ls-admin-menu button[aria-haspopup="menu"]').first().click();
@@ -146,6 +186,11 @@ async function openMenu(page, name) {
 
 /** Open a section through the navigation: the side card when it is on screen, else back to the phone's list first. */
 async function openSection(page, section) {
+  const itemBack = page.locator("ls-admin-item-header button.back");
+  if ((await itemBack.count()) > 0 && (await itemBack.first().isVisible())) {
+    await itemBack.first().click(); // an item's page goes back to its section first
+    await page.waitForTimeout(150);
+  }
   const row = page.locator(`ls-admin-nav button[data-section="${section}"]`);
   if ((await row.count()) === 0 || !(await row.first().isVisible())) {
     await page.locator("button.ls-back").first().click();
@@ -163,9 +208,9 @@ async function openSection(page, section) {
 async function stage(page, errors, name, lang) {
   // Playwright selectors pierce open shadow roots. Rows are collapsed: open the one to edit.
   await openSection(page, "tiers");
-  await page.locator('ls-admin-settings [data-section="tiers"] button', { hasText: "Comfort" }).first().click();
-  await page.waitForTimeout(200);
-  const tier = page.locator('ls-admin-settings [data-section="tiers"] input').first();
+  await page.locator('ls-admin-settings [data-section="tiers"] .ls-lrow-main', { hasText: "Comfort" }).first().click();
+  const tier = page.locator("ls-admin-settings ls-admin-item-editor input").first();
+  await tier.waitFor({ timeout: 2000 }).catch(() => undefined);
   if ((await tier.count()) === 0) {
     errors.push(`${name}: could not find the tier name input to stage; see shoot-admin.mjs stage()`);
     return;
@@ -173,7 +218,7 @@ async function stage(page, errors, name, lang) {
   await tier.fill("Comfort rooms");
   await tier.blur();
   await openSection(page, "sources");
-  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click();
+  await page.locator('ls-admin-settings [data-row="grid"] .ls-lrow-main').first().click();
   await page.waitForTimeout(200);
   // The Grid's "Maximum power" (its label, by language) is set to a negative number: the mock validate rejects it.
   const source = page
@@ -195,7 +240,8 @@ async function stage(page, errors, name, lang) {
   // en: "2 changes · 1 problem"; ar: "2 تغييرات · مشكلة واحدة": two changes and a problem part after the "·".
   if (!bar.text.startsWith("2 ") || bar.problem === "" || !bar.text.includes("·"))
     errors.push(`${name}: the change bar must show two changes and one problem: "${bar.text}"`);
-  await page.locator('ls-admin-settings [data-row="grid"] .ls-row-toggle').first().click(); // collapse again
+  await page.goBack(); // back to the list: the Grid's row now carries its Problem pill
+  await page.waitForTimeout(250);
 }
 
 /** Crop the two mockups by element bounding boxes (they are HTML fragments, so stable selectors are few). */
@@ -251,4 +297,44 @@ async function cropMockups(browser, base, out, watch) {
   await shoot(pr2, "mockup-admin-phone-overview.png", [await phones.nth(0).elementHandle()]);
   await shoot(pr2, "mockup-admin-phone-activity.png", [await phones.nth(1).elementHandle()]);
   await pr2.close();
+
+  // admin-pr3a-v1: the frames start at the `.label` divs "1." … "6."; a frame is what follows its label up to the next
+  // label, without the grey `.note` lines (the crops compare a page, not the designer's remarks). Rendered at 1100 px.
+  const pr3a = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  watch(pr3a, "mockup-admin-pr3a");
+  await pr3a.goto(`${base}/mockup-admin-pr3a.html`);
+  await pr3a.waitForTimeout(300);
+  const frames = await pr3a.evaluate(() =>
+    [...document.querySelectorAll(".label")].map((label) => {
+      const boxes = [];
+      for (let el = label.nextElementSibling; el !== null && !el.matches(".label"); el = el.nextElementSibling) {
+        if (el.matches(".note")) continue;
+        // The element and every descendant: content that overflows its container (a card taller than its column, a
+        // phone frame's bezel) is outside the element's own box.
+        for (const node of [el, ...el.querySelectorAll("*")]) {
+          const r = node.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) boxes.push({ x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height });
+        }
+      }
+      return { text: label.textContent.trim(), boxes };
+    })
+  );
+  const names = ["sources", "tiers", "loads", "item", "empty", "phone"];
+  if (frames.length !== names.length) throw new Error(`admin-pr3a-v1 has ${frames.length} frames, expected ${names.length}`);
+  for (const [i, frame] of frames.entries()) {
+    if (!frame.text.startsWith(`${i + 1}.`) || frame.boxes.length === 0)
+      throw new Error(`admin-pr3a-v1 frame ${i + 1} is not "${i + 1}. …" with content: "${frame.text}"`);
+    // A few pixels of margin so a border or bezel on the outer edge is not shaved; the labels are 22 px away.
+    const PAD = 6;
+    const x = Math.max(0, Math.min(...frame.boxes.map((b) => b.x)) - PAD);
+    const y = Math.max(0, Math.min(...frame.boxes.map((b) => b.y)) - PAD);
+    const right = Math.max(...frame.boxes.map((b) => b.x + b.width)) + PAD;
+    const bottom = Math.max(...frame.boxes.map((b) => b.y + b.height)) + PAD;
+    await pr3a.screenshot({
+      path: join(out, `mockup-pr3a-${names[i]}.png`),
+      fullPage: true,
+      clip: { x, y, width: right - x, height: bottom - y },
+    });
+  }
+  await pr3a.close();
 }

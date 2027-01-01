@@ -41,3 +41,11 @@ describe("ls-alert", () => {
     expect(physicalDeclarations(LsAlert.styles.cssText)).toEqual([]);
   });
 });
+
+describe("ls-alert heading", () => {
+  it("shows a bold lead-in before the text", async () => {
+    const el = await mount<El>("ls-alert", { tone: "error", heading: "Grid:", text: "Bad" });
+    expect(el.shadowRoot!.querySelector("b")?.textContent).toBe("Grid:");
+    expect(el.shadowRoot!.querySelector(".alert")?.textContent).toContain("Bad");
+  });
+});

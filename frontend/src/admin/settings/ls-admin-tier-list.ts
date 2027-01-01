@@ -20,6 +20,7 @@ export class LsAdminTierList extends LitElement {
   static override properties = {
     draft: { attribute: false },
     t: { attribute: false },
+    narrow: { type: Boolean, reflect: true },
     announcement: { state: true },
     dragOrder: { state: true },
   };
@@ -27,19 +28,35 @@ export class LsAdminTierList extends LitElement {
     ...adminStyles,
     css`
       li {
+        position: relative;
         display: flex;
-        align-items: flex-start;
-        gap: 8px;
+        align-items: center;
+        gap: 0;
         border-block-end: 1px solid var(--ls-divider);
-        padding-block: 4px;
+      }
+      li:last-child {
+        border-block-end: none;
       }
       li.ls-dragging {
         background: var(--ls-surface);
         outline: 2px solid var(--ls-accent);
       }
       .ls-controls {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: repeat(2, 48px);
+        grid-template-rows: repeat(2, 48px);
+      }
+      .ls-controls .ls-handle {
+        grid-column: 1;
+        grid-row: 1 / 3;
+      }
+      .ls-controls button[data-dir="up"] {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      .ls-controls button[data-dir="down"] {
+        grid-column: 2;
+        grid-row: 2;
       }
       .ls-controls button,
       .ls-handle {
@@ -48,6 +65,13 @@ export class LsAdminTierList extends LitElement {
         justify-content: center;
         min-block-size: 48px;
         min-inline-size: 48px;
+      }
+      .ls-controls button {
+        border: 0;
+        background: none;
+        color: var(--ls-text-secondary);
+        font: inherit;
+        cursor: pointer;
       }
       .ls-handle {
         cursor: grab;
@@ -58,6 +82,27 @@ export class LsAdminTierList extends LitElement {
       .ls-body {
         flex: 1 1 0;
         min-inline-size: 0;
+      }
+      /*
+       * Phone: handle, then the row (badge, text), with Move up / Move down stacked over the row's reserved end
+       * space, before its chevron. The DOM order stays handle, Move up, Move down, row at both widths.
+       */
+      :host([narrow]) li {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+      }
+      :host([narrow]) .ls-controls {
+        display: contents;
+      }
+      :host([narrow]) .ls-body {
+        grid-column: 2;
+        grid-row: 1 / 3;
+      }
+      :host([narrow]) .ls-controls button {
+        justify-self: end;
+        margin-inline-end: 24px;
+        z-index: 1;
       }
       .ls-live {
         position: absolute;
@@ -72,6 +117,8 @@ export class LsAdminTierList extends LitElement {
 
   declare draft: Draft;
   declare t: Translate;
+  /** The phone layout: the move buttons sit at the row's end, before its chevron. */
+  declare narrow: boolean;
   declare announcement: string;
   declare dragOrder: string[] | undefined;
   private drag: { id: string; from: string[] } | undefined;
@@ -81,6 +128,7 @@ export class LsAdminTierList extends LitElement {
     super();
     this.t = (key) => key;
     this.announcement = "";
+    this.narrow = false;
   }
 
   private ids(): string[] {

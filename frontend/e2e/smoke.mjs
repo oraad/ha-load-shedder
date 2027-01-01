@@ -296,6 +296,12 @@ try {
   };
   /** Go to a section through the navigation; on a phone section page, back to the list first. */
   const openSection = async (page, section) => {
+    // An item page: Back returns to its section page (the item header's back button).
+    const itemBack = page.locator(`${ADMIN} ls-admin-item-header .back`);
+    if ((await itemBack.count()) > 0) {
+      await itemBack.first().click();
+      await sleep(400);
+    }
     const nav = page.locator(`${ADMIN} ls-admin-nav button[data-section="${section}"]`);
     if (!(await nav.isVisible())) {
       await page.locator(`${ADMIN} button.ls-back`).click();
@@ -304,6 +310,17 @@ try {
     await nav.click();
     await page.locator(SECTION_READY[section]).first().waitFor({ timeout: 30000 });
     await sleep(600);
+  };
+  /** Open a row's item page from its section page; wait for the page's header. Returns the item id. */
+  const openFirstRow = async (page, section, hasText) => {
+    const row = page
+      .locator(`${ADMIN} ls-admin-settings [data-section=${section}] [data-row]`, hasText ? { hasText } : {})
+      .first();
+    const id = await row.getAttribute("data-row");
+    await row.locator("button.ls-lrow-main").click();
+    await page.locator(`${ADMIN} ls-admin-item-header[data-item="${id}"]`).waitFor({ timeout: 30000 });
+    await sleep(700);
+    return id;
   };
   /** Press an entry of the ⋮ menu by its visible text. */
   const pressMenu = async (page, name) => {
@@ -649,6 +666,44 @@ try {
             problems.slice(0, 3).join(" | ")
           );
 
+          // Every kind of item page: opened from its row, right dir, no overflow at 360, 48 px targets, Back works.
+          for (const section of ["sources", "tiers", "loads"]) {
+            await openSection(page, section);
+            const id = await openFirstRow(page, section);
+            const where = await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
+            check(
+              `[${tag}] item page (${section}): the address names the section and the item`,
+              where.section === section && where.item === id,
+              `section=${where.section} item=${where.item}`
+            );
+            const itemInfo = await inspect(page, ADMIN);
+            check(
+              `[${tag}] item page (${section}): dir attribute matches language`,
+              itemInfo.dir === (lang === "ar" ? "rtl" : "ltr"),
+              `dir=${itemInfo.dir}`
+            );
+            if (width === 360) {
+              const o = await overflow(page, ADMIN);
+              check(
+                `[${tag}] item page (${section}): no horizontal overflow`,
+                !o.docOverflow && o.wide.length === 0,
+                `${o.scrollWidth}/${o.clientWidth} ${o.wide.slice(0, 5).join(" | ")}`
+              );
+            }
+            if (width !== 768) checkTargets(tag, `item page (${section})`, itemInfo);
+            await snap(page, `${tag}-admin-item-${section}`);
+            await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
+            await page.locator(`${ADMIN} ls-admin-settings [data-section=${section}] [data-row]`).first().waitFor({
+              timeout: 30000,
+            });
+            const back = await page.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
+            check(
+              `[${tag}] item page (${section}): Back returns to the section page`,
+              back.section === section && back.item === undefined,
+              `section=${back.section} item=${back.item}`
+            );
+          }
+
           await openSection(page, "sources");
           await sourceShots({ page, tag, width, snap, check, overflow, sleep });
           check(
@@ -850,23 +905,70 @@ try {
       await sleep(900);
       const reloadsBefore = reloadCount();
       console.log(`INFO  reload lines before save: ${reloadsBefore}`);
-      const tiersSection = page.locator(`${ADMIN} ls-admin-settings [data-section=tiers]`);
-      for (const name of ["E2E A", "E2E B"]) {
-        await tiersSection.locator("button[data-action=add-tier]").click();
-        const fresh = tiersSection.locator("[data-row]", { hasText: "New tier" });
-        await fresh.getByLabel("Name", { exact: true }).fill(name);
+      const SETTINGS = `${ADMIN} ls-admin-settings`;
+      const tiersSection = page.locator(`${SETTINGS} [data-section=tiers]`);
+      const itemHeader = (id) => page.locator(`${ADMIN} ls-admin-item-header[data-item="${id}"]`);
+      const backFromItem = async (section) => {
+        await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
+        await page.locator(`${SETTINGS} [data-section=${section}] [data-row]`).first().waitFor({ timeout: 30000 });
         await sleep(300);
-        await tiersSection.locator("[data-row]").filter({ hasText: name }).first().waitFor({ timeout: 10000 });
+      };
+      for (const name of ["E2E A", "E2E B"]) {
+        await page.locator(`${SETTINGS} [data-action=add-tier]`).click();
+        // "+ Create tier" stages the tier and opens its item page.
+        await page.locator(`${ADMIN} ls-admin-item-header`).waitFor({ timeout: 10000 });
+        const nameField = page.locator(`${SETTINGS} ls-admin-item-editor`).getByLabel("Name", { exact: true });
+        await nameField.fill(name);
+        await nameField.blur();
+        await sleep(300);
+        await backFromItem("tiers");
+        await tiersSection
+          .locator("[data-row] .ls-lrow-name", { hasText: name })
+          .first()
+          .waitFor({ timeout: 10000 });
       }
       await openSection(page, "loads");
-      const pumpRow = page.locator(`${ADMIN} ls-admin-settings [data-section=loads] [data-row]`, {
-        hasText: "Garden pump",
+      // Remove with Undo: from the item page's ⋮ menu; the stored load's row reads "Will be removed" with Undo.
+      const pumpId = await openFirstRow(page, "loads", "Garden pump");
+      await page.locator(`${ADMIN} ls-admin-item-header .trigger`).first().click();
+      await page.locator(`${ADMIN} ls-admin-item-header [role=menuitem][data-action=remove]`).click();
+      await page.locator(`${SETTINGS} [data-section=loads] [data-row="${pumpId}"] [data-action=undo]`).waitFor({
+        timeout: 15000,
       });
-      await pumpRow.locator("button.ls-row-toggle").click();
-      const rated = pumpRow.getByLabel("Rated power", { exact: true });
+      check(
+        "settings: removing a load from its item page returns to Loads with the row marked and Undo",
+        (await page.evaluate(() => new URLSearchParams(location.search).get("item"))) === null
+      );
+      await snap(page, "admin-load-removed");
+      await page.locator(`${SETTINGS} [data-section=loads] [data-row="${pumpId}"] [data-action=undo]`).click();
+      await page
+        .locator(`${SETTINGS} [data-section=loads] [data-row="${pumpId}"] button.ls-lrow-main`)
+        .waitFor({ timeout: 15000 });
+      check("settings: Undo makes the removed load's row open again", true);
+      // Edit a field on the item page, then Back: the edit stays in the change bar.
+      await openFirstRow(page, "loads", "Garden pump");
+      await itemHeader(pumpId).waitFor();
+      const rated = page.locator(`${SETTINGS} ls-admin-item-editor`).getByLabel("Rated power", { exact: true });
       await rated.fill("750");
       await rated.blur();
       await snap(page, "admin-settings-edited");
+      await backFromItem("loads");
+      await snap(page, "admin-loads-after-back");
+      // The pill's text lives in its shadow root, so read each pill's label.
+      const pumpRow = page.locator(`${SETTINGS} [data-row="${pumpId}"]`);
+      await pumpRow
+        .locator("ls-status-pill")
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => {});
+      const changedRow = await pumpRow.evaluate((el) =>
+        [...el.querySelectorAll("ls-status-pill")].map((p) => p.label ?? "").join("|")
+      );
+      check(
+        "settings: after Back the edited load's row is marked Changed and the change bar stays",
+        (await page.locator(`${ADMIN} ls-admin-change-bar`).count()) === 1 && /Changed/.test(changedRow),
+        `pills=${changedRow}`
+      );
       await openSection(page, "tiers");
       // Moving between sections keeps the edits: the change bar shows on every page.
       // Reverse the five tiers: Essentials, Comfort, Luxury, E2E A, E2E B -> E2E B ... Essentials.
@@ -877,7 +979,7 @@ try {
           const btn = up(order[target]);
           if ((await btn.getAttribute("aria-disabled")) === "true") break;
           // Stop when this tier already sits at its target position (the ones above it are done).
-          const names = await tiersSection.locator("[data-row] .ls-row-toggle strong").allInnerTexts();
+          const names = await tiersSection.locator("[data-row] .ls-lrow-name").allInnerTexts();
           if (names.map((x) => x.trim()).indexOf(order[target]) <= target) break;
           await btn.click();
           await sleep(150);

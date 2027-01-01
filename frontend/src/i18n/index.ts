@@ -29,8 +29,22 @@ export function buildTranslator(language: string, bundles: Bundles): Translator 
   const lang: Lang = code === "ar" || code === "fr" ? code : "en";
   const bundle = bundles[lang] ?? {};
   const english = bundles["en"] ?? {};
+  const rules = new Intl.PluralRules(lang);
+  const englishRules = lang === "en" ? rules : new Intl.PluralRules("en");
+  /** A key is plural only when `<key>.other` exists; then the count picks the form. */
+  const plural = (key: string, count: number): string | undefined => {
+    if (!(`${key}.other` in bundle) && !(`${key}.other` in english)) return undefined;
+    return (
+      bundle[`${key}.${rules.select(count)}`] ??
+      bundle[`${key}.other`] ??
+      english[`${key}.${englishRules.select(count)}`] ??
+      english[`${key}.other`]
+    );
+  };
   const t: Translate = (key, params) => {
-    const template = bundle[key] ?? english[key] ?? key;
+    const count = params?.["count"];
+    const pluralForm = typeof count === "number" ? plural(key, count) : undefined;
+    const template = pluralForm ?? bundle[key] ?? english[key] ?? key;
     if (params === undefined) return template;
     return template.replace(/\{(\w+)\}/g, (whole: string, name: string) =>
       name in params ? String(params[name]) : whole

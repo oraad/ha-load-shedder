@@ -69,9 +69,10 @@ every 5 s (50/51 W, as a real meter would) because restores are paced by a fresh
 confirmation and within 100 s a shed load restores, changes its reason from the one recorded before, or a new release/restore record of a still-shed load
 shows on Activity; if the release is still running, Cancel release on the Shedding card ends it. Screenshots: `admin-*.png`.
 
+Item pages: every cell of the matrix also opens the first row of Sources, Tiers and Loads (`button.ls-lrow-main`) and checks that the address names the section and `item=`, `dir`, no overflow at 360 px, 48 px targets, and that Back (the item header's back button) returns to the section page. Screenshots: `*-admin-item-<section>.png`.
+
 Tiers, Loads and the change bar: once at the very end of the admin flow (en, light, 1280, after Release all because it changes the site): the script notes
-the count of "Reloading ... after its configuration changed" lines in the scratch `home-assistant.log`, adds two tiers ("E2E A", "E2E B") on the Tiers
-page, sets Garden pump's rated power to 750 on the Loads page, goes back to Tiers (the edits survive moving between sections) and reverses the five tiers
+the count of "Reloading ... after its configuration changed" lines in the scratch `home-assistant.log`, adds two tiers ("E2E A", "E2E B") with "+ Create tier" (each opens its item page; the script names it and goes Back), removes Garden pump from its item page's ⋮ menu (back on Loads the row reads "Will be removed" with Undo) and presses Undo, then sets its rated power to 750 on its item page and goes Back (the row shows "Changed", the change bar stays), goes back to Tiers (the edits survive moving between sections) and reverses the five tiers
 with the Move up buttons, waits for the change bar to offer Save and presses it. Within 30 s the bar is gone; `config/get` (through `hass.callWS` in the page)
 shows five tiers with reversed levels and a rated power of 750; and the reload count rose by exactly one (one Save, one reload). Screenshots:
 `admin-settings-edited.png`, `admin-settings-saved.png`. The scratch configuration sets `logger` to debug for `custom_components.load_shedder`, which the reload count reads.

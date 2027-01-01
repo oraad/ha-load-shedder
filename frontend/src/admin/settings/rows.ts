@@ -23,17 +23,8 @@ export interface RowHost {
   t: Translate;
   lang: Lang;
   openRows: Set<string>;
-  menuFor: string | undefined;
-  resetNotices: Set<string>;
-  failedRows: Set<string>;
   suggestions: Record<string, LoadSuggestion>;
   toggle(id: string): void;
-  openMenu(id: string): void;
-  closeMenu(id: string): void;
-  onRemove(id: string): void;
-  onRevert(id: string): void;
-  onUndo(id: string): void;
-  leave(event: Event): void;
 }
 
 const NEW_TITLE: Record<ItemType, string> = {
@@ -44,6 +35,15 @@ const NEW_TITLE: Record<ItemType, string> = {
 };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** What a row or an item page calls an item: its name, else its target, else what a new one of its kind is called. */
+export function itemTitle(type: ItemType | "options", item: Item, t: Translate): string {
+  return (
+    str(item["name"]) ||
+    (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
+    t(NEW_TITLE[type === "options" ? "load" : type])
+  );
+}
 
 /** The entities already in use, by the name of the load or source that holds them (`id`'s own are left out). */
 export function usedByOf(draft: Draft, id: string, withSources: boolean): Record<string, string> {
@@ -94,65 +94,12 @@ export function badge(icon: string, text: string, problem = false): TemplateResu
   return html`<span class="ls-badge ${problem ? "ls-problem" : ""}">${renderIcon(icon)}${text}</span>`;
 }
 
-export function renderMenu(host: RowHost, id: string, added: boolean): TemplateResult {
+/** The site options row: title, state words and the options editor, open. */
+export function renderRow(host: RowHost, id: "options", item: Item, changed: Set<string>): TemplateResult {
   const { t } = host;
-  const open = host.menuFor === id;
-  return html`<button
-      type="button"
-      class="ls-menu-trigger"
-      aria-haspopup="true"
-      aria-expanded=${open ? "true" : "false"}
-      aria-label=${t("admin.settings.row_menu")}
-      @click=${() => (open ? host.closeMenu(id) : host.openMenu(id))}
-    >
-      ⋮
-    </button>
-    ${
-      open
-        ? html`<div
-            class="ls-menu"
-            @keydown=${(e: KeyboardEvent) => {
-              if (e.key !== "Escape") return;
-              e.stopPropagation();
-              host.closeMenu(id);
-            }}
-          >
-            <button type="button" data-action="remove" @click=${() => host.onRemove(id)}>
-              ${t("admin.settings.remove")}
-            </button>
-            <button type="button" data-action="revert" @click=${() => host.onRevert(id)}>
-              ${t("admin.settings.revert")}
-            </button>
-            ${added ? nothing : renderHaLink(host)}
-          </div>`
-        : nothing
-    }`;
-}
-
-export function renderHaLink(host: RowHost): TemplateResult {
-  return html`<a data-action="open-in-ha" href=${HA_PATH} @click=${host.leave}
-    >${host.t("admin.settings.open_in_ha")}</a
-  >`;
-}
-
-/** One editable row: title, state words, menu and, when open, the item editor. */
-export function renderRow(
-  host: RowHost,
-  type: ItemType | "options",
-  id: string,
-  item: Item,
-  changed: Set<string>
-): TemplateResult {
-  const { t, draft } = host;
-  const added = id in draft.added;
-  const removed = draft.removed.has(id);
-  const open = host.openRows.has(id) && !removed;
+  const open = host.openRows.has(id);
   const problems = Object.keys(host.errors[id] ?? {}).length;
-  const title =
-    str(item["name"]) ||
-    (type === "options" ? t("admin.settings.section.options") : str(item["entity_id"])) ||
-    t(NEW_TITLE[type === "options" ? "load" : type]);
-  return html`<div class="ls-item ${removed ? "ls-removed" : ""}" data-row=${id}>
+  return html`<div class="ls-item" data-row=${id}>
     <div class="ls-row">
       <button
         type="button"
@@ -160,10 +107,10 @@ export function renderRow(
         aria-expanded=${open ? "true" : "false"}
         @click=${() => host.toggle(id)}
       >
-        <strong><bdi>${title}</bdi></strong>
-        <span class="ls-secondary"><bdi>${rowSummary(type, item, host.ctx, t, host.lang)}</bdi></span>
+        <strong><bdi>${itemTitle("options", item, t)}</bdi></strong>
+        <span class="ls-secondary"><bdi>${rowSummary("options", item, host.ctx, t, host.lang)}</bdi></span>
       </button>
-      ${changed.has(id) && !removed ? badge("mdi:pencil", t("admin.settings.changed")) : nothing}
+      ${changed.has(id) ? badge("mdi:pencil", t("admin.settings.changed")) : nothing}
       ${
         problems === 0
           ? nothing
@@ -173,22 +120,11 @@ export function renderRow(
               true
             )
       }
-      ${removed ? badge("mdi:close-circle", t("admin.settings.will_be_removed")) : nothing}
-      ${
-        removed && id in draft.removalSets
-          ? html`<button type="button" data-action="undo" @click=${() => host.onUndo(id)}>
-              ${t("admin.settings.undo")}
-            </button>`
-          : nothing
-      }
-      ${type === "options" || removed ? nothing : renderMenu(host, id, added)}
     </div>
-    ${host.resetNotices.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.action_reset")}</div>` : nothing}
-    ${host.failedRows.has(id) ? html`<div class="ls-notice" role="status">${t("admin.settings.suggest_failed")}</div>` : nothing}
     ${
       open
         ? html`<ls-admin-item-editor
-            .fields=${fieldsFor(host, type, id, item)}
+            .fields=${fieldsFor(host, "options", id, item)}
             .env=${rowEnv(host, id, item)}
             .errors=${host.errors[id] ?? {}}
             .resetKey=${host.resetKey}
