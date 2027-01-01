@@ -262,6 +262,16 @@ try {
         .join(",")}`
     );
 
+  /** Open every collapsed tier row of a host: the load rows live inside them. */
+  const expandTiers = async (page, host) => {
+    const heads = page.locator(`${host} ls-tier-row button.head[aria-expanded=false]`);
+    for (let n = await heads.count(); n > 0; n = await heads.count()) {
+      await heads.first().click();
+      await sleep(150);
+    }
+  };
+  const pillText = (row) =>
+    row.locator("ls-status-pill").evaluate((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " ").trim());
   const CARD = "load-shedder-household-card";
   const PANEL = "load-shedder-household-panel";
   const ADMIN = "load-shedder-admin-panel";
@@ -277,13 +287,17 @@ try {
         try {
           // Card
           await page.goto(`${BASE}/ls-test/home`);
+          await page.locator(`${CARD} ls-tier-row`).first().waitFor({ timeout: 60000 });
+          await expandTiers(page, CARD);
           await page.locator(`${CARD} ls-load-row`).first().waitFor({ timeout: 60000 });
           await sleep(500);
           const rows = await page.locator(`${CARD} ls-load-row`).count();
-          const texts = await page.locator(`${CARD} ls-load-row span.ls-state`).allInnerTexts();
+          const texts = await page
+            .locator(`${CARD} ls-load-row ls-status-pill`)
+            .evaluateAll((els) => els.map((el) => (el.shadowRoot?.textContent ?? "").replace(/\s+/g, " ").trim()));
           check(
-            `[${tag}] card: three load rows with state text`,
-            rows === 3 && texts.every((t) => t.trim().length > 0),
+            `[${tag}] card: three load rows (inside the expanded tier rows) with state text`,
+            rows === 3 && texts.length === 3 && texts.every((t) => t.trim().length > 0),
             `rows=${rows} states=${JSON.stringify(texts.map((t) => t.trim()))}`
           );
           await snap(page, `${tag}-card`);
@@ -404,6 +418,48 @@ try {
               `INFO  supply: ${await readState("sensor.home_supply")}  grid_w: ${await readState("input_number.grid_w")}`
             );
           }
+          // Tier switch and the global pause, in English at the widest viewport (the household controls of this redesign)
+          if (lang === "en" && width === 1280 && !dark) {
+            await page.goto(`${BASE}/ls-test/home`);
+            await page.locator(`${CARD} ls-tier-row`).first().waitFor({ timeout: 60000 });
+            await sleep(1000);
+            const stateOf = async (id) => (await states(ownerToken)).find((s) => s.entity_id === id)?.state ?? "";
+
+            // Global pause: "Off" in the segmented control.
+            const pauseId = (await states(ownerToken)).find(
+              (s) => s.entity_id.startsWith("select.") && (s.attributes.options ?? []).includes("pause_until_resumed")
+            )?.entity_id;
+            check("card: a pause select offers pause_until_resumed", Boolean(pauseId), `${pauseId}`);
+            if (pauseId) {
+              const sheddingSwitch = page.locator(`${CARD} ls-shedding-card ls-switch button`);
+              await page.locator(`${CARD} ls-shedding-card ls-segmented button`, { hasText: /^\s*Off\s*$/ }).click();
+              let sel = "";
+              for (let i = 0; i < 20 && sel !== "pause_until_resumed"; i++) {
+                await sleep(500);
+                sel = await stateOf(pauseId);
+              }
+              check("card: picking Off sets the pause select to pause_until_resumed", sel === "pause_until_resumed", `${pauseId}=${sel}`);
+              await sleep(1000);
+              check(
+                "card: the header switch is off after picking Off",
+                (await sheddingSwitch.getAttribute("aria-checked")) === "false"
+              );
+              check(
+                "card: the paused line says the pause lasts until turned back on",
+                (await page.locator(`${CARD} ls-shedding-card`).evaluate((el) => el.shadowRoot.textContent)).includes(
+                  "Paused until turned back on"
+                )
+              );
+              await snap(page, `${tag}-card-paused`);
+              await sheddingSwitch.click();
+              let auto = "";
+              for (let i = 0; i < 20 && auto !== "automatic"; i++) {
+                await sleep(500);
+                auto = await stateOf(pauseId);
+              }
+              check("card: the header switch turns load shedding back on (select is automatic)", auto === "automatic", `${pauseId}=${auto}`);
+            }
+          }
           // Panel
           await page.goto(`${BASE}/load-shedder`);
           await page.locator(PANEL).first().waitFor({ timeout: 60000 });
@@ -429,12 +485,25 @@ try {
           if (lang === "en" && width === 1280 && !dark) {
             for (const t of ["Essentials", "Comfort", "Luxury"])
               check(`panel: lists tier ${t}`, panelText.text.includes(t));
-            const recent = panelText.text.includes("Recent actions");
-            check("panel: has the recent actions section", recent);
-            console.log(
-              `INFO  recent actions empty: ${panelText.text.includes("No recent actions")}  (shed reached: ${shedSeen})`
+            for (const t of ["Load shedding", "Tiers"])
+              check(`panel: shows the '${t}' card`, panelText.text.includes(t));
+            check(
+              "panel: Recent actions moved to the admin panel (not in the household panel)",
+              !panelText.text.includes("Recent actions")
             );
-            if (shedSeen) check("panel: recent actions list a decision", !panelText.text.includes("No recent actions"));
+          }
+          if (lang === "en" && width === 1280 && !dark) {
+            await expandTiers(page, PANEL);
+            check(
+              "panel: the expanded tier rows hold the three load rows",
+              (await page.locator(`${PANEL} ls-tier-row ls-load-row`).count()) === 3
+            );
+            check(
+              "panel: the Load shedding card has the header switch, the segmented control and the supply meter",
+              (await page.locator(`${PANEL} ls-shedding-card ls-switch`).count()) > 0 &&
+                (await page.locator(`${PANEL} ls-shedding-card ls-segmented`).count()) > 0 &&
+                (await page.locator(`${PANEL} ls-shedding-card ls-meter`).count()) > 0
+            );
           }
           if (width !== 768) checkTargets(tag, "panel", await inspect(page, PANEL));
           check(
@@ -753,6 +822,45 @@ try {
         problems.length === 0,
         problems.slice(0, 3).join(" | ")
       );
+
+      // Tier switch, on a tier without loads ("E2E A", added above): a tier with a shed load would read "Switched off" whatever its switch says.
+      {
+        await page.goto(`${BASE}/ls-test/home`);
+        await page.locator(`${CARD} ls-tier-row`).first().waitFor({ timeout: 60000 });
+        await sleep(1500);
+        const stateOf = async (id) => (await states(ownerToken)).find((s) => s.entity_id === id)?.state ?? "";
+        const tierSwitches = (await states(ownerToken)).filter(
+          (s) => s.entity_id.startsWith("switch.") && s.attributes.tier_state !== undefined
+        );
+        console.log(`INFO  tier switches: ${tierSwitches.map((s) => `${s.entity_id}=${s.state}/${s.attributes.tier_state}`).join(", ")}`);
+        check("card: one tier switch entity per tier (five after the settings Save)", tierSwitches.length === 5, `n=${tierSwitches.length}`);
+        const tierEntity = tierSwitches.find((s) => (s.attributes.friendly_name ?? "").includes("E2E A"))?.entity_id ?? "";
+        check("card: the E2E A tier has a switch entity", tierEntity !== "", tierEntity);
+        const tierRow = page.locator(`${CARD} ls-tier-row`, { hasText: "E2E A" }).first();
+        const pillBefore = await pillText(tierRow);
+        check("card: a tier without shed loads reads 'On'", pillBefore === "On", `pill=${pillBefore}`);
+        await tierRow.locator("ls-switch button").click();
+        let swState = "";
+        for (let i = 0; i < 20 && swState !== "off"; i++) {
+          await sleep(500);
+          swState = await stateOf(tierEntity);
+        }
+        check("card: toggling a tier switch turns its switch entity off", swState === "off", `${tierEntity}=${swState}`);
+        let pillAfter = "";
+        for (let i = 0; i < 20 && pillAfter !== "Only on overload"; i++) {
+          pillAfter = await pillText(tierRow);
+          if (pillAfter !== "Only on overload") await sleep(500);
+        }
+        check("card: the tier's pill reads 'Only on overload' after its switch goes off", pillAfter === "Only on overload", `pill=${pillAfter}`);
+        await snap(page, "card-tier-off");
+        await tierRow.locator("ls-switch button").click();
+        let back = "";
+        for (let i = 0; i < 20 && back !== "on"; i++) {
+          await sleep(500);
+          back = await stateOf(tierEntity);
+        }
+        check("card: turning the tier switch back on restores its switch entity", back === "on", `${tierEntity}=${back}`);
+      }
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

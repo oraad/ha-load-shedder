@@ -37,7 +37,7 @@ The script clears `e2e/out/` at the start, and on SIGINT/SIGTERM or at the end s
 
 For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 
-- the card shows three load rows with state text, and the panel opens;
+- the card shows three load rows (inside the tier rows, which the script expands first) with state text, and the panel opens;
 - no horizontal overflow (document and every element inside the card/panel shadow roots) at 360 px, and for the
   card in `ar` at every width;
 - no console error, page error or HTTP failure from `/load_shedder_static/`;
@@ -47,7 +47,11 @@ For `en` and `ar` x light and dark x 360, 768 and 1280 px:
 - `--ls-*` variables resolve, `window.customCards` lists the card.
 
 Once (en, light, 1280): the pump override is `automatic` before, then pressing "Turn on now" on the shed Garden pump sets `select.garden_pump_override` to its shortest `keep_on_*` option and the status sensor reports `turn_on_requested`, the row shows "Requested…" and a specific waiting reason, and under the seeded overload the pump never goes silent; the panel lists the
-three tiers and, after the shed, recent actions.
+three tiers, shows the Load shedding and Tiers cards (header switch, segmented pause control, supply meter), holds the three load rows inside its
+expanded tier rows, and no longer has Recent actions (they moved to the admin panel's Trace tab). Also once on the card: toggling a tier switch turns
+its `switch.*` entity off and the tier's pill reads "Only on overload" (a tier with a shed load keeps "Switched off"), then back on; picking "Off" in
+the segmented control sets the pause select to `pause_until_resumed`, turns the header switch off and shows "Paused until turned back on"; the header
+switch then restores `automatic`.
 
 Admin panel (`/load-shedder-admin?config_entry=<id>`): in every matrix cell the owner sees the household panel's Admin link, the admin
 panel opens, its host has the right `dir`, no console error from our bundles, touch targets >= 48 px, and no horizontal overflow at
