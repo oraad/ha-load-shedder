@@ -311,6 +311,7 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
             "target_a": active.target_a,
             "target_w": active.target_w,
             "limit_kind": active.limit_kind,
+            "binding": active.binding,
         },
         "overload": snapshot.overload,
         "shed_level": snapshot.shed_level,

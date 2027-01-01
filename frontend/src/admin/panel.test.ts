@@ -888,6 +888,95 @@ describe("settings", () => {
     expect(node.shadowRoot.activeElement).toBe(toggle);
   });
 
+  describe("Overview cards", () => {
+    const overviewEl = (el: Panel) =>
+      root(el).querySelector("ls-admin-overview") as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+    const inCard = (el: Panel, tag: string, label: string) => {
+      const card = overviewEl(el).shadowRoot.querySelector(tag) as HTMLElement & { shadowRoot: ShadowRoot };
+      return [...card.shadowRoot.querySelectorAll<HTMLElement & { label: string }>("ls-button")].find(
+        (b) => b.label === label
+      );
+    };
+
+    it("Fix goes to the section of the item and opens its row", async () => {
+      const fx = build();
+      fx.mock.validateErrors = { l2: { name: "name_required" } };
+      const el = await mkLive(fx);
+      await settle(el);
+      inCard(el, "ls-admin-setup-card", "Fix")!.click();
+      await settle(el);
+      expect(location.search).toContain("section=loads");
+      const node = settings(el) as unknown as HTMLElement & { shadowRoot: ShadowRoot };
+      expect(node.shadowRoot.querySelector('[data-row="l2"] .ls-row-toggle')?.getAttribute("aria-expanded")).toBe(
+        "true"
+      );
+    });
+
+    it("Start goes to the section of the next step", async () => {
+      const fx = build();
+      fx.mock.config = { tiers: {} };
+      const el = await mkLive(fx);
+      await settle(el);
+      inCard(el, "ls-admin-setup-card", "Start")!.click();
+      await settle(el);
+      expect(location.search).toContain("section=tiers");
+    });
+
+    it("no checklist before the site config is loaded", async () => {
+      const fx = build();
+      fx.mock.getError = { code: "x", message: "down" };
+      const el = await mkLive(fx);
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+      expect(overviewEl(el).shadowRoot.querySelector("ls-admin-power-card")).not.toBeNull();
+    });
+
+    it("the monitor-only switch asks before calling the action", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { monitor_only: true });
+      await settle(el);
+      const card = overviewEl(el).shadowRoot.querySelector("ls-admin-shedding-card") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+      };
+      card.shadowRoot
+        .querySelector("ls-switch")!
+        .dispatchEvent(
+          new CustomEvent("ls-switch-change", { detail: { checked: false }, bubbles: true, composed: true })
+        );
+      await settle(el);
+      expect(confirm(el).open).toBe(true);
+      expect(fx.calls).toEqual([]);
+      await answer(el, "ls-confirm");
+      expect(fx.calls).toEqual([
+        ["load_shedder", "set_monitor_only", { config_entry_id: "e1", enabled: false }, undefined],
+      ]);
+    });
+
+    it("Release all in the card asks first, then calls the action", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { loads: [adminLoad({ state: "shed" })] });
+      inCard(el, "ls-admin-shedding-card", "Release all")!.click();
+      await settle(el);
+      expect(confirm(el).open).toBe(true);
+      await answer(el, "ls-confirm");
+      expect(fx.calls).toEqual([["load_shedder", "release_all", { config_entry_id: "e1" }, undefined]]);
+    });
+
+    it("Cancel release in the card calls the action at once", async () => {
+      const fx = build();
+      const el = await mkLive(fx, { release_active: true });
+      inCard(el, "ls-admin-shedding-card", "Cancel release")!.click();
+      await settle(el);
+      expect(fx.calls).toEqual([["load_shedder", "cancel_release", { config_entry_id: "e1" }, undefined]]);
+    });
+
+    it("the phone list shows the status card", async () => {
+      const el = await mkLive(build(), { monitor_only: true }, { narrow: true });
+      const card = root(el).querySelector("ls-admin-status-card") as HTMLElement & { shadowRoot: ShadowRoot };
+      expect(card).not.toBeNull();
+      expect(card.shadowRoot.textContent).toContain("monitor only");
+    });
+  });
+
   it("the change bar shows on Overview and Activity while there are changes", async () => {
     const el = await openSettings(build());
     await edit(el);

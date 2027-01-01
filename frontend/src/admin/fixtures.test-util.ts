@@ -48,6 +48,7 @@ export function overview(over: Partial<AdminOverview> = {}): AdminOverview {
     monitor_only: false,
     release_active: false,
     paused_until: null,
+    paused_open_ended: false,
     supply: { state: "battery", source: "Battery", candidates: ["Grid", "Battery"], evidence: "Grid voltage lost" },
     sources: [source()],
     active_headroom: {
@@ -58,6 +59,7 @@ export function overview(over: Partial<AdminOverview> = {}): AdminOverview {
       target_a: 10,
       target_w: 3000,
       limit_kind: "breaker",
+      binding: "a",
     },
     overload: false,
     shed_level: 0,

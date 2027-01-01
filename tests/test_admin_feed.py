@@ -137,6 +137,7 @@ async def test_overview_battery_and_headroom(hass: HomeAssistant) -> None:
         "target_a": None,
         "target_w": None,
         "limit_kind": "breaker",
+        "binding": None,
     }
 
 
@@ -219,6 +220,22 @@ async def test_overview_active_target(hass: HomeAssistant) -> None:
 
     assert active is not None
     assert (active["target_a"], active["target_w"], active["limit_kind"]) == (None, 7200, "inverter")
+    assert active["binding"] == "w"
+
+    both = _Active(
+        "grid",
+        CapSpec(max_current_a=40, max_power_w=8000, target_pct=100),
+        Headroom(None, 3.5, "a", over_target=False, over_cap=False),
+        230.0,
+        207.0,
+        None,
+        0.9,
+    )
+    _set(coordinator, active_headroom=_active_headroom(both))
+    active = build_overview(hass, _config_entry(hass))["active_headroom"]
+
+    assert active is not None
+    assert (active["target_a"], active["target_w"], active["room_a"], active["binding"]) == (40, 8000, 3.5, "a")
 
 
 async def test_overview_tier_enabled(hass: HomeAssistant) -> None:

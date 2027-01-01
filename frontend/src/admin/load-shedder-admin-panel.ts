@@ -14,6 +14,7 @@ import "./ls-admin-overview";
 import "./nav/ls-admin-menu";
 import "./nav/ls-admin-nav";
 import "./ls-admin-trace";
+import "./overview/ls-admin-status-card";
 import type { AdminActionDetail } from "./ls-admin-overview";
 import type { AdminMenuAction } from "./nav/ls-admin-menu";
 import type { NavBadge } from "./nav/ls-admin-nav";
@@ -721,12 +722,17 @@ export class LoadShedderAdminPanel extends LitElement {
         this._ask({ kind: "release_all" }, event);
         return;
       case "cancel_release":
-        if (entry !== undefined) void this._service("cancel_release", { config_entry_id: entry });
+        void this._cancelRelease();
         return;
       case "open_in_ha":
         this._leave(HA_PATH, event);
         return;
     }
+  }
+
+  private async _cancelRelease(): Promise<void> {
+    const entry = this._selected;
+    if (entry !== undefined) await this._service("cancel_release", { config_entry_id: entry });
   }
 
   private _banners(): TemplateResult {
@@ -894,9 +900,14 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** "Show": go to the section of the first problem and open its row. */
   private async _showProblem(): Promise<void> {
-    const draft = this._settings.draft;
     const id = this._firstProblem();
-    if (draft === undefined || id === undefined) return;
+    if (id !== undefined) await this._showItem(id);
+  }
+
+  /** Go to the section of an item and open its row. */
+  private async _showItem(id: string): Promise<void> {
+    const draft = this._settings.draft;
+    if (draft === undefined) return;
     const section = sectionOf(draft, id);
     if (section === undefined) return;
     if (this._section() !== section) this._go(section);
@@ -957,7 +968,15 @@ export class LoadShedderAdminPanel extends LitElement {
           .now=${this._now}
           .t=${t}
           .lang=${lang}
+          .stored=${this._settings.draft?.stored}
+          .storedErrors=${this._settings.storedErrors}
           @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
+          @ls-fix=${(e: CustomEvent<{ id: string }>) => void this._showItem(e.detail.id)}
+          @ls-navigate=${(e: CustomEvent<{ section: AdminSection }>) => this._go(e.detail.section)}
+          @ls-monitor-only=${(e: CustomEvent<{ enabled: boolean }>) =>
+            this._ask({ kind: "monitor_only", enabled: e.detail.enabled }, e)}
+          @ls-release-all=${(e: Event) => this._ask({ kind: "release_all" }, e)}
+          @ls-cancel-release=${() => void this._cancelRelease()}
         ></ls-admin-overview>`;
   }
 
@@ -1004,7 +1023,17 @@ export class LoadShedderAdminPanel extends LitElement {
     const layout =
       section === undefined
         ? html`<div class="ls-page">
-            <div class="ls-status-slot"></div>
+            <div class="ls-status-slot">
+              ${
+                this._overview === undefined
+                  ? nothing
+                  : html`<ls-admin-status-card
+                      .overview=${this._overview}
+                      .t=${this._translator.t}
+                      .lang=${this._translator.lang}
+                    ></ls-admin-status-card>`
+              }
+            </div>
             ${this._nav("list")}
           </div>`
         : this.narrow

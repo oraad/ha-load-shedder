@@ -35,6 +35,7 @@ function setupOverview() {
     monitor_only: true,
     release_active: false,
     paused_until: null,
+    paused_open_ended: false,
     revision: "rev1",
     supply: { state: "generator", source: "Generator", candidates: [], evidence: '"Generator running" reads on' },
     sources: [
@@ -99,6 +100,7 @@ function setupOverview() {
       target_a: 10,
       target_w: 2360,
       limit_kind: "breaker",
+      binding: "a",
     },
     overload: false,
     shed_level: 0,
@@ -198,6 +200,7 @@ function runningOverview() {
       target_a: 10,
       target_w: 2360,
       limit_kind: "breaker",
+      binding: "a",
     },
     shed_level: 1,
     // As the engine reports them: the policy's decision per tier (`on`), and a tier whose household switch is off reads

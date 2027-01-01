@@ -212,8 +212,11 @@ describe("normaliseOverview", () => {
         target_a: 10,
         target_w: 2300,
         limit_kind: "inverter",
+        binding: "w",
       };
       expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
+      const odd = normaliseOverview({ active_headroom: { ...good, binding: "x" } }).active_headroom;
+      expect(odd?.binding).toBeNull();
     });
 
     it("fills missing new fields", () => {
@@ -230,7 +233,10 @@ describe("normaliseOverview", () => {
         target_a: null,
         target_w: null,
         limit_kind: "breaker",
+        binding: null,
       });
+      expect(o.paused_open_ended).toBe(false);
+      expect(normaliseOverview({ paused_open_ended: true }).paused_open_ended).toBe(true);
       expect(o.sources.map((s) => s.voltage_v)).toEqual([null, null, 236]);
       expect(o.tiers.map((t) => t.enabled)).toEqual([true, false, true]);
     });

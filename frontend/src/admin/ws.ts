@@ -87,6 +87,8 @@ export interface AdminActiveHeadroom {
   target_a: number | null;
   target_w: number | null;
   limit_kind: "breaker" | "inverter";
+  /** The unit of the cap that sets the room (`w` power, `a` current); the room and the target are in that unit. */
+  binding: "w" | "a" | null;
 }
 
 export interface AdminOverview {
@@ -95,6 +97,8 @@ export interface AdminOverview {
   monitor_only: boolean;
   release_active: boolean;
   paused_until: string | null;
+  /** A pause with no end: the household turned load shedding off until they turn it back on. */
+  paused_open_ended: boolean;
   supply: { state: string; source: string; candidates: string[]; evidence: string };
   sources: AdminSource[];
   active_headroom: AdminActiveHeadroom | null;
@@ -182,6 +186,7 @@ function normaliseActive(raw: unknown): AdminActiveHeadroom | null {
     target_a: nullableCount(raw["target_a"]),
     target_w: nullableCount(raw["target_w"]),
     limit_kind: raw["limit_kind"] === "inverter" ? "inverter" : "breaker",
+    binding: raw["binding"] === "w" || raw["binding"] === "a" ? raw["binding"] : null,
   } as unknown as AdminActiveHeadroom;
 }
 
@@ -230,6 +235,7 @@ export function normaliseOverview(raw: unknown): AdminOverview {
     overload: flag(overview["overload"]),
     monitor_only: flag(overview["monitor_only"]),
     release_active: flag(overview["release_active"]),
+    paused_open_ended: flag(overview["paused_open_ended"]),
   } as unknown as AdminOverview;
 }
 

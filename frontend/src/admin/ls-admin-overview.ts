@@ -1,11 +1,15 @@
-import { LitElement, html, nothing, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { define, fire } from "../components/events";
 import type { Lang, Translate } from "../i18n";
 import { formatEta, overrideLabel } from "../lib/format";
 import { renderIcon } from "../lib/ha-elements";
 import { adminStyles } from "./admin-styles";
 import "./ls-admin-load-why";
-import type { AdminGenerator, AdminLoad, AdminOverview, AdminSource, AdminTier } from "./ws";
+import "./overview/ls-admin-power-card";
+import "./overview/ls-admin-setup-card";
+import "./overview/ls-admin-shedding-card";
+import { setupSteps } from "./overview/setup-steps";
+import type { AdminGenerator, AdminLoad, AdminOverview, AdminSource, AdminTier, SiteConfig, SiteErrors } from "./ws";
 
 export interface AdminActionDetail {
   action: "clear_lockout" | "clear_failed_start";
@@ -30,14 +34,32 @@ export class LsAdminOverview extends LitElement {
     now: { attribute: false },
     t: { attribute: false },
     lang: { type: String },
+    stored: { attribute: false },
+    storedErrors: { attribute: false },
     expanded: { state: true },
   };
-  static override styles = adminStyles;
+  static override styles = [
+    ...adminStyles,
+    css`
+      .ls-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: var(--ls-gap);
+        margin-block-end: var(--ls-gap);
+      }
+      ls-admin-setup-card {
+        grid-column: 1 / -1;
+      }
+    `,
+  ];
 
   declare overview: AdminOverview | undefined;
   declare now: Date;
   declare t: Translate;
   declare lang: Lang;
+  /** The site's stored configuration; the setup checklist waits for it. */
+  declare stored: SiteConfig | undefined;
+  declare storedErrors: SiteErrors;
   declare expanded: ReadonlySet<string>;
 
   constructor() {
@@ -45,6 +67,7 @@ export class LsAdminOverview extends LitElement {
     this.now = new Date();
     this.t = (key) => key;
     this.lang = "en";
+    this.storedErrors = {};
     this.expanded = new Set();
   }
 
@@ -241,7 +264,17 @@ export class LsAdminOverview extends LitElement {
     const orphans = o.loads.filter((load) => !known.has(load.tier_id));
     const capFor = (id: string): number | null =>
       o.active_headroom != null && o.active_headroom.source_id === id ? o.active_headroom.cap_w : null;
+    const setup = this.stored === undefined ? undefined : setupSteps(this.stored, this.storedErrors, o.monitor_only, t);
     return html`
+      <div class="ls-cards">
+        ${
+          setup === undefined || setup.complete
+            ? nothing
+            : html`<ls-admin-setup-card .setup=${setup} .t=${t}></ls-admin-setup-card>`
+        }
+        <ls-admin-power-card .overview=${o} .t=${t} .lang=${this.lang}></ls-admin-power-card>
+        <ls-admin-shedding-card .overview=${o} .t=${t} .lang=${this.lang}></ls-admin-shedding-card>
+      </div>
       <section class="ls-section">
         <h3>${t("supply.title")}</h3>
         <div class="ls-text"><strong>${o.supply.source === "" ? o.supply.state : o.supply.source}</strong></div>
