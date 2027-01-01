@@ -20,10 +20,11 @@ describe("ls-admin-menu", () => {
     expect(trigger(el).getAttribute("aria-expanded")).toBe("false");
     expect(el.shadowRoot.querySelector("[role=menu]")).toBeNull();
     trigger(el).focus();
-    trigger(el).click();
-    await el.updateComplete;
+    await key(el, trigger(el), "Enter");
     await el.updateComplete;
     expect(trigger(el).getAttribute("aria-expanded")).toBe("true");
+    expect(trigger(el).getAttribute("aria-controls")).toBe(el.shadowRoot.querySelector("[role=menu]")!.id);
+    expect(el.shadowRoot.querySelector("[role=menu]")!.getAttribute("aria-label")).toBe("More actions");
     expect(items(el).map((i) => i.textContent!.trim())).toEqual([
       "Export settings",
       "Release all switched-off devices",
@@ -38,6 +39,29 @@ describe("ls-admin-menu", () => {
     await key(el, items(el)[0]!, "Escape");
     expect(el.shadowRoot.querySelector("[role=menu]")).toBeNull();
     expect(el.shadowRoot.activeElement).toBe(trigger(el));
+    expect(trigger(el).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("ArrowUp on the trigger opens with the last item focused", async () => {
+    const el = await mount<El>("ls-admin-menu", { anyShed: true, releaseActive: false, t });
+    await key(el, trigger(el), "ArrowUp");
+    await el.updateComplete;
+    expect(el.shadowRoot.activeElement).toBe(items(el)[2]);
+  });
+
+  it("closes on an outside click and on Tab", async () => {
+    const el = await mount<El>("ls-admin-menu", { anyShed: true, releaseActive: false, t });
+    trigger(el).click();
+    await el.updateComplete;
+    document.body.click();
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector("[role=menu]")).toBeNull();
+    expect(trigger(el).getAttribute("aria-expanded")).toBe("false");
+    trigger(el).click();
+    await el.updateComplete;
+    await key(el, items(el)[0]!, "Tab");
+    expect(el.shadowRoot.querySelector("[role=menu]")).toBeNull();
+    expect(trigger(el).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("fires ls-menu with the action and closes", async () => {

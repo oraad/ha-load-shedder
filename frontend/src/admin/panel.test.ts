@@ -751,6 +751,30 @@ describe("sections and the address", () => {
     }
   });
 
+  it("a gone item in the initial address is dropped once the overview arrives", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=gone");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const fx = build();
+    const el = await mk(fx);
+    expect(location.search).toContain("item=gone");
+    fx.overviewSub().emit(overview());
+    await settle(el);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+    expect(nav(el).current).toBe("loads");
+  });
+
+  it("a site switch clears the item", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l1");
+    const el = await mkLive(build());
+    expect(location.search).toContain("item=l1");
+    const select = root(el).querySelector("select") as HTMLSelectElement;
+    select.value = "e2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle(el);
+    expect(location.search).toBe("?config_entry=e1&section=loads");
+  });
+
   it("an unknown section is dropped from the address", async () => {
     window.history.replaceState(null, "", "/?config_entry=e1&section=bogus");
     const el = await mkLive(build());

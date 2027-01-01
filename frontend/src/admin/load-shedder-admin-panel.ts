@@ -110,6 +110,11 @@ export class LoadShedderAdminPanel extends LitElement {
         color: var(--app-header-text-color, var(--ls-text));
         border-block-end: 1px solid var(--ls-divider);
       }
+      .ls-header.ls-wide {
+        background: transparent;
+        color: var(--ls-text);
+        border-block-end: 0;
+      }
       .ls-header-title {
         flex: 1 1 auto;
         min-inline-size: 0;
@@ -120,8 +125,6 @@ export class LoadShedderAdminPanel extends LitElement {
       .ls-body {
         display: grid;
         gap: var(--ls-gap);
-        max-inline-size: 1100px;
-        margin-inline: auto;
         padding-block: 16px;
         padding-inline: 16px;
       }
@@ -290,6 +293,14 @@ export class LoadShedderAdminPanel extends LitElement {
     this._route = route;
   }
 
+  /** An `item` names a row of one site; leaving the site leaves it behind. */
+  private _dropItem(): void {
+    if (this._route.item === undefined && !new URLSearchParams(location.search).has("item")) return;
+    const route: AdminRoute = { section: this._route.section, item: undefined };
+    history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+    this._route = route;
+  }
+
   /** The ids an `item` may name in a section; `undefined` while that cannot be told yet. */
   private _itemIds(section: AdminSection | undefined): string[] | undefined {
     if (section !== "sources" && section !== "tiers" && section !== "loads")
@@ -404,11 +415,13 @@ export class LoadShedderAdminPanel extends LitElement {
 
   private _select(entryId: string): void {
     const hass = this._hass;
+    const switched = this._selected !== undefined && this._selected !== entryId;
     this._selected = entryId;
     this._overview = undefined;
     this._records = [];
     this._removed = false;
     this._pending = undefined;
+    if (switched) this._dropItem();
     this._closeSettings();
     if (isEditorSection(this._section())) this._openSettings(entryId);
     if (hass !== undefined) this._open(hass, entryId);
@@ -614,7 +627,7 @@ export class LoadShedderAdminPanel extends LitElement {
         ? t("admin.title")
         : t("panel.title_site", { site });
     const anyShed = this._overview?.loads.some((load) => load.state === "shed") ?? false;
-    return html`<div class="ls-header">
+    return html`<div class="ls-header ${this.narrow ? "" : "ls-wide"}">
       ${
         onSectionPage
           ? html`<button

@@ -127,11 +127,12 @@ export class LsAdminMenu extends LitElement {
     return [...(this.shadowRoot?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
   }
 
-  private async _show(): Promise<void> {
+  private async _show(last = false): Promise<void> {
     this._open = true;
     document.addEventListener("click", this._onOutside, true);
     await this.updateComplete;
-    this._items()[0]?.focus();
+    const items = this._items();
+    (last ? items[items.length - 1] : items[0])?.focus();
   }
 
   private _close(returnFocus: boolean): void {
@@ -147,9 +148,13 @@ export class LsAdminMenu extends LitElement {
   }
 
   private _onTriggerKey(event: KeyboardEvent): void {
-    if (event.key === "ArrowDown" && !this._open) {
-      event.preventDefault();
+    if (this._open) return;
+    if (event.key === "ArrowDown" || event.key === "Enter") {
+      event.preventDefault(); // stops the click Enter would also send
       void this._show();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      void this._show(true);
     }
   }
 
@@ -196,6 +201,7 @@ export class LsAdminMenu extends LitElement {
         class="trigger"
         aria-label=${this.t("admin.menu.more")}
         aria-haspopup="menu"
+        aria-controls="ls-menu"
         aria-expanded=${this._open ? "true" : "false"}
         @click=${() => this._onTrigger()}
         @keydown=${(e: KeyboardEvent) => this._onTriggerKey(e)}
@@ -204,7 +210,13 @@ export class LsAdminMenu extends LitElement {
       </button>
       ${
         this._open
-          ? html`<div class="menu" role="menu" @keydown=${(e: KeyboardEvent) => this._onMenuKey(e)}>
+          ? html`<div
+              class="menu"
+              id="ls-menu"
+              role="menu"
+              aria-label=${this.t("admin.menu.more")}
+              @keydown=${(e: KeyboardEvent) => this._onMenuKey(e)}
+            >
               ${this._entries().map(
                 (entry) =>
                   html`<button
