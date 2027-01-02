@@ -78,6 +78,10 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
     resetKey: host.resetKey,
     ...(host.entryId === undefined ? {} : { entryId: host.entryId }),
   };
+  if (host.overview !== undefined) {
+    env.overview = host.overview;
+    env.now = new Date(host.now === undefined || host.now === 0 ? Date.now() : host.now);
+  }
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;
   if (id in host.draft.working.loads && !(id in host.draft.added)) {

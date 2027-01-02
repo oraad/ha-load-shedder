@@ -536,6 +536,14 @@ export class LsAdminSettings extends LitElement {
     fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
 
+  /** `ls-add-load` from a tier page's device list: a new load in that tier, opened like the Loads page's button does. */
+  private onAddLoad(event: CustomEvent<{ tierId: string }>): void {
+    event.stopPropagation();
+    const [draft, id] = addLoad(this.draft, event.detail.tierId);
+    this.commit(draft);
+    fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
+  }
+
   private async reveal(id: string): Promise<void> {
     if (id === "options" && !this.openRows.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
@@ -623,6 +631,7 @@ export class LsAdminSettings extends LitElement {
         .env=${rowEnv(host, id, item)}
         .errors=${this.errors[id] ?? {}}
         .resetKey=${this.resetKey}
+        @ls-add-load=${(e: CustomEvent<{ tierId: string }>) => this.onAddLoad(e)}
       ></ls-admin-item-editor>
     </div>`;
   }

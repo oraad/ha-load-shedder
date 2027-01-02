@@ -12,8 +12,7 @@ export interface PieceUpdateDetail {
 /**
  * The preset of a tier's battery band: a choice that sets `shed_below` and `restore_above` to the preset's pair from
  * the context. It shows "custom" when the stored pair matches none, as the server's `preset_of` does. It holds no
- * rule: when a preset is picked and the tier may not run on the battery, it only shows the hint and the button that
- * adds the battery (the flow's `allowed_with_preset` stays on the server).
+ * rule (the flow's `allowed_with_preset` stays on the server).
  */
 export class LsAdminTierPreset extends LitElement {
   static override properties = { env: { attribute: false } };
@@ -30,17 +29,26 @@ export class LsAdminTierPreset extends LitElement {
         padding-block: 4px;
       }
       .ls-field-label {
-        font-weight: 600;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
       }
-      .ls-hint {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
+      .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
+      }
+      select {
+        box-sizing: border-box;
+        min-block-size: 48px;
+        padding-inline: 8px;
+        font: inherit;
         color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
       }
-      select:focus-visible,
-      button:focus-visible {
+      select:focus-visible {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
       }
@@ -76,9 +84,13 @@ export class LsAdminTierPreset extends LitElement {
     this.emitUpdate("restore_above", pair?.[1] ?? null);
   }
 
-  private get lacksBattery(): boolean {
-    const allowed = this.env.item["allowed_sources"];
-    return !(Array.isArray(allowed) && allowed.includes("battery"));
+  /** "Conservative (25 / 40), Balanced (35 / 50), Aggressive (45 / 60), or your own values." */
+  private presetHelp(): string {
+    const { t, lang } = this.env;
+    const names = Object.keys(this.presets).map((name) => t(`admin.field.choice.tier_preset.${name}`));
+    return t("admin.help.tier.preset", {
+      list: new Intl.ListFormat(lang, { style: "short", type: "unit" }).format(names),
+    });
   }
 
   /** The options exist only after the render, so the shown preset is set on the select afterwards. */
@@ -89,33 +101,17 @@ export class LsAdminTierPreset extends LitElement {
 
   protected override render() {
     if (this.env === undefined) return nothing;
-    const { t, ctx } = this.env;
+    const { t } = this.env;
     const current = this.current();
     const names = [...Object.keys(this.presets), ...(current === "custom" ? ["custom"] : [])];
-    const hint = ctx.has_battery && current !== "none" && current !== "custom" && this.lacksBattery;
     return html`<div class="ls-field">
       <label class="ls-field-label" for="preset">${t("admin.field.tier.preset")}</label>
-      <select id="preset" @change=${this.onChange}>
+      <select id="preset" aria-describedby="preset-help" @change=${this.onChange}>
         ${["none", ...names].map(
           (name) => html`<option value=${name}>${t(`admin.field.choice.tier_preset.${name}`)}</option>`
         )}
       </select>
-      ${
-        hint
-          ? html`<div class="ls-hint" role="note">
-              <span>${t("admin.settings.allow_battery_hint")}</span>
-              <button
-                type="button"
-                @click=${() => {
-                  const allowed = this.env.item["allowed_sources"];
-                  this.emitUpdate("allowed_sources", [...(Array.isArray(allowed) ? allowed : []), "battery"]);
-                }}
-              >
-                ${t("admin.settings.allow_battery")}
-              </button>
-            </div>`
-          : nothing
-      }
+      <div class="ls-help" id="preset-help">${this.presetHelp()}</div>
     </div>`;
   }
 }

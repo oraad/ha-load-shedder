@@ -155,7 +155,7 @@ describe("field lists", () => {
 
   it("topics follow the forms", () => {
     expect(fieldsOf("options", {}).topics).toEqual(["general", "house_load", "advanced"]);
-    expect(fieldsOf("tier", {}).topics).toEqual(["tier", "advanced"]);
+    expect(fieldsOf("tier", {}).topics).toEqual(["tier", "band", "devices", "advanced"]);
     expect(fieldsOf("load", {}).topics).toEqual(["now", "target", "action", "power", "advanced"]);
   });
 

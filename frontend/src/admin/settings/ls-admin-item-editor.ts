@@ -160,6 +160,26 @@ export class LsAdminItemEditor extends LitElement {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
       }
+      .ls-readonly {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-block: 4px;
+      }
+      .ls-readonly .ls-field-label {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
+      }
+      .ls-readonly .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+      }
+      .ls-band-line {
+        margin: 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+      }
       .ls-error {
         color: var(--ls-error);
         font-weight: 600;

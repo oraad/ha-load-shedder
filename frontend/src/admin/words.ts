@@ -88,7 +88,8 @@ export function loadLiveParts(
   if (load.state === "override") {
     if (load.override_mode === "keep_off") return { word: t("load.state_kept_off"), rest: "", tone: "neutral" };
     const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
-    if (time !== "") return { word: t("load.state_kept_on"), rest: ` ${t("admin.now.until", { time })}`, tone: "neutral" };
+    if (time !== "")
+      return { word: t("load.state_kept_on"), rest: ` ${t("admin.now.until", { time })}`, tone: "neutral" };
     if (load.override_mode === null) return { word: t("load.state_kept_on"), rest: "", tone: "neutral" };
     return { word: overrideLabel(`${load.override_mode}`, t), rest: "", tone: "neutral" };
   }
@@ -122,20 +123,23 @@ function sourceLabel(draft: Draft, ctx: SiteContext, id: string, t: Translate): 
   return itemTitle("source", working ?? {}, t);
 }
 
+/** "Off below 40 % battery, back on above 60 %", or nothing while the tier has no band or the site no battery. */
+export function bandWords(tier: Item, ctx: SiteContext, t: Translate, lang: Lang): string {
+  const shed = tier["shed_below"];
+  const restore = tier["restore_above"];
+  if (!ctx.has_battery || typeof shed !== "number" || typeof restore !== "number") return "";
+  return t("admin.row.band", {
+    shed: numberText(shed, lang, 1),
+    restore: numberText(restore, lang, 1),
+    unit: ctx.band_unit ?? "%",
+  });
+}
+
 /** "Off below 40 % battery, back on above 60 % · runs on Grid, Generator · 3 devices". */
 export function tierLine(tier: Item, draft: Draft, ctx: SiteContext, t: Translate, lang: Lang): string {
   const parts: string[] = [];
-  const shed = tier["shed_below"];
-  const restore = tier["restore_above"];
-  if (ctx.has_battery && typeof shed === "number" && typeof restore === "number") {
-    parts.push(
-      t("admin.row.band", {
-        shed: numberText(shed, lang, 1),
-        restore: numberText(restore, lang, 1),
-        unit: ctx.band_unit ?? "%",
-      })
-    );
-  }
+  const band = bandWords(tier, ctx, t, lang);
+  if (band !== "") parts.push(band);
   if (Array.isArray(tier["allowed_sources"]) && tier["allowed_sources"].length > 0) {
     const names = tier["allowed_sources"].map((id) => sourceLabel(draft, ctx, String(id), t));
     const list = new Intl.ListFormat(lang, { style: "short", type: "unit" }).format(names);

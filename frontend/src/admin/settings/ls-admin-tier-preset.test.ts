@@ -74,34 +74,20 @@ describe("ls-admin-tier-preset", () => {
     updates.stop();
   });
 
-  it("hints and offers the battery when a preset is set without it", async () => {
-    const el = await mount<El>("ls-admin-tier-preset", {
-      env: env({ shed_below: 35, restore_above: 50, allowed_sources: ["grid"] }),
-    });
-    expect(el.shadowRoot!.textContent).toContain(t("admin.settings.allow_battery_hint"));
-    const updates = listen("ls-piece-update");
-    el.shadowRoot!.querySelector("button")!.click();
-    expect(updates.seen.map((e) => e.detail)).toEqual([{ key: "allowed_sources", value: ["grid", "battery"] }]);
-    updates.stop();
-  });
-
-  it("no hint without a preset, with the battery, or without a battery source", async () => {
-    for (const e of [
-      env({ allowed_sources: ["grid"] }),
-      env({ shed_below: 35, restore_above: 50, allowed_sources: ["grid", "battery"] }),
-      env({ shed_below: 35, restore_above: 50, allowed_sources: ["grid"] }, ctx({ has_battery: false })),
-    ]) {
-      const el = await mount<El>("ls-admin-tier-preset", { env: e });
-      expect(el.shadowRoot!.querySelector("button")).toBeNull();
-      document.body.innerHTML = "";
-    }
-  });
-
   it("uses logical CSS only", () => {
     expect(
       physicalDeclarations(
         (LsAdminTierPreset.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n")
       )
     ).toEqual([]);
+  });
+});
+
+describe("the preset help", () => {
+  it("lists the presets under the select", async () => {
+    const el = await mount<El>("ls-admin-tier-preset", { env: env({ allowed_sources: ["grid"] }) });
+    expect(el.shadowRoot!.querySelector(".ls-help")!.textContent).toBe(
+      "Conservative (25 / 40), Balanced (35 / 50), Aggressive (45 / 60), or your own values."
+    );
   });
 });

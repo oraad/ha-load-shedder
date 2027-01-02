@@ -238,6 +238,28 @@ export class LsAdminField extends LitElement {
       ls-button.ls-add {
         align-self: flex-start;
       }
+      .ls-toggle {
+        box-sizing: border-box;
+        min-block-size: 48px;
+        padding-inline: 16px;
+        color: var(--ls-text);
+        font: inherit;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: 24px;
+        cursor: pointer;
+      }
+      .ls-toggle[aria-pressed="true"] {
+        color: var(--ls-accent);
+        font-weight: 400;
+        background: color-mix(in srgb, var(--ls-accent) 12%, var(--ls-surface));
+        border-color: var(--ls-accent);
+        box-shadow: none;
+      }
+      .ls-toggle:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
       .ls-check {
         display: flex;
         align-items: center;
@@ -276,7 +298,7 @@ export class LsAdminField extends LitElement {
   declare help: string;
   /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
   declare placeholder: string;
-  declare display: "" | "segmented" | "chips" | "badged";
+  declare display: "" | "segmented" | "chips" | "badged" | "toggles";
   /** Keep the label for assistive technology only, where the page draws its own caption. */
   declare labelHidden: boolean;
   /** Chips: the text of the button that reveals the list of choices still free to add ("+ Add source"). */
@@ -663,6 +685,30 @@ export class LsAdminField extends LitElement {
   private renderChoice(message: string): TemplateResult {
     const a = this.aria(message);
     if (this.multiple && this.display === "chips") return this.renderChoiceChips(message);
+    if (this.multiple && this.display === "toggles") {
+      const on = new Set(this.list().map(String));
+      return html`<div
+        role="group"
+        class="ls-chips"
+        aria-labelledby="${this.uid}-label"
+        aria-describedby=${a.described}
+      >
+        ${this.choices.map((c) => {
+          const pressed = on.has(String(c.value));
+          return html`<button
+            type="button"
+            class="ls-toggle"
+            data-toggle=${String(c.value)}
+            aria-pressed=${pressed ? "true" : "false"}
+            ?disabled=${this.disabled}
+            @click=${() => this.onCheck(String(c.value), !pressed)}
+            @blur=${this.onBlur}
+          >
+            ${pressed ? "✓ " : ""}${c.label}
+          </button>`;
+        })}
+      </div>`;
+    }
     if (this.multiple) {
       const selected = new Set(this.list().map(String));
       return html`<div role="group" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>

@@ -377,3 +377,25 @@ describe("ls-admin-field", () => {
     pending.stop();
   });
 });
+
+describe("toggles display", () => {
+  it("a multiple choice is one pressed or unpressed chip per choice", async () => {
+    const el = await mount<HTMLElement & { updateComplete: Promise<boolean> }>("ls-admin-field", {
+      control: "choice",
+      multiple: true,
+      display: "toggles",
+      label: "Runs on",
+      value: ["b"],
+      choices: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+      ],
+    });
+    const buttons = [...el.shadowRoot!.querySelectorAll("button[aria-pressed]")] as HTMLButtonElement[];
+    expect(buttons.map((b) => [b.textContent!.trim(), b.getAttribute("aria-pressed")])).toEqual([
+      ["A", "false"],
+      ["✓ B", "true"],
+    ]);
+    expect(el.shadowRoot!.querySelector("[role=group]")!.getAttribute("aria-labelledby")).not.toBeNull();
+  });
+});

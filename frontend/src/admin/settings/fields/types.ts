@@ -4,7 +4,7 @@ import type { nothing, TemplateResult } from "lit";
 import type { Lang, Translate } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { EntityFilter } from "../../controls/entity-search";
-import type { AdminLoad, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
+import type { AdminLoad, AdminOverview, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
 import type { Draft, FieldRef } from "../working-copy";
 
 export interface EditorEnv {
@@ -27,6 +27,8 @@ export interface EditorEnv {
   live?: AdminLoad;
   /** The page clock the row lines already use. */
   now?: Date;
+  /** The overview feed, for the state words of the devices a page lists. */
+  overview?: AdminOverview;
   /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
   errors?: Record<string, string>;
 }
@@ -74,8 +76,8 @@ export interface FieldDescriptor extends FieldRef {
   help?: string | ((env: EditorEnv) => string | undefined);
   /** An i18n key, shown while the control is empty. */
   placeholder?: string;
-  /** A choice drawn as `ls-segmented`, or as a box with a badge; a multiple choice as chips with a button to add the free ones; "chip": a single sensor as a chip with its live value. */
-  display?: "segmented" | "chips" | "badged" | "chip";
+  /** A choice drawn as `ls-segmented`, or as a box with a badge; a multiple choice as chips with a button to add the free ones; "chip": a single sensor as a chip with its live value; "toggles": a multiple choice as one chip per choice, pressed while chosen. */
+  display?: "segmented" | "chips" | "badged" | "chip" | "toggles";
   /** Chips: an i18n key, the text of the add button. */
   addLabel?: string;
   /** Keep the label for assistive technology only, where the card draws its own caption. */
