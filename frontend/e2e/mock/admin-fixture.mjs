@@ -562,6 +562,8 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
       : state === "watched"
         ? { gen: { "cap.max_current_a": "out_of_range" } }
         : {};
+  // The limit each stored range error broke, as the server sends it (`error_limits`, the same item and field keys).
+  const baseLimits = state === "watched" ? { gen: { "cap.max_current_a": { min: 0.1, max: 10000, unit: "A" } } } : {};
 
   const answer = async (msg) => {
     calls.ws.push(msg.type);
@@ -581,7 +583,7 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
           const cap = change.set?.["cap.max_power_w"] ?? change.set?.cap?.max_power_w;
           if (typeof cap === "number" && cap < 0) errors[change.id] = { "cap.max_power_w": "out_of_range" };
         }
-        return { errors, context: config.context };
+        return { errors, error_limits: structuredClone(baseLimits), context: config.context };
       }
       case "load_shedder/admin/config/save":
         return { saved: true, revision: "rev2" };

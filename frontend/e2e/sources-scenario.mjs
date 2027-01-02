@@ -255,7 +255,7 @@ async function saveChanges(page, check, label, sleep) {
 }
 
 /** Open a source's own page from the Sources section by the name in its row. */
-async function openByName(page, name, sleep) {
+export async function openByName(page, name, sleep) {
   await openSettings(page, sleep);
   const row = page.locator(`${SETTINGS} [data-section=sources] [data-row]`, { hasText: name }).first();
   const id = await row.getAttribute("data-row");
