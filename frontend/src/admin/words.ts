@@ -88,7 +88,7 @@ export function loadLiveParts(
   if (load.state === "override") {
     if (load.override_mode === "keep_off") return { word: t("load.state_kept_off"), rest: "", tone: "neutral" };
     const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
-    if (time !== "") return { word: t("load.state_kept_on"), rest: t("admin.now.until", { time }), tone: "neutral" };
+    if (time !== "") return { word: t("load.state_kept_on"), rest: ` ${t("admin.now.until", { time })}`, tone: "neutral" };
     if (load.override_mode === null) return { word: t("load.state_kept_on"), rest: "", tone: "neutral" };
     return { word: overrideLabel(`${load.override_mode}`, t), rest: "", tone: "neutral" };
   }

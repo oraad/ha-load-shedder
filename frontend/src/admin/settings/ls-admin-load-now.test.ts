@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { listen, mount } from "../../components/helpers.test-util";
 import { createTranslator } from "../../i18n";
 import { physicalDeclarations } from "../../lib/css-guard.test-util";
@@ -115,16 +115,71 @@ describe("ls-admin-load-now", () => {
     expect(deepText(el)).toMatch(/Kept on until/);
   });
 
-  it("only the state word is bold", async () => {
+  it("only the state word is bold and every case reads with one separator", async () => {
+    const line = (el: El) => el.shadowRoot.querySelector("p.state")!.textContent;
     const shed = await card(adminLoad({ state: "shed", reason_text: "the generator is near its limit" }));
-    const bold = shed.shadowRoot.querySelectorAll("b");
-    expect([...bold].map((b) => b.textContent)).toEqual(["Switched off"]);
-    expect(deepText(shed)).toContain("Switched off · the generator is near its limit");
+    expect([...shed.shadowRoot.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Switched off"]);
+    expect(line(shed)).toBe("Switched off · the generator is near its limit");
+    const locked = await card(adminLoad({ state: "locked_out", reason_text: "it failed to switch 3 times" }));
+    expect(line(locked)).toBe("Locked out · it failed to switch 3 times");
     const kept = await card(
       adminLoad({ state: "override", override_mode: "keep_on_120", override_until: "2027-01-02T14:00:00Z" })
     );
     expect([...kept.shadowRoot.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Kept on"]);
-    expect(deepText(kept)).toMatch(/Kept on until \d/);
+    expect(line(kept)).toMatch(/^Kept on until \d/);
+    const off = await card(adminLoad({ state: "override", override_mode: "keep_off" }));
+    expect(line(off)).toBe("Kept off");
+  });
+
+  it("an override entity with no options is unavailable, not switched off by hand", async () => {
+    const el = await card(adminLoad({ override_options: [] }));
+    expect(segmented(el)!.disabled).toBe(true);
+    expect(deepText(el)).toContain("Keeping it on or off isn't available right now.");
+    expect(deepText(el)).not.toContain("Turn that on");
+  });
+
+  it("focus goes back to the control once the call is over", async () => {
+    const el = await card(adminLoad());
+    let finish: (() => void) | undefined;
+    el.addEventListener("ls-admin-action", (e) => {
+      finish = (e as CustomEvent<{ done: () => void }>).detail.done;
+    });
+    const seg = segmented(el)!;
+    const focus = vi.spyOn(seg, "focus");
+    // A browser drops focus from a control that becomes disabled; the card hands it back after the call.
+    seg.shadowRoot!.querySelector<HTMLButtonElement>("button")!.focus();
+    seg.dispatchEvent(
+      new CustomEvent("ls-segmented-change", { detail: { value: "keep_off" }, bubbles: true, composed: true })
+    );
+    await el.updateComplete;
+    expect(focus).not.toHaveBeenCalled();
+    finish!();
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(segmented(el)!.disabled).toBe(false);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not steal focus when the control was not focused", async () => {
+    const el = await card(adminLoad());
+    let finish: (() => void) | undefined;
+    el.addEventListener("ls-admin-action", (e) => {
+      finish = (e as CustomEvent<{ done: () => void }>).detail.done;
+    });
+    const focus = vi.spyOn(segmented(el)!, "focus");
+    segmented(el)!.dispatchEvent(
+      new CustomEvent("ls-segmented-change", { detail: { value: "keep_off" }, bubbles: true, composed: true })
+    );
+    finish!();
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("the control has one accessible name", async () => {
+    const el = await card(adminLoad());
+    expect(el.shadowRoot.querySelector("[id='keep-label']")).toBeNull();
+    expect(segmented(el)!.getAttribute("aria-labelledby")).toBeNull();
   });
 
   it("an unavailable select keeps the control disabled and says so", async () => {

@@ -108,11 +108,24 @@ export class LsAdminLoadNow extends LitElement {
     const entityId = this.load?.override_entity_id ?? null;
     if (entityId === null || this._busy) return;
     this._busy = true;
+    // Disabling the control drops focus to the page: hand it back when the call is over.
+    const keepFocus = this.shadowRoot?.activeElement?.localName === "ls-segmented";
     fire<AdminActionDetail>(this, "ls-admin-action", {
       action: "select_override",
       entityId,
       option: event.detail.value,
-      done: () => (this._busy = false),
+      done: () => {
+        this._busy = false;
+        if (keepFocus) {
+          void this.updateComplete.then(async () => {
+            const control = this.shadowRoot?.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>(
+              "ls-segmented"
+            );
+            await control?.updateComplete;
+            control?.focus();
+          });
+        }
+      },
     });
   };
 
@@ -122,9 +135,11 @@ export class LsAdminLoadNow extends LitElement {
     const { t } = this;
     const live = loadLiveParts(load, this.now.getTime(), t, this.lang);
     const entityId = load.override_entity_id;
-    const offered = entityId !== null && load.override_options.length > 0;
+    const offered = entityId !== null;
     const state = offered ? this.hass?.states[entityId]?.state : undefined;
-    const unavailable = state === undefined || state === "unavailable" || state === "unknown";
+    const unavailable =
+      load.override_options.length === 0 ||
+      state === undefined || state === "unavailable" || state === "unknown";
     const options: SegmentedOption[] = load.override_options.map((o) => ({ value: o.option, label: this.label(o) }));
     const lockedOut = load.state === "locked_out";
     return html`<ls-card
@@ -136,7 +151,7 @@ export class LsAdminLoadNow extends LitElement {
       ${
         offered
           ? html`<div class="keep" aria-busy=${this._busy ? "true" : "false"}>
-              <span class="label" id="keep-label">${t("admin.now.keep")}</span>
+              <span class="label" aria-hidden="true">${t("admin.now.keep")}</span>
               <ls-segmented
                 wrap
                 .options=${options}
