@@ -93,6 +93,9 @@ const ROUTES = {
   "import-choose": { query: { page: "import" }, states: ["running"], importPage: true },
   "import-3": { query: { page: "import" }, states: ["imp-3"], importPage: true, file: "home-settings-2027-01-02.json" },
   "import-5a": { query: { page: "import" }, states: ["imp-5a"], importPage: true, file: "cabin-settings.json" },
+  // Frame 4 (the inline confirmation) and 5d (the site changed between preview and Replace): Replace is pressed first.
+  "import-4": { query: { page: "import" }, states: ["imp-4"], importPage: true, file: "home-settings-2027-01-02.json", clicks: ["ls-admin-import ls-button[variant=danger-outlined]"] },
+  "import-5d": { query: { page: "import" }, states: ["imp-5d"], importPage: true, file: "home-settings-2027-01-02.json", clicks: ["ls-admin-import ls-button[variant=danger-outlined]", "ls-admin-import ls-button[variant=danger]"] },
   "import-5b": { query: { page: "import" }, states: ["imp-5b"], importPage: true, file: "home-old.json" },
 };
 
@@ -135,7 +138,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
   const mockupsOnly = process.argv.includes("--mockups-only");
   // `--routes a,b` shoots only those routes (and no mockup crops).
   const only = process.argv.includes("--routes") ? process.argv[process.argv.indexOf("--routes") + 1].split(",") : null;
-  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank", "pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7", "imp-3", "imp-5a", "imp-5b"]) {
+  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank", "pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7", "imp-3", "imp-4", "imp-5a", "imp-5b", "imp-5d"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       if (only !== null && !only.includes(route)) continue;
@@ -160,6 +163,10 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             if (def.file) {
               await page.locator("ls-admin-import input[type=file]").setInputFiles(importFile(def.file));
               await page.locator("ls-admin-import section.group, ls-admin-import ls-alert").first().waitFor({ timeout: 5000 });
+            }
+            for (const selector of def.clicks ?? []) {
+              await page.locator(selector).first().click();
+              await page.waitForTimeout(300);
             }
             for (const selector of def.open ?? []) await openControl(page, errors, name, selector, all);
             if (def.itemMenu) await openItemMenu(page, name, def.item);

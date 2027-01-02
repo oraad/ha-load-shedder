@@ -133,4 +133,29 @@ describe("documentIndex", () => {
     expect(documentIndex(doc)).toEqual({ titles: { a: "Dryer", b: "Night" }, types: { a: "load", b: "tier" } });
     expect(documentIndex({})).toEqual({ titles: {}, types: {} });
   });
+
+  it("marks the values inside a blocker line for the page: names, the other site and entity ids", () => {
+    const m = model(
+      empty({
+        blockers: [
+          { code: "unknown_entities", entity_ids: ["sensor.a", "switch.b"] },
+          { code: "id_clash", site: "Cabin", ids: ["a1", "b2"] },
+        ],
+      }),
+      { a1: "Generator", b2: "Pool pump" }
+    );
+    expect(m.blockerRich).toHaveLength(2);
+    const [entities, clash] = m.blockerRich;
+    expect(entities?.filter((p) => p.value).map((p) => [p.text, p.value])).toEqual([
+      ["sensor.a", "id"],
+      ["switch.b", "id"],
+    ]);
+    expect(clash?.filter((p) => p.value).map((p) => [p.text, p.value])).toEqual([
+      ["Cabin", "site"],
+      ["Generator", "name"],
+      ["Pool pump", "name"],
+    ]);
+    expect(entities?.map((p) => p.text).join("")).toBe(m.blockerLines[0]);
+    expect(clash?.map((p) => p.text).join("")).toBe(m.blockerLines[1]);
+  });
 });

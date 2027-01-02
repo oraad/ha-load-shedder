@@ -2168,4 +2168,20 @@ describe("Import page", () => {
     expect(choose.disabled).toBe(true);
     expect(page(el).shadowRoot.textContent).toContain("Save or discard your changes first");
   });
+
+  it("after a successful import it reloads the configuration, lands on the Overview and toasts", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await pressMenu(el, /Import settings/);
+    const toast = vi.fn();
+    el.addEventListener("hass-notification", (e) => toast((e as CustomEvent).detail));
+    const before = fx.messages.filter((c) => c.type === "load_shedder/admin/config/get").length;
+    (page(el) as HTMLElement).dispatchEvent(new CustomEvent("ls-imported", { bubbles: true, composed: true }));
+    await settle(el);
+    expect(page(el)).toBeNull();
+    expect(location.search).toContain("section=overview");
+    expect(location.search).not.toContain("page=import");
+    expect(toast).toHaveBeenCalledWith({ message: "Settings imported" });
+    expect(fx.messages.filter((c) => c.type === "load_shedder/admin/config/get").length).toBeGreaterThan(before);
+  });
 });

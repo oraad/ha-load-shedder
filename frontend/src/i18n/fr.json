@@ -708,5 +708,21 @@
   "admin.import.error.nothing_changed": "Rien n'a été modifié.",
   "admin.import.error.not_a_file": "Ce n'est pas un fichier de paramètres de Load Shedder.",
   "admin.import.error.newer_version": "Ce fichier vient d'une version plus récente de Load Shedder. Mettez d'abord Load Shedder à jour.",
-  "admin.import.error.failed": "Le fichier n'a pas pu être vérifié : {message}"
+  "admin.import.error.failed": "Le fichier n'a pas pu être vérifié : {message}",
+  "admin.import.confirm.title": "Remplacer la configuration de {site} ?",
+  "admin.import.confirm.body": "{added}, {changed} et {removed}.",
+  "admin.import.confirm.added.one": "{count} élément est ajouté",
+  "admin.import.confirm.added.other": "{count} éléments sont ajoutés",
+  "admin.import.confirm.changed.one": "{count} modifié",
+  "admin.import.confirm.changed.other": "{count} modifiés",
+  "admin.import.confirm.removed.one": "{count} supprimé",
+  "admin.import.confirm.removed.other": "{count} supprimés",
+  "admin.import.confirm.removed_names.one": "L’appareil de {names} et son historique seront supprimés.",
+  "admin.import.confirm.removed_names.other": "{names} : leurs appareils et leur historique seront supprimés.",
+  "admin.import.confirm.undone": "Cette action est irréversible.",
+  "admin.import.confirm.replace": "Remplacer",
+  "admin.import.conflict": "Les paramètres de {site} ont changé depuis cet aperçu. Rien n’a été remplacé.",
+  "admin.import.preview_again": "Actualiser l’aperçu",
+  "admin.import.error.replace_failed": "La configuration n’a pas pu être remplacée : {message}",
+  "admin.import.done": "Paramètres importés"
 }

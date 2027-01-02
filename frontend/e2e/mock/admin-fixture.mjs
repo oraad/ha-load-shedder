@@ -710,6 +710,11 @@ export function buildAdminFixture({ state: shown = "running", language = "en", d
       case "load_shedder/admin/config/save":
         return { saved: true, revision: "rev2" };
       case "load_shedder/admin/config/import":
+        // A real run: frame 5d's site changed since the preview; any other frame saves.
+        if (msg.dry_run === false) {
+          if (importFrame === "5d") throw { code: "conflict", message: "The configuration changed" };
+          return { saved: true, revision: "rev2" };
+        }
         return importAnswer(importFrame);
       case "load_shedder/admin/export":
         return {

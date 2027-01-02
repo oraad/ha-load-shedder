@@ -98,28 +98,14 @@ describe("ls-admin-import", () => {
     expect(buttons(el)).toContain("Cancel");
   });
 
-  it("Replace raises an event and changes nothing itself", async () => {
-    const { hass, callWS } = fakeHass(preview());
-    const el = await mountPage(hass);
-    await choose(el, doc);
-    const seen = vi.fn();
-    el.addEventListener("ls-import-replace", (e) => seen((e as CustomEvent).detail));
-    const replace = [...el.shadowRoot.querySelectorAll("ls-button")].find(
-      (b) => (b as HTMLElement & { label: string }).label === "Replace this site's configuration"
-    ) as HTMLElement;
-    replace.click();
-    expect(seen).toHaveBeenCalledTimes(1);
-    expect(seen.mock.calls[0]?.[0]).toMatchObject({ preview: { revision: "r1" }, file: { name: "home.json" } });
-    expect(callWS).toHaveBeenCalledTimes(1);
-  });
-
   it("a blocked preview has no Replace and says nothing was changed", async () => {
     const { hass } = fakeHass(preview({ blockers: [{ code: "unknown_entities", entity_ids: ["sensor.x"] }] }));
     const el = await mountPage(hass);
     await choose(el, doc);
     const text = deepText(el);
     expect(text).toContain("This file can't be imported");
-    expect(text).toContain("These entities don't exist in Home Assistant: sensor.x");
+    expect(text).toContain("These entities don't exist in Home Assistant:");
+    expect(text).toContain("sensor.x");
     expect(text).toContain("Nothing was changed.");
     expect(buttons(el)).not.toContain("Replace this site's configuration");
   });
@@ -191,5 +177,235 @@ describe("ls-admin-import", () => {
     ) as HTMLElement;
     cancel.click();
     expect(back).toHaveBeenCalled();
+  });
+
+  describe("replacing", () => {
+    const btn = (el: El, label: string) =>
+      [...el.shadowRoot.querySelectorAll("ls-button")].find(
+        (b) => (b as HTMLElement & { label: string }).label === label
+      ) as (HTMLElement & { label: string; busy: boolean }) | undefined;
+    const settle = async (el: El) => {
+      for (let i = 0; i < 6; i++) {
+        await Promise.resolve();
+        await el.updateComplete;
+      }
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+    };
+    const replaceWith = (real: (msg: Record<string, unknown>) => unknown) => {
+      const callWS = vi.fn(async (msg: Record<string, unknown>) => (msg["dry_run"] === true ? preview() : real(msg)));
+      return { hass: { callWS } as unknown as HomeAssistant, callWS };
+    };
+    const open = async (el: El) => {
+      await choose(el, doc);
+      btn(el, "Replace this site's configuration")!.click();
+      await settle(el);
+    };
+    const real = (callWS: ReturnType<typeof vi.fn>) =>
+      callWS.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((m) => m["dry_run"] === false);
+
+    it("Replace shows the inline confirmation with the counts and the removed names, focus on Cancel", async () => {
+      const { hass, callWS } = replaceWith(() => ({ saved: true, revision: "r2" }));
+      const el = await mountPage(hass);
+      await open(el);
+      const text = deepText(el);
+      expect(text).toContain("Replace the configuration of");
+      expect(text).toContain("Home");
+      expect(text).toContain("1 item is added");
+      expect(text).toContain("1 changed");
+      expect(text).toContain("1 removed");
+      expect(text).toContain("Water heater");
+      expect(text).toContain("device and history are deleted.");
+      expect(text).toContain("This can't be undone.");
+      expect(text).not.toContain("What changes");
+      expect(buttons(el)).toEqual(["Cancel", "Replace"]);
+      const cancel = btn(el, "Cancel")!;
+      expect(el.shadowRoot.activeElement).toBe(cancel);
+      expect(real(callWS)).toHaveLength(0);
+    });
+
+    it("the confirmation leaves out the removal sentence when nothing is removed", async () => {
+      const none = preview({
+        diff: { added: [{ id: "t3", type: "tier", title: "Night" }], changed: [], removed: [], options: [] },
+      });
+      const callWS = vi.fn(async () => none);
+      const el = await mountPage({ callWS } as unknown as HomeAssistant);
+      await choose(el, doc);
+      btn(el, "Replace this site's configuration")!.click();
+      await settle(el);
+      expect(deepText(el)).not.toContain("device and history are deleted");
+      expect(deepText(el)).toContain("This can't be undone.");
+    });
+
+    it("Cancel in the confirmation leaves the page", async () => {
+      const el = await mountPage(replaceWith(() => ({ saved: true, revision: "r2" })).hass);
+      await open(el);
+      const back = vi.fn();
+      el.addEventListener("ls-back", back);
+      btn(el, "Cancel")!.click();
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it("Replace sends one real run with the dry run's revision, is busy, and a second press sends nothing", async () => {
+      let done!: (v: unknown) => void;
+      const { hass, callWS } = replaceWith(() => new Promise((r) => (done = r)));
+      const el = await mountPage(hass);
+      await open(el);
+      const go = btn(el, "Replace")!;
+      go.click();
+      go.click();
+      await settle(el);
+      expect(real(callWS)).toHaveLength(1);
+      expect(real(callWS)[0]).toMatchObject({ entry_id: "e1", dry_run: false, base_revision: "r1" });
+      expect(btn(el, "Replace")!.busy).toBe(true);
+      btn(el, "Replace")!.click();
+      expect(real(callWS)).toHaveLength(1);
+      done({ saved: true, revision: "r2" });
+      await settle(el);
+    });
+
+    it("success fires ls-imported once", async () => {
+      const el = await mountPage(replaceWith(() => ({ saved: true, revision: "r2" })).hass);
+      await open(el);
+      const seen = vi.fn();
+      el.addEventListener("ls-imported", seen);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(seen).toHaveBeenCalledTimes(1);
+    });
+
+    it("a conflict warns, sends nothing more, and Preview again re-runs the dry run of the same file", async () => {
+      let fail = true;
+      const callWS = vi.fn(async (msg: Record<string, unknown>) => {
+        if (msg["dry_run"] === true) return preview({ revision: fail ? "r1" : "r9" });
+        throw { code: "conflict", message: "changed" };
+      });
+      const el = await mountPage({ callWS } as unknown as HomeAssistant);
+      await open(el);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      const text = deepText(el);
+      expect(text).toContain("changed since this preview. Nothing was replaced.");
+      const alert = el.shadowRoot.querySelector("ls-alert") as HTMLElement & { shadowRoot: ShadowRoot };
+      const again = alert.shadowRoot.querySelector("ls-button") as HTMLElement & { label: string };
+      expect(again.label).toBe("Preview again");
+      expect(buttons(el)).not.toContain("Replace");
+      fail = false;
+      const before = callWS.mock.calls.length;
+      again.click();
+      await settle(el);
+      const after = callWS.mock.calls.slice(before).map((c) => c[0] as Record<string, unknown>);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({ dry_run: true, document: JSON.parse(doc) });
+      expect(deepText(el)).toContain("What changes");
+      // The new preview's revision is the one a later real run sends.
+      btn(el, "Replace this site's configuration")!.click();
+      await settle(el);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(
+        callWS.mock.calls
+          .map((c) => c[0] as Record<string, unknown>)
+          .filter((m) => m["dry_run"] === false)
+          .pop()
+      ).toMatchObject({
+        base_revision: "r9",
+      });
+    });
+
+    it("a refused real run updates the preview: blocked, no success", async () => {
+      const { hass } = replaceWith(() => ({
+        saved: false,
+        blockers: [{ code: "unknown_entities", entity_ids: ["sensor.gone"] }],
+        errors: {},
+      }));
+      const el = await mountPage(hass);
+      await open(el);
+      const seen = vi.fn();
+      el.addEventListener("ls-imported", seen);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(seen).not.toHaveBeenCalled();
+      expect(deepText(el)).toContain("sensor.gone");
+      expect(deepText(el)).toContain("Nothing was changed.");
+      expect(buttons(el)).not.toContain("Replace");
+      expect(buttons(el)).not.toContain("Replace this site's configuration");
+    });
+
+    it("a connection error shows an alert, keeps the confirmation and fires nothing", async () => {
+      const { hass } = replaceWith(() => {
+        throw { code: "home_assistant_error", message: "boom" };
+      });
+      const el = await mountPage(hass);
+      await open(el);
+      const seen = vi.fn();
+      el.addEventListener("ls-imported", seen);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(seen).not.toHaveBeenCalled();
+      expect(deepText(el)).toContain("The configuration could not be replaced: boom");
+      expect(btn(el, "Replace")!.busy).toBe(false);
+    });
+  });
+
+  describe("review fixes", () => {
+    it("moves focus to the card heading after each phase change and announces it politely", async () => {
+      const el = await mountPage(fakeHass(preview()).hass);
+      await choose(el, doc);
+      const card = el.shadowRoot.querySelector("ls-card") as HTMLElement & { shadowRoot: ShadowRoot };
+      const heading = card.shadowRoot.querySelector("h3") as HTMLElement;
+      expect(heading.getAttribute("tabindex")).toBe("-1");
+      expect(el.shadowRoot.activeElement).toBe(card);
+      expect(card.shadowRoot.activeElement).toBe(heading);
+      const live = el.shadowRoot.querySelector("[aria-live=polite]") as HTMLElement;
+      expect(live.textContent).toContain("What changes");
+    });
+
+    it("names and entity ids are isolated so Arabic punctuation holds", async () => {
+      const el = await mountPage(
+        fakeHass(
+          preview({
+            blockers: [
+              { code: "unknown_entities", entity_ids: ["sensor.a", "switch.b"] },
+              { code: "id_clash", site: "Cabin", ids: ["gen"] },
+            ],
+          })
+        ).hass
+      );
+      await choose(
+        el,
+        JSON.stringify({ subentries: [{ subentry_id: "gen", subentry_type: "source", data: { name: "Generator" } }] })
+      );
+      const bdis = [...el.shadowRoot.querySelectorAll("bdi")].map((b) => b.textContent);
+      expect(bdis).toEqual(expect.arrayContaining(["sensor.a", "switch.b", "Cabin", "Generator"]));
+    });
+
+    it("draws the other site's name in bold and the entity ids in the secondary style (frame 5a)", async () => {
+      const el = await mountPage(
+        fakeHass(
+          preview({
+            blockers: [
+              { code: "unknown_entities", entity_ids: ["sensor.a"] },
+              { code: "id_clash", site: "Cabin", ids: ["gen"] },
+            ],
+          })
+        ).hass
+      );
+      await choose(
+        el,
+        JSON.stringify({ subentries: [{ subentry_id: "gen", subentry_type: "source", data: { name: "Generator" } }] })
+      );
+      const bold = [...el.shadowRoot.querySelectorAll("b bdi, bdi b")].map((b) => b.textContent);
+      expect(bold).toContain("Cabin");
+      const small = [...el.shadowRoot.querySelectorAll("bdi.small")].map((b) => b.textContent);
+      expect(small).toContain("sensor.a");
+    });
+
+    it("without a hass the page fails instead of checking forever", async () => {
+      const el = await mountPage(undefined as unknown as HomeAssistant);
+      await choose(el, doc);
+      expect(deepText(el)).toContain("The file could not be checked");
+      expect(buttons(el)).toContain("Choose another file");
+    });
   });
 });

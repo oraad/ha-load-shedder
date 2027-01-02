@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import "../../components/ls-alert";
 import "../../components/ls-button";
 import "../../components/ls-card";
@@ -10,7 +10,14 @@ import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 import type { HomeAssistant } from "../../types/hass";
 import { configImport, errorCode, type ImportPreview } from "../ws";
-import { documentIndex, fieldInfoOf, previewModel, type PreviewItem, type PreviewModel } from "./import-preview";
+import {
+  documentIndex,
+  fieldInfoOf,
+  previewModel,
+  type PreviewItem,
+  type PreviewModel,
+  type RichPart,
+} from "./import-preview";
 
 /** What the page keeps of the chosen file. */
 export interface ImportFile {
@@ -18,18 +25,17 @@ export interface ImportFile {
   document: Record<string, unknown>;
 }
 
-/** The detail of `ls-import-replace`: what the confirmation and the real run need. */
-export interface ImportReplaceDetail {
-  file: ImportFile;
-  preview: ImportPreview;
-}
+type Phase = "choose" | "checking" | "preview" | "not_a_file" | "failed" | "conflict";
 
-type Phase = "choose" | "checking" | "preview" | "not_a_file" | "failed";
+const MARK = "\u0000";
+/** Unicode first-strong isolate, for a value inside a plain-text prop where no element can wrap it. */
+const isolate = (value: string): string => `\u2068${value}\u2069`;
 
 /**
  * The Import settings page: choose a file, see what it would change, and (from a preview with no blockers and no
- * item problems) ask to replace. Fires `ls-menu` with `{ action: "export" }` for "Export settings", `ls-back`, and
- * `ls-import-replace`. The server judges the file; this page only words the answer.
+ * item problems) ask to replace, inline, and run the replacement. Fires `ls-menu` with `{ action: "export" }` for
+ * "Export settings", `ls-back`, and `ls-imported` once the server has replaced the configuration. The server judges
+ * the file and the run; this page only words the answers.
  */
 export class LsAdminImport extends LitElement {
   static override properties = {
@@ -44,6 +50,10 @@ export class LsAdminImport extends LitElement {
     _file: { state: true },
     _preview: { state: true },
     _failure: { state: true },
+    _confirming: { state: true },
+    _replacing: { state: true },
+    _replaceError: { state: true },
+    _announce: { state: true },
   };
   static override styles = [
     sharedStyles,
@@ -194,6 +204,37 @@ export class LsAdminImport extends LitElement {
         display: block;
         margin-block-start: var(--ls-space-2);
       }
+      .small {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+      }
+      .confirm {
+        padding: var(--ls-space-4);
+        border: 1px solid var(--ls-error);
+        border-radius: var(--ls-radius);
+        background: var(--ls-surface);
+      }
+      .confirm b.title {
+        display: block;
+      }
+      .confirm p {
+        margin-block: var(--ls-space-1) 0;
+      }
+      .confirm-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--ls-space-2);
+        margin-block-start: var(--ls-space-3);
+      }
+      .sr-only {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
       .line {
         margin-block-start: var(--ls-space-2);
       }
@@ -218,10 +259,16 @@ export class LsAdminImport extends LitElement {
   declare _file: ImportFile | undefined;
   declare _preview: ImportPreview | undefined;
   declare _failure: string;
+  declare _confirming: boolean;
+  declare _replacing: boolean;
+  declare _replaceError: string;
+  declare _announce: string;
 
   /** Bumped on every reset: an answer for an older file or site is dropped. */
   private _ticket = 0;
   private _model: PreviewModel | undefined;
+  /** Where focus goes after the next render: the card's heading, or Cancel in the confirmation. */
+  private _focusTo: "card" | "cancel" | undefined;
 
   constructor() {
     super();
@@ -233,6 +280,10 @@ export class LsAdminImport extends LitElement {
     this.lang = "en";
     this._phase = "choose";
     this._failure = "";
+    this._confirming = false;
+    this._replacing = false;
+    this._replaceError = "";
+    this._announce = "";
   }
 
   protected override willUpdate(changed: Map<string, unknown>): void {
@@ -247,6 +298,10 @@ export class LsAdminImport extends LitElement {
     this._preview = undefined;
     this._model = undefined;
     this._failure = "";
+    this._confirming = false;
+    this._replacing = false;
+    this._replaceError = "";
+    this._moved("card", "");
     const input = this.renderRoot.querySelector<HTMLInputElement>("input[type=file]");
     if (input !== null) input.value = "";
   }
@@ -277,25 +332,82 @@ export class LsAdminImport extends LitElement {
     if (typeof document_ !== "object" || document_ === null || Array.isArray(document_)) {
       this._file = { name: file.name, document: {} };
       this._phase = "not_a_file";
+      this._moved("card", this.t("admin.import.error.not_a_file"));
       return;
     }
     const chosen: ImportFile = { name: file.name, document: document_ as Record<string, unknown> };
     this._file = chosen;
+    await this._dryRun(ticket);
+  }
+
+  /** Ask the server what the chosen file would change. */
+  private async _dryRun(ticket: number): Promise<void> {
+    const chosen = this._file;
+    if (chosen === undefined) return;
     this._phase = "checking";
     const hass = this.hass;
-    if (hass === undefined) return;
+    if (hass === undefined) {
+      this._fail(this._failureText({}));
+      return;
+    }
     try {
       const preview = await configImport(hass, this.entryId, chosen.document, true);
       if (ticket !== this._ticket) return;
-      const index = documentIndex(chosen.document);
-      this._model = previewModel(preview, this.t, fieldInfoOf, { lang: this.lang, ...index });
-      this._preview = preview;
-      this._phase = "preview";
+      this._show(preview);
     } catch (error) {
       if (ticket !== this._ticket) return;
-      this._failure = this._failureText(error);
-      this._phase = "failed";
+      this._fail(this._failureText(error));
     }
+  }
+
+  private _fail(text: string): void {
+    this._failure = text;
+    this._phase = "failed";
+    this._moved("card", text);
+  }
+
+  /** Show a preview (from a dry run, or the refusal of a real run) for the chosen file. */
+  private _show(preview: ImportPreview): void {
+    const index = documentIndex(this._file?.document);
+    const model = previewModel(preview, this.t, fieldInfoOf, { lang: this.lang, ...index });
+    this._model = model;
+    this._preview = preview;
+    this._confirming = false;
+    this._phase = "preview";
+    const { t } = this;
+    this._moved(
+      "card",
+      model.canReplace
+        ? `${t("admin.import.preview.title")}. ${this._summary(preview)}`
+        : model.blockerLines.length > 0
+          ? model.blockerLines.join(" ")
+          : t("admin.import.error.problems", { count: model.problemCount })
+    );
+  }
+
+  /** Ask for focus and an announcement after the next render. */
+  private _moved(to: "card" | "cancel", announce: string): void {
+    this._focusTo = to;
+    this._announce = announce;
+  }
+
+  protected override updated(): void {
+    const to = this._focusTo;
+    if (to === undefined) return;
+    this._focusTo = undefined;
+    void (async () => {
+      if (to === "cancel") {
+        const cancel = this.renderRoot.querySelector<HTMLElement>("ls-button[data-cancel]");
+        await (cancel as (HTMLElement & { updateComplete?: Promise<unknown> }) | null)?.updateComplete;
+        cancel?.focus();
+        return;
+      }
+      const card = this.renderRoot.querySelector<
+        HTMLElement & { focusHeading?: () => void; updateComplete?: Promise<unknown> }
+      >("ls-card");
+      await card?.updateComplete;
+      card?.focusHeading?.();
+    })();
   }
 
   private _failureText(error: unknown): string {
@@ -303,12 +415,103 @@ export class LsAdminImport extends LitElement {
       typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
         ? (error as { message: string }).message
         : (errorCode(error) ?? "");
-    return this.t("admin.import.error.failed", { message });
+    return this.t("admin.import.error.failed", { message }).replace(/\s*[:：]\s*$/, "");
   }
 
-  private _replace(): void {
-    if (this._file === undefined || this._preview === undefined) return;
-    fire<ImportReplaceDetail>(this, "ls-import-replace", { file: this._file, preview: this._preview });
+  /** "2 items are added, 2 changed and 1 removed", by the dry run's counts. */
+  private _summary(preview: ImportPreview): string {
+    const { t } = this;
+    const { diff } = preview;
+    return t("admin.import.confirm.body", {
+      added: t("admin.import.confirm.added", { count: diff.added.length }),
+      changed: t("admin.import.confirm.changed", { count: diff.changed.length }),
+      removed: t("admin.import.confirm.removed", { count: diff.removed.length }),
+    });
+  }
+
+  /** Replace was pressed on the preview: ask again, inline (nothing is sent yet). */
+  private _ask(): void {
+    if (this._preview === undefined) return;
+    this._replaceError = "";
+    this._confirming = true;
+    this._moved("cancel", this.t("admin.import.confirm.title", { site: isolate(this.siteName) }));
+  }
+
+  /** The real run. One at a time: a second press while it runs sends nothing. */
+  private async _run(): Promise<void> {
+    const file = this._file;
+    const preview = this._preview;
+    const hass = this.hass;
+    if (this._replacing || file === undefined || preview === undefined) return;
+    if (hass === undefined) {
+      this._replaceError = this.t("admin.import.error.replace_failed", { message: "" }).replace(/\s*[:：]\s*$/, "");
+      return;
+    }
+    const ticket = this._ticket;
+    this._replacing = true;
+    this._replaceError = "";
+    try {
+      const result = await configImport(hass, this.entryId, file.document, false, preview.revision);
+      if (ticket !== this._ticket) return;
+      this._replacing = false;
+      if (result.saved) {
+        fire(this, "ls-imported", undefined);
+        return;
+      }
+      // The server refused the file: show what it refused, as a blocked preview. Nothing was changed.
+      this._show({
+        ...preview,
+        blockers: result.blockers,
+        errors: result.errors,
+        error_limits: result.error_limits ?? {},
+      });
+    } catch (error) {
+      if (ticket !== this._ticket) return;
+      this._replacing = false;
+      if (errorCode(error) === "conflict") {
+        this._confirming = false;
+        this._phase = "conflict";
+        this._moved("card", this._conflictText());
+        return;
+      }
+      const message =
+        typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
+          ? (error as { message: string }).message
+          : (errorCode(error) ?? "");
+      this._replaceError = this.t("admin.import.error.replace_failed", { message });
+      this._announce = this._replaceError;
+    }
+  }
+
+  private _conflictText(): string {
+    return this.t("admin.import.conflict", { site: isolate(this.siteName) });
+  }
+
+  /** Preview again: the same document, a fresh dry run (and so a fresh revision). */
+  private _again(): void {
+    this._preview = undefined;
+    this._model = undefined;
+    void this._dryRun(++this._ticket);
+  }
+
+  /** A sentence with its inserted values as elements: each one isolated, so names do not reorder Arabic punctuation. */
+  private _rich(key: string, values: Record<string, TemplateResult | TemplateResult[]>, count?: number) {
+    const params: Record<string, string | number> = {};
+    for (const name of Object.keys(values)) params[name] = `${MARK}${name}${MARK}`;
+    if (count !== undefined) params["count"] = count;
+    return this.t(key, params)
+      .split(MARK)
+      .map((chunk, at) => (at % 2 === 1 ? (values[chunk] ?? nothing) : chunk));
+  }
+
+  private _value(text: string, style: "name" | "site" | "id" | "plain" = "plain"): TemplateResult {
+    if (style === "site") return html`<bdi><b>${text}</b></bdi>`;
+    if (style === "id") return html`<bdi class="small">${text}</bdi>`;
+    return html`<bdi>${text}</bdi>`;
+  }
+
+  private _parts(parts: RichPart[]): TemplateResult[] {
+    return parts.map((part) => (part.value === undefined ? html`${part.text}` : this._value(part.text, part.value)));
   }
 
   private _header() {
@@ -332,9 +535,7 @@ export class LsAdminImport extends LitElement {
     const { t } = this;
     return html`<ls-card .heading=${t("admin.import.choose.title")} .level=${3}>
       <p class="intro">
-        ${t("admin.import.choose.intro", { site: "\u0000" })
-          .split("\u0000")
-          .flatMap((part, at) => (at === 0 ? [part] : [html`<b>${this.siteName}</b>`, part]))}
+        ${this._rich("admin.import.choose.intro", { site: html`${this._value(this.siteName, "site")}` })}
       </p>
       <div class="dropzone">
         <input type="file" accept=".json,application/json" @change=${(e: Event) => void this._onFile(e)} />
@@ -372,7 +573,7 @@ export class LsAdminImport extends LitElement {
         ${items.map(
           (item) =>
             html`<li>
-              ${item.title} <span class="kind">· ${item.kind}</span>
+              ${this._value(item.title)} <span class="kind">· ${item.kind}</span>
               ${item.detail === "" ? nothing : html`<span class="keys">${item.detail}</span>`}
             </li>`
         )}
@@ -389,7 +590,7 @@ export class LsAdminImport extends LitElement {
 
   private _fileLine() {
     return html`<div class="file">
-      ${this._file === undefined ? nothing : html`<span class="name">${this._file.name}</span><span aria-hidden="true">·</span>`}
+      ${this._file === undefined ? nothing : html`<span class="name">${this._value(this._file.name)}</span><span aria-hidden="true">·</span>`}
       <ls-button variant="text" .label=${this.t("admin.import.another")} @click=${() => this._reset()}></ls-button>
     </div>`;
   }
@@ -397,14 +598,15 @@ export class LsAdminImport extends LitElement {
   private _blocked(model: PreviewModel) {
     const { t } = this;
     const { problemCount } = model;
-    const lines = model.blockerLines.map((line) => html`<div class="line">${line}</div>`);
+    const rich = model.blockerRich.map((parts) => this._parts(parts));
+    const lines = rich.map((line) => html`<div class="line">${line}</div>`);
     return html`
       ${
         model.blockerLines.length === 0
           ? nothing
           : model.blockerHeading
             ? html`<ls-alert tone="error" .heading=${t("admin.import.error.heading")}>${lines}</ls-alert>`
-            : model.blockerLines.map((line) => html`<ls-alert tone="error" .text=${line}></ls-alert>`)
+            : rich.map((line) => html`<ls-alert tone="error"><span>${line}</span></ls-alert>`)
       }
       ${
         problemCount === 0
@@ -413,7 +615,7 @@ export class LsAdminImport extends LitElement {
               ${model.problemItems.map(
                 (item) =>
                   html`<div class="line">
-                    ${item.title}${item.lines.map((line) => html`<span class="keys">${line}</span>`)}
+                    ${this._value(item.title)}${item.lines.map((line) => html`<span class="keys">${line}</span>`)}
                   </div>`
               )}
             </ls-alert>`
@@ -455,7 +657,7 @@ export class LsAdminImport extends LitElement {
                   <ls-button
                     variant="danger-outlined"
                     .label=${t("admin.import.replace")}
-                    @click=${() => this._replace()}
+                    @click=${() => this._ask()}
                   ></ls-button>
                 </div>
               `
@@ -465,12 +667,60 @@ export class LsAdminImport extends LitElement {
       ${model.canReplace ? html`<div class="note">${t("admin.import.note")}</div>` : nothing}`;
   }
 
+  /** Frame 4: the confirmation, in place of the preview, with the counts of the dry run. */
+  private _confirm() {
+    const { t } = this;
+    const preview = this._preview;
+    if (preview === undefined) return nothing;
+    const removed = preview.diff.removed.map((item) => item.title);
+    const names = new Intl.ListFormat(this.lang, { type: "conjunction", style: "long" })
+      .formatToParts(removed)
+      .map((part) => (part.type === "element" ? this._value(part.value) : html`${part.value}`));
+    return html`<div class="confirm" role="group" aria-labelledby="confirm-title">
+      <b class="title" id="confirm-title"
+        >${this._rich("admin.import.confirm.title", { site: this._value(this.siteName) })}</b
+      >
+      <p>
+        ${this._summary(preview)}
+        ${removed.length === 0 ? nothing : this._rich("admin.import.confirm.removed_names", { names }, removed.length)}
+        ${t("admin.import.confirm.undone")}
+      </p>
+      ${this._replaceError === "" ? nothing : html`<ls-alert tone="error" .text=${this._replaceError}></ls-alert>`}
+      <div class="confirm-actions">
+        <ls-button
+          data-cancel
+          variant="outlined"
+          .label=${t("admin.import.cancel")}
+          ?disabled=${this._replacing}
+          @click=${() => fire(this, "ls-back", undefined)}
+        ></ls-button>
+        <ls-button
+          variant="danger"
+          .label=${t("admin.import.confirm.replace")}
+          ?busy=${this._replacing}
+          @click=${() => void this._run()}
+        ></ls-button>
+      </div>
+    </div>`;
+  }
+
   protected override render() {
     const { t } = this;
     let body;
     switch (this._phase) {
       case "preview":
-        body = this._previewCard();
+        body = this._confirming ? this._confirm() : this._previewCard();
+        break;
+      case "conflict":
+        body = html`<ls-card .heading=${t("admin.import.preview.title")} .level=${3}>
+          ${this._fileLine()}
+          <ls-alert
+            tone="warning"
+            .text=${this._conflictText()}
+            .actionLabel=${t("admin.import.preview_again")}
+            @ls-alert-action=${() => this._again()}
+          ></ls-alert>
+        </ls-card>`;
         break;
       case "not_a_file":
         body = html`<ls-card .heading=${t("admin.import.preview.title")} .level=${3}>
@@ -488,7 +738,8 @@ export class LsAdminImport extends LitElement {
         body = this._choose();
     }
     return html`${this._header()}
-      <div class="stack">${body}</div>`;
+      <div class="stack">${body}</div>
+      <div class="sr-only" role="status" aria-live="polite">${this._announce}</div>`;
   }
 }
 define("ls-admin-import", LsAdminImport);

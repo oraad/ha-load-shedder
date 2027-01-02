@@ -708,5 +708,21 @@
   "admin.import.error.nothing_changed": "Nothing was changed.",
   "admin.import.error.not_a_file": "This isn't a settings file from Load Shedder.",
   "admin.import.error.newer_version": "This file comes from a newer version of Load Shedder. Update Load Shedder first.",
-  "admin.import.error.failed": "The file could not be checked: {message}"
+  "admin.import.error.failed": "The file could not be checked: {message}",
+  "admin.import.confirm.title": "Replace the configuration of {site}?",
+  "admin.import.confirm.body": "{added}, {changed} and {removed}.",
+  "admin.import.confirm.added.one": "{count} item is added",
+  "admin.import.confirm.added.other": "{count} items are added",
+  "admin.import.confirm.removed_names.one": "{names}'s device and history are deleted.",
+  "admin.import.confirm.removed_names.other": "{names}: their devices and history are deleted.",
+  "admin.import.confirm.undone": "This can't be undone.",
+  "admin.import.confirm.replace": "Replace",
+  "admin.import.conflict": "The settings of {site} changed since this preview. Nothing was replaced.",
+  "admin.import.preview_again": "Preview again",
+  "admin.import.error.replace_failed": "The configuration could not be replaced: {message}",
+  "admin.import.done": "Settings imported",
+  "admin.import.confirm.changed.one": "{count} changed",
+  "admin.import.confirm.changed.other": "{count} changed",
+  "admin.import.confirm.removed.one": "{count} removed",
+  "admin.import.confirm.removed.other": "{count} removed"
 }

@@ -34,6 +34,15 @@ export class LsCard extends LitElement {
       font-weight: 600;
       overflow-wrap: anywhere;
     }
+    h2:focus,
+    h3:focus {
+      outline: none;
+    }
+    h2:focus-visible,
+    h3:focus-visible {
+      outline: 2px solid var(--ls-accent);
+      outline-offset: 2px;
+    }
     .note {
       color: var(--ls-text-secondary);
       font-size: var(--ls-font-small);
@@ -62,6 +71,11 @@ export class LsCard extends LitElement {
     this._hasActions = this.querySelector(':scope > [slot="actions"]') !== null;
   }
 
+  /** Move focus to the heading (for a page that replaces its content and must not drop the reader's place). */
+  focusHeading(): void {
+    this.renderRoot.querySelector<HTMLElement>("h2, h3")?.focus();
+  }
+
   private readonly _onActionsChange = (event: Event): void => {
     this._hasActions = (event.target as HTMLSlotElement).assignedNodes({ flatten: true }).length > 0;
   };
@@ -70,7 +84,12 @@ export class LsCard extends LitElement {
     const text = this.heading ?? "";
     const note = this.headingNote ?? "";
     const inner = note === "" ? text : html`${text} <span class="note">${note}</span>`;
-    const heading = text === "" ? nothing : this.level === 3 ? html`<h3>${inner}</h3>` : html`<h2>${inner}</h2>`;
+    const heading =
+      text === ""
+        ? nothing
+        : this.level === 3
+          ? html`<h3 tabindex="-1">${inner}</h3>`
+          : html`<h2 tabindex="-1">${inner}</h2>`;
     return html`<div class="card">
       ${heading}
       <slot></slot>

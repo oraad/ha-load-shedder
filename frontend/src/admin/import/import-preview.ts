@@ -25,6 +25,12 @@ export interface PreviewItem {
   detail: string;
 }
 
+/** A piece of a sentence; a `value` is something inserted into it (an item name, the other site, an entity id). */
+export interface RichPart {
+  text: string;
+  value?: "name" | "site" | "id";
+}
+
 export interface ProblemItem {
   title: string;
   lines: string[];
@@ -42,6 +48,8 @@ export interface PreviewModel {
   };
   /** What stops the import, in words; empty for a file that can be imported. */
   blockerLines: string[];
+  /** The same lines in pieces, so the page can isolate each inserted value (Arabic) and style it as drawn. */
+  blockerRich: RichPart[][];
   /** "This file can't be imported" belongs above the lines (not for a file that is no settings file at all). */
   blockerHeading: boolean;
   problemItems: ProblemItem[];
@@ -127,36 +135,42 @@ export function documentIndex(document: unknown): { titles: Record<string, strin
 }
 
 interface BlockerTools {
-  list: (values: string[]) => string;
+  /** A list of values as pieces: the values marked with their kind, the separators plain. */
+  list: (values: string[], value: "name" | "id") => RichPart[];
   names: (ids: string[] | undefined) => string[];
-  add: (line: string) => void;
-  t: Translate;
+  /** A sentence from a key, its `params` being text or pieces. */
+  say: (key: string, params?: Record<string, string | RichPart[]>) => void;
   heading: () => void;
 }
 
+const MARK = "\u0000";
+
 function describeBlocker(blocker: ImportBlocker, tools: BlockerTools): void {
-  const { t, list, names, add } = tools;
-  const notAFile = () => add(t("admin.import.error.not_a_file"));
+  const { list, names, say } = tools;
+  const notAFile = () => say("admin.import.error.not_a_file");
   switch (blocker.code) {
     case "unsupported_version":
-      add(t("admin.import.error.newer_version"));
+      say("admin.import.error.newer_version");
       return;
     case "unknown_entities":
       tools.heading();
-      add(t("admin.import.error.unknown_entities", { entities: list(blocker.entity_ids ?? []) }));
+      say("admin.import.error.unknown_entities", { entities: list(blocker.entity_ids ?? [], "id") });
       return;
     case "id_clash": {
       const found = names(blocker.ids);
       if (found.length === 0) return notAFile();
       tools.heading();
-      add(t("admin.import.error.id_clash", { site: blocker.site ?? "", names: list(found) }));
+      say("admin.import.error.id_clash", {
+        site: [{ text: blocker.site ?? "", value: "site" }],
+        names: list(found, "name"),
+      });
       return;
     }
     case "invalid_format": {
       const found = names(blocker.ids);
       if (found.length === 0) return notAFile();
       tools.heading();
-      add(t("admin.import.error.retyped", { names: list(found) }));
+      say("admin.import.error.retyped", { names: list(found, "name") });
       return;
     }
     default:
@@ -198,14 +212,36 @@ export function previewModel(
   };
 
   const lines: string[] = [];
+  const rich: RichPart[][] = [];
   let blockerHeading = false;
   const tools: BlockerTools = {
-    list,
-    t,
-    names: (ids) => (ids ?? []).flatMap((id) => (context.titles?.[id] === undefined ? [] : [context.titles[id]])),
-    add: (line) => {
-      if (!lines.includes(line)) lines.push(line);
+    list: (values, value) =>
+      new Intl.ListFormat(lang, { type: "unit", style: "short" })
+        .formatToParts(values)
+        .map((part) => (part.type === "element" ? { text: part.value, value } : { text: part.value })),
+    say: (key, params = {}) => {
+      const pieces = new Map<string, RichPart[]>();
+      const plain: Record<string, string> = {};
+      for (const [name, value] of Object.entries(params)) {
+        if (typeof value === "string") plain[name] = value;
+        else {
+          pieces.set(name, value);
+          plain[name] = `${MARK}${name}${MARK}`;
+        }
+      }
+      const parts: RichPart[] = [];
+      t(key, plain)
+        .split(MARK)
+        .forEach((chunk, at) => {
+          if (at % 2 === 1) parts.push(...(pieces.get(chunk) ?? []));
+          else if (chunk !== "") parts.push({ text: chunk });
+        });
+      const line = parts.map((part) => part.text).join("");
+      if (lines.includes(line)) return;
+      lines.push(line);
+      rich.push(parts);
     },
+    names: (ids) => (ids ?? []).flatMap((id) => (context.titles?.[id] === undefined ? [] : [context.titles[id]])),
     heading: () => {
       blockerHeading = true;
     },
@@ -246,6 +282,7 @@ export function previewModel(
   return {
     groups,
     blockerLines: lines,
+    blockerRich: rich,
     blockerHeading,
     problemItems,
     problemCount,

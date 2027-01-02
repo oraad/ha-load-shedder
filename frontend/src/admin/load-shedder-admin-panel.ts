@@ -1268,6 +1268,13 @@ export class LoadShedderAdminPanel extends LitElement {
     `;
   }
 
+  /** The configuration was replaced from a file: read it again as after a save, show the Overview and say so. */
+  private _imported(): void {
+    void this._settings.reload();
+    this._go("overview");
+    fire(this, "hass-notification", { message: this._translator.t("admin.import.done") });
+  }
+
   /** The Import settings page; it starts over for another site and keeps no file across a reload (R3). */
   private _importPage(): TemplateResult | typeof nothing {
     const entry = this._selected;
@@ -1283,6 +1290,7 @@ export class LoadShedderAdminPanel extends LitElement {
         .t=${this._translator.t}
         .lang=${this._translator.lang}
         @ls-back=${() => this._go("overview")}
+        @ls-imported=${() => this._imported()}
         @ls-menu=${(e: CustomEvent<{ action: AdminMenuAction }>) => this._onMenu(e)}
       ></ls-admin-import>`
     )}`;
