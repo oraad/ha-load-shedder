@@ -93,10 +93,12 @@ try {
   for (const lang of ["en", "ar"]) {
     for (const theme of ["light", "dark"]) {
       for (const width of [360, 1280]) {
-        const name = `panel-${lang}-${theme}-${width}`;
+        // HOUSEHOLD_VARIANT=battery-missing shoots frame B4 of power-now-v1 (files get the variant in their name).
+        const variant = process.env.HOUSEHOLD_VARIANT ?? "";
+        const name = `panel-${lang}-${theme}-${width}${variant === "" ? "" : `-${variant}`}`;
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         watch(page, name);
-        await page.goto(`${base}/?lang=${lang}&theme=${theme}&w=${width}`);
+        await page.goto(`${base}/?lang=${lang}&theme=${theme}&w=${width}&variant=${variant}`);
         await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
         await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
         if (width === 360) {

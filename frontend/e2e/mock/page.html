@@ -75,7 +75,7 @@
       customElements.define("ha-card", HaCard);
       const manifest = await (await fetch("/static/build-manifest.json")).json();
       await import(`/static/${manifest.panel}`);
-      const { hass } = buildFixture({ language: lang, dark, build: manifest.build });
+      const { hass } = buildFixture({ language: lang, dark, build: manifest.build, variant: q.get("variant") ?? "" });
       const panel = document.createElement("load-shedder-household-panel");
       panel.narrow = width < 870;
       panel.route = { prefix: "/load-shedder", path: "" };

@@ -52,7 +52,8 @@ const TIERS = [
   },
 ];
 
-export function buildFixture({ language = "en", dark = false, build = "mock" } = {}) {
+/** `variant` "battery-missing" is frame B4 of power-now-v1: on battery, the inverter limit is not known. */
+export function buildFixture({ language = "en", dark = false, build = "mock", variant = "" } = {}) {
   const now = Date.now();
   const entities = {};
   const states = {};
@@ -103,9 +104,9 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
         entry_id: "e1",
         name: "Home",
         monitor_only: false,
-        limit_pct: 72,
-        limit_mark_pct: 90,
-        limit_missing: null,
+        limit_pct: variant === "battery-missing" ? null : 72,
+        limit_mark_pct: variant === "battery-missing" ? null : 90,
+        limit_missing: variant === "battery-missing" ? "battery" : null,
         pause_open_ended: false,
         paused_until: null,
         loads: TIERS.flatMap((tier) =>

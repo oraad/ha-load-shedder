@@ -79,6 +79,11 @@ const ROUTES = {
     addPage: true,
     open: ['[data-kind="generator"]'],
   },
+  // The Power now card's frames A1 to A7 of power-now-v1: the state names the frame (`pn-a1` to `pn-a7`).
+  "power-now": {
+    query: { section: "overview" },
+    states: ["pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7"],
+  },
   "overview-recommended": { query: { section: "overview" }, states: ["recommended"] },
   "overview-done": { query: { section: "overview" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
@@ -102,7 +107,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
   const mockupsOnly = process.argv.includes("--mockups-only");
   // `--routes a,b` shoots only those routes (and no mockup crops).
   const only = process.argv.includes("--routes") ? process.argv[process.argv.indexOf("--routes") + 1].split(",") : null;
-  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank"]) {
+  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank", "pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       if (only !== null && !only.includes(route)) continue;

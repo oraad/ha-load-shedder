@@ -99,13 +99,16 @@ function setupOverview() {
     active_headroom: {
       source_id: "gen",
       room_w: 1815,
-      room_a: 7.7,
+      room_a: 6.7,
       cap_w: null,
-      target_a: 10,
+      cap_a: 10,
+      target_pct: 90,
+      target_a: 9,
       target_w: 2360,
       limit_kind: "breaker",
       binding: "a",
     },
+    battery_limit: { state: "sensor", entity_id: "sensor.inverter_rated_power", entity_name: "Inverter rated power" },
     overload: false,
     shed_level: 0,
     battery: { soc: 78, runtime_h: 5 },
@@ -213,9 +216,11 @@ function runningOverview() {
     active_headroom: {
       source_id: "gen",
       room_w: 280,
-      room_a: 1.2,
+      room_a: 0.2,
       cap_w: null,
-      target_a: 10,
+      cap_a: 10,
+      target_pct: 90,
+      target_a: 9,
       target_w: 2360,
       limit_kind: "breaker",
       binding: "a",
@@ -458,6 +463,75 @@ function siteConfig(state) {
   return config;
 }
 
+/**
+ * The Power now frames of power-now-v1 (A1 to A7): the running site with its Power now numbers and Shedding card changed.
+ * The states are `pn-a1` to `pn-a7`; the site's stored configuration is the running one.
+ */
+function powerNowOverview(frame) {
+  const o = { ...runningOverview(), monitor_only: false, shed_level: 0 };
+  const genActive = (roomA) => ({
+    source_id: "gen",
+    room_w: 1815,
+    room_a: roomA,
+    cap_w: null,
+    cap_a: 10,
+    target_pct: 90,
+    target_a: 9,
+    target_w: null,
+    limit_kind: "breaker",
+    binding: "a",
+  });
+  const setGen = (flow, volts, roomA, shed) => {
+    o.sources = o.sources.map((s) => (s.id === "gen" ? { ...s, flow_w: flow, voltage_v: volts } : s));
+    o.active_headroom = genActive(roomA);
+    o.shed_level = shed;
+  };
+  if (frame === 1) setGen(545, 236, 1.8, 0);
+  if (frame === 2) setGen(2100, 236, -0.4, 1);
+  if (frame === 3) setGen(2400, 231, -1.6, 2);
+  if (frame >= 4) {
+    o.supply = { state: "battery", source: "Battery", candidates: [], evidence: "" };
+    o.sources = o.sources.map((s) => (s.id === "battery" ? { ...s, flow_w: 6100 } : s));
+    o.generators = [{ id: "gen", name: "Generator", state: "idle", entity_id: "sensor.generator_state" }];
+    const inverter = {
+      source_id: "battery",
+      room_w: 4700,
+      room_a: null,
+      cap_w: 12000,
+      cap_a: null,
+      target_pct: 90,
+      target_a: null,
+      target_w: 10800,
+      limit_kind: "inverter",
+      binding: "w",
+    };
+    const named = { entity_id: "sensor.inverter_rated_power", entity_name: "Inverter rated power" };
+    o.active_headroom = inverter;
+    o.battery_limit = { state: "sensor", ...named };
+    if (frame === 5) o.battery_limit = { state: "number", ...named };
+    if (frame === 6) {
+      o.battery_limit = { state: "none", entity_id: null, entity_name: null };
+      o.active_headroom = null;
+    }
+    if (frame === 7) {
+      o.battery_limit = { state: "unknown", ...named };
+      o.active_headroom = null;
+    }
+  }
+  // The Shedding card counts the loads in state `shed`: none, except in A2 (one) and A3 (two).
+  const count = frame === 2 ? 1 : frame === 3 ? 2 : 0;
+  o.shed_level = count;
+  o.loads = o.loads.map((load, index) => ({ ...load, state: index < count ? "shed" : "on" }));
+  return o;
+}
+
+/** The stored inverter limit of each Power now frame: the entered number (A1 to A5), a sensor (A7), or none (A6). */
+function powerNowConfig(config, frame) {
+  const battery = config.sources.battery.battery;
+  if (frame === 7) battery.inverter_limit_entity = "sensor.inverter_rated_power";
+  else if (frame !== 6) battery.inverter_limit_w = 12000;
+}
+
 /** The `blank` state's overview: the `setup` site with no sources, tiers, loads or input groups (nothing to list). */
 function blankOverview() {
   return { ...setupOverview(), supply: { state: "unknown", source: null, candidates: [], evidence: "" }, sources: [], generators: [], active_headroom: null, battery: null };
@@ -546,14 +620,17 @@ const SUGGEST_INVERTER = {
 /** `state`: "setup" | "running". Returns the fake hass and a log of the calls the panel made. */
 export function buildAdminFixture({ state = "running", language = "en", dark = false, build = "mock" } = {}) {
   const calls = { services: [], ws: [] };
-  const overview =
-    state === "blank"
+  const powerNow = /^pn-a([1-7])$/.exec(state);
+  const overview = powerNow
+    ? powerNowOverview(Number(powerNow[1]))
+    : state === "blank"
       ? blankOverview()
       : state === "setup"
         ? setupOverview()
         : { ...runningOverview(), monitor_only: state === "recommended" };
-  const trace = state === "running" || state === "watched" ? runningTrace() : [];
-  const config = siteConfig(state);
+  const trace = state === "running" || state === "watched" || powerNow ? runningTrace() : [];
+  const config = siteConfig(powerNow ? "running" : state);
+  if (powerNow) powerNowConfig(config, Number(powerNow[1]));
   // The stored site's own problem in `setup`: the Grid has no sensor that tells whether power is there.
   // In `watched` the generator's stored breaker size of 0 is the one problem (frame 1).
   const baseErrors =
