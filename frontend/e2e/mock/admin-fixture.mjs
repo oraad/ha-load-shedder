@@ -529,7 +529,36 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
           values: (msg.entities ?? []).map((e) => liveValue(hass.states[e.entity_id], e.entity_id)),
         };
       case "load_shedder/admin/config/suggest_source":
+        // The new power source page (frame 8): a generator comes pre-filled and shares the grid's inverter input.
+        if (msg.kind === "generator")
+          return {
+            name: "Generator",
+            entity_ids: ["sensor.generator_voltage", "sensor.generator_power", "sensor.generator_current"],
+            signs: {},
+            shared_with: { "sensor.generator_voltage": "grid" },
+            capacity_kwh: null,
+          };
         return { errors: { entity_ids: "sensor_unusable" }, sensor: null };
+      case "load_shedder/admin/config/infer_source": {
+        const roleOf = { "sensor.generator_voltage": "line_voltage", "sensor.generator_power": "flow" };
+        const roles = (msg.entity_ids ?? []).map((id) => ({
+          entity_id: id,
+          role: roleOf[id] ?? "current",
+          sign: 1,
+          text: liveValue(hass.states[id], id).text ?? "",
+        }));
+        return {
+          data: { kind: msg.kind, name: msg.name },
+          roles,
+          unmatched_states: [],
+          notes: [],
+          warnings: [],
+          asks: [],
+          shared_candidate: null,
+          position: null,
+          items: [],
+        };
+      }
       case "load_shedder/admin/config/suggest_inverter":
         return structuredClone(SUGGEST_INVERTER);
       case "load_shedder/admin/config/suggest_load":

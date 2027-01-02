@@ -1591,6 +1591,7 @@ describe("item page", () => {
     pill?: { text: string; tone: string };
     icon?: string;
     level?: number;
+    menu: { revert: boolean; openInHa: boolean; remove: boolean };
   };
   const header = (el: Panel) => root(el).querySelector<Header>("ls-admin-item-header");
   const bar = (el: Panel) => root(el).querySelector("ls-admin-change-bar") as HTMLElement | null;
@@ -1902,6 +1903,98 @@ describe("item page", () => {
     await settle(el);
     expect(h.shadowRoot.querySelector('[data-action="revert"]')).toBeNull();
     expect(h.shadowRoot.querySelector('[data-action="remove"]')).not.toBeNull();
+  });
+
+  describe("the new power source page", () => {
+    const adder = (el: Panel) => page(el).shadowRoot.querySelector<HTMLElement>("ls-admin-source-add");
+    const addButton = (el: Panel) => page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-source]")!;
+    const stagedAnswer = {
+      data: { kind: "solar", name: "Roof", evidence: [{ entity_id: "sensor.r", role: "flow" }] },
+      roles: [],
+      unmatched_states: [],
+      notes: [],
+      warnings: [],
+      asks: [],
+      shared_candidate: null,
+      position: null,
+      items: [],
+    };
+
+    it("Add power source opens the new page", async () => {
+      const { el } = await openAt("&section=sources");
+      const push = vi.spyOn(window.history, "pushState");
+      addButton(el).click();
+      await settle(el);
+      expect(push).toHaveBeenCalled();
+      expect(location.search).toBe("?config_entry=e1&section=sources&add=source");
+      const h = header(el)!;
+      expect(h.name).toBe("New power source");
+      expect(h.icon).toBe("mdi:plus");
+      expect(h.pill).toBeUndefined();
+      expect(h.menu).toEqual({ revert: false, openInHa: false, remove: false });
+      expect(h.shadowRoot.querySelector("button.trigger")).toBeNull();
+      expect(adder(el)).not.toBeNull();
+      expect(page(el).shadowRoot.querySelector("[data-section=sources]")).toBeNull();
+      expect(root(el).querySelector("h2.ls-page-title")).toBeNull();
+    });
+
+    it("a reload on the new page opens it fresh", async () => {
+      const { el } = await openAt("&section=sources&add=source");
+      expect(location.search).toBe("?config_entry=e1&section=sources&add=source");
+      expect(header(el)!.name).toBe("New power source");
+      expect((adder(el) as unknown as { kind: unknown }).kind).toBeNull();
+    });
+
+    it("the page is on a phone's top bar too", async () => {
+      const { el } = await openAt("&section=sources&add=source", { narrow: true });
+      expect(header(el)!.variant).toBe("bar");
+      expect(header(el)!.name).toBe("New power source");
+    });
+
+    it("Cancel goes back to Sources", async () => {
+      const { el } = await openAt("&section=sources");
+      addButton(el).click();
+      await settle(el);
+      adder(el)!.shadowRoot!.querySelector<HTMLElement>("[data-action=cancel]")!.click();
+      await settle(el);
+      expect(location.search).toBe("?config_entry=e1&section=sources");
+      expect(adder(el)).toBeNull();
+      expect(header(el)).toBeNull();
+    });
+
+    it("Back goes to Sources", async () => {
+      const { el } = await openAt("&section=sources&add=source");
+      await back(el);
+      expect(location.search).toBe("?config_entry=e1&section=sources");
+      expect(adder(el)).toBeNull();
+    });
+
+    it("other sections never keep add=", async () => {
+      const { el } = await openAt("&section=loads&add=source");
+      expect(location.search).toBe("?config_entry=e1&section=loads");
+      expect(adder(el)).toBeNull();
+    });
+
+    it("after Add to changes the address names the new item", async () => {
+      const { el } = await openAt("&section=sources");
+      addButton(el).click();
+      await settle(el);
+      const push = vi.spyOn(window.history, "pushState");
+      const replace = vi.spyOn(window.history, "replaceState");
+      adder(el)!.dispatchEvent(
+        new CustomEvent("ls-source-staged", {
+          detail: { id: "S9", answer: stagedAnswer },
+          bubbles: true,
+          composed: true,
+        })
+      );
+      await settle(el);
+      expect(location.search).toBe("?config_entry=e1&section=sources&item=S9");
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).toHaveBeenCalled();
+      expect(header(el)!.getAttribute("data-item")).toBe("S9");
+      expect(adder(el)).toBeNull();
+    });
   });
 
   it("the menu's Open in Home Assistant leaves", async () => {

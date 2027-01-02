@@ -336,7 +336,8 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** Go to a route with a new history entry, unless the address already names it. */
   private _goTo(route: AdminRoute): void {
-    if (route.section === this._route.section && route.item === this._route.item) return;
+    if (route.section === this._route.section && route.item === this._route.item && route.add === this._route.add)
+      return;
     history.pushState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
     this._route = route;
     this._correctRoute();
@@ -353,7 +354,9 @@ export class LoadShedderAdminPanel extends LitElement {
     const draft = this._settings.draft;
     const sectionGone = params.has("section") && section === undefined;
     const itemStale = params.has("item") && section === undefined;
-    let next: AdminRoute = { section, item: section === undefined ? undefined : item };
+    // The new power source page belongs to Sources alone and to no item.
+    const add = section === "sources" && item === undefined ? this._route.add : undefined;
+    let next: AdminRoute = { section, item: section === undefined ? undefined : item, add };
     if (next.item !== undefined && draft !== undefined) {
       const actual = sectionOf(draft, next.item);
       next =
@@ -361,7 +364,15 @@ export class LoadShedderAdminPanel extends LitElement {
           ? { section, item: undefined }
           : { section: actual, item: next.item };
     }
-    if (!sectionGone && !itemStale && next.section === section && next.item === item) return;
+    if (
+      !sectionGone &&
+      !itemStale &&
+      next.section === section &&
+      next.item === item &&
+      next.add === this._route.add &&
+      params.has("add") === (next.add !== undefined)
+    )
+      return;
     history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, next)}${location.hash}`);
     this._route = next;
   }
@@ -769,6 +780,16 @@ export class LoadShedderAdminPanel extends LitElement {
   private _itemPage(): ItemPage | undefined {
     const { section, item } = this._route;
     const draft = this._settings.draft;
+    if (this._route.add === "source" && section === "sources") {
+      return {
+        id: "new-source",
+        section: "sources",
+        kind: "source",
+        name: this._translator.t("admin.settings.new_source"),
+        icon: "mdi:plus",
+        menu: { revert: false, openInHa: false, remove: false },
+      };
+    }
     if (item === undefined || draft === undefined || !isEditorSection(section) || section === "options")
       return undefined;
     if (draft.removed.has(item) || sectionOf(draft, item) !== section) return undefined;
@@ -1095,6 +1116,7 @@ export class LoadShedderAdminPanel extends LitElement {
               .narrow=${this.narrow}
               .section=${this._section() as EditorSection}
               .item=${this._route.item}
+              .adding=${this._route.add === "source" && this._section() === "sources"}
               .overview=${this._overview}
               .now=${this._now.getTime()}
               .t=${t}
@@ -1104,6 +1126,8 @@ export class LoadShedderAdminPanel extends LitElement {
               @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
                 c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
               @ls-open-item=${(e: CustomEvent<OpenItemDetail>) => this._openNewItem(e.detail.id, e.detail.created === true)}
+              @ls-add-source=${() => this._goTo({ section: "sources", item: undefined, add: "source" })}
+              @ls-add-cancel=${() => this._goTo({ section: "sources", item: undefined })}
               @ls-item-gone=${(e: CustomEvent<{ id: string }>) => this._onItemGone(e.detail.id)}
               @ls-item-prompt-cancel=${() => this._focusItemMenu()}
             ></ls-admin-settings>`
@@ -1141,7 +1165,15 @@ export class LoadShedderAdminPanel extends LitElement {
     if (created) this._fieldFocus = true;
     const draft = this._settings.draft;
     const section = draft === undefined ? undefined : sectionOf(draft, id);
-    if (section !== undefined) this._goTo({ section, item: id });
+    if (section === undefined) return;
+    if (this._route.add !== undefined) {
+      // The page for a new power source is not a place to come back to: the new item's page takes its address.
+      const route: AdminRoute = { section, item: id };
+      history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
+      this._route = route;
+      return;
+    }
+    this._goTo({ section, item: id });
   }
 
   /** "Show": go to the section of the first problem and open its row. */

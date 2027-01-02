@@ -43,7 +43,7 @@ const ROUTES = {
   "item-load": { query: { section: "loads", item: "l1" }, states: ["running"], item: "l1" },
   // The 3b-1 pages (admin-pr3b1-v2). `open` lists controls to click once the page is up; a control a later task builds
   // is a soft miss (printed) until `--all`, when it is an error. `pending` routes need a later task and are skipped
-  // unless `--all`: the new-source page (Task 9, `add=source`) and the Overview's Recommended step (Task 10).
+  // unless `--all`: the Overview's Recommended step (Task 10).
   "item-battery": { query: { section: "sources", item: "battery" }, states: ["running"], item: "battery" },
   "item-grid": { query: { section: "sources", item: "grid" }, states: ["running"], item: "grid" },
   "item-grid-advanced": {
@@ -65,7 +65,6 @@ const ROUTES = {
   "new-source": {
     query: { section: "sources", add: "source" },
     states: ["running"],
-    pending: true,
     addPage: true,
     open: ['[data-kind="generator"]'],
   },

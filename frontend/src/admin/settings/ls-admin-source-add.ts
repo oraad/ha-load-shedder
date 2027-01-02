@@ -1,7 +1,10 @@
 import { LitElement, css, html, nothing } from "lit";
+import "../../components/ls-button";
+import "../../components/ls-card";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
+import { renderIcon } from "../../lib/ha-elements";
 import { adminStyles } from "../admin-styles";
 import "../controls/ls-admin-entity-picker";
 import "../controls/ls-admin-field";
@@ -25,6 +28,7 @@ import "./ls-admin-state-map";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
 import { usedByOf } from "./rows";
 import { kindOf, newId, type Draft } from "./working-copy";
+import { kindIcon } from "../words";
 
 export interface SourceStagedDetail {
   id: string;
@@ -90,43 +94,66 @@ export class LsAdminSourceAdd extends LitElement {
     css`
       :host {
         display: block;
-        padding: 8px;
-        border: 1px solid var(--ls-divider);
-        border-radius: var(--ls-radius);
-        margin-block-end: 8px;
       }
-      fieldset {
-        margin: 0 0 8px;
-        padding: 0;
-        border: none;
-        min-inline-size: 0;
+      .ls-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 16px;
+        align-items: start;
+        margin-block-start: 16px;
       }
-      legend {
-        padding: 0;
-        font-weight: 600;
-      }
-      label.ls-choice {
+      .ls-body {
         display: flex;
-        align-items: center;
+        flex-direction: column;
         gap: 8px;
-        min-block-size: 48px;
-        overflow-wrap: anywhere;
       }
-      label.ls-choice input {
-        inline-size: 24px;
-        block-size: 24px;
-        margin: 0;
+      .ls-tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 12px;
       }
-      .ls-select {
+      .ls-tile {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        box-sizing: border-box;
+        min-block-size: 64px;
+        padding-block: 8px;
+        padding-inline: 12px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: 12px;
+        cursor: pointer;
+        --mdc-icon-size: 20px;
+      }
+      .ls-tile[aria-checked="true"] {
+        border: 2px solid var(--ls-accent);
+        background: color-mix(in srgb, var(--ls-accent) 8%, var(--ls-surface));
+      }
+      .ls-field {
         display: flex;
         flex-direction: column;
         gap: 4px;
+        min-inline-size: 0;
       }
-      .ls-select .ls-legend {
-        font-weight: 600;
+      .ls-field-label {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
+      }
+      .ls-card-help,
+      .ls-reason {
+        margin: 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
       }
       .ls-block {
-        margin-block-end: 8px;
+        display: block;
       }
       .ls-actions,
       .ls-stale {
@@ -135,6 +162,9 @@ export class LsAdminSourceAdd extends LitElement {
         align-items: center;
         gap: 8px;
         padding-block: 4px;
+      }
+      .ls-status {
+        margin-block-start: 16px;
       }
       .ls-notes p {
         margin: 0;
@@ -228,7 +258,28 @@ export class LsAdminSourceAdd extends LitElement {
   }
 
   protected override firstUpdated(): void {
-    this.renderRoot.querySelector<HTMLElement>("input[name=kind]")?.focus();
+    this.tiles()[0]?.focus();
+  }
+
+  private tiles(): HTMLElement[] {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>("[data-kind]")];
+  }
+
+  /** Arrow keys move between the tiles and choose the one they land on, as radio buttons do. */
+  private onTileKey(e: KeyboardEvent, at: number): void {
+    const rtl = getComputedStyle(this).direction === "rtl";
+    const step =
+      e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight")
+        ? 1
+        : e.key === "ArrowUp" || e.key === (rtl ? "ArrowRight" : "ArrowLeft")
+          ? -1
+          : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const kinds = this.kinds;
+    const to = kinds[(at + step + kinds.length) % kinds.length] as SourceKind;
+    void this.choose(to);
+    void this.updateComplete.then(() => this.tiles()[kinds.indexOf(to)]?.focus());
   }
 
   private get kinds(): SourceKind[] {
@@ -293,6 +344,7 @@ export class LsAdminSourceAdd extends LitElement {
   }
 
   private async choose(kind: SourceKind): Promise<void> {
+    if (kind === this.kind) return;
     this.reset(kind);
     const mine = this.seq;
     this.busy = true;
@@ -514,30 +566,36 @@ export class LsAdminSourceAdd extends LitElement {
 
   private renderKinds() {
     const { t } = this;
-    return html`<fieldset>
-      <legend>${t("admin.settings.source_kind")}</legend>
-      ${this.kinds.map(
-        (kind) =>
-          html`<label class="ls-choice">
-            <input
-              type="radio"
-              name="kind"
-              value=${kind}
-              .checked=${this.kind === kind}
-              @change=${() => void this.choose(kind)}
-            />
-            ${t(`admin.field.choice.source_kind.${kind}`)}
-          </label>`
-      )}
-    </fieldset>`;
+    const kinds = this.kinds;
+    const tabbable = this.kind !== null && kinds.includes(this.kind) ? this.kind : kinds[0];
+    return html`<ls-card data-card="kind" .heading=${t("admin.settings.source_kind")} .level=${3}>
+      <div class="ls-tiles" role="radiogroup" aria-label=${t("admin.settings.source_kind")}>
+        ${kinds.map(
+          (kind, at) =>
+            html`<button
+              type="button"
+              class="ls-tile"
+              role="radio"
+              data-kind=${kind}
+              aria-checked=${this.kind === kind ? "true" : "false"}
+              tabindex=${kind === tabbable ? "0" : "-1"}
+              @click=${() => void this.choose(kind)}
+              @keydown=${(e: KeyboardEvent) => this.onTileKey(e, at)}
+            >
+              ${renderIcon(kindIcon(kind))}
+              <span>${t(`admin.field.choice.source_kind.${kind}`)}</span>
+            </button>`
+        )}
+      </div>
+    </ls-card>`;
   }
 
   private renderShare() {
     const options = this.shareOptions;
     if (options.length === 0) return nothing;
     const value = this.sharedWith ?? NO_SHARING;
-    return html`<label class="ls-block ls-select">
-      <span class="ls-legend">${this.t("admin.settings.shares_input_with")}</span>
+    return html`<label class="ls-field">
+      <span class="ls-field-label">${this.t("admin.settings.shares_input_with")}</span>
       <select data-field="shared_with" @change=${this.onShared}>
         <option value=${NO_SHARING} ?selected=${value === NO_SHARING}>${this.t("admin.settings.shares_none")}</option>
         ${options.map(
@@ -560,14 +618,14 @@ export class LsAdminSourceAdd extends LitElement {
     );
   }
 
-  private renderQuestions(answer: InferSourceAnswer) {
+  /** The questions about the shared input: its sensor and the map of which source is connected in each state. */
+  private renderShareQuestions(answer: InferSourceAnswer) {
     const { t, lang, hass } = this;
     const position = answer.position;
     const sharing = this.sharedWith !== undefined && this.sharedWith !== NO_SHARING;
-    return html` ${
+    return html`${
       sharing && (answer.asks.includes("input_entity") || this.inputEntity !== "")
         ? html`<ls-admin-entity-picker
-            class="ls-block"
             .hass=${hass}
             .filter=${{ domains: INPUT_DOMAINS }}
             .usedBy=${{}}
@@ -606,177 +664,221 @@ export class LsAdminSourceAdd extends LitElement {
                   </div>`
                 : nothing
             }`
-    }
-    ${
-      answer.unmatched_states.length === 0
-        ? nothing
-        : html`<ls-admin-state-map
-            key="state_map"
-            .label=${t("admin.field.source.evidence:status.state_map")}
-            .states=${answer.unmatched_states}
-            .value=${this.stateMap}
-            .choices=${this.ctx.status_values.map((value) => ({
-              value,
-              label: t(`admin.field.choice.status_value.${value}`),
-            }))}
-            .t=${t}
-            .lang=${lang}
-            @ls-piece-update=${this.onStateMap}
-          ></ls-admin-state-map>`
     }`;
+  }
+
+  /** The question about the meaning of a status sensor's states, in the card of the sensors. */
+  private renderStateQuestion(answer: InferSourceAnswer) {
+    const { t, lang } = this;
+    if (answer.unmatched_states.length === 0) return nothing;
+    return html`<ls-admin-state-map
+      key="state_map"
+      .label=${t("admin.field.source.evidence:status.state_map")}
+      .states=${answer.unmatched_states}
+      .value=${this.stateMap}
+      .choices=${this.ctx.status_values.map((value) => ({
+        value,
+        label: t(`admin.field.choice.status_value.${value}`),
+      }))}
+      .t=${t}
+      .lang=${lang}
+      @ls-piece-update=${this.onStateMap}
+    ></ls-admin-state-map>`;
   }
 
   private renderGenerator() {
     const { t, lang, hass } = this;
-    return html`<ls-admin-field
-        class="ls-block"
-        data-field="can_start"
-        control="toggle"
-        .label=${t("admin.settings.can_start")}
-        .value=${this.canStart}
-        .t=${t}
-        .lang=${lang}
-        @ls-field-change=${this.onCanStart}
-      ></ls-admin-field>
-      ${
-        this.needsOutput
-          ? html`<ls-admin-entity-picker
-                class="ls-block"
+    return html`<ls-card data-card="generator" .heading=${t("admin.settings.topic.source.generator")} .level=${3}>
+      <div class="ls-body">
+        <ls-admin-field
+          data-field="can_start"
+          control="toggle"
+          .label=${t("admin.settings.gate.generator")}
+          .help=${t("admin.settings.generator_later")}
+          .value=${this.canStart}
+          .t=${t}
+          .lang=${lang}
+          @ls-field-change=${this.onCanStart}
+        ></ls-admin-field>
+        ${
+          this.needsOutput
+            ? html`<ls-admin-entity-picker
+                  .hass=${hass}
+                  .filter=${{ domains: OUTPUT_DOMAINS }}
+                  .usedBy=${{}}
+                  .value=${this.outputEntity === "" ? null : this.outputEntity}
+                  .label=${t("admin.field.source.generator.output_entity")}
+                  .error=${""}
+                  .t=${t}
+                  .lang=${lang}
+                  @ls-field-change=${(e: CustomEvent<{ value: unknown }>) => this.onOutput(e)}
+                ></ls-admin-entity-picker>
+                <ls-admin-field
+                  data-field="may_start"
+                  control="toggle"
+                  .label=${t("admin.field.source.generator.household_may_start")}
+                  .value=${this.mayStart}
+                  .t=${t}
+                  .lang=${lang}
+                  @ls-field-change=${this.onMayStart}
+                ></ls-admin-field>`
+            : nothing
+        }
+      </div>
+    </ls-card>`;
+  }
+
+  private roleWord(slug: string): string {
+    const key = `admin.settings.role.${slug}`;
+    const text = this.t(key);
+    return text === key ? slug : text;
+  }
+
+  private renderSensors(answer: InferSourceAnswer | null, stale: boolean) {
+    const { t, lang, hass } = this;
+    const kind = this.kind as SourceKind;
+    const worked = answer === null || stale ? [] : answer.roles.filter((r) => this.sensors.includes(r.entity_id));
+    const roleText = Object.fromEntries(worked.map((r) => [r.entity_id, this.roleWord(r.role)]));
+    const valueText = Object.fromEntries(worked.filter((r) => r.text !== "").map((r) => [r.entity_id, r.text]));
+    const reversible = worked.filter((r) => r.role === "flow" || r.role === "battery_power");
+    return html`<ls-card data-card="sensors" .heading=${t("admin.settings.topic.source.sensors")} .level=${3}>
+      <div class="ls-body">
+        <ls-admin-field
+          data-field="name"
+          control="text"
+          .label=${t("admin.field.source.name")}
+          .value=${this.name}
+          .t=${t}
+          .lang=${lang}
+          @ls-field-change=${this.onName}
+          @ls-field-blur=${this.onNameBlur}
+        ></ls-admin-field>
+        <ls-admin-entity-picker
+          .hass=${hass}
+          .filter=${kind === "solar" ? { domains: ["sensor"] } : filterOf(sensorsSpec)}
+          multiple
+          .usedBy=${this.usedBy}
+          .value=${this.sensors}
+          .valueText=${valueText}
+          .roleText=${roleText}
+          .addLabel=${t("admin.picker.add_sensor")}
+          .label=${t("admin.field.source.sensors")}
+          .help=${t("admin.settings.sensors_help")}
+          .error=${""}
+          .t=${t}
+          .lang=${lang}
+          @ls-field-change=${this.onPickSensors}
+        ></ls-admin-entity-picker>
+        ${
+          (answer === null || stale) && this.sensors.length > 0 && !this.busy
+            ? html`<div class="ls-stale">
+                ${stale ? html`<span role="note">${t("admin.settings.roles_stale")}</span>` : nothing}
+                <button type="button" data-action="work-out" @click=${() => void this.run()}>
+                  ${t("admin.settings.work_out_roles")}
+                </button>
+              </div>`
+            : nothing
+        }
+        ${
+          reversible.length === 0
+            ? nothing
+            : html`<ls-admin-roles
+                .roles=${reversible}
+                .reversible=${reversible.map((r) => r.entity_id)}
                 .hass=${hass}
-                .filter=${{ domains: OUTPUT_DOMAINS }}
-                .usedBy=${{}}
-                .value=${this.outputEntity === "" ? null : this.outputEntity}
-                .label=${t("admin.settings.output_entity")}
-                .error=${""}
                 .t=${t}
                 .lang=${lang}
-                @ls-field-change=${(e: CustomEvent<{ value: unknown }>) => this.onOutput(e)}
-              ></ls-admin-entity-picker>
-              <ls-admin-field
-                class="ls-block"
-                data-field="may_start"
-                control="toggle"
-                .label=${t("admin.settings.may_start")}
-                .value=${this.mayStart}
-                .t=${t}
-                .lang=${lang}
-                @ls-field-change=${this.onMayStart}
-              ></ls-admin-field>`
-          : nothing
-      }`;
+                @ls-reverse=${this.onReverse}
+              ></ls-admin-roles>`
+        }
+        ${answer === null || stale ? nothing : this.renderStateQuestion(answer)}
+      </div>
+    </ls-card>`;
+  }
+
+  private renderLimit(answer: InferSourceAnswer | null, stale: boolean) {
+    const { t, lang } = this;
+    return html`<ls-card data-card="limit" .heading=${t("admin.settings.topic.source.limit")} .level=${3}>
+      <div class="ls-body">
+        <ls-admin-field
+          data-field="breaker"
+          control="number"
+          step="any"
+          unit="A"
+          placeholder="—"
+          .label=${t("admin.settings.breaker_size")}
+          .help=${t("admin.settings.breaker_help")}
+          .value=${this.breaker}
+          .t=${t}
+          .lang=${lang}
+          @ls-field-change=${this.onBreaker}
+        ></ls-admin-field>
+        ${this.renderShare()} ${answer === null || stale ? nothing : this.renderShareQuestions(answer)}
+      </div>
+    </ls-card>`;
   }
 
   protected override render() {
     if (this.ctx === undefined || this.draft === undefined) return nothing;
-    const { t, lang, hass } = this;
+    const { t } = this;
     const answer = this.answer;
     const kind = this.kind;
+    const stale = this.stale;
     const notes = [...(answer?.notes ?? []), ...(answer?.warnings ?? [])]
       .map((key) => this.noteText(key))
       .filter((text): text is string => text !== undefined);
-    const reversible = (answer?.roles ?? []).filter((r) => r.role === "flow" || r.role === "battery_power");
+    const missingName = kind !== null && !this.busy && this.name.trim() === "";
     return html`${this.renderKinds()}
       ${
         kind === null
           ? nothing
-          : html`<ls-admin-field
-                class="ls-block"
-                data-field="name"
-                control="text"
-                .label=${t("admin.field.source.name")}
-                .value=${this.name}
-                .t=${t}
-                .lang=${lang}
-                @ls-field-change=${this.onName}
-                @ls-field-blur=${this.onNameBlur}
-              ></ls-admin-field>
-              <ls-admin-entity-picker
-                class="ls-block"
-                .hass=${hass}
-                .filter=${kind === "solar" ? { domains: ["sensor"] } : filterOf(sensorsSpec)}
-                multiple
-                .usedBy=${this.usedBy}
-                .value=${this.sensors}
-                .label=${t("admin.field.source.sensors")}
-                .error=${""}
-                .t=${t}
-                .lang=${lang}
-                @ls-field-change=${this.onPickSensors}
-              ></ls-admin-entity-picker>
-              ${
-                (answer === null || this.stale) && this.sensors.length > 0 && !this.busy
-                  ? html`<div class="ls-stale">
-                      ${this.stale ? html`<span role="note">${t("admin.settings.roles_stale")}</span>` : nothing}
-                      <button type="button" data-action="work-out" @click=${() => void this.run()}>
-                        ${t("admin.settings.work_out_roles")}
-                      </button>
-                    </div>`
-                  : nothing
-              }
-              ${this.renderShare()}
-              ${
-                this.external
-                  ? html`<ls-admin-field
-                      class="ls-block"
-                      data-field="breaker"
-                      control="number"
-                      step="any"
-                      unit="A"
-                      .label=${t("admin.settings.breaker_size")}
-                      .value=${this.breaker}
-                      .t=${t}
-                      .lang=${lang}
-                      @ls-field-change=${this.onBreaker}
-                    ></ls-admin-field>`
-                  : nothing
-              }
-              ${kind === "generator" ? this.renderGenerator() : nothing}`
-      }
-      ${this.busy ? html`<div class="ls-block" role="status">${t("admin.settings.working")}</div>` : nothing}
-      ${this.errors.map(
-        (code) =>
-          html`<div class="ls-error" role="alert">
-            ${errorText(t, code)}${this.errorSensor === null ? nothing : html` <bdi>${this.errorSensor}</bdi>`}
-          </div>`
-      )}
-      ${
-        this.conflict === null
-          ? nothing
-          : html`<div class="ls-error" role="alert">
-              ${t("admin.error.other_source_edited", { name: isolate(this.nameOfItem(this.conflict)) })}
+          : html`<div class="ls-cards">
+              ${this.renderSensors(answer, stale)} ${this.external ? this.renderLimit(answer, stale) : nothing}
+              ${kind === "generator" ? this.renderGenerator() : nothing}
             </div>`
       }
-      ${
-        this.failed || (answer !== null && !this.stale && this.stuck(answer))
-          ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>`
-          : nothing
-      }
-      ${answer === null || this.stale ? nothing : this.renderQuestions(answer)}
-      ${
-        answer === null || this.stale
-          ? nothing
-          : html`<ls-admin-roles
-              .roles=${answer.roles}
-              .reversible=${reversible.map((r) => r.entity_id)}
-              .hass=${hass}
-              .t=${t}
-              .lang=${lang}
-              @ls-reverse=${this.onReverse}
-            ></ls-admin-roles>`
-      }
-      ${
-        notes.length === 0
-          ? nothing
-          : html`<div class="ls-notes">${notes.map((text) => html`<p role="note">${text}</p>`)}</div>`
-      }
+      <div class="ls-status">
+        ${this.busy ? html`<div class="ls-block" role="status">${t("admin.settings.working")}</div>` : nothing}
+        ${this.errors.map(
+          (code) =>
+            html`<div class="ls-error" role="alert">
+              ${errorText(t, code)}${this.errorSensor === null ? nothing : html` <bdi>${this.errorSensor}</bdi>`}
+            </div>`
+        )}
+        ${
+          this.conflict === null
+            ? nothing
+            : html`<div class="ls-error" role="alert">
+                ${t("admin.error.other_source_edited", { name: isolate(this.nameOfItem(this.conflict)) })}
+              </div>`
+        }
+        ${
+          this.failed || (answer !== null && !stale && this.stuck(answer))
+            ? html`<div class="ls-error" role="alert">${errorText(t, "infer_failed")}</div>`
+            : nothing
+        }
+        ${
+          notes.length === 0
+            ? nothing
+            : html`<div class="ls-notes">${notes.map((text) => html`<p role="note">${text}</p>`)}</div>`
+        }
+      </div>
       <div class="ls-actions">
-        <button type="button" data-action="add-to-changes" ?disabled=${!this.ready} @click=${() => this.stage()}>
-          ${t("admin.settings.add_to_changes")}
-        </button>
-        <button type="button" data-action="cancel" @click=${() => fire(this, "ls-cancel", undefined)}>
-          ${t("admin.action.cancel")}
-        </button>
-      </div>`;
+        <ls-button
+          variant="filled"
+          data-action="add-to-changes"
+          .label=${t("admin.settings.add_to_changes")}
+          ?disabled=${!this.ready}
+          @click=${() => this.stage()}
+        ></ls-button>
+        <ls-button
+          variant="text"
+          data-action="cancel"
+          .label=${t("admin.action.cancel")}
+          @click=${() => fire(this, "ls-cancel", undefined)}
+        ></ls-button>
+      </div>
+      ${missingName ? html`<p class="ls-reason" data-reason role="note">${errorText(t, "name_required")}</p>` : nothing}`;
   }
 }
 define("ls-admin-source-add", LsAdminSourceAdd);

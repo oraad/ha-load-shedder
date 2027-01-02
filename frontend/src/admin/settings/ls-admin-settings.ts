@@ -83,7 +83,7 @@ export class LsAdminSettings extends LitElement {
     suggestions: { state: true },
     resetNotices: { state: true },
     failedRows: { state: true },
-    addingSource: { state: true },
+    adding: { type: Boolean },
   };
   static override styles = [
     ...adminStyles,
@@ -175,7 +175,8 @@ export class LsAdminSettings extends LitElement {
   declare suggestions: Record<string, LoadSuggestion>;
   declare resetNotices: Set<string>;
   declare failedRows: Set<string>;
-  declare addingSource: boolean;
+  /** The page for a new power source is shown (the panel owns the address that says so). */
+  declare adding: boolean;
   private pending = new Set<string>();
   private requested = new Map<string, string>();
   /** The next removal was asked for by the item page: once done, `ls-item-gone` says so. */
@@ -195,7 +196,7 @@ export class LsAdminSettings extends LitElement {
     this.suggestions = {};
     this.resetNotices = new Set();
     this.failedRows = new Set();
-    this.addingSource = false;
+    this.adding = false;
   }
 
   // --- working copy ---------------------------------------------------------------------------------------------
@@ -369,7 +370,6 @@ export class LsAdminSettings extends LitElement {
       this.requested.clear();
       this.resetNotices = new Set();
       this.failedRows = new Set();
-      this.addingSource = false;
     }
   }
 
@@ -382,7 +382,13 @@ export class LsAdminSettings extends LitElement {
     );
   }
 
-  protected override updated(): void {
+  protected override updated(changed: PropertyValues): void {
+    // Leaving the add page without adding (Cancel, Back): focus goes back to the button that opened it.
+    if (changed.get("adding") === true && !this.adding) {
+      void this.updateComplete.then(() =>
+        this.renderRoot.querySelector<HTMLElement>("[data-action=add-source]")?.focus()
+      );
+    }
     const id = this.shownItem();
     if (id === undefined) return;
     const entity = str(this.draft.working.loads[id]?.["entity_id"]);
@@ -474,18 +480,10 @@ export class LsAdminSettings extends LitElement {
     this.focusRow(id);
   }
 
-  private closeAdd(): void {
-    this.addingSource = false;
-    void this.updateComplete.then(() =>
-      this.renderRoot.querySelector<HTMLElement>("[data-action=add-source]")?.focus()
-    );
-  }
-
   private onSourceStaged(event: CustomEvent<SourceStagedDetail>): void {
     event.stopPropagation();
     const { id, answer } = event.detail;
     if (stagingConflict(this.draft, answer) !== undefined) return;
-    this.addingSource = false;
     this.commit(addSource(this.draft, id, answer));
     fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
@@ -668,7 +666,13 @@ export class LsAdminSettings extends LitElement {
       @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => (this.draft = e.detail.draft)}
       @focusout=${this.onFocusOut}
     >
-      ${shown !== undefined ? this.renderItemPage(shown) : this.renderSectionPage(changed)}
+      ${
+        this.adding && this.section === "sources"
+          ? this.renderSourceAdd()
+          : shown !== undefined
+            ? this.renderItemPage(shown)
+            : this.renderSectionPage(changed)
+      }
     </div>`;
   }
 
@@ -723,8 +727,7 @@ export class LsAdminSettings extends LitElement {
     };
   }
 
-  private renderSourceAdd(): TemplateResult | typeof nothing {
-    if (!this.addingSource) return nothing;
+  private renderSourceAdd(): TemplateResult {
     return html`<ls-admin-source-add
       .hass=${this.hass}
       .entryId=${this.entryId}
@@ -735,7 +738,7 @@ export class LsAdminSettings extends LitElement {
       @ls-source-staged=${this.onSourceStaged}
       @ls-cancel=${(e: Event) => {
         e.stopPropagation();
-        this.closeAdd();
+        fire(this, "ls-add-cancel", undefined);
       }}
     ></ls-admin-source-add>`;
   }
@@ -757,13 +760,10 @@ export class LsAdminSettings extends LitElement {
       });
     const addButton = (variant: "filled" | "outlined", action: string, label: string, click: () => void) =>
       html`<ls-button variant=${variant} data-action=${action} .label=${label} @click=${click}></ls-button>`;
-    const addSource = addButton(
-      "filled",
-      "add-source",
-      t("admin.settings.add_source"),
-      () => (this.addingSource = true)
+    const addSource = addButton("filled", "add-source", t("admin.settings.add_source"), () =>
+      fire(this, "ls-add-source", undefined)
     );
-    if (ids.length === 0 && !this.addingSource) {
+    if (ids.length === 0) {
       return html`<section class="ls-card" data-section="sources">
         <ls-empty-state
           icon="mdi:flash"
@@ -771,7 +771,7 @@ export class LsAdminSettings extends LitElement {
           .heading=${t("admin.sources.empty.title")}
           .text=${t("admin.sources.empty.text")}
           .actionLabel=${t("admin.settings.add_source")}
-          @ls-empty-action=${() => (this.addingSource = true)}
+          @ls-empty-action=${() => fire(this, "ls-add-source", undefined)}
         ></ls-empty-state>
       </section>`;
     }
@@ -779,7 +779,6 @@ export class LsAdminSettings extends LitElement {
       <div class="ls-card-stack">${alerts}</div>
       <section class="ls-card" data-section="sources">
         <h3>${t("admin.sources.title")}</h3>
-        ${this.renderSourceAdd()}
         <div class="ls-lrows">
           ${repeat(
             ids,
