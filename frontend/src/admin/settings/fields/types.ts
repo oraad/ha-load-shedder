@@ -68,8 +68,12 @@ export interface FieldDescriptor extends FieldRef {
   help?: string | ((env: EditorEnv) => string | undefined);
   /** An i18n key, shown while the control is empty. */
   placeholder?: string;
-  /** A choice drawn as `ls-segmented`. */
-  display?: "segmented";
+  /** A choice drawn as `ls-segmented`; a multiple choice as chips with a button to add the free ones. */
+  display?: "segmented" | "chips";
+  /** Chips: an i18n key, the text of the add button. */
+  addLabel?: string;
+  /** Keep the label for assistive technology only, where the card draws its own caption. */
+  labelHidden?: boolean;
   /** A sensor box that shows the entity id as secondary text under it. */
   secondary?: "entity_id";
 }

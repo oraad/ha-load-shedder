@@ -275,7 +275,7 @@ describe("source and input group lists", () => {
     const shared = grid.special!.find((p) => p.key === "group")!;
     expect([shared.topic, shared.errorKeys]).toEqual(["sensors", ["group"]]);
     const group = fieldsOf("input_group", {});
-    expect(group.special!.find((p) => p.key === "input_present")!.topic).toBe("input");
+    expect(group.special!.find((p) => p.key === "input_present")!.topic).toBe("mode");
     const input = group.special!.find((p) => p.key === "input_present")!;
     expect(input.refs).toEqual([
       "input_present.entity_id",
@@ -285,7 +285,7 @@ describe("source and input group lists", () => {
       "input_present.max_age_s",
     ]);
     const position = group.special!.find((p) => p.key === "position")!;
-    expect([position.topic, position.errorKeys]).toEqual(["position", ["position"]]);
+    expect([position.topic, position.errorKeys]).toEqual(["mode", ["position"]]);
   });
 
   it("the battery's Inverter card is one piece that owns the limit keys", () => {
@@ -436,8 +436,8 @@ describe("source and input group lists", () => {
     const group = config.input_groups["g1"]!;
     it("renders its topics", async () => {
       const el = await editor("input_group", "g1", group);
-      expect(topicsOf(el)).toEqual(["members", "input", "mode", "position"]);
-      expect(fieldsOf("input_group", group).topics).toEqual(["members", "input", "mode", "position"]);
+      expect(topicsOf(el)).toEqual(["members", "mode"]);
+      expect(fieldsOf("input_group", group).topics).toEqual(["members", "mode"]);
     });
 
     it("preferred shows only for the automatic transfer switch", () => {
@@ -479,6 +479,111 @@ describe("source and input group lists", () => {
       expect(refs).not.toContain("input_present");
       expect(refs).toContain("input_present.on_states");
     });
+  });
+});
+
+describe("input group page as cards", () => {
+  const group = config.input_groups["g1"]!;
+  const cardOf = (el: El, topic: string): HTMLElement => el.shadowRoot!.querySelector(`[data-card="${topic}"]`)!;
+  const shown = (node: ParentNode): string[] =>
+    [...node.querySelectorAll<HTMLElement>("[data-field]")].map((f) => f.dataset["field"]!);
+  const membersOf = (el: El) =>
+    cardOf(el, "members").querySelector<HTMLElement & { updateComplete: Promise<boolean> }>('[data-field="members"]')!;
+  const withSpare = (): EditorEnv => {
+    const e = envOf("input_group", "g1", group);
+    e.draft.working.sources["gen2"] = { kind: "generator", name: "Second generator" };
+    return e;
+  };
+  const mountWith = (e: EditorEnv, errors: Record<string, string> = {}): Promise<El> =>
+    mount<El>("ls-admin-item-editor", { fields: fieldsOf("input_group", e.item), env: e, errors, resetKey: 0 });
+
+  it("a group has the drawn cards", async () => {
+    expect(fieldsOf("input_group", group).cards).toBe(true);
+    const el = await editor("input_group", "g1", group);
+    expect(topicsOf(el)).toEqual(["members", "mode"]);
+    const t = text(el);
+    expect(t).toContain("Name and sources");
+    expect(t).toContain("Sources that reach the house through this one inverter input.");
+    expect(t).toContain("How the input switches");
+    expect(t).toContain("By hand");
+    expect(t).toContain("Automatic switch");
+    expect(t).toContain("Automatic: a transfer switch picks the source by itself.");
+    expect(t).not.toContain("Switch position");
+  });
+
+  it("members show as chips", async () => {
+    const el = await editor("input_group", "g1", group);
+    const members = membersOf(el);
+    expect(members.getAttribute("data-field")).toBe("members");
+    const chips = [...members.shadowRoot!.querySelectorAll(".ls-chip")];
+    expect(chips.map((c) => c.textContent!.replace(/\s+/g, " ").trim())).toEqual(["Grid ✕", "Gen ✕"]);
+    const seen: unknown[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    members.shadowRoot!.querySelector<HTMLElement>(".ls-chip button")!.click();
+    expect(seen).toEqual([{ id: "g1", key: "members", value: ["gen"] }]);
+  });
+
+  it("add source shows only while another source could join", async () => {
+    const none = await editor("input_group", "g1", group);
+    expect(membersOf(none).shadowRoot!.querySelector("[data-add]")).toBeNull();
+    const el = await mountWith(withSpare());
+    const members = membersOf(el);
+    const add = members.shadowRoot!.querySelector<HTMLElement & { label: string }>("[data-add]")!;
+    expect(add.label).toBe("+ Add source");
+    add.click();
+    await members.updateComplete;
+    const select = members.shadowRoot!.querySelector<HTMLSelectElement>("select[data-add-choice]")!;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "gen2"]);
+    const seen: unknown[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    select.value = "gen2";
+    select.dispatchEvent(new Event("change"));
+    expect(seen).toEqual([{ id: "g1", key: "members", value: ["grid", "gen", "gen2"] }]);
+  });
+
+  it("escape hides the source choice again", async () => {
+    const el = await mountWith(withSpare());
+    const members = membersOf(el);
+    members.shadowRoot!.querySelector<HTMLElement>("[data-add]")!.click();
+    await members.updateComplete;
+    members
+      .shadowRoot!.querySelector("select[data-add-choice]")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await members.updateComplete;
+    expect(members.shadowRoot!.querySelector("select[data-add-choice]")).toBeNull();
+    expect(members.shadowRoot!.querySelector("[data-add]")).not.toBeNull();
+  });
+
+  it("preferred source shows only for an automatic switch", async () => {
+    const manual = await editor("input_group", "g1", { ...group, mode: "manual" });
+    expect(shown(cardOf(manual, "mode"))).toEqual(["mode"]);
+    const ats = await editor("input_group", "g1", { ...group, mode: "ats" });
+    expect(shown(cardOf(ats, "mode"))).toEqual(["mode", "preferred"]);
+    const mode = cardOf(ats, "mode").querySelector<HTMLElement & { display: string }>('[data-field="mode"]')!;
+    expect(mode.display).toBe("segmented");
+    expect(text(ats)).toContain("The source the switch chooses when both are there.");
+  });
+
+  it("input and position sensors are collapsed", async () => {
+    const el = await editor("input_group", "g1", group);
+    const card = cardOf(el, "mode");
+    expect(card.querySelector("ls-admin-group-input")).toBeNull();
+    expect(card.querySelector("ls-admin-group-position")).toBeNull();
+    const more = card.querySelector<HTMLElement>('[data-more="input_sensors"]')!;
+    expect(more.textContent).toContain("Input and position sensors");
+    more.click();
+    await el.updateComplete;
+    expect(card.querySelector("ls-admin-group-input")).not.toBeNull();
+    expect(card.querySelector("ls-admin-group-position")).not.toBeNull();
+    expect(shown(card)).toEqual(expect.arrayContaining(["input_present.max_age_s"]));
+  });
+
+  it("an input sensor error opens them", async () => {
+    const e = envOf("input_group", "g1", group);
+    const el = await mountWith(e, { input_present: "required" });
+    expect(cardOf(el, "mode").querySelector("ls-admin-group-input")).not.toBeNull();
+    const pos = await mountWith(envOf("input_group", "g1", group), { position: "required" });
+    expect(cardOf(pos, "mode").querySelector("ls-admin-group-position")).not.toBeNull();
   });
 });
 

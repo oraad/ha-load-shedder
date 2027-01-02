@@ -390,6 +390,8 @@ export class LsAdminItemEditor extends LitElement {
       .help=${helpText}
       .placeholder=${field.placeholder === undefined ? "" : t(field.placeholder)}
       .display=${field.display ?? ""}
+      .addLabel=${field.addLabel === undefined ? "" : t(field.addLabel)}
+      ?labelHidden=${field.labelHidden === true}
       .t=${t}
       .lang=${lang}
       .resetKey=${this.resetKey}

@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
+import "../../components/ls-button";
 import "../../components/ls-segmented";
 import "../../components/ls-switch";
 import type { SwitchChangeDetail } from "../../components/ls-switch";
@@ -48,6 +49,8 @@ export class LsAdminField extends LitElement {
     placeholder: { type: String },
     display: { type: String },
     labelHidden: { type: Boolean },
+    addLabel: { type: String },
+    adding: { state: true },
     held: { state: true },
     addText: { state: true },
     addInvalid: { state: true },
@@ -162,7 +165,32 @@ export class LsAdminField extends LitElement {
         border-radius: 24px;
       }
       .ls-chip button {
+        min-inline-size: 48px;
+        min-block-size: 48px;
+        color: inherit;
+        font: inherit;
+        background: transparent;
         border: none;
+        cursor: pointer;
+      }
+      .ls-chip button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-add-choice {
+        align-self: flex-start;
+        min-block-size: 48px;
+        max-inline-size: 100%;
+        padding-inline: 8px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      ls-button.ls-add {
+        align-self: flex-start;
       }
       .ls-check {
         display: flex;
@@ -202,9 +230,14 @@ export class LsAdminField extends LitElement {
   declare help: string;
   /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
   declare placeholder: string;
-  declare display: "" | "segmented";
+  declare display: "" | "segmented" | "chips";
   /** Keep the label for assistive technology only, where the page draws its own caption. */
   declare labelHidden: boolean;
+  /** Chips: the text of the button that reveals the list of choices still free to add ("+ Add source"). */
+  declare addLabel: string;
+  /** Chips: the list of free choices is showing. */
+  declare adding: boolean;
+  private refocusAdd = false;
   declare held: string | null;
   declare addText: string;
   declare addInvalid: boolean;
@@ -232,6 +265,8 @@ export class LsAdminField extends LitElement {
     this.placeholder = "";
     this.display = "";
     this.labelHidden = false;
+    this.addLabel = "";
+    this.adding = false;
     this.held = null;
     this.addText = "";
     this.addInvalid = false;
@@ -496,15 +531,92 @@ export class LsAdminField extends LitElement {
       : "";
   }
 
-  protected override updated(): void {
+  protected override updated(changed: PropertyValues): void {
+    if (changed.has("adding") && this.adding) this.shadowRoot?.querySelector<HTMLElement>("[data-add-choice]")?.focus();
+    if (this.refocusAdd) {
+      const add = this.shadowRoot?.querySelector<HTMLElement>("[data-add]");
+      if (add !== null && add !== undefined) {
+        this.refocusAdd = false;
+        add.focus();
+      }
+    }
     // The options render after the select's own value binding, so select the option once they exist.
     if (this.control !== "choice" || this.multiple) return;
     const select = this.shadowRoot?.querySelector("select");
     if (select !== null && select !== undefined) select.value = this.currentChoice();
   }
 
+  private onAddChoice(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const picked = select.value;
+    if (picked === "") return;
+    // onCheck keeps the choices' own order.
+    this.onCheck(picked, true);
+    this.adding = false;
+    this.refocusAdd = true;
+  }
+
+  private onAddChoiceKey(event: KeyboardEvent): void {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    this.adding = false;
+    this.refocusAdd = true;
+  }
+
+  /** A multiple choice as removable chips and a button that reveals the choices not yet chosen. */
+  private renderChoiceChips(message: string): TemplateResult {
+    const a = this.aria(message);
+    const selected = this.list().map(String);
+    const nameOf = (id: string): string => this.choices.find((c) => String(c.value) === id)?.label ?? id;
+    const free = this.choices.filter((c) => !selected.includes(String(c.value)));
+    return html`<div role="group" class="ls-chips" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>
+        ${selected.map(
+          (id) =>
+            html`<span class="ls-chip" data-chip=${id}
+              ><bdi>${nameOf(id)}</bdi
+              ><button
+                type="button"
+                aria-label=${this.t("admin.field.remove_value", { value: nameOf(id) })}
+                ?disabled=${this.disabled}
+                @click=${() => this.onCheck(id, false)}
+              >
+                ✕
+              </button></span
+            >`
+        )}
+      </div>
+      ${
+        free.length === 0 || this.adding
+          ? nothing
+          : html`<ls-button
+              class="ls-add"
+              data-add
+              variant="outlined"
+              .label=${this.addLabel}
+              ?disabled=${this.disabled}
+              @click=${() => (this.adding = true)}
+            ></ls-button>`
+      }
+      ${
+        this.adding && free.length > 0
+          ? html`<select
+              class="ls-add-choice"
+              data-add-choice
+              aria-label=${this.addLabel}
+              @change=${this.onAddChoice}
+              @keydown=${this.onAddChoiceKey}
+              @blur=${() => (this.adding = false)}
+            >
+              <option value="" selected>${this.t("admin.field.choose")}</option>
+              ${free.map((c) => html`<option value=${String(c.value)}>${c.label}</option>`)}
+            </select>`
+          : nothing
+      }`;
+  }
+
   private renderChoice(message: string): TemplateResult {
     const a = this.aria(message);
+    if (this.multiple && this.display === "chips") return this.renderChoiceChips(message);
     if (this.multiple) {
       const selected = new Set(this.list().map(String));
       return html`<div role="group" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>
