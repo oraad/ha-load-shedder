@@ -122,6 +122,7 @@ const stateMapPiece = (key: string, role: "status" | "hint", errorKeys: string[]
   key,
   errorKeys,
   advanced: true,
+  before: "flow.threshold",
   refs: [key],
   visible: (env) => getPath(env.item, `evidence:${role}.entity_id`) !== undefined,
   render: (env, update) =>

@@ -284,7 +284,20 @@ describe("ls-admin-entity-picker", () => {
     it("a chip shows the friendly name and value", async () => {
       const el = await many({ valueText: { "sensor.a": "236 V", "sensor.b": "1.4 kW" } });
       expect(chipTexts(el)).toEqual(["Alpha · 236 V", "Beta · 1.4 kW"]);
-      expect(el.shadowRoot!.querySelector(".ls-chip bdi")).toBeNull();
+      // The value part is its own left-to-right run, so Arabic text around it cannot reorder it.
+      const bdi = el.shadowRoot!.querySelector(".ls-chip bdi")!;
+      expect([bdi.getAttribute("dir"), bdi.textContent]).toEqual(["ltr", "236 V"]);
+    });
+
+    it("a long chip keeps its remove button on the same line", async () => {
+      const el = await many({ valueText: { "sensor.a": "236 V" } });
+      const css = (LsAdminEntityPicker.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+      expect(css).toMatch(/\.ls-chip\s*{[^}]*min-inline-size:\s*0/);
+      expect(css).not.toMatch(/\.ls-chip\s*{[^}]*flex-wrap:\s*wrap/);
+      expect(css).toMatch(/\.ls-chip-text\s*{[^}]*overflow-wrap:\s*anywhere/);
+      expect(css).toMatch(/\.ls-chip button\s*{[^}]*flex:\s*none/);
+      const chip = el.shadowRoot!.querySelector(".ls-chip")!;
+      expect([...chip.children].map((c) => c.localName)).toEqual(["span", "button"]);
     });
 
     it("a chip shows its role when given", async () => {

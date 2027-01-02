@@ -143,18 +143,30 @@ describe("ls-admin-field", () => {
     change.stop();
   });
 
-  it("toggle is a switch", async () => {
+  it("toggle is the shared switch", async () => {
     const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
-    const sw = input(el);
-    expect(sw.getAttribute("role")).toBe("switch");
-    expect(sw.getAttribute("aria-checked")).toBe("false");
+    const sw = () => el.shadowRoot!.querySelector<HTMLElement & { checked: boolean; label: string }>("ls-switch")!;
+    expect([sw().checked, sw().label]).toEqual([false, "Limit"]);
+    expect(el.shadowRoot!.querySelector("input")).toBeNull();
     const change = listen("ls-field-change");
-    sw.click();
+    sw().dispatchEvent(
+      new CustomEvent("ls-switch-change", { detail: { checked: true }, bubbles: true, composed: true })
+    );
     expect(change.seen.map((e) => e.detail.value)).toEqual([true]);
     el.value = true;
     await el.updateComplete;
-    expect(input(el).getAttribute("aria-checked")).toBe("true");
+    expect(sw().checked).toBe(true);
     change.stop();
+  });
+
+  it("a disabled toggle is a disabled switch and shows help and error", async () => {
+    const el = await mount<Field>(
+      "ls-admin-field",
+      props({ control: "toggle", value: true, disabled: true, help: "Some help", error: "Broken" })
+    );
+    expect(el.shadowRoot!.querySelector<HTMLElement & { disabled: boolean }>("ls-switch")!.disabled).toBe(true);
+    expect(el.shadowRoot!.textContent).toContain("Some help");
+    expect(el.shadowRoot!.querySelector(".ls-error")!.textContent).toContain("Broken");
   });
 
   it("choice fires the selected value", async () => {
@@ -290,15 +302,9 @@ describe("ls-admin-field", () => {
     change.stop();
   });
 
-  it("toggle row is the click target and shows its own words", async () => {
+  it("the toggle has no On or Off word of its own", async () => {
     const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
-    expect(el.shadowRoot!.textContent).toContain("Off");
-    expect(el.shadowRoot!.querySelector("label.ls-switch-row input[role=switch]")).not.toBeNull();
-    const css = LsAdminField.styles
-      .flat()
-      .map((s) => (s as { cssText: string }).cssText)
-      .join("\n");
-    expect(css).toMatch(/\.ls-switch-row\s*{[^}]*min-block-size:\s*48px/);
+    expect(el.shadowRoot!.textContent).not.toMatch(/\b(On|Off)\b/);
   });
 
   it("the group label of a multiple choice has no dangling for", async () => {

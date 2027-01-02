@@ -83,6 +83,8 @@ export interface SpecialPiece {
   advanced?: boolean;
   /** The stored keys the piece writes, for the diff; `fieldRefs` adds them to those of the fields. */
   refs?: string[];
+  /** The key of the field this piece renders in front of; without it a piece follows all the fields of its topic. */
+  before?: string;
   /** Card layout, as on a field. */
   sub?: string;
   more?: string;

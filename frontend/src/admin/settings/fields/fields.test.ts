@@ -561,6 +561,16 @@ describe("grid, generator and solar pages as cards", () => {
     );
   });
 
+  it("the state maps come first in Advanced", async () => {
+    const el = await editor("source", "s1", SOURCES["statusGrid"]!);
+    await openAll(el);
+    const order = [...cardOf(el, "advanced").querySelectorAll<HTMLElement>("ls-admin-state-map, [data-field]")].map(
+      (n) => n.dataset["field"] ?? n.localName
+    );
+    expect(order[0]).toBe("ls-admin-state-map");
+    expect(order).toContain("voltage.nominal_v");
+  });
+
   it("solar has only name and sensors", async () => {
     const el = await editor("source", "s1", SOURCES["solar"]!);
     expect(topicsOf(el)).toEqual(["sensors"]);

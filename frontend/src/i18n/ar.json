@@ -176,8 +176,6 @@
   "admin.field.remove_value": "إزالة {value}",
   "admin.field.add_value": "إضافة",
   "admin.field.none": "غير محدد",
-  "admin.field.on": "مفعّل",
-  "admin.field.off": "معطّل",
   "admin.picker.search": "ابحث بالاسم أو معرّف الكيان",
   "admin.picker.no_match": "لا يوجد كيان مطابق.",
   "admin.picker.narrow": "اكتب لتضييق القائمة",

@@ -176,8 +176,6 @@
   "admin.field.remove_value": "Retirer {value}",
   "admin.field.add_value": "Ajouter",
   "admin.field.none": "Non défini",
-  "admin.field.on": "Activé",
-  "admin.field.off": "Désactivé",
   "admin.picker.search": "Rechercher par nom ou identifiant d'entité",
   "admin.picker.no_match": "Aucune entité correspondante.",
   "admin.picker.narrow": "Saisissez pour affiner la liste",

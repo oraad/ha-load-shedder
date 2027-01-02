@@ -176,8 +176,6 @@
   "admin.field.remove_value": "Remove {value}",
   "admin.field.add_value": "Add",
   "admin.field.none": "Not set",
-  "admin.field.on": "On",
-  "admin.field.off": "Off",
   "admin.picker.search": "Search by name or entity ID",
   "admin.picker.no_match": "No matching entity.",
   "admin.picker.narrow": "Type to narrow the list",

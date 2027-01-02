@@ -37,6 +37,11 @@ export class LsSwitch extends LitElement {
       background: transparent;
       border: 0;
       cursor: pointer;
+      text-align: start;
+    }
+    #label {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
     }
     .track {
       position: relative;

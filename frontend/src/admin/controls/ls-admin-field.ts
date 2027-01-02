@@ -2,6 +2,8 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import "../../components/ls-segmented";
+import "../../components/ls-switch";
+import type { SwitchChangeDetail } from "../../components/ls-switch";
 import type { SegmentedChangeDetail } from "../../components/ls-segmented";
 import { adminStyles } from "../admin-styles";
 import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
@@ -65,11 +67,6 @@ export class LsAdminField extends LitElement {
         font-weight: 500;
         overflow-wrap: anywhere;
       }
-      .ls-switch-row .ls-field-label {
-        color: var(--ls-text);
-        font-size: inherit;
-        font-weight: 600;
-      }
       .ls-help {
         color: var(--ls-text-secondary);
         font-size: var(--ls-font-small, 0.875rem);
@@ -129,8 +126,7 @@ export class LsAdminField extends LitElement {
         border: 2px solid var(--ls-error);
       }
       input:focus-visible,
-      select:focus-visible,
-      .ls-switch:focus-visible {
+      select:focus-visible {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
       }
@@ -165,16 +161,11 @@ export class LsAdminField extends LitElement {
         gap: 8px;
         min-block-size: 48px;
       }
-      .ls-switch-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        min-block-size: 48px;
-        cursor: pointer;
+      ls-switch {
+        max-inline-size: 100%;
+        margin-block: 12px;
       }
-      .ls-check input,
-      .ls-switch {
+      .ls-check input {
         inline-size: 24px;
         block-size: 24px;
         margin: 0;
@@ -551,26 +542,18 @@ export class LsAdminField extends LitElement {
     </div>`;
   }
 
-  private renderToggle(message: string): TemplateResult {
-    const a = this.aria(message);
+  private renderToggle(_message: string): TemplateResult {
     const on = (this.value === null || this.value === undefined ? this.shownDefault : this.value) === true;
-    return html`<label class="ls-switch-row">
-      <input
-        id=${this.uid}
-        class="ls-switch"
-        type="checkbox"
-        role="switch"
-        .checked=${on}
-        aria-checked=${on ? "true" : "false"}
-        ?disabled=${this.disabled}
-        aria-invalid=${a.invalid}
-        aria-describedby=${a.described}
-        @change=${(e: Event) => this.emit((e.target as HTMLInputElement).checked)}
-        @blur=${this.onBlur}
-      />
-      <span class="ls-field-label ls-grow">${this.label}</span>
-      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>
-    </label>`;
+    return html`<ls-switch
+      id=${this.uid}
+      .checked=${on}
+      .label=${this.label}
+      ?disabled=${this.disabled}
+      @ls-switch-change=${(e: CustomEvent<SwitchChangeDetail>) => {
+        e.stopPropagation();
+        this.emit(e.detail.checked);
+      }}
+    ></ls-switch>`;
   }
 
   private renderLabel() {

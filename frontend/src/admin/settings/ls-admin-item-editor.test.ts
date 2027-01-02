@@ -346,6 +346,33 @@ describe("ls-admin-item-editor cards", () => {
     expect(keysIn(rows[0] ?? null)).toEqual(["a", "b", "c"]);
   });
 
+  it("a piece can sit before a field", async () => {
+    const piece = (key: string, before?: string) => ({
+      topic: "limits",
+      key,
+      errorKeys: [key],
+      ...(before === undefined ? {} : { before }),
+      render: () => html`<i data-piece=${key}></i>`,
+    });
+    const placed: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["limits"],
+      fields: ["a", "b"].map((key) => ({
+        key,
+        control: "number" as const,
+        topic: "limits",
+        label: `admin.test.${key}`,
+      })),
+      special: [piece("after"), piece("first", "a")],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: placed }));
+    const order = [...card(el, "limits")!.querySelectorAll<HTMLElement>("[data-field], [data-piece]")].map(
+      (n) => n.dataset["field"] ?? n.dataset["piece"]
+    );
+    expect(order).toEqual(["first", "a", "b", "after"]);
+  });
+
   it("an error behind More opens it", async () => {
     const el = await mount<Editor>("ls-admin-item-editor", cprops({ errors: { d: "out_of_range" } }));
     expect(keysIn(card(el, "limits"))).toContain("d");

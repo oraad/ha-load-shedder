@@ -7,6 +7,11 @@ type El = HTMLElement & { shadowRoot: ShadowRoot; checked: boolean; updateComple
 const sw = (el: El) => el.shadowRoot.querySelector("button")!;
 
 describe("ls-switch", () => {
+  it("starts its label at the inline start", () => {
+    const css = (LsSwitch.styles as unknown as { cssText: string }).cssText;
+    expect(css).toMatch(/text-align:\s*start/);
+  });
+
   it("mirrors checked and labels the switch", async () => {
     const el = await mount<El>("ls-switch", { checked: true, label: "Comfort" });
     expect(sw(el).getAttribute("role")).toBe("switch");
@@ -18,7 +23,11 @@ describe("ls-switch", () => {
     expect(sw(el).getAttribute("aria-checked")).toBe("false");
   });
   it("shows the visible label and names the switch with accessibleLabel when given", async () => {
-    const el = await mount<El>("ls-switch", { checked: true, label: "Short", accessibleLabel: "Long name for screen readers" });
+    const el = await mount<El>("ls-switch", {
+      checked: true,
+      label: "Short",
+      accessibleLabel: "Long name for screen readers",
+    });
     expect(sw(el).getAttribute("aria-label")).toBe("Long name for screen readers");
     expect(sw(el).hasAttribute("aria-labelledby")).toBe(false);
     expect(el.shadowRoot.textContent).toContain("Short");

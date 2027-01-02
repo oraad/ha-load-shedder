@@ -145,16 +145,23 @@ export class LsAdminEntityPicker extends LitElement {
       }
       .ls-chip {
         display: inline-flex;
-        flex-wrap: wrap;
         align-items: center;
         gap: 4px;
+        box-sizing: border-box;
+        max-inline-size: 100%;
+        min-inline-size: 0;
         min-block-size: 48px;
         padding-inline-start: 12px;
         border: 1px solid var(--ls-divider);
         border-radius: 24px;
+      }
+      .ls-chip-text {
+        flex: 1 1 auto;
+        min-inline-size: 0;
         overflow-wrap: anywhere;
       }
       .ls-chip button {
+        flex: none;
         min-inline-size: 48px;
         min-block-size: 48px;
         border: none;
@@ -396,16 +403,19 @@ export class LsAdminEntityPicker extends LitElement {
     const name = friendlyName(this.hass, id);
     const value = this.valueText[id];
     const role = this.roleText[id];
-    const text = [exists ? name : "", value ?? "", role ?? ""].filter((part) => part !== "");
+    const text = html`${exists ? name : nothing}${
+      value === undefined ? nothing : html`${exists ? " · " : nothing}<bdi dir="ltr">${value}</bdi>`
+    }${role === undefined ? nothing : html` · ${role}`}`;
     return html`<span class="ls-chip"
-      >${
-        exists
-          ? html`<span>${text.join(" · ")}</span
-              >${value === undefined ? html` <bdi class="ls-secondary">${id}</bdi>` : nothing}`
-          : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>${
-                value === undefined ? nothing : html` <span dir="ltr">· ${value}</span>`
-              }`
-      }<button
+      ><span class="ls-chip-text"
+        >${
+          exists
+            ? html`${text}${value === undefined ? html` <bdi class="ls-secondary">${id}</bdi>` : nothing}`
+            : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>${
+                  value === undefined ? nothing : html` <span dir="ltr">· ${value}</span>`
+                }`
+        }</span
+      ><button
         type="button"
         aria-label=${this.t("admin.picker.remove", { name: exists ? name : id })}
         ?disabled=${this.disabled}

@@ -197,10 +197,13 @@ export class LsAdminItemEditor extends LitElement {
   /** Every entry of the page, its visibility and where each error goes; shared by render and `focusField`. */
   private layout() {
     const { ctx, item } = this.env;
-    const entries: Entry[] = [
-      ...this.fields.fields.map((field): Entry => ({ kind: "field", field })),
-      ...(this.fields.special ?? []).map((piece): Entry => ({ kind: "piece", piece })),
-    ];
+    const entries: Entry[] = this.fields.fields.map((field): Entry => ({ kind: "field", field }));
+    // Pieces follow the fields, except a piece that names the field it sits before.
+    for (const piece of this.fields.special ?? []) {
+      const at =
+        piece.before === undefined ? -1 : entries.findIndex((e) => e.kind === "field" && e.field.key === piece.before);
+      entries.splice(at < 0 ? entries.length : at, 0, { kind: "piece", piece });
+    }
     const visible = entries.map((entry) =>
       entry.kind === "field"
         ? isVisible(entry.field, ctx, item)
@@ -260,7 +263,9 @@ export class LsAdminItemEditor extends LitElement {
   private async focusControl(target: HTMLElement): Promise<void> {
     const inner = target as HTMLElement & { updateComplete?: Promise<unknown> };
     await inner.updateComplete;
-    const control = target.shadowRoot?.querySelector<HTMLElement>("input, select, textarea, button, [tabindex]");
+    const control = target.shadowRoot?.querySelector<HTMLElement>(
+      "input, select, textarea, button, ls-switch, [tabindex]"
+    );
     (control ?? target).focus();
   }
 
