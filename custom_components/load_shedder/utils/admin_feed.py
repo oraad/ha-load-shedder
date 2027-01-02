@@ -265,7 +265,10 @@ def _loads(coordinator: LoadShedderCoordinator, entry: LoadShedderConfigEntry, t
         if status is None:
             continue
         tier = tiers.get(load.tier_id)
-        override_entity_id = _entity_id(coordinator.hass, entry, load.id, "override", "select")
+        # The select stays in the registry after override is saved off; only a load that allows it offers it.
+        override_entity_id = (
+            _entity_id(coordinator.hass, entry, load.id, "override", "select") if load.override_allowed else None
+        )
         result.append(
             {
                 "id": load.id,
