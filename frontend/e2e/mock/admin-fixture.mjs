@@ -525,13 +525,16 @@ function fixtureStates() {
 }
 
 /** One `live_values` entry from a fixture state: the value with its unit ("236 V", "Off"), the number or null; missing is "—". */
-function liveValue(state, entityId) {
+function liveValue(state, entityId, mapped = []) {
   if (state === undefined) return { entity_id: entityId, text: "—", numeric: null, states: [] };
   const number = Number(state.state);
   const numeric = state.state.trim() !== "" && Number.isFinite(number) ? number : null;
   const unit = state.attributes.unit_of_measurement;
   const text = numeric !== null && typeof unit === "string" ? `${state.state} ${unit}` : state.state;
-  return { entity_id: entityId, text, numeric, states: [] };
+  // The server's `states_of`: the sensor's options, its own state, then the mapped ones not yet listed.
+  const options = Array.isArray(state.attributes.options) ? state.attributes.options : [];
+  const states = [...new Set([...options, ...(numeric === null ? [state.state] : []), ...mapped])];
+  return { entity_id: entityId, text, numeric, states };
 }
 
 /** The answer of `config/suggest_inverter` (T3): the inverter's rated power and output power sensors, or null. */
@@ -593,7 +596,7 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
         };
       case "load_shedder/admin/live_values":
         return {
-          values: (msg.entities ?? []).map((e) => liveValue(hass.states[e.entity_id], e.entity_id)),
+          values: (msg.entities ?? []).map((e) => liveValue(hass.states[e.entity_id], e.entity_id, e.mapped ?? [])),
         };
       case "load_shedder/admin/config/suggest_source":
         // The new power source page (frame 8): a generator comes pre-filled and shares the grid's inverter input.
