@@ -35,7 +35,7 @@ import type { ItemKind, ItemMenuDetail, LsAdminItemHeader } from "./settings/ls-
 import type { EditorSection, LsAdminSettings, OpenItemDetail } from "./settings/ls-admin-settings";
 import { HA_PATH, itemTitle } from "./settings/rows";
 import type { LsTone } from "../components/ls-status-pill";
-import { kindIcon, loadLive, sourceLive } from "./words";
+import { kindIcon, loadHeaderLive, sourceLive } from "./words";
 import { SettingsController } from "./settings/settings-controller";
 import type { Draft } from "./settings/working-copy";
 import {
@@ -860,7 +860,7 @@ export class LoadShedderAdminPanel extends LitElement {
       name: itemTitle("load", load, t),
       icon: "mdi:power-plug",
       menu,
-      ...(added || overview === undefined ? {} : live(loadLive(overview, item, this._now.getTime(), t, lang))),
+      ...(added || overview === undefined ? {} : live(loadHeaderLive(overview, item, this._now.getTime(), t, lang))),
     };
   }
 

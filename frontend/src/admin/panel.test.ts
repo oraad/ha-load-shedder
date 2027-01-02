@@ -1694,6 +1694,18 @@ describe("item page", () => {
     expect(header(el)!.pill?.text).toContain("545");
   });
 
+  it("a load's header pill is the state word only; the reason and time live in the Right now card", async () => {
+    document.body.innerHTML = "";
+    const fx = build();
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    const el = await mkLive(fx, {
+      loads: [adminLoad({ id: "l2", state: "shed", reason_text: "the generator is near its limit" })],
+    });
+    await settle(el);
+    expect(header(el)!.pill?.text).toBe("Switched off");
+    expect(header(el)!.pill?.tone).toBe("warning");
+  });
+
   it("Back goes to the section page", async () => {
     const { el } = await openAt("&section=loads&item=l2");
     const push = vi.spyOn(window.history, "pushState");

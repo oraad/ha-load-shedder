@@ -57,6 +57,14 @@ export function loadLive(o: AdminOverview, id: string, now: number, t: Translate
   return load === undefined ? undefined : loadLiveOf(load, now, t, lang);
 }
 
+/** A load page's header pill: the state word alone (the Right now card holds the reason and the time). */
+export function loadHeaderLive(o: AdminOverview, id: string, now: number, t: Translate, lang: Lang): Live | undefined {
+  const load = o.loads.find((l) => l.id === id);
+  if (load === undefined) return undefined;
+  const live = loadLiveOf(load, now, t, lang);
+  return load.state === "override" ? live : { text: loadLiveParts(load, now, t, lang).word, tone: live.tone };
+}
+
 /** `loadLive` for a load row in hand. */
 export function loadLiveOf(load: AdminLoad, now: number, t: Translate, lang: Lang): Live {
   if (load.state === "override") {
