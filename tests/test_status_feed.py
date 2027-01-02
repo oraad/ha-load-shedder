@@ -278,6 +278,17 @@ async def test_feed_limit_pct_is_measured_in_the_binding_unit(hass: HomeAssistan
     assert build_status(hass, config_entry)["limit_pct"] == 72  # (9 - 1.8) / 10
 
 
+async def test_feed_rounds_half_up_like_the_admin_card(hass: HomeAssistant) -> None:
+    """62.5 % reads 63, not the 62 Python's round() gives, for the percent and for the mark."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    half = ActiveHeadroom("grid", 1000, 2.75, 2300, 9, 2070, "breaker", "a", 10, 62.5)
+    coordinator.data = replace(coordinator.data, active_headroom=half)
+    status = build_status(hass, config_entry)
+    assert (status["limit_pct"], status["limit_mark_pct"]) == (63, 63)  # 6.25 A of 10 A; target 62.5 %
+
+
 async def test_feed_limit_pct_over_cap_is_not_negative(hass: HomeAssistant) -> None:
     """Over the cap reads above 100, and a negative load never goes below 0."""
     coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])

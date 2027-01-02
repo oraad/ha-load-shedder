@@ -1,6 +1,7 @@
 """The household status feed: a read-only picture of one site, built from an explicit whitelist of fields."""
 
 from datetime import datetime
+import math
 from typing import TYPE_CHECKING, Any
 
 from custom_components.load_shedder.coordinator.base import ANNOUNCED_OUTCOMES
@@ -138,6 +139,11 @@ def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, 
     return result
 
 
+def _half_up(value: float) -> int:
+    """Round half up, as the admin card does (Python's round() goes half to even: 62.5 would read 62)."""
+    return math.floor(value + 0.5)
+
+
 _BATTERY = "battery"  # the supply state the engine names the battery
 
 
@@ -156,13 +162,13 @@ def _limit_pct(snapshot: EngineSnapshot) -> int | None:
         size, target, room = active.cap_w, active.target_w, active.room_w
     if not size or target is None or room is None:
         return None
-    return max(0, round(100 * (target - room) / size))
+    return max(0, _half_up(100 * (target - room) / size))
 
 
 def _limit_mark_pct(snapshot: EngineSnapshot, limit_pct: int | None) -> int | None:
     """Return where switching off starts, as a whole percent of the limit; None with no percent."""
     active = snapshot.active_headroom
-    return None if limit_pct is None or active is None else round(active.target_pct)
+    return None if limit_pct is None or active is None else _half_up(active.target_pct)
 
 
 def _limit_missing(snapshot: EngineSnapshot) -> str | None:
