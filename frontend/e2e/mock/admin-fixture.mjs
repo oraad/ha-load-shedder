@@ -378,7 +378,7 @@ function siteConfig(state) {
       t3: { name: "Laundry", level: 3, allowed_sources: ["grid"], shed_below: 60, restore_above: 80 },
     };
     // The one inverter input the grid and the generator share (admin-pr3a-v1).
-    config.input_groups = { g1: { name: "Inverter AC input", members: ["grid", "gen"] } };
+    config.input_groups = { g1: { name: "Inverter AC input", members: ["grid", "gen"], mode: "ats", preferred: "grid" } };
     const load = (name, entity, tier, order) => ({
       name,
       entity_id: entity,
