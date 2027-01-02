@@ -991,7 +991,7 @@ export class LoadShedderAdminPanel extends LitElement {
         sites.length > 0 && this._hass?.user?.is_admin !== false
           ? html`<ls-admin-menu
               .anyShed=${anyShed}
-              .dirty=${this._settings.dirty}
+              .dirty=${this._unsaved}
               .releaseActive=${this._overview?.release_active === true}
               .t=${t}
               @ls-menu=${(e: CustomEvent<{ action: AdminMenuAction }>) => this._onMenu(e)}
@@ -1001,13 +1001,18 @@ export class LoadShedderAdminPanel extends LitElement {
     </div>`;
   }
 
+  /** Unsaved edits, or a restore offer for edits a reload left in the tab: importing would wipe either. */
+  private get _unsaved(): boolean {
+    return this._settings.dirty || this._settings.notice === "restore";
+  }
+
   private _onMenu(event: CustomEvent<{ action: AdminMenuAction }>): void {
     switch (event.detail.action) {
       case "export":
         void this._export();
         return;
       case "import":
-        if (!this._settings.dirty) this._goTo({ section: undefined, item: undefined, page: "import" });
+        if (!this._unsaved) this._goTo({ section: undefined, item: undefined, page: "import" });
         return;
       case "release_all":
         this._ask({ kind: "release_all" }, event);
@@ -1285,7 +1290,7 @@ export class LoadShedderAdminPanel extends LitElement {
         .hass=${this._hass}
         .entryId=${entry}
         .siteName=${this._siteName()}
-        .dirty=${this._settings.dirty}
+        .dirty=${this._unsaved}
         .narrow=${this.narrow}
         .t=${this._translator.t}
         .lang=${this._translator.lang}
