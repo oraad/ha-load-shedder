@@ -1864,6 +1864,29 @@ describe("item page", () => {
       expect(editor.shadowRoot!.activeElement).toBe(target);
     });
 
+    it("Set it opens the battery at Maximum output", async () => {
+      const fx = build();
+      const el = await mkLive(fx);
+      await settle(el);
+      root(el)
+        .querySelector("ls-admin-overview")!
+        .dispatchEvent(
+          new CustomEvent("ls-fix", {
+            detail: { id: "battery", section: "sources", field: "battery.inverter_limit_w" },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      await settle(el);
+      await settle(el);
+      expect(new URLSearchParams(location.search).get("item")).toBe("battery");
+      const editor = editorOf(el, "battery");
+      const piece = editor.shadowRoot!.querySelector("ls-admin-inverter") as HTMLElement;
+      const target = piece.shadowRoot!.querySelector<HTMLElement>('[data-field="battery.inverter_limit_w"]')!;
+      expect(target).not.toBeNull();
+      expect(piece.shadowRoot!.activeElement ?? editor.shadowRoot!.activeElement).not.toBeNull();
+    });
+
     it("a new tier focuses its first field", async () => {
       const { el } = await openAt("&section=tiers");
       page(el).shadowRoot.querySelector<HTMLElement>("[data-action=add-tier]")!.click();

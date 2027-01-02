@@ -68,8 +68,8 @@ const ROUTES = {
     addPage: true,
     open: ['[data-kind="generator"]'],
   },
-  "overview-recommended": { query: { section: "overview" }, states: ["recommended"], pending: true },
-  "overview-done": { query: { section: "overview" }, states: ["running"], pending: true },
+  "overview-recommended": { query: { section: "overview" }, states: ["recommended"] },
+  "overview-done": { query: { section: "overview" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
 };

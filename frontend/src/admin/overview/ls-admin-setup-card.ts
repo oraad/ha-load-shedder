@@ -70,6 +70,13 @@ export class LsAdminSetupCard extends LitElement {
         background: color-mix(in srgb, var(--ls-text-secondary) 18%, transparent);
         color: var(--ls-text-secondary);
       }
+      .recommended .ico {
+        background: color-mix(in srgb, var(--ls-warning, var(--warning-color, #ff9800)) 18%, transparent);
+        color: var(--ls-warning, var(--warning-color, #ff9800));
+      }
+      .tag {
+        font-weight: 500;
+      }
       ls-button {
         flex: none;
       }
@@ -143,6 +150,22 @@ export class LsAdminSetupCard extends LitElement {
     </div>`;
   }
 
+  private recommendedRow(id: string): TemplateResult {
+    const t = this.t;
+    return html`<div class="row recommended" data-step="recommended">
+      <span class="ico">${renderIcon("mdi:star")}</span>
+      <span class="grow"
+        ><b class="tag">${t("admin.setup.recommended")}</b><br /><span class="sec">${t("admin.setup.recommended_about")}</span></span
+      >
+      <ls-button
+        variant="text"
+        .label=${t("admin.setup.set_it")}
+        .accessibleLabel=${t("admin.setup.set_it_about")}
+        @click=${() => fire(this, "ls-fix", { id, section: "sources", field: "battery.inverter_limit_w" })}
+      ></ls-button>
+    </div>`;
+  }
+
   protected override render() {
     const setup = this.setup;
     if (setup === undefined || setup.complete) return nothing;
@@ -154,6 +177,7 @@ export class LsAdminSetupCard extends LitElement {
       if (step.key === "problems") return (step.problems ?? []).map((problem) => this.problemRow(problem));
       return step === next ? [this.openRow(step, index + 1, !hasProblem)] : [this.laterRow(step, index + 1)];
     });
+    if (setup.recommended !== undefined) rows.push(this.recommendedRow(setup.recommended.id));
     return html`<ls-card
       .heading=${t("admin.setup.title")}
       .headingNote=${t("admin.setup.count", { done: setup.done, total: setup.total })}

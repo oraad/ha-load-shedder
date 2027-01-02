@@ -24,6 +24,8 @@ export interface SetupState {
   total: 5;
   complete: boolean;
   steps: SetupStep[];
+  /** The first battery with no inverter limit: advice beyond the five steps, never counted and never keeps the card. */
+  recommended?: { id: string };
 }
 
 /** The problems of the stored site, in page order; an item the stored site does not have is not listed. */
@@ -41,6 +43,17 @@ function problemsOf(stored: SiteConfig, errors: SiteErrors, t: Translate): Setup
     problems.push({ id, name, message: errorText(t, code) });
   }
   return problems;
+}
+
+/** The first stored battery that has neither an inverter limit number nor a limit sensor. */
+function recommendedOf(stored: SiteConfig): { id: string } | undefined {
+  for (const [id, source] of Object.entries(stored.sources)) {
+    if ((source as { kind?: unknown }).kind !== "battery") continue;
+    const battery = ((source as { battery?: Record<string, unknown> }).battery ?? {}) as Record<string, unknown>;
+    const blank = (value: unknown) => value === undefined || value === null || value === "";
+    if (blank(battery["inverter_limit_w"]) && blank(battery["inverter_limit_entity"])) return { id };
+  }
+  return undefined;
 }
 
 export function setupSteps(
@@ -63,5 +76,6 @@ export function setupSteps(
     { key: "monitor", done: !monitorOnly },
   ];
   const done = steps.filter((step) => step.done).length;
-  return { done, total: 5, complete: done === 5, steps };
+  const recommended = recommendedOf(stored);
+  return { done, total: 5, complete: done === 5, steps, ...(recommended === undefined ? {} : { recommended }) };
 }

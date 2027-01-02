@@ -139,3 +139,37 @@ describe("ls-admin-power-card", () => {
     expect(text(el)).not.toContain("64");
   });
 });
+
+describe("ls-admin-power-card recommended", () => {
+  const withRec = async (recommended?: { id: string }) =>
+    mount<El>("ls-admin-power-card", {
+      overview: overview({
+        supply: { state: "gen", source: "Generator", candidates: [], evidence: "" },
+        sources: [gen],
+        active_headroom: active(),
+      }),
+      recommended,
+      t: en.t,
+      lang: "en",
+    });
+
+  it("power now shows the note once setup is done", async () => {
+    const el = await withRec({ id: "battery" });
+    const alert = el.shadowRoot.querySelector("ls-alert") as HTMLElement & { tone: string; text: string; actionLabel: string };
+    expect(alert.tone).toBe("info");
+    expect(alert.text).toBe("Set your inverter's maximum output so Load Shedder can protect it.");
+    expect(alert.actionLabel).toBe("Set it");
+  });
+
+  it("Set it fires ls-fix", async () => {
+    const el = await withRec({ id: "battery" });
+    const seen: unknown[] = [];
+    el.addEventListener("ls-fix", (e) => seen.push((e as CustomEvent).detail));
+    el.shadowRoot.querySelector("ls-alert")!.dispatchEvent(new CustomEvent("ls-alert-action"));
+    expect(seen).toEqual([{ id: "battery", section: "sources", field: "battery.inverter_limit_w" }]);
+  });
+
+  it("no note without a recommendation", async () => {
+    expect((await withRec()).shadowRoot.querySelector("ls-alert")).toBeNull();
+  });
+});

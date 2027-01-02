@@ -602,5 +602,10 @@
   "admin.inverter.mode_sensor": "Utiliser un capteur",
   "admin.inverter.found": "Trouvé dans Home Assistant : {name} · {value}",
   "admin.inverter.use_it": "L'utiliser",
-  "admin.inverter.use_it_named": "Utiliser {name}"
+  "admin.inverter.use_it_named": "Utiliser {name}",
+  "admin.setup.recommended": "Recommandé : définir la sortie maximale de l'onduleur",
+  "admin.setup.recommended_about": "pour que Load Shedder puisse le protéger sur batterie",
+  "admin.setup.set_it": "Définir",
+  "admin.setup.set_it_about": "Définir la sortie maximale de l'onduleur",
+  "admin.power.recommended": "Définissez la sortie maximale de l'onduleur pour que Load Shedder puisse le protéger."
 }

@@ -614,5 +614,10 @@
   "admin.inverter.mode_sensor": "استخدام مستشعر",
   "admin.inverter.found": "وُجد في Home Assistant: {name} · {value}",
   "admin.inverter.use_it": "استخدمه",
-  "admin.inverter.use_it_named": "استخدام {name}"
+  "admin.inverter.use_it_named": "استخدام {name}",
+  "admin.setup.recommended": "موصى به: حدد أقصى خرج للعاكس",
+  "admin.setup.recommended_about": "ليتمكن Load Shedder من حمايته أثناء العمل على البطارية",
+  "admin.setup.set_it": "تحديده",
+  "admin.setup.set_it_about": "حدد أقصى خرج للعاكس",
+  "admin.power.recommended": "حدد أقصى خرج للعاكس ليتمكن Load Shedder من حمايته."
 }

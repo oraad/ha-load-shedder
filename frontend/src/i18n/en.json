@@ -602,5 +602,10 @@
   "admin.inverter.mode_sensor": "Use a sensor",
   "admin.inverter.found": "Found in Home Assistant: {name} · {value}",
   "admin.inverter.use_it": "Use it",
-  "admin.inverter.use_it_named": "Use {name}"
+  "admin.inverter.use_it_named": "Use {name}",
+  "admin.setup.recommended": "Recommended: set your inverter's maximum output",
+  "admin.setup.recommended_about": "so Load Shedder can protect it while on battery",
+  "admin.setup.set_it": "Set it",
+  "admin.setup.set_it_about": "Set your inverter's maximum output",
+  "admin.power.recommended": "Set your inverter's maximum output so Load Shedder can protect it."
 }
