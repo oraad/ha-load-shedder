@@ -52,8 +52,17 @@ const TIERS = [
   },
 ];
 
-export function buildFixture({ language = "en", dark = false, build = "mock" } = {}) {
+/**
+ * `variant` is a frame of power-now-v1: "battery-missing" is B4 (on battery, the inverter limit is not known),
+ * "pct94" is B2 (past the mark) and "pct51-battery" is B3 (on battery with a limit).
+ */
+export function buildFixture({ language = "en", dark = false, build = "mock", variant = "" } = {}) {
   const now = Date.now();
+  // The power-now frames draw no tier switched off, so their variants turn every tier on and none shed by the policy, except `pct94`, which keeps Comfort shed (the plain fixture keeps Laundry off too).
+  // `pct94` (B2) keeps Comfort shed by Load Shedder with its switch on: "1 tier switched off".
+  const plain = variant === "" || variant === "pct94";
+  const tierOn = (tier) => variant !== "" || tier.switchOn;
+  const tierState = (tier) => (!plain && tier.state === "switched_off" ? "on" : tier.state);
   const entities = {};
   const states = {};
   const devices = {};
@@ -65,7 +74,7 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
     devices[id] = { id, name, via_device_id: via, identifiers: [["load_shedder", identifier]] };
   };
   dev("site", "Home", "e1");
-  ent("sensor.home_supply", "site", "supply_source", "Generator");
+  ent("sensor.home_supply", "site", "supply_source", variant === "battery-missing" || variant === "pct51-battery" ? "Battery" : "Generator");
   ent("select.home_pause", "site", "pause", "automatic", {
     options: ["automatic", "pause_60", "pause_120", "pause_until_resumed"],
   });
@@ -73,12 +82,12 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
   disabledSince.setHours(12, 40, 0, 0);
   for (const tier of TIERS) {
     dev(`dev_${tier.id}`, tier.name, tier.id, "site");
-    const attributes = { tier_level: tier.level, tier_state: tier.state };
-    if (!tier.switchOn) {
+    const attributes = { tier_level: tier.level, tier_state: tierState(tier) };
+    if (!tierOn(tier)) {
       attributes.disabled_by = "Omar";
       attributes.disabled_since = disabledSince.toISOString();
     }
-    ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tier.switchOn ? "on" : "off", attributes);
+    ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tierOn(tier) ? "on" : "off", attributes);
     for (const [id, name] of tier.loads) {
       dev(`dev_${id}`, name, id, "site");
       // One Comfort load is kept on by hand, so its row shows the end time and Cancel.
@@ -103,7 +112,9 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
         entry_id: "e1",
         name: "Home",
         monitor_only: false,
-        limit_pct: 88,
+        limit_pct: variant === "battery-missing" ? null : variant === "pct94" ? 94 : variant === "pct51-battery" ? 51 : 72,
+        limit_mark_pct: variant === "battery-missing" ? null : 90,
+        limit_missing: variant === "battery-missing" ? "battery" : null,
         pause_open_ended: false,
         paused_until: null,
         loads: TIERS.flatMap((tier) =>
@@ -120,8 +131,8 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
           id: tier.id,
           name: tier.name,
           level: tier.level,
-          state: tier.state,
-          enabled: tier.switchOn,
+          state: tierState(tier),
+          enabled: tierOn(tier),
           reason_text: "",
           eta: tier.eta ? new Date(now + 24.5 * 60_000).toISOString() : null,
           load_ids: tier.loads.map(([id]) => id),

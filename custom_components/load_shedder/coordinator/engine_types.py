@@ -56,6 +56,22 @@ class ActiveHeadroom:
     target_w: float | None = None
     limit_kind: Literal["breaker", "inverter"] = "breaker"
     binding: Literal["w", "a"] | None = None
+    cap_a: float | None = None
+    target_pct: float = 100.0
+
+
+@dataclass(frozen=True, slots=True)
+class BatteryLimit:
+    """
+    Where the battery's inverter limit comes from this tick.
+
+    ``sensor`` the limit sensor reads, ``number`` a sensor is configured but does not read and the entered limit is
+    used, ``entered`` only a number is set (no sensor configured), ``none`` no limit is set at all, ``unknown`` the
+    sensor does not read and no number is set. ``entity_id`` is the sensor.
+    """
+
+    state: Literal["sensor", "number", "entered", "none", "unknown"]
+    entity_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +104,7 @@ class EngineSnapshot:
     tiers_disabled: dict[str, TierSwitchOff] = field(default_factory=dict)
     flow_w: dict[str, float | None] = field(default_factory=dict)
     active_headroom: ActiveHeadroom | None = None
+    battery_limit: BatteryLimit | None = None
     house_w: float | None = None
     conflict_groups: list[str] = field(default_factory=list)
     connected: dict[str, bool | None] = field(default_factory=dict)

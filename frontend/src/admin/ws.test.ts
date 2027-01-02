@@ -244,6 +244,8 @@ describe("normaliseOverview", () => {
         room_w: 1,
         room_a: null,
         cap_w: 2,
+        cap_a: 12,
+        target_pct: 90,
         target_a: 10,
         target_w: 2300,
         limit_kind: "inverter",
@@ -252,6 +254,20 @@ describe("normaliseOverview", () => {
       expect(normaliseOverview({ active_headroom: good }).active_headroom).toEqual(good);
       const odd = normaliseOverview({ active_headroom: { ...good, binding: "x" } }).active_headroom;
       expect(odd?.binding).toBeNull();
+    });
+
+    it("keeps the battery limit and drops a junk one", () => {
+      expect(normaliseOverview({}).battery_limit).toBeNull();
+      expect(normaliseOverview({ battery_limit: "x" }).battery_limit).toBeNull();
+      expect(normaliseOverview({ battery_limit: { state: "zz" } }).battery_limit).toBeNull();
+      expect(normaliseOverview({ battery_limit: { state: "none" } }).battery_limit).toEqual({
+        state: "none",
+        entity_id: null,
+        entity_name: null,
+      });
+      expect(normaliseOverview({ battery_limit: { state: "entered" } }).battery_limit?.state).toBe("entered");
+      const given = { state: "number", entity_id: "sensor.x", entity_name: "Inverter rated power" };
+      expect(normaliseOverview({ battery_limit: given }).battery_limit).toEqual(given);
     });
 
     it("fills missing new fields", () => {
@@ -265,6 +281,8 @@ describe("normaliseOverview", () => {
         room_w: 1,
         room_a: null,
         cap_w: 2,
+        cap_a: null,
+        target_pct: null,
         target_a: null,
         target_w: null,
         limit_kind: "breaker",

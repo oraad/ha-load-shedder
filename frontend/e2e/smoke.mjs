@@ -17,6 +17,7 @@ import {
   waitUp,
 } from "./instance.mjs";
 import { loadTierPages, pr3b2Flow } from "./loads-scenario.mjs";
+import { powerNowFlow } from "./power-now-scenario.mjs";
 import { rangeErrorsFlow } from "./range-errors-scenario.mjs";
 import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
@@ -1124,6 +1125,8 @@ try {
       // Range errors name their limits (en; nothing is saved).
       await openAdmin(page, "sources");
       await rangeErrorsFlow({ page, lang: "en", check, snap, sleep });
+      // Power now and the household bar measure against the active limit, with a mark (read-only).
+      await powerNowFlow({ page, check, snap, sleep, entryId: ENTRY_ID, base: BASE });
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

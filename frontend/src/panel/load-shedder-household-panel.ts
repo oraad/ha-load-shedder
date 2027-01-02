@@ -64,12 +64,15 @@ export function normaliseSite(site: Record<string, unknown>): FeedSite {
     .filter((tier): tier is FeedTier => tier !== undefined)
     .sort((a, b) => a.level - b.level);
   const limit = site["limit_pct"];
+  const mark = site["limit_mark_pct"];
   const until = site["paused_until"];
   return {
     ...site,
     loads: list(site["loads"]).map(normaliseLoad),
     tiers,
     limit_pct: typeof limit === "number" && Number.isFinite(limit) ? limit : null,
+    limit_mark_pct: typeof mark === "number" && Number.isFinite(mark) ? mark : null,
+    limit_missing: site["limit_missing"] === "battery" ? "battery" : null,
     pause_open_ended: site["pause_open_ended"] === true,
     paused_until: isString(until) ? until : null,
   } as unknown as FeedSite;

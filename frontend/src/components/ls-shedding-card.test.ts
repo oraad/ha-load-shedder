@@ -24,6 +24,8 @@ function feed(over: Partial<FeedSite> = {}): FeedSite {
     loads: [],
     tiers: [],
     limit_pct: 88,
+    limit_mark_pct: 90,
+    limit_missing: null,
     pause_open_ended: false,
     paused_until: null,
     ...over,
@@ -59,8 +61,8 @@ describe("ls-shedding-card", () => {
     expect(css).toMatch(/h2 \{[^}]*font-size: 16px[^}]*font-weight: 700/);
     expect(css).toMatch(/\.status \{[^}]*margin-block-start: 4px/);
   });
-  it("passes warnAt 80 to the meter", async () => {
-    expect(q(await mk(), "ls-meter")!.warnAt).toBe(80);
+  it("passes the mark as warnAt to the meter", async () => {
+    expect(q(await mk(), "ls-meter")!.warnAt).toBe(90);
   });
   it("has the header with no switch when the pause is not offered", async () => {
     const el = await mk({ showPause: false });
@@ -121,6 +123,31 @@ describe("ls-shedding-card", () => {
   it("shows Limit unknown when the feed has no percentage", async () => {
     const el = await mk({ feed: feed({ limit_pct: null }) });
     expect(q(el, "ls-meter")!.value).toBeNull();
+    expect(q(el, "ls-meter")!.label).toBe("Limit unknown");
+  });
+  it("marks where switching off starts and tones against the size", async () => {
+    const m = q(await mk({ feed: feed({ limit_pct: 72, limit_mark_pct: 90 }) }), "ls-meter")!;
+    expect(m.markAt).toBe(90);
+    expect(m.warnAt).toBe(90);
+    expect(m.errorAt).toBeGreaterThan(100);
+    expect(m.label).toBe("72 % of the limit");
+  });
+  it("falls back to warnAt 80 with no mark", async () => {
+    const m = q(await mk({ feed: feed({ limit_mark_pct: null }) }), "ls-meter")!;
+    expect(m.warnAt).toBe(80);
+    expect(m.markAt).toBeNull();
+  });
+  it("shows only a line when the battery's limit is missing", async () => {
+    const el = await mk({ feed: feed({ limit_pct: null, limit_mark_pct: null, limit_missing: "battery" }) });
+    expect(q(el, "ls-meter")).toBeNull();
+    expect(text(el)).toContain("The battery's limit isn't known");
+    expect(el.shadowRoot.querySelector(".line ha-icon")).toBeNull();
+    // The same small size as the meter's label, as the mockup draws it (a style rule: jsdom cannot measure it).
+    expect(el.shadowRoot.querySelector(".line.limit-missing")).not.toBeNull();
+    expect(text(el)).not.toContain("Limit unknown");
+  });
+  it("shows Limit unknown when no limit is missing", async () => {
+    const el = await mk({ feed: feed({ limit_pct: null, limit_mark_pct: null, limit_missing: null }) });
     expect(q(el, "ls-meter")!.label).toBe("Limit unknown");
   });
   it("shows no meter without a feed", async () => {

@@ -45,6 +45,39 @@ describe("ls-meter", () => {
     expect(meter(el)).toBeNull();
     expect(el.shadowRoot.textContent).toContain("No limit set");
   });
+  it("colours the mark with the theme's text colour, not a hex", () => {
+    const css = LsMeter.styles.toString().replace(/\s+/g, " ");
+    expect(css).toMatch(/\.mark \{[^}]*background: var\(--ls-text\)/);
+    expect(/\.mark \{[^}]*#[0-9a-f]{3,6}/i.test(css)).toBe(false);
+  });
+  it("draws no mark by default", async () => {
+    const el = await mount<El>("ls-meter", { value: 50, label: "x" });
+    expect(el.shadowRoot.querySelector(".mark")).toBeNull();
+  });
+  it("draws a hidden mark at markAt with a logical inset", async () => {
+    const el = await mount<El>("ls-meter", { value: 50, label: "x", markAt: 90 });
+    const mark = el.shadowRoot.querySelector(".mark") as HTMLElement;
+    expect(mark.getAttribute("style")).toContain("inset-inline-start: 90%");
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(el.shadowRoot.querySelector('[role="meter"]')).not.toBeNull();
+  });
+  it("keeps a mark at 100 % inside the bar", async () => {
+    const el = await mount<El>("ls-meter", { value: 50, label: "x", markAt: 100 });
+    const mark = el.shadowRoot.querySelector(".mark") as HTMLElement;
+    expect(mark.getAttribute("style")).toContain("inset-inline-start: calc(100% - 2px)");
+  });
+  it("warns at the mark and errors only above 100", async () => {
+    const at = await mount<El>("ls-meter", { value: 90, label: "x", markAt: 90, warnAt: 90, errorAt: 100.0001 });
+    expect(meter(at)!.classList.contains("warning")).toBe(true);
+    const full = await mount<El>("ls-meter", { value: 100, label: "x", warnAt: 90, errorAt: 100.0001 });
+    expect(meter(full)!.classList.contains("warning")).toBe(true);
+    const over = await mount<El>("ls-meter", { value: 100.5, label: "x", warnAt: 90, errorAt: 100.0001 });
+    expect(meter(over)!.classList.contains("error")).toBe(true);
+  });
+  it("draws no mark without a reading", async () => {
+    const el = await mount<El>("ls-meter", { value: null, label: "x", markAt: 90 });
+    expect(el.shadowRoot.querySelector(".mark")).toBeNull();
+  });
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsMeter.styles.cssText)).toEqual([]);
   });

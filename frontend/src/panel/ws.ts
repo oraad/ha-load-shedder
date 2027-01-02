@@ -34,6 +34,10 @@ export interface FeedSite {
   tiers: FeedTier[];
   /** How much of the supply limit is in use, in percent; null when it is not known. */
   limit_pct: number | null;
+  /** Where switching off starts on that bar, in percent; null when the limit is not known. */
+  limit_mark_pct: number | null;
+  /** "battery" while the house runs on the battery and its limit is none or unknown. */
+  limit_missing: "battery" | null;
   /** Shedding is paused with no end time. */
   pause_open_ended: boolean;
   /** When the running pause ends (ISO); null when none runs or it has no end. */

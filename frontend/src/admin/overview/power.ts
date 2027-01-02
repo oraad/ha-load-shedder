@@ -63,30 +63,42 @@ export function powerLine(o: AdminOverview, lang: string, t: Translate, withVolt
 }
 
 export interface LimitReading {
-  /** Used of the target, in percent; above 100 when over. */
+  /** Used of the size of the limit, in percent; above 100 when over. */
   pct: number;
+  /** Where switching off starts, in percent of the size. */
+  markPct: number;
+  /** "7.2 A of the generator's 10 A". */
   label: string;
+  /** "Switches devices off from 9 A", or with "Over the limit" in front when the load is over the size. */
+  markLine: string;
 }
 
-/** The load against the target of the limit that binds, in that limit's unit. */
+/** An amount in the unit of the cap: amps with one decimal, power through `powerText`. */
+function amountText(value: number, unit: "a" | "w", lang: string, t: Translate): string {
+  return unit === "a" ? t("admin.power.a", { value: numberText(value, lang, 1) }) : powerText(value, lang, t);
+}
+
+/** The load against the size of the limit that binds now, the mark where switching off starts, both in that limit's unit. */
 export function limitReading(o: AdminOverview, lang: string, t: Translate): LimitReading | undefined {
   const a = o.active_headroom;
-  if (a == null) return undefined;
-  const amps = a.target_a !== null && a.room_a !== null && a.target_a > 0;
-  const watts = a.target_w !== null && a.room_w !== null && a.target_w > 0;
+  if (a == null || a.target_pct === null) return undefined;
+  const amps = a.cap_a !== null && a.cap_a > 0 && a.target_a !== null && a.room_a !== null;
+  const watts = a.cap_w !== null && a.cap_w > 0 && a.target_w !== null && a.room_w !== null;
   const unit = a.binding === "w" ? (watts ? "w" : amps ? "a" : undefined) : amps ? "a" : watts ? "w" : undefined;
   if (unit === undefined) return undefined;
+  const size = (unit === "a" ? a.cap_a : a.cap_w) as number;
   const target = (unit === "a" ? a.target_a : a.target_w) as number;
   const room = (unit === "a" ? a.room_a : a.room_w) as number;
   const used = Math.max(0, target - room);
-  const digits = unit === "a" ? 1 : 0;
-  const kind = a.limit_kind === "inverter" ? "inverter" : "breaker";
+  // Whole percents, as the household feed rounds them, so one tick gets one tone in both panels.
+  const pct = Math.round((used / size) * 100);
+  const kind = a.limit_kind === "inverter" ? "inverter" : activeSource(o)?.kind === "generator" ? "generator" : "grid";
+  const from = amountText(target, unit, lang, t);
   return {
-    pct: (used / target) * 100,
-    label: t(`admin.power.of_${unit}_${kind}`, {
-      used: numberText(used, lang, digits),
-      target: numberText(target, lang, digits),
-    }),
+    pct,
+    markPct: Math.round(a.target_pct),
+    label: t(`admin.power.of.${kind}`, { used: amountText(used, unit, lang, t), size: amountText(size, unit, lang, t) }),
+    markLine: t(pct > 100 ? "admin.power.over" : "admin.power.mark", { target: from }),
   };
 }
 

@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 from custom_components.load_shedder.coordinator import LoadShedderCoordinator
 from custom_components.load_shedder.coordinator.budget import Headroom
 from custom_components.load_shedder.coordinator.engine import _Active, _active_headroom
+from custom_components.load_shedder.coordinator.engine_types import BatteryLimit
 from custom_components.load_shedder.coordinator.evidence import Presence
 from custom_components.load_shedder.coordinator.policy import TierDecision
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
@@ -203,6 +204,8 @@ async def test_overview_battery_and_headroom(hass: HomeAssistant) -> None:
         "target_w": None,
         "limit_kind": "breaker",
         "binding": None,
+        "cap_a": None,
+        "target_pct": 100.0,
     }
 
 
@@ -632,3 +635,59 @@ async def test_trace_names_tier_and_site_records(hass: HomeAssistant) -> None:
     assert records["floor_reset"]["target_name"] == site_name
     assert records["floor_reset"]["text"].endswith("tier switches ended")
     assert records["tier_off"]["reason_text"] == "load shedding is off for this tier"
+
+
+async def test_overview_battery_limit(hass: HomeAssistant) -> None:
+    """The battery limit carries the sensor's friendly name; no battery gives None; the cap size and target travel."""
+    coordinator = await _site(hass)
+    assert build_overview(hass, _config_entry(hass))["battery_limit"] is None
+
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("sensor.soc", 64, {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.inv_limit", 12000, {"unit_of_measurement": "W", "friendly_name": "Inverter limit"})
+    coordinator = await setup(
+        hass,
+        entry(
+            [
+                capped_grid(),
+                source(
+                    "battery",
+                    "bat",
+                    "Battery",
+                    battery={"soc_entity": "sensor.soc", "inverter_limit_entity": "sensor.inv_limit"},
+                ),
+                tier_at("t1", 1, ("grid",)),
+                load("l1", tier_id="t1"),
+            ]
+        ),
+    )
+    overview = build_overview(hass, _config_entry(hass))
+    assert overview["battery_limit"] == {
+        "state": "sensor",
+        "entity_id": "sensor.inv_limit",
+        "entity_name": "Inverter limit",
+    }
+    hass.states.async_remove("sensor.inv_limit")
+    _set(coordinator, battery_limit=BatteryLimit("entered", None))
+    assert build_overview(hass, _config_entry(hass))["battery_limit"] == {
+        "state": "entered",
+        "entity_id": None,
+        "entity_name": None,
+    }
+    _set(coordinator, battery_limit=BatteryLimit("unknown", "sensor.inv_limit"))
+    assert build_overview(hass, _config_entry(hass))["battery_limit"]["entity_name"] == "sensor.inv_limit"  # type: ignore[index]
+
+    active = _active_headroom(
+        _Active(
+            "grid",
+            CapSpec(max_current_a=10, max_power_w=None, target_pct=90),
+            Headroom(None, 1.8, "a", over_target=False, over_cap=False),
+            230.0,
+            207.0,
+            None,
+            0.9,
+        )
+    )
+    _set(coordinator, active_headroom=active)
+    overview = build_overview(hass, _config_entry(hass))
+    assert (overview["active_headroom"]["cap_a"], overview["active_headroom"]["target_pct"]) == (10, 90.0)

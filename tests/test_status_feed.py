@@ -10,8 +10,9 @@ from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant.common import async_mock_service
 
-from custom_components.load_shedder.coordinator.engine_types import ActiveHeadroom, PlannedAction
+from custom_components.load_shedder.coordinator.engine_types import ActiveHeadroom, BatteryLimit, PlannedAction
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
+from custom_components.load_shedder.coordinator.supply import SupplyState
 from custom_components.load_shedder.utils.status_feed import build_status
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -257,11 +258,35 @@ async def test_feed_tier_eta_is_the_earliest_of_its_loads(hass: HomeAssistant) -
 async def test_feed_limit_pct(hass: HomeAssistant) -> None:
     """The load on the limiting source is a whole percent of its cap."""
     coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
-    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000))
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000, target_w=2000))
     config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
     assert config_entry is not None
 
     assert build_status(hass, config_entry)["limit_pct"] == 88
+
+
+async def test_feed_limit_pct_is_measured_in_the_binding_unit(hass: HomeAssistant) -> None:
+    """Used is the target less the room in the unit that binds, so both panels show the same percent."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    watts = ActiveHeadroom("grid", 1000, 4.0, 2300, 2000, 2070, "breaker", "w", 10, 90)
+    coordinator.data = replace(coordinator.data, active_headroom=watts)
+    assert build_status(hass, config_entry)["limit_pct"] == 47  # (2070 - 1000) / 2300
+    amps = ActiveHeadroom("grid", 1000, 1.8, 2300, 9, 2070, "breaker", "a", 10, 90)
+    coordinator.data = replace(coordinator.data, active_headroom=amps)
+    assert build_status(hass, config_entry)["limit_pct"] == 72  # (9 - 1.8) / 10
+
+
+async def test_feed_rounds_half_up_like_the_admin_card(hass: HomeAssistant) -> None:
+    """62.5 % reads 63, not the 62 Python's round() gives, for the percent and for the mark."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    half = ActiveHeadroom("grid", 1000, 2.75, 2300, 9, 2070, "breaker", "a", 10, 62.5)
+    coordinator.data = replace(coordinator.data, active_headroom=half)
+    status = build_status(hass, config_entry)
+    assert (status["limit_pct"], status["limit_mark_pct"]) == (63, 63)  # 6.25 A of 10 A; target 62.5 %
 
 
 async def test_feed_limit_pct_over_cap_is_not_negative(hass: HomeAssistant) -> None:
@@ -269,9 +294,13 @@ async def test_feed_limit_pct_over_cap_is_not_negative(hass: HomeAssistant) -> N
     coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
     config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
     assert config_entry is not None
-    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", -200, None, 2000))
+    coordinator.data = replace(
+        coordinator.data, active_headroom=ActiveHeadroom("grid", -200, None, 2000, target_w=2000)
+    )
     assert build_status(hass, config_entry)["limit_pct"] == 110
-    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 2500, None, 2000))
+    coordinator.data = replace(
+        coordinator.data, active_headroom=ActiveHeadroom("grid", 2500, None, 2000, target_w=2000)
+    )
     assert build_status(hass, config_entry)["limit_pct"] == 0
 
 
@@ -334,7 +363,7 @@ async def test_feed_carries_no_limits(hass: HomeAssistant) -> None:
             load(),
         ],
     )
-    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000))
+    coordinator.data = replace(coordinator.data, active_headroom=ActiveHeadroom("grid", 240, 1, 2000, target_w=2000))
     config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
     assert config_entry is not None
     status = build_status(hass, config_entry)
@@ -491,3 +520,35 @@ async def test_recent_names_and_status_gaps(hass: HomeAssistant, freezer: Frozen
 
     assert status["loads"] == []
     assert [item["text"] for item in status["recent"]] == ["shed: the supply limit was exceeded"]
+
+
+async def test_limit_mark_and_missing(hass: HomeAssistant) -> None:
+    """The mark is the target percent; a battery whose limit is unknown is reported only while it supplies the house."""
+    coordinator, _ = await _status_of(hass, [capped_grid(), tier_at("t1", 1, ("grid",)), load()])
+    config_entry = hass.config_entries.async_get_entry(ENTRY_ID)
+    assert config_entry is not None
+    known = ActiveHeadroom("grid", 240, 1, 2000, target_w=1800, target_pct=90)
+    data = replace(coordinator.data, active_headroom=known, battery_limit=BatteryLimit("sensor", "sensor.lim"))
+    coordinator.data = data
+    status = build_status(hass, config_entry)
+    assert (status["limit_pct"], status["limit_mark_pct"], status["limit_missing"]) == (78, 90, None)
+
+    on_battery = SupplyState("battery", frozenset({"battery"}), "test")
+    for state in ("none", "unknown"):
+        coordinator.data = replace(
+            data,
+            supply=on_battery,
+            battery_limit=BatteryLimit(state, None),
+            active_headroom=None,  # type: ignore[arg-type]
+        )
+        status = build_status(hass, config_entry)
+        assert status["limit_missing"] == "battery"
+        assert status["limit_pct"] is None
+        assert status["limit_mark_pct"] is None
+
+    coordinator.data = replace(data, battery_limit=BatteryLimit("none", None))
+    assert build_status(hass, config_entry)["limit_missing"] is None  # on the grid
+
+    undetermined = SupplyState("undetermined", frozenset(), "test")
+    coordinator.data = replace(data, supply=undetermined, battery_limit=BatteryLimit("none", None))
+    assert build_status(hass, config_entry)["limit_missing"] is None

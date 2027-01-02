@@ -1,6 +1,7 @@
 """The household status feed: a read-only picture of one site, built from an explicit whitelist of fields."""
 
 from datetime import datetime
+import math
 from typing import TYPE_CHECKING, Any
 
 from custom_components.load_shedder.coordinator.base import ANNOUNCED_OUTCOMES
@@ -138,12 +139,44 @@ def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, 
     return result
 
 
+def _half_up(value: float) -> int:
+    """Round half up, as the admin card does (Python's round() goes half to even: 62.5 would read 62)."""
+    return math.floor(value + 0.5)
+
+
+_BATTERY = "battery"  # the supply state the engine names the battery
+
+
 def _limit_pct(snapshot: EngineSnapshot) -> int | None:
-    """Return the load on the limiting source as a whole percent of its cap, or None where that is unknown."""
+    """
+    Return the load on the limiting source as a whole percent of its cap, or None where that is unknown.
+
+    Measured in the unit that binds (amps when the cap has amps, else watts): the load is the target less the room.
+    """
     active = snapshot.active_headroom
-    if active is None or not active.cap_w or active.room_w is None:
+    if active is None:
         return None
-    return max(0, round(100 * (active.cap_w - active.room_w) / active.cap_w))
+    if active.binding == "a" and active.cap_a:
+        size, target, room = active.cap_a, active.target_a, active.room_a
+    else:
+        size, target, room = active.cap_w, active.target_w, active.room_w
+    if not size or target is None or room is None:
+        return None
+    return max(0, _half_up(100 * (target - room) / size))
+
+
+def _limit_mark_pct(snapshot: EngineSnapshot, limit_pct: int | None) -> int | None:
+    """Return where switching off starts, as a whole percent of the limit; None with no percent."""
+    active = snapshot.active_headroom
+    return None if limit_pct is None or active is None else _half_up(active.target_pct)
+
+
+def _limit_missing(snapshot: EngineSnapshot) -> str | None:
+    """Return "battery" while the house runs on a battery whose limit is not known."""
+    limit = snapshot.battery_limit
+    if snapshot.supply.state == _BATTERY and limit is not None and limit.state in ("none", "unknown"):
+        return "battery"
+    return None
 
 
 def _happened(decision: dict[str, Any]) -> bool:
@@ -195,7 +228,7 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
     The payload is assembled field by field: it never carries limits, bands, notify targets, voltages or the entity
     ids of the inputs, so a non-admin client can receive it. Only two fields derive from limits: each tier's
     ``band_text``, the words that say when it is off and back on, and ``limit_pct``, the load as a whole percent of
-    the active cap. The ``reason_text`` fields are ready-made sentences that may quote such values (a shed level, a
+    the active cap, with ``limit_mark_pct`` where switching off starts and ``limit_missing`` when the battery's limit is unknown. The ``reason_text`` fields are ready-made sentences that may quote such values (a shed level, a
     floor, volts); no field carries them as numbers.
 
     Returns:
@@ -205,6 +238,7 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
     coordinator = entry.runtime_data.coordinator
     snapshot = coordinator.data
     texts = common_texts(hass)
+    limit_pct = _limit_pct(snapshot)
     return {
         "entry_id": entry.entry_id,
         "name": coordinator.site.site.name or entry.title,
@@ -213,7 +247,9 @@ def build_status(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[str
         "battery_runtime_h": snapshot.runtime_h,
         "paused_until": _iso(snapshot.paused_until),
         "pause_open_ended": snapshot.paused_open_ended,
-        "limit_pct": _limit_pct(snapshot),
+        "limit_pct": limit_pct,
+        "limit_mark_pct": _limit_mark_pct(snapshot, limit_pct),
+        "limit_missing": _limit_missing(snapshot),
         "tiers": _tiers(coordinator, texts),
         "loads": _loads(coordinator),
         "generators": _generators(coordinator),

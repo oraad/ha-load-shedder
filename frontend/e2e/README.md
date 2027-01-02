@@ -116,7 +116,7 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
   `mockup-household-v2.png` (the mockup HTML rendered at 1280 px), `mockup-phone.png` and `mockup-wide.png` (element crops). Exits non-zero on a console or page error.
 - It serves the bundle named in `custom_components/load_shedder/frontend/build-manifest.json`, so rebuild first
   (`npm run build`) to see source changes.
-- `mock/fixture.mjs` holds the fake `hass` and status feed (one site "Home", supply Generator, 88 % of the limit, three
+- `mock/fixture.mjs` holds the fake `hass` and status feed (one site "Home", supply Generator, 72 % of the limit with the mark at 90 %, three
   tiers, seven loads, an admin user); `mock/page.html` defines the default Home Assistant theme variables, stub `ha-icon` (real mdi paths from `@mdi/js`) and `ha-card` elements, and mounts
   `<load-shedder-household-panel>` (`?lang=en|ar&theme=light|dark&w=<px>`; `narrow` below 870 px, `dir="rtl"` for `ar`).
 - Env overrides: `PW_FRONTEND` (a checkout with `node_modules/@playwright/test`), `CHROME` (chrome-headless-shell),
@@ -128,3 +128,5 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
 the mockups' data), `mock/shoot-admin.mjs` writes `admin-<state>-<route>-<lang>-<theme>-<width>.png` (routes `list` at
 360, `overview`, `activity`, `sources-dirty` = two staged edits and one validate problem) and the `mockup-admin-*.png`
 crops. The route is in the page URL (`section=`); `--pass "a=b&c=d"` adds further query parameters.
+
+Power now (read-only, en, 1280, owner; after the range-error checks): the Overview's Power now card draws a meter whose label reads "… of the grid's/generator's/inverter's …", whose legend names where switching off starts ("Switches devices off from …") and whose mark sits between 0 and 100 %; the household panel's Load shedding card draws the bar ("N % of the limit") with the same mark and the same percentage. A battery without a limit (frame A6) needs the house to run on the battery, which the scratch setup's input numbers do not reach; the mock harness states `pn-a1`..`pn-a7` and `HOUSEHOLD_VARIANT=pct72|battery-missing|pct94|pct51-battery` (every tier on; none shed except `pct94`, which keeps one) draw it. Screenshots: `power-now-overview.png`, `power-now-household.png`.

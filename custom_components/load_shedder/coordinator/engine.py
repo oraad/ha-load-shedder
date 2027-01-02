@@ -39,6 +39,7 @@ from custom_components.load_shedder.coordinator.engine_inputs import (
 )
 from custom_components.load_shedder.coordinator.engine_types import (
     ActiveHeadroom,
+    BatteryLimit,
     EngineSnapshot,
     LoadStatus,
     PlannedAction,
@@ -214,7 +215,18 @@ def _active_headroom(active: _Active | None) -> ActiveHeadroom | None:
     target_a = None if cap.max_current_a is None else cap.max_current_a * share
     target_w = None if cap_w is None else cap_w * share
     limit_kind = "inverter" if active.source_id == _BATTERY else "breaker"
-    return ActiveHeadroom(active.source_id, room_w, room_a, cap_w, target_a, target_w, limit_kind, headroom.binding)
+    return ActiveHeadroom(
+        active.source_id,
+        room_w,
+        room_a,
+        cap_w,
+        target_a,
+        target_w,
+        limit_kind,
+        headroom.binding,
+        cap.max_current_a,
+        float(cap.target_pct),
+    )
 
 
 def _parse_time(value: str) -> datetime | None:
@@ -314,6 +326,7 @@ class Engine:
         self._battery = battery_source(config)
         # The battery cap is worked out again every tick in the read step: the limit sensor, else the fixed number.
         self._battery_cap: CapSpec | None = None
+        self._battery_limit: BatteryLimit | None = None
         self._battery_capped = (
             self._battery is not None
             and self._battery.battery is not None
@@ -769,7 +782,7 @@ class Engine:
                     self._feed(sid, reading.watts, reading.amps, reading.ts)
             elif source.cap is not None and house_w is not None:
                 self._feed(sid, house_w, None, house_ts)
-        self._battery_cap = self._read_battery_cap(battery, states)
+        self._battery_cap, self._battery_limit = self._read_battery_cap(battery, states)
         if self._battery_capped and battery is not None:
             if battery.inverter_output_entity is not None:
                 state = states(battery.inverter_output_entity)
@@ -781,17 +794,20 @@ class Engine:
         self._read_load_power(ctx)
 
     @staticmethod
-    def _read_battery_cap(battery: BatterySpec | None, states: StateView) -> CapSpec | None:
-        """Work out this tick's battery cap: a readable positive limit sensor, else the fixed limit, else none."""
+    def _read_battery_cap(battery: BatterySpec | None, states: StateView) -> tuple[CapSpec | None, BatteryLimit | None]:
+        """Work out this tick's battery cap and where it came from: a readable positive sensor, else the number."""
         if battery is None:
-            return None
-        watts: float | None = None
-        if battery.inverter_limit_entity is not None:
-            sensed = read_power_w(states(battery.inverter_limit_entity))
-            watts = sensed if sensed is not None and sensed > 0 else None
-        if watts is None:
-            watts = battery.inverter_limit_w
-        return None if watts is None else CapSpec(max_current_a=None, max_power_w=watts)
+            return None, None
+        sensor_id = battery.inverter_limit_entity
+        if sensor_id is not None:
+            sensed = read_power_w(states(sensor_id))
+            if sensed is not None and sensed > 0:
+                return CapSpec(max_current_a=None, max_power_w=sensed), BatteryLimit("sensor", sensor_id)
+        if battery.inverter_limit_w is not None:
+            return CapSpec(max_current_a=None, max_power_w=battery.inverter_limit_w), BatteryLimit(
+                "entered" if sensor_id is None else "number", sensor_id
+            )
+        return None, BatteryLimit("none" if sensor_id is None else "unknown", sensor_id)
 
     def _read_load_power(self, ctx: _Context) -> None:
         targets = [sid for sid in ctx.connected if sid in self._own_flow]
@@ -1265,6 +1281,7 @@ class Engine:
             },
             flow_w=self._fresh_flows(ctx),
             active_headroom=_active_headroom(ctx.active),
+            battery_limit=self._battery_limit,
             overload=any(headroom.over_target for headroom in ctx.headroom.values()),
             tiers=ctx.tiers,
             loads={

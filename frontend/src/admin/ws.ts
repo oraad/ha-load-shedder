@@ -98,11 +98,22 @@ export interface AdminActiveHeadroom {
   room_w: number | null;
   room_a: number | null;
   cap_w: number | null;
+  /** The cap in amps; null when the limit has no amps cap. */
+  cap_a: number | null;
+  /** Where switching off starts, in percent of the cap. */
+  target_pct: number | null;
   target_a: number | null;
   target_w: number | null;
   limit_kind: "breaker" | "inverter";
   /** The unit of the cap that sets the room (`w` power, `a` current); the room and the target are in that unit. */
   binding: "w" | "a" | null;
+}
+
+/** Where the inverter's limit comes from: a sensor that reads, a sensor that is silent with the entered number used, only an entered number, none at all, or a sensor that is silent. */
+export interface AdminBatteryLimit {
+  state: "sensor" | "number" | "entered" | "none" | "unknown";
+  entity_id: string | null;
+  entity_name: string | null;
 }
 
 export interface AdminOverview {
@@ -116,6 +127,8 @@ export interface AdminOverview {
   supply: { state: string; source: string; candidates: string[]; evidence: string };
   sources: AdminSource[];
   active_headroom: AdminActiveHeadroom | null;
+  /** The battery's limit in use; null without a battery. */
+  battery_limit: AdminBatteryLimit | null;
   overload: boolean;
   shed_level: number;
   battery: { soc: number | null; runtime_h: number | null } | null;
@@ -208,11 +221,20 @@ function normaliseActive(raw: unknown): AdminActiveHeadroom | null {
   if (!isObject(raw)) return null;
   return {
     ...raw,
+    cap_a: nullableCount(raw["cap_a"]),
+    target_pct: nullableCount(raw["target_pct"]),
     target_a: nullableCount(raw["target_a"]),
     target_w: nullableCount(raw["target_w"]),
     limit_kind: raw["limit_kind"] === "inverter" ? "inverter" : "breaker",
     binding: raw["binding"] === "w" || raw["binding"] === "a" ? raw["binding"] : null,
   } as unknown as AdminActiveHeadroom;
+}
+
+function normaliseBatteryLimit(raw: unknown): AdminBatteryLimit | null {
+  if (!isObject(raw)) return null;
+  const state = raw["state"];
+  if (state !== "sensor" && state !== "number" && state !== "entered" && state !== "none" && state !== "unknown") return null;
+  return { state, entity_id: nullableText(raw["entity_id"]), entity_name: nullableText(raw["entity_name"]) };
 }
 
 function normaliseLoad(load: Record<string, unknown>): AdminLoad {
@@ -263,6 +285,7 @@ export function normaliseOverview(raw: unknown): AdminOverview {
     sources: withId(overview["sources"]).map(normaliseSource),
     generators: withId(overview["generators"]).map(normaliseGenerator),
     active_headroom: normaliseActive(overview["active_headroom"]),
+    battery_limit: normaliseBatteryLimit(overview["battery_limit"]),
     tiers: withId(overview["tiers"]).map(normaliseTier),
     loads: withId(overview["loads"]).map(normaliseLoad),
     shed_level: count(overview["shed_level"]),
