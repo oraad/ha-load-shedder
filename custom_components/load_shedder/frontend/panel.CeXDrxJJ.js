@@ -415,7 +415,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       font-size: var(--ls-font-small);
       overflow-wrap: anywhere;
     }
-  `}constructor(){super(),this.value=null,this.label=``,this.name=``,this.warnAt=90,this.errorAt=100,this.markAt=null}render(){if(this.value===null)return k`<div class="label">${this.label}</div>`;let e=Math.min(100,Math.max(0,this.value)),t=this.value>=this.errorAt?`error`:this.value>=this.warnAt?`warning`:`ok`,n=this.markAt===null?j:k`<div class="mark" aria-hidden="true" style="inset-inline-start: ${Math.min(100,Math.max(0,this.markAt))}%"></div>`;return k`<div class="track"><div
+  `}constructor(){super(),this.value=null,this.label=``,this.name=``,this.warnAt=90,this.errorAt=100,this.markAt=null}render(){if(this.value===null)return k`<div class="label">${this.label}</div>`;let e=Math.min(100,Math.max(0,this.value)),t=this.value>=this.errorAt?`error`:this.value>=this.warnAt?`warning`:`ok`,n=this.markAt===null?null:Math.min(100,Math.max(0,this.markAt)),r=n===null?j:k`<div
+            class="mark"
+            aria-hidden="true"
+            style="inset-inline-start: ${n>=100?`calc(100% - 2px)`:`${n}%`}"
+          ></div>`;return k`<div class="track"><div
         class="bar ${t}"
         role="meter"
         aria-valuemin="0"
@@ -425,7 +429,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         aria-valuetext=${this.label}
       >
         <div class="fill" style="inline-size: ${e}%"></div>
-      </div>${n}</div>
+      </div>${r}</div>
       ${this.label===``?j:k`<div class="label">${this.label}</div>`}`}}),H(`ls-segmented`,class extends R{static{this.properties={options:{attribute:!1},value:{type:String},label:{type:String},disabled:{type:Boolean},wrap:{type:Boolean,reflect:!0}}}static{this.styles=o`
     ${B}
     :host {
@@ -1053,7 +1057,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${z(`mdi:cog`)}
             </a>`:j}
     </div>`}_adminPath(e){if(!this._isAdmin())return;let t=e?this._feedSite(e)?.entry_id:void 0;return t?`/load-shedder-admin?config_entry=${encodeURIComponent(t)}`:`/load-shedder-admin`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return k`
-      ${this._build!==``&&this._build!==`d410ecf1a6b6`?k`<ls-banner
+      ${this._build!==``&&this._build!==`b27f1acd6fc8`?k`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
