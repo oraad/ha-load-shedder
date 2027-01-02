@@ -58,9 +58,11 @@ const TIERS = [
  */
 export function buildFixture({ language = "en", dark = false, build = "mock", variant = "" } = {}) {
   const now = Date.now();
-  // The power-now frames draw no tier switched off, so their variants turn every tier on and none shed by the policy (the plain fixture keeps Laundry off and Comfort shed).
+  // The power-now frames draw no tier switched off, so their variants turn every tier on and none shed by the policy, except `pct94`, which keeps Comfort shed (the plain fixture keeps Laundry off too).
+  // `pct94` (B2) keeps Comfort shed by Load Shedder with its switch on: "1 tier switched off".
+  const plain = variant === "" || variant === "pct94";
   const tierOn = (tier) => variant !== "" || tier.switchOn;
-  const tierState = (tier) => (variant !== "" && tier.state === "switched_off" ? "on" : tier.state);
+  const tierState = (tier) => (!plain && tier.state === "switched_off" ? "on" : tier.state);
   const entities = {};
   const states = {};
   const devices = {};
