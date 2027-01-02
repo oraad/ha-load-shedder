@@ -1,7 +1,7 @@
-/** What a collapsed row says about its item, and the sensors of a source. */
+/** The sensors of a source, and where a tier sits in the switch-off order. */
 
 import type { Lang, Translate } from "../../i18n";
-import type { Item, ItemType, SiteContext } from "../ws";
+import type { Item } from "../ws";
 import type { Draft } from "./working-copy";
 
 export interface SourceSensor {
@@ -42,31 +42,6 @@ export function sourceSensors(source: Item): SourceSensor[] {
   const solar = Array.isArray(source["solar_entities"]) ? source["solar_entities"] : [];
   for (const id of solar) add(text(id), "solar");
   return found;
-}
-
-export function rowSummary(type: ItemType | "options", item: Item, ctx: SiteContext, t: Translate, lang: Lang): string {
-  const number = (value: number): string => new Intl.NumberFormat(lang, { useGrouping: false }).format(value);
-  if (type === "options") {
-    const margin = item["margin_w"];
-    return typeof margin === "number" ? `${number(margin)} W` : "";
-  }
-  if (type === "source") {
-    const kind = text(item["kind"]) ?? "";
-    return `${kind} · ${t("admin.settings.sensors", { count: number(sourceSensors(item).length) })}`;
-  }
-  if (type === "input_group") {
-    const members = Array.isArray(item["members"]) ? item["members"].length : 0;
-    return t("admin.settings.members", { count: number(members) });
-  }
-  if (type === "tier") {
-    const level = typeof item["level"] === "number" ? number(item["level"]) : "";
-    const names = Array.isArray(item["allowed_sources"])
-      ? item["allowed_sources"].map((id) => ctx.tier_sources.find((s) => s.id === id)?.name ?? String(id))
-      : [];
-    return [t("admin.tier.level", { level }), names.join(", ")].filter((part) => part !== "").join(" · ");
-  }
-  const action = isItem(item["action"]) ? text(item["action"]["kind"]) : undefined;
-  return [text(item["entity_id"]), action].filter((part) => part !== undefined).join(" · ");
 }
 
 /**

@@ -7,7 +7,7 @@ import type { HomeAssistant } from "../../types/hass";
 import type { AdminOverview, Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
-import { rowSummary, sourceSensors } from "./summaries";
+import { sourceSensors } from "./summaries";
 import { isBlank, type Draft } from "./working-copy";
 
 export const HA_PATH = "/config/integrations/integration/load_shedder";

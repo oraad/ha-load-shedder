@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createTranslator } from "../../i18n";
-import { ctx, siteConfig } from "./config.test-util";
-import { rowSummary, sourceSensors } from "./summaries";
-
-const { t } = createTranslator("en");
+import { siteConfig } from "./config.test-util";
+import { sourceSensors } from "./summaries";
 
 describe("sourceSensors", () => {
   it("lists evidence, flow, battery and solar sensors with their roles", () => {
@@ -32,15 +29,7 @@ describe("sourceSensors", () => {
   });
 });
 
-describe("rowSummary", () => {
-  const config = siteConfig();
-  it("describes a tier, a load, a source and a group", () => {
-    expect(rowSummary("tier", config.tiers["t1"]!, ctx(), t, "en")).toContain("1");
-    expect(rowSummary("load", config.loads["l1"]!, ctx(), t, "en")).toContain("switch.boiler");
-    expect(rowSummary("source", config.sources["grid"]!, ctx(), t, "en")).toContain("grid");
-    expect(rowSummary("input_group", config.input_groups["g1"]!, ctx(), t, "en")).toContain("2");
-  });
-
+describe("sourceSensors, sensors of every kind", () => {
   it("lists the voltage and current sensors and each sensor once, under its first role", () => {
     const found = sourceSensors({
       evidence: [{ entity_id: "sensor.v", role: "line_live" }],
