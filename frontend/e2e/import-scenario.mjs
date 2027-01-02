@@ -1,7 +1,7 @@
 // The Import settings page and the Configure link on the real instance (en, 1280, owner). The round trip replaces the
 // site's configuration with its own export (nothing added or removed), then with a file that changes one load's rated
 // power; a file without one load shows the removal warning and is cancelled; unsaved changes disable the menu item.
-// Runs after the flows that edit the site, so it ends with the site holding the imported rated power.
+// Runs after the flows that edit the site. It ends by importing the original export again, so the site is left as found.
 const ADMIN = "load-shedder-admin-panel";
 const IMPORT = `${ADMIN} ls-admin-import`;
 
@@ -156,6 +156,7 @@ export async function importFlow({ page, check, snap, sleep, callWS, entryId, ba
   // Stale working copy: a file that changes one load's rated power shows up in the panel after Replace.
   const changed = structuredClone(exported);
   const first = changed.subentries.find((s) => s.subentry_type === "load");
+  const originalRated = first.data.rated_w;
   first.data = { ...first.data, rated_w: 777 };
   await page.goto(`${base}/load-shedder-admin?config_entry=${entryId}&page=import`);
   await page.locator(IMPORT).waitFor({ timeout: 30000 });
@@ -183,4 +184,20 @@ export async function importFlow({ page, check, snap, sleep, callWS, entryId, ba
   const shown = await page.locator(`${ADMIN} ls-admin-item-editor`).getByLabel("Rated power", { exact: true }).first().inputValue().catch(() => "");
   check("import: the panel shows the imported rated power (no stale working copy)", /777/.test(shown) || shown.replace(",", ".") === "0.777", `shown=${shown}`);
   await snap(page, "import-loaded");
+
+  // Put the site back: import the original export again and check the stored rated power is the original one.
+  await page.goto(`${base}/load-shedder-admin?config_entry=${entryId}&page=import`);
+  await page.locator(IMPORT).waitFor({ timeout: 30000 });
+  await chooseFile(page, jsonFile("original.json", exported));
+  await page.locator(`${IMPORT} ls-button[variant=danger-outlined]`).waitFor({ timeout: 30000 });
+  await page.locator(`${IMPORT} ls-button[variant=danger-outlined]`).click();
+  await page.locator(`${IMPORT} ls-button[variant=danger]`).click();
+  await page.locator(`${ADMIN} ls-admin-overview`).waitFor({ timeout: 60000 });
+  let back;
+  for (let i = 0; i < 30; i++) {
+    back = (await callWS({ type: "load_shedder/admin/config/get", entry_id: entryId })).loads?.[first.subentry_id];
+    if (back?.rated_w === originalRated) break;
+    await sleep(1000);
+  }
+  check("import: importing the original export again restores the rated power", back?.rated_w === originalRated, `rated_w=${back?.rated_w} expected=${originalRated}`);
 }
