@@ -20,6 +20,7 @@ export class LsAlert extends LitElement {
     text: { type: String },
     heading: { type: String },
     actionLabel: { type: String },
+    quiet: { type: Boolean },
   };
   static override styles = css`
     ${sharedStyles}
@@ -58,6 +59,8 @@ export class LsAlert extends LitElement {
   declare heading?: string;
   /** Label of the optional action button; it raises `ls-alert-action`. Empty: no button. */
   declare actionLabel?: string;
+  /** A standing notice that is not news: read in turn, never announced as it appears. */
+  declare quiet?: boolean;
 
   constructor() {
     super();
@@ -67,7 +70,7 @@ export class LsAlert extends LitElement {
 
   protected override render() {
     if (this.text === "") return nothing;
-    const role = this.tone === "error" || this.tone === "warning" ? "alert" : "status";
+    const role = !this.quiet && (this.tone === "error" || this.tone === "warning") ? "alert" : "status";
     const action = this.actionLabel ?? "";
     return html`<div class="alert ${this.tone}" role=${role}>
       ${renderIcon(ICONS[this.tone])}<span class="ls-grow"

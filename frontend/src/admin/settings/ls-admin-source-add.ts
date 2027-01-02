@@ -70,6 +70,7 @@ export class LsAdminSourceAdd extends LitElement {
     t: { attribute: false },
     lang: { attribute: false },
     kind: { state: true },
+    focused: { state: true },
     name: { state: true },
     sensors: { state: true },
     signs: { state: true },
@@ -206,6 +207,8 @@ export class LsAdminSourceAdd extends LitElement {
   declare t: Translate;
   declare lang: Lang;
   declare kind: SourceKind | null;
+  /** The tile arrow keys last moved to; it holds the tab stop until a tile is chosen. */
+  declare focused: number | null;
   declare name: string;
   declare sensors: string[];
   declare signs: Record<string, 1 | -1>;
@@ -235,6 +238,7 @@ export class LsAdminSourceAdd extends LitElement {
     this.t = (key) => key;
     this.lang = "en";
     this.kind = null;
+    this.focused = null;
     this.name = "";
     this.sensors = [];
     this.signs = {};
@@ -265,7 +269,7 @@ export class LsAdminSourceAdd extends LitElement {
     return [...this.renderRoot.querySelectorAll<HTMLElement>("[data-kind]")];
   }
 
-  /** Arrow keys move between the tiles and choose the one they land on, as radio buttons do. */
+  /** Arrow keys move focus between the tiles; the tabbable tile follows focus, the checked one follows the choice. */
   private onTileKey(e: KeyboardEvent, at: number): void {
     const rtl = getComputedStyle(this).direction === "rtl";
     const step =
@@ -277,9 +281,10 @@ export class LsAdminSourceAdd extends LitElement {
     if (step === 0) return;
     e.preventDefault();
     const kinds = this.kinds;
-    const to = kinds[(at + step + kinds.length) % kinds.length] as SourceKind;
-    void this.choose(to);
-    void this.updateComplete.then(() => this.tiles()[kinds.indexOf(to)]?.focus());
+    const to = (at + step + kinds.length) % kinds.length;
+    // Arrows only move focus; Space, Enter and a click choose, so the form already filled in stays.
+    this.focused = to;
+    void this.updateComplete.then(() => this.tiles()[to]?.focus());
   }
 
   private get kinds(): SourceKind[] {
@@ -567,7 +572,12 @@ export class LsAdminSourceAdd extends LitElement {
   private renderKinds() {
     const { t } = this;
     const kinds = this.kinds;
-    const tabbable = this.kind !== null && kinds.includes(this.kind) ? this.kind : kinds[0];
+    const tabbable =
+      this.focused !== null && kinds[this.focused] !== undefined
+        ? kinds[this.focused]
+        : this.kind !== null && kinds.includes(this.kind)
+          ? this.kind
+          : kinds[0];
     return html`<ls-card data-card="kind" .heading=${t("admin.settings.source_kind")} .level=${3}>
       <div class="ls-tiles" role="radiogroup" aria-label=${t("admin.settings.source_kind")}>
         ${kinds.map(
@@ -579,7 +589,10 @@ export class LsAdminSourceAdd extends LitElement {
               data-kind=${kind}
               aria-checked=${this.kind === kind ? "true" : "false"}
               tabindex=${kind === tabbable ? "0" : "-1"}
-              @click=${() => void this.choose(kind)}
+              @click=${() => {
+                this.focused = null;
+                void this.choose(kind);
+              }}
               @keydown=${(e: KeyboardEvent) => this.onTileKey(e, at)}
             >
               ${renderIcon(kindIcon(kind))}

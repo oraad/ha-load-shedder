@@ -666,12 +666,14 @@ export class LsAdminField extends LitElement {
     </div>`;
   }
 
-  private renderToggle(_message: string): TemplateResult {
+  private renderToggle(message: string): TemplateResult {
     const on = (this.value === null || this.value === undefined ? this.shownDefault : this.value) === true;
     return html`<ls-switch
       id=${this.uid}
       .checked=${on}
       .label=${this.label}
+      .description=${this.help}
+      .errorText=${message}
       ?disabled=${this.disabled}
       @ls-switch-change=${(e: CustomEvent<SwitchChangeDetail>) => {
         e.stopPropagation();
@@ -697,11 +699,13 @@ export class LsAdminField extends LitElement {
     else if (this.control === "choice") body = this.renderChoice(message);
     else if (this.multiple) body = this.renderChips(message);
     else body = this.renderSingleNumberOrText(message);
+    // A toggle's own shadow draws and links its help and error; an id cannot point across a shadow root.
+    const toggle = this.control === "toggle";
     return html`<div class="ls-field">
       ${this.renderLabel()} ${body}
-      ${this.help === "" ? nothing : html`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
+      ${this.help === "" || toggle ? nothing : html`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
       ${
-        message === ""
+        message === "" || toggle
           ? nothing
           : html`<div id="${this.uid}-error" class="ls-error" role="alert">
               <span aria-hidden="true">⚠</span><span>${message}</span>

@@ -294,4 +294,23 @@ describe("ls-admin-inverter errors", () => {
     expect((numberField(el) as unknown as { error: string }).error).not.toBe("");
     expect(pickers(el).every((p) => (p as unknown as { error: string }).error === "")).toBe(true);
   });
+
+  it("an error on the number shows under the segmented control while in sensor mode", async () => {
+    const callWS = vi.fn(() => NONE as unknown);
+    const { env } = envOf(ask({ inverter_limit_w: 0, inverter_limit_entity: "sensor.rated" }), callWS);
+    env.errors = { "battery.inverter_limit_w": "out_of_range" };
+    const el = await mount<El>("ls-admin-inverter", { env });
+    await flush(el);
+    expect(numberField(el)).toBeNull();
+    const shown = el.shadowRoot!.querySelector(".ls-other-error");
+    expect(shown).not.toBeNull();
+    expect(shown!.textContent).toContain("⚠");
+    expect(shown!.textContent!.length).toBeGreaterThan(3);
+  });
+
+  it("the standing no-limit warning is quiet, never announced on open", async () => {
+    const { el } = await setup(ask());
+    expect(alertEl(el)!.hasAttribute("role")).toBe(false);
+    expect(alertEl(el)!.hasAttribute("quiet")).toBe(true);
+  });
 });

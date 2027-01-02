@@ -108,6 +108,10 @@ export class LsAdminItemEditor extends LitElement {
       .ls-cards > .ls-wide {
         grid-column: 1 / -1;
       }
+      .ls-wide ls-admin-field,
+      .ls-wide ls-admin-entity-picker {
+        max-inline-size: 32rem;
+      }
       .ls-card-body {
         display: flex;
         flex-direction: column;
@@ -280,7 +284,7 @@ export class LsAdminItemEditor extends LitElement {
     const inner = target as HTMLElement & { updateComplete?: Promise<unknown> };
     await inner.updateComplete;
     const control = target.shadowRoot?.querySelector<HTMLElement>(
-      "input, select, textarea, button, ls-switch, [tabindex]"
+      "input, select, textarea, button, ls-switch, ls-segmented, [tabindex]"
     );
     (control ?? target).focus();
   }
@@ -523,6 +527,7 @@ export class LsAdminItemEditor extends LitElement {
         data-gate=${topic}
         .checked=${on}
         .label=${t(spec.gate.label)}
+        .description=${on ? "" : t(spec.gate.helpOff)}
         ?disabled=${this.disabled}
         @ls-switch-change=${(e: CustomEvent<SwitchChangeDetail>) => {
           e.stopPropagation();
@@ -535,7 +540,7 @@ export class LsAdminItemEditor extends LitElement {
       ></ls-switch>`;
       if (!on) {
         shown = [];
-        off = html`<p class="ls-card-help">${t(spec.gate.helpOff)}</p>`;
+        off = nothing;
       }
     }
     const body: TemplateResult[] = [];

@@ -4,6 +4,7 @@ import type { Lang, Translate } from "../../i18n";
 import type { HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
 import type { SensorRole } from "../ws";
+import { friendlyName } from "../controls/entity-search";
 
 export interface ReverseDetail {
   entity_id: string;
@@ -107,10 +108,13 @@ export class LsAdminRoles extends LitElement {
     return html`<ul>
       ${this.roles.map((role) => {
         const reversed = role.sign === -1;
+        const known = this.hass?.states[role.entity_id] !== undefined;
+        const name = known ? friendlyName(this.hass, role.entity_id) : role.entity_id;
         return html`<li>
           <span class="ls-sensor">
-            <bdi>${role.entity_id}</bdi>
+            <bdi>${name}</bdi>
             <span class="ls-role">${this.roleText(role.role)}</span>
+            ${known ? html`<bdi class="ls-role ls-id">${role.entity_id}</bdi>` : nothing}
           </span>
           ${role.text === "" ? nothing : html`<span class="ls-reading"><bdi>${role.text}</bdi></span>`}
           ${
@@ -119,7 +123,7 @@ export class LsAdminRoles extends LitElement {
                   type="button"
                   data-action="reverse"
                   data-entity=${role.entity_id}
-                  aria-label=${`${this.t("admin.settings.reverse_direction")}: ${role.entity_id}`}
+                  aria-label=${`${this.t("admin.settings.reverse_direction")}: ${name}`}
                   aria-pressed=${reversed ? "true" : "false"}
                   @click=${() =>
                     fire<ReverseDetail>(this, "ls-reverse", { entity_id: role.entity_id, sign: reversed ? 1 : -1 })}

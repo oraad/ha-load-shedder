@@ -285,8 +285,12 @@ describe("ls-admin-entity-picker", () => {
       const el = await many({ valueText: { "sensor.a": "236 V", "sensor.b": "1.4 kW" } });
       expect(chipTexts(el)).toEqual(["Alpha · 236 V", "Beta · 1.4 kW"]);
       // The value part is its own left-to-right run, so Arabic text around it cannot reorder it.
-      const bdi = el.shadowRoot!.querySelector(".ls-chip bdi")!;
+      const bdi = el.shadowRoot!.querySelector(".ls-chip .ls-chip-value")!;
       expect([bdi.getAttribute("dir"), bdi.textContent]).toEqual(["ltr", "236 V"]);
+      // The name is isolated too, and the value never breaks between its number and its unit.
+      expect(el.shadowRoot!.querySelector(".ls-chip bdi")!.textContent).toBe("Alpha");
+      const css = (LsAdminEntityPicker.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+      expect(css).toMatch(/\.ls-chip-value\s*{[^}]*white-space:\s*nowrap/);
     });
 
     it("a long chip keeps its remove button on the same line", async () => {

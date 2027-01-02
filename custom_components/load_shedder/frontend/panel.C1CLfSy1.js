@@ -228,7 +228,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       aria-busy=${this.busy?`true`:j}
     >
       ${e}<span>${this.label}</span>
-    </button>`}focus(e){this.shadowRoot?.querySelector(`button`)?.focus(e)}});var an={info:`mdi:information-outline`,warning:`mdi:alert-circle-outline`,error:`mdi:close-circle`,success:`mdi:check-circle`};H(`ls-alert`,class extends R{static{this.properties={tone:{type:String},text:{type:String},heading:{type:String},actionLabel:{type:String}}}static{this.styles=o`
+    </button>`}focus(e){this.shadowRoot?.querySelector(`button`)?.focus(e)}});var an={info:`mdi:information-outline`,warning:`mdi:alert-circle-outline`,error:`mdi:close-circle`,success:`mdi:check-circle`};H(`ls-alert`,class extends R{static{this.properties={tone:{type:String},text:{type:String},heading:{type:String},actionLabel:{type:String},quiet:{type:Boolean}}}static{this.styles=o`
     ${B}
     .alert {
       display: flex;
@@ -257,7 +257,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     .success {
       --ls-alert-color: var(--ls-success);
     }
-  `}constructor(){super(),this.tone=`info`,this.text=``}render(){if(this.text===``)return j;let e=this.tone===`error`||this.tone===`warning`?`alert`:`status`,t=this.actionLabel??``;return k`<div class="alert ${this.tone}" role=${e}>
+  `}constructor(){super(),this.tone=`info`,this.text=``}render(){if(this.text===``)return j;let e=!this.quiet&&(this.tone===`error`||this.tone===`warning`)?`alert`:`status`,t=this.actionLabel??``;return k`<div class="alert ${this.tone}" role=${e}>
       ${z(an[this.tone])}<span class="ls-grow"
         >${this.heading===void 0||this.heading===``?j:k`<b>${this.heading}</b> `}${this.text}</span
       >${t===``?j:k`<ls-button
@@ -468,13 +468,39 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         >
           ${n.label}
         </button>`)}
-    </div>`}_select(e){this.disabled||V(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),H(`ls-switch`,class extends R{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},accessibleLabel:{type:String}}}static{this.styles=o`
+    </div>`}focus(e){let t=[...this.shadowRoot?.querySelectorAll(`button`)??[]],n=this.options.findIndex(e=>e.value===this.value);t[n===-1?0:n]?.focus(e)}_select(e){this.disabled||V(this,`ls-segmented-change`,{value:e})}_isRtl(){return this.closest(`[dir]`)?.getAttribute(`dir`)===`rtl`||getComputedStyle(this).direction===`rtl`}}),H(`ls-switch`,class extends R{static{this.properties={checked:{type:Boolean},disabled:{type:Boolean},label:{type:String},accessibleLabel:{type:String},description:{type:String},errorText:{type:String},invalid:{type:Boolean}}}static{this.styles=o`
     ${B}
     :host {
       display: inline-flex;
       align-items: center;
       flex: none;
       block-size: 24px;
+    }
+    :host([described]) {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      flex: 0 1 auto;
+      block-size: auto;
+      gap: 0;
+    }
+    :host([described]) button {
+      margin-block: 0;
+    }
+    .description,
+    .error {
+      margin-block-start: 4px;
+      font-size: var(--ls-font-small, 0.875rem);
+      overflow-wrap: anywhere;
+    }
+    .description {
+      color: var(--ls-text-secondary);
+    }
+    .error {
+      display: flex;
+      gap: 6px;
+      color: var(--ls-error);
+      font-weight: 600;
     }
     button {
       display: inline-flex;
@@ -542,9 +568,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         transition: none;
       }
     }
-  `}constructor(){super(),this._onClick=()=>{this.disabled||V(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``,this.accessibleLabel=``}render(){return k`<button
+  `}constructor(){super(),this._onClick=()=>{this.disabled||V(this,`ls-switch-change`,{checked:!this.checked})},this.checked=!1,this.disabled=!1,this.label=``,this.accessibleLabel=``,this.description=``,this.errorText=``,this.invalid=!1}updated(){this.toggleAttribute(`described`,this.description!==``||this.errorText!==``)}render(){let e=[this.description===``?``:`description`,this.errorText===``?``:`error`].filter(e=>e!==``);return k`<button
       type="button"
       role="switch"
+      aria-invalid=${this.invalid||this.errorText!==``?`true`:j}
+      aria-describedby=${e.length===0?j:e.join(` `)}
       aria-checked=${this.checked?`true`:`false`}
       aria-labelledby=${this.accessibleLabel===``&&this.label!==``?`label`:j}
       aria-label=${this.accessibleLabel===``?j:this.accessibleLabel}
@@ -553,7 +581,9 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     >
       <span class="track" aria-hidden="true"><span class="thumb"></span></span>
       ${this.label===``?j:k`<span id="label">${this.label}</span>`}
-    </button>`}focus(e){this.shadowRoot?.querySelector(`button`)?.focus(e)}});function dn(e,t){if(!Number.isFinite(e))return;let n=Math.round(e*60);return n>=1?t(`supply.runtime`,{hours:n>=60?t(`duration.hour`,{n:Math.round(e)}):t(`duration.min`,{n})}):t(`supply.runtime_none`)}function er(e,t){let n=e=>e===`automatic`?0:e===`pause_until_resumed`?2:1;return[...e.options].sort((e,t)=>n(e)-n(t)).map(e=>{if(e===`automatic`)return{value:e,label:t(`shedding.on`)};if(e===`pause_until_resumed`)return{value:e,label:t(`shedding.off`)};let n=G(e,`pause_`);return{value:e,label:n===void 0?e:t(`shedding.off_for`,{duration:U(n,t)})}})}H(`ls-shedding-card`,class extends R{static{this.properties={site:{attribute:!1},feed:{attribute:!1},t:{attribute:!1},lang:{type:String},now:{attribute:!1},error:{type:String},showPause:{type:Boolean},showGenerators:{type:Boolean}}}static{this.styles=[B,o`
+    </button>
+    ${this.description===``?j:k`<div id="description" class="description">${this.description}</div>`}
+    ${this.errorText===``?j:k`<div id="error" class="error" role="alert"><span aria-hidden="true">⚠</span><span>${this.errorText}</span></div>`}`}focus(e){this.shadowRoot?.querySelector(`button`)?.focus(e)}});function dn(e,t){if(!Number.isFinite(e))return;let n=Math.round(e*60);return n>=1?t(`supply.runtime`,{hours:n>=60?t(`duration.hour`,{n:Math.round(e)}):t(`duration.min`,{n})}):t(`supply.runtime_none`)}function er(e,t){let n=e=>e===`automatic`?0:e===`pause_until_resumed`?2:1;return[...e.options].sort((e,t)=>n(e)-n(t)).map(e=>{if(e===`automatic`)return{value:e,label:t(`shedding.on`)};if(e===`pause_until_resumed`)return{value:e,label:t(`shedding.off`)};let n=G(e,`pause_`);return{value:e,label:n===void 0?e:t(`shedding.off_for`,{duration:U(n,t)})}})}H(`ls-shedding-card`,class extends R{static{this.properties={site:{attribute:!1},feed:{attribute:!1},t:{attribute:!1},lang:{type:String},now:{attribute:!1},error:{type:String},showPause:{type:Boolean},showGenerators:{type:Boolean}}}static{this.styles=[B,o`
       .head {
         display: flex;
         align-items: center;
@@ -994,7 +1024,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${z(`mdi:cog`)}
             </a>`:j}
     </div>`}_adminPath(e){if(!this._isAdmin())return;let t=e?this._feedSite(e)?.entry_id:void 0;return t?`/load-shedder-admin?config_entry=${encodeURIComponent(t)}`:`/load-shedder-admin`}_isAdmin(){return this._hass?.user?.is_admin===!0}_banners(){let{t:e}=this._translator;return k`
-      ${this._build!==``&&this._build!==`a932d1838773`?k`<ls-banner
+      ${this._build!==``&&this._build!==`4b97aba25ea5`?k`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

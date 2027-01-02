@@ -107,4 +107,27 @@ describe("ls-switch", () => {
     );
     expect(css()).toMatch(/button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ls-accent\)/);
   });
+
+  it("links its description to the control and draws it in its own shadow", async () => {
+    const el = await mount<El>("ls-switch", { label: "Limit", description: "Only while on" });
+    const id = sw(el).getAttribute("aria-describedby")!;
+    expect(el.shadowRoot.getElementById(id)!.textContent).toBe("Only while on");
+    expect(sw(el).hasAttribute("aria-invalid")).toBe(false);
+  });
+  it("invalid and an error text set aria-invalid and describe the switch by the error", async () => {
+    const el = await mount<El>("ls-switch", { label: "Limit", invalid: true });
+    expect(sw(el).getAttribute("aria-invalid")).toBe("true");
+    expect(sw(el).hasAttribute("aria-describedby")).toBe(false);
+    const withText = await mount<El>("ls-switch", { label: "Limit", description: "Help", errorText: "Broken" });
+    expect(sw(withText).getAttribute("aria-invalid")).toBe("true");
+    const ids = sw(withText).getAttribute("aria-describedby")!.split(" ");
+    expect(ids.map((id) => withText.shadowRoot.getElementById(id)!.textContent!.trim())).toEqual(["Help", "⚠Broken"]);
+  });
+  it("renders exactly as before without a description", async () => {
+    const el = await mount<El>("ls-switch", { checked: true, label: "", accessibleLabel: "Tier" });
+    expect(sw(el).hasAttribute("aria-describedby")).toBe(false);
+    expect(sw(el).hasAttribute("aria-invalid")).toBe(false);
+    expect(el.shadowRoot.querySelector(".description, .error")).toBeNull();
+    expect(el.hasAttribute("described")).toBe(false);
+  });
 });

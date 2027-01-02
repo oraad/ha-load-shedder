@@ -110,4 +110,17 @@ describe("ls-segmented", () => {
   it("uses logical CSS only", () => {
     expect(physicalDeclarations(LsSegmented.styles.cssText)).toEqual([]);
   });
+
+  it("focus() lands on the selected segment, else the first", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const el = await mount<El>("ls-segmented", { options, value: "c", label: "Mode" });
+    host.append(el);
+    el.focus();
+    expect(el.shadowRoot.activeElement).toBe(radios(el)[2]);
+    const none = await mount<El>("ls-segmented", { options, value: "", label: "Mode" });
+    host.append(none);
+    none.focus();
+    expect(none.shadowRoot.activeElement).toBe(radios(none)[0]);
+  });
 });

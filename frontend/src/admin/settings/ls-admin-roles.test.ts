@@ -73,4 +73,14 @@ describe("ls-admin-roles", () => {
     const el = await roles({ roles: [] });
     expect(el.shadowRoot!.querySelector("li")).toBeNull();
   });
+
+  it("shows the friendly name first and the entity id as secondary text", async () => {
+    const hass = { states: { "sensor.grid_power": { attributes: { friendly_name: "Grid power" } } } };
+    const el = await roles({ hass });
+    const row = el.shadowRoot!.querySelector("li")!;
+    expect(row.querySelector("bdi")!.textContent).toBe("Grid power");
+    expect(row.querySelector(".ls-id")!.textContent).toBe("sensor.grid_power");
+    const button = row.querySelector("button")!;
+    expect(button.getAttribute("aria-label")).toContain("Grid power");
+  });
 });

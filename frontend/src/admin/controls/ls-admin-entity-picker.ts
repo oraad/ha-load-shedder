@@ -164,6 +164,9 @@ export class LsAdminEntityPicker extends LitElement {
         border: 1px solid var(--ls-divider);
         border-radius: 24px;
       }
+      .ls-chip-value {
+        white-space: nowrap;
+      }
       .ls-chip-text {
         flex: 1 1 auto;
         min-inline-size: 0;
@@ -419,8 +422,8 @@ export class LsAdminEntityPicker extends LitElement {
     const name = friendlyName(this.hass, id);
     const value = this.valueText[id];
     const role = this.roleText[id];
-    const text = html`${exists ? name : nothing}${
-      value === undefined ? nothing : html`${exists ? " · " : nothing}<bdi dir="ltr">${value}</bdi>`
+    const text = html`${exists ? html`<bdi>${name}</bdi>` : nothing}${
+      value === undefined ? nothing : html`${exists ? " · " : nothing}<bdi dir="ltr" class="ls-chip-value">${value}</bdi>`
     }${role === undefined ? nothing : html` · ${role}`}`;
     return html`<span class="ls-chip"
       ><span class="ls-chip-text"
@@ -428,7 +431,7 @@ export class LsAdminEntityPicker extends LitElement {
           exists
             ? html`${text}${value === undefined ? html` <bdi class="ls-secondary">${id}</bdi>` : nothing}`
             : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>${
-                  value === undefined ? nothing : html` <span dir="ltr">· ${value}</span>`
+                  value === undefined ? nothing : html` <span dir="ltr" class="ls-chip-value">· ${value}</span>`
                 }`
         }</span
       ><button

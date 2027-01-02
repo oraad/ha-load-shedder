@@ -389,7 +389,9 @@ describe("ls-admin-item-editor cards", () => {
     const gen = card(el, "gen")!;
     expect(keysIn(gen)).toEqual([]);
     expect(gen.querySelector("ls-switch")).not.toBeNull();
-    expect(gen.textContent).toContain("admin.test.gate_off");
+    expect((gen.querySelector("ls-switch") as unknown as { description: string }).description).toBe(
+      "admin.test.gate_off"
+    );
   });
 
   it("a gate is on when its key is set", async () => {
@@ -434,6 +436,31 @@ describe("ls-admin-item-editor cards", () => {
     const field = root(el).querySelector<HTMLElement>('[data-field="d"]')!;
     expect(field.shadowRoot!.activeElement).toBe(field.shadowRoot!.querySelector("input"));
     expect(await el.focusField("nope")).toBe(false);
+  });
+
+  it("focusField on a segmented field focuses its selected segment", async () => {
+    const segFields: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["gen"],
+      fields: [
+        {
+          key: "mode",
+          control: "choice",
+          display: "segmented",
+          topic: "gen",
+          label: "admin.test.mode",
+          choices: [
+            { value: "a", label: "admin.test.mode_a" },
+            { value: "b", label: "admin.test.mode_a" },
+          ],
+        },
+      ],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: segFields, env: env({ mode: "b" }) }));
+    expect(await el.focusField("mode")).toBe(true);
+    const seg = root(el).querySelector('[data-field="mode"]')!.shadowRoot!.querySelector("ls-segmented")!;
+    expect(seg.shadowRoot!.activeElement).toBe(seg.shadowRoot!.querySelectorAll("button")[1]);
   });
 
   it("without cards the editor is unchanged", async () => {

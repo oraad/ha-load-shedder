@@ -815,7 +815,7 @@ describe("grid, generator and solar pages as cards", () => {
     expect(card.querySelector<HTMLElement & { checked: boolean; label: string }>("ls-switch")!.checked).toBe(false);
     expect(card.querySelector("ls-switch")!.getAttribute("data-gate")).toBe("generator");
     expect(shown(card)).toEqual([]);
-    expect(card.textContent).toContain(
+    expect(card.querySelector<HTMLElement & { description: string }>("ls-switch")!.description).toContain(
       "Off: you start it yourself. Turn on to choose the switch that starts it, and when."
     );
     expect((card.querySelector("ls-switch") as HTMLElement & { label: string }).label).toBe(

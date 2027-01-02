@@ -13,6 +13,9 @@ export class LsSwitch extends LitElement {
     disabled: { type: Boolean },
     label: { type: String },
     accessibleLabel: { type: String },
+    description: { type: String },
+    errorText: { type: String },
+    invalid: { type: Boolean },
   };
   static override styles = css`
     ${sharedStyles}
@@ -21,6 +24,32 @@ export class LsSwitch extends LitElement {
       align-items: center;
       flex: none;
       block-size: 24px;
+    }
+    :host([described]) {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      flex: 0 1 auto;
+      block-size: auto;
+      gap: 0;
+    }
+    :host([described]) button {
+      margin-block: 0;
+    }
+    .description,
+    .error {
+      margin-block-start: 4px;
+      font-size: var(--ls-font-small, 0.875rem);
+      overflow-wrap: anywhere;
+    }
+    .description {
+      color: var(--ls-text-secondary);
+    }
+    .error {
+      display: flex;
+      gap: 6px;
+      color: var(--ls-error);
+      font-weight: 600;
     }
     button {
       display: inline-flex;
@@ -95,6 +124,12 @@ export class LsSwitch extends LitElement {
   declare label: string;
   /** The accessible name when it must say more than the short visible label (for example, which tier). */
   declare accessibleLabel: string;
+  /** Optional help text drawn under the switch and linked to it (`aria-describedby`). */
+  declare description: string;
+  /** Optional error text drawn under the switch and linked to it; it also sets `aria-invalid`. */
+  declare errorText: string;
+  /** The value is refused (`aria-invalid`), even without text of its own. */
+  declare invalid: boolean;
 
   constructor() {
     super();
@@ -102,12 +137,25 @@ export class LsSwitch extends LitElement {
     this.disabled = false;
     this.label = "";
     this.accessibleLabel = "";
+    this.description = "";
+    this.errorText = "";
+    this.invalid = false;
+  }
+
+  protected override updated(): void {
+    this.toggleAttribute("described", this.description !== "" || this.errorText !== "");
   }
 
   protected override render() {
+    const ids = [this.description === "" ? "" : "description", this.errorText === "" ? "" : "error"].filter(
+      (id) => id !== ""
+    );
+    const invalid = this.invalid || this.errorText !== "";
     return html`<button
       type="button"
       role="switch"
+      aria-invalid=${invalid ? "true" : nothing}
+      aria-describedby=${ids.length === 0 ? nothing : ids.join(" ")}
       aria-checked=${this.checked ? "true" : "false"}
       aria-labelledby=${this.accessibleLabel === "" && this.label !== "" ? "label" : nothing}
       aria-label=${this.accessibleLabel === "" ? nothing : this.accessibleLabel}
@@ -116,7 +164,13 @@ export class LsSwitch extends LitElement {
     >
       <span class="track" aria-hidden="true"><span class="thumb"></span></span>
       ${this.label === "" ? nothing : html`<span id="label">${this.label}</span>`}
-    </button>`;
+    </button>
+    ${this.description === "" ? nothing : html`<div id="description" class="description">${this.description}</div>`}
+    ${
+      this.errorText === ""
+        ? nothing
+        : html`<div id="error" class="error" role="alert"><span aria-hidden="true">⚠</span><span>${this.errorText}</span></div>`
+    }`;
   }
 
   override focus(options?: FocusOptions): void {

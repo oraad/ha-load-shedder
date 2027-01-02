@@ -165,8 +165,12 @@ describe("ls-admin-field", () => {
       props({ control: "toggle", value: true, disabled: true, help: "Some help", error: "Broken" })
     );
     expect(el.shadowRoot!.querySelector<HTMLElement & { disabled: boolean }>("ls-switch")!.disabled).toBe(true);
-    expect(el.shadowRoot!.textContent).toContain("Some help");
-    expect(el.shadowRoot!.querySelector(".ls-error")!.textContent).toContain("Broken");
+    const sw = el.shadowRoot!.querySelector<HTMLElement>("ls-switch")!;
+    const inner = sw.shadowRoot!;
+    const described = inner.querySelector("button")!.getAttribute("aria-describedby")!.split(" ");
+    expect(described.map((id) => inner.getElementById(id)!.textContent!.trim())).toEqual(["Some help", "⚠Broken"]);
+    expect(inner.querySelector("button")!.getAttribute("aria-invalid")).toBe("true");
+    expect(el.shadowRoot!.querySelector(".ls-error")).toBeNull();
   });
 
   it("choice fires the selected value", async () => {

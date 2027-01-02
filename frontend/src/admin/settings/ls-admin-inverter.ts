@@ -51,6 +51,14 @@ export class LsAdminInverter extends LitElement {
         font-size: var(--ls-font-small, 0.875rem);
         font-weight: 500;
       }
+      .ls-other-error {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--ls-error);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
       .ls-suggestion {
         display: flex;
         align-items: center;
@@ -187,6 +195,14 @@ export class LsAdminInverter extends LitElement {
     return this.shadowRoot!.querySelector<HTMLElement>("[data-limit]");
   }
 
+  /** The error of the key the other mode holds: its control is not drawn, but the server still refuses the value. */
+  private otherError(mode: Mode, errorOf: (key: string) => string): TemplateResult | typeof nothing {
+    const text = errorOf(mode === "number" ? LIMIT_ENTITY : LIMIT_W);
+    return text === ""
+      ? nothing
+      : html`<div class="ls-other-error" role="alert"><span aria-hidden="true">⚠</span><span>${text}</span></div>`;
+  }
+
   protected override render() {
     const { env } = this;
     if (env === undefined) return nothing;
@@ -207,10 +223,10 @@ export class LsAdminInverter extends LitElement {
     };
     return html`${
         noLimit
-          ? html`<ls-alert tone="warning" role="alert" .text=${t("admin.inverter.no_limit")}></ls-alert>`
+          ? html`<ls-alert tone="warning" quiet .text=${t("admin.inverter.no_limit")}></ls-alert>`
           : nothing
       }
-      <div class="ls-caption" id="max-caption">${t("admin.field.source.battery.inverter_max_output")}</div>
+      <div class="ls-caption">${t("admin.field.source.battery.inverter_max_output")}</div>
       <ls-segmented
         .label=${t("admin.field.source.battery.inverter_max_output")}
         .value=${mode}
@@ -220,6 +236,7 @@ export class LsAdminInverter extends LitElement {
         ]}
         @ls-segmented-change=${this.onMode}
       ></ls-segmented>
+      ${this.otherError(mode, errorOf)}
       ${
         mode === "number"
           ? html`<ls-admin-field

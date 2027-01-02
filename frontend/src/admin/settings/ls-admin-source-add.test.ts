@@ -102,16 +102,34 @@ describe("ls-admin-source-add", () => {
     expect(tiles.map((tile) => tile.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
     tiles[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     await flush(el);
-    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
-    expect(kind(el, "grid").getAttribute("aria-checked")).toBe("false");
+    // Arrows move focus and the tab stop only; nothing is chosen until Space, Enter or a click.
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("false");
     expect(kind(el, "generator").getAttribute("tabindex")).toBe("0");
+    expect(kind(el, "grid").getAttribute("tabindex")).toBe("-1");
     expect(root(el).activeElement).toBe(kind(el, "generator"));
+    kind(el, "generator").click();
+    await flush(el);
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
     kind(el, "generator").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await flush(el);
-    expect(kind(el, "grid").getAttribute("aria-checked")).toBe("true");
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
+    expect(root(el).activeElement).toBe(kind(el, "grid"));
     kind(el, "grid").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await flush(el);
-    expect(kind(el, "solar").getAttribute("aria-checked")).toBe("true");
+    expect(root(el).activeElement).toBe(kind(el, "solar"));
+  });
+
+  it("arrow keys on the tiles keep the form already filled in", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const field = () => root(el).querySelector<HTMLElement & { value: unknown }>("ls-admin-field[data-field=name]")!;
+    field().dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: "Backup" }, bubbles: true }));
+    await flush(el);
+    kind(el, "generator").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flush(el);
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
+    expect(field().value).toBe("Backup");
   });
 
   it("the battery tile is absent when a battery exists", async () => {
