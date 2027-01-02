@@ -202,6 +202,17 @@ describe("ls-admin-settings", () => {
       expect(root(el).querySelector("[data-section=input_groups]")).toBeNull();
     });
 
+    it("the add page is a new element for another site, and a late answer for the first cannot land", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov(), adding: true });
+      const first = root(el).querySelector("ls-admin-source-add")!;
+      el.entryId = "e2";
+      await settle(el);
+      const second = root(el).querySelector("ls-admin-source-add")!;
+      expect(second).not.toBe(first);
+      expect((second as unknown as { kind: unknown }).kind).toBeNull();
+      expect(first.isConnected).toBe(false);
+    });
+
     it("Cancel on the add page asks the panel to close it and focus returns to the button", async () => {
       const { el } = await mountSettings({ section: "sources", overview: ov(), adding: true });
       const heard = listen("ls-add-cancel");

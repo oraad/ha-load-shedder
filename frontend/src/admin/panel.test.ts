@@ -1969,6 +1969,16 @@ describe("item page", () => {
       expect(adder(el)).toBeNull();
     });
 
+    it("switching site on the add page goes to Sources", async () => {
+      const { el } = await openAt("&section=sources&add=source");
+      const select = root(el).querySelector("select") as HTMLSelectElement;
+      select.value = "e2";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle(el);
+      expect(location.search).toBe("?config_entry=e2&section=sources");
+      expect(adder(el)).toBeNull();
+    });
+
     it("other sections never keep add=", async () => {
       const { el } = await openAt("&section=loads&add=source");
       expect(location.search).toBe("?config_entry=e1&section=loads");

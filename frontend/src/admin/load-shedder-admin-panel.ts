@@ -379,8 +379,10 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** An `item` names a row of one site; leaving the site leaves it behind. */
   private _dropItem(): void {
-    if (this._route.item === undefined && !new URLSearchParams(location.search).has("item")) return;
-    const route: AdminRoute = { section: this._route.section, item: undefined };
+    const params = new URLSearchParams(location.search);
+    if (this._route.item === undefined && this._route.add === undefined && !params.has("item") && !params.has("add"))
+      return;
+    const route: AdminRoute = { section: this._route.section, item: undefined, add: undefined };
     history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
     this._route = route;
   }

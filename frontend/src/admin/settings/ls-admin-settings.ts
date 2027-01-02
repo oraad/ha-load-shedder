@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import "../../components/ls-alert";
 import "../../components/ls-button";
@@ -727,20 +728,24 @@ export class LsAdminSettings extends LitElement {
     };
   }
 
-  private renderSourceAdd(): TemplateResult {
-    return html`<ls-admin-source-add
-      .hass=${this.hass}
-      .entryId=${this.entryId}
-      .draft=${this.draft}
-      .ctx=${this.ctx}
-      .t=${this.t}
-      .lang=${this.lang}
-      @ls-source-staged=${this.onSourceStaged}
-      @ls-cancel=${(e: Event) => {
-        e.stopPropagation();
-        fire(this, "ls-add-cancel", undefined);
-      }}
-    ></ls-admin-source-add>`;
+  /** Keyed by the site: its kind, name, sensors and any request in flight belong to one site alone. */
+  private renderSourceAdd(): unknown {
+    return keyed(
+      this.entryId,
+      html`<ls-admin-source-add
+        .hass=${this.hass}
+        .entryId=${this.entryId}
+        .draft=${this.draft}
+        .ctx=${this.ctx}
+        .t=${this.t}
+        .lang=${this.lang}
+        @ls-source-staged=${this.onSourceStaged}
+        @ls-cancel=${(e: Event) => {
+          e.stopPropagation();
+          fire(this, "ls-add-cancel", undefined);
+        }}
+      ></ls-admin-source-add>`
+    );
   }
 
   private renderSourcesPage(changed: Set<string>): TemplateResult {
