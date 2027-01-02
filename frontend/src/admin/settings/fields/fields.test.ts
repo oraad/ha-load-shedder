@@ -136,7 +136,7 @@ describe("field lists", () => {
     expect(shown).toContain("house_load.entity_id");
     const el = await editor("options", "options", { house_load: { mode: "measured" } });
     expect(keysShown(el).some((l) => l.includes("admin.field.options.house_load.entity_id"))).toBe(false);
-    expect(text(el)).toContain("House load sensor");
+    expect(text(el)).toContain("House power sensor");
   });
 
   it("no field edits monitor_only or group_id", () => {
@@ -154,7 +154,7 @@ describe("field lists", () => {
   });
 
   it("topics follow the forms", () => {
-    expect(fieldsOf("options", {}).topics).toEqual(["general", "house_load", "advanced"]);
+    expect(fieldsOf("options", {}).topics).toEqual(["limits", "house_load", "choices", "notifications", "advanced"]);
     expect(fieldsOf("tier", {}).topics).toEqual(["tier", "band", "devices", "advanced"]);
     expect(fieldsOf("load", {}).topics).toEqual(["now", "target", "action", "power", "advanced"]);
   });
@@ -1068,5 +1068,45 @@ describe("grid, generator and solar pages as cards", () => {
         "Lower numbers are switched off first. Leave empty to put it last."
       );
     });
+  });
+});
+
+describe("site options as cards", () => {
+  it("house power sensor only when measured", () => {
+    const hidden = fieldRefs("options", { house_load: { mode: "derived" } }, ctx()).map((r) => r.key);
+    expect(hidden).not.toContain("house_load.entity_id");
+    expect(fieldRefs("options", { house_load: { mode: "measured" } }, ctx()).map((r) => r.key)).toContain(
+      "house_load.entity_id"
+    );
+  });
+
+  it("battery floor only with a battery", () => {
+    expect(fieldRefs("options", {}, ctx({ has_battery: false })).map((r) => r.key)).not.toContain("battery_floor_pct");
+    expect(fieldRefs("options", {}, ctx()).map((r) => r.key)).toContain("battery_floor_pct");
+  });
+
+  it("renders the five cards of the mockup, in order, with the mockup's labels", async () => {
+    const el = await editor("options", "options", { house_load: { mode: "measured" }, notify_rate_limit_s: 300 });
+    const cards = [...el.shadowRoot!.querySelectorAll("[data-card]")].map((c) => c.getAttribute("data-card"));
+    expect(cards).toEqual(["limits", "house_load", "choices", "notifications", "advanced"]);
+    expect(keysShown(el)).toEqual([
+      "Safety margin",
+      "Battery floor",
+      "Mains voltage",
+      "How Load Shedder knows it",
+      "House power sensor",
+      "Keep on for",
+      "Pause for",
+      "Send alerts to",
+      "At most one of each kind every",
+    ]);
+  });
+
+  it("the duration lists are duration chips", () => {
+    for (const key of ["override_durations_min", "pause_durations_min"]) {
+      const field = fieldsOf("options", {}).fields.find((f) => f.key === key)!;
+      expect([field.display, field.addLabel, field.multiple]).toEqual(["chips", "admin.picker.add", true]);
+    }
+    expect(fieldsOf("options", {}).fields.find((f) => f.key === "notify_targets")!.addLabel).toBe("admin.picker.add");
   });
 });

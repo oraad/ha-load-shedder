@@ -143,6 +143,59 @@ describe("ls-admin-field", () => {
     change.stop();
   });
 
+  describe("duration chips", () => {
+    const durations = (over: Record<string, unknown> = {}) =>
+      props({ multiple: true, display: "chips", addLabel: "+ Add", unit: "min", value: [60, 120, 30], ...over });
+    const chipTexts = (el: Field): string[] =>
+      [...el.shadowRoot!.querySelectorAll(".ls-chip bdi")].map((c) => c.textContent ?? "");
+    const add = (el: Field): HTMLElement => el.shadowRoot!.querySelector<HTMLElement>("[data-add]")!;
+    const reveal = async (el: Field): Promise<void> => {
+      add(el).click();
+      await el.updateComplete;
+    };
+
+    it("duration chips read as durations and store minutes", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      expect(chipTexts(el)).toEqual(["1 h", "2 h", "30 min"]);
+      expect(add(el).getAttribute("label") ?? (add(el) as unknown as { label: string }).label).toBe("+ Add");
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      const change = listen("ls-field-change");
+      el.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Remove 1 h']")!.click();
+      expect(change.seen.map((e) => e.detail.value)).toEqual([[120, 30]]);
+      change.stop();
+    });
+
+    it("adding a duration stores minutes", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "90");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(change.seen.map((e) => e.detail.value)).toEqual([[60, 120, 30, 90]]);
+      change.stop();
+    });
+
+    it("a duration already there is not added twice", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "60");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(change.seen).toHaveLength(0);
+      change.stop();
+    });
+
+    it("Escape cancels the number box", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      await type(el, "15");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      expect(add(el)).not.toBeNull();
+    });
+  });
+
   it("toggle is the shared switch", async () => {
     const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
     const sw = () => el.shadowRoot!.querySelector<HTMLElement & { checked: boolean; label: string }>("ls-switch")!;

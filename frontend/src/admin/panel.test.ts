@@ -1769,6 +1769,13 @@ describe("item page", () => {
     expect(editor.shadowRoot!.querySelector("[data-invalid]")).not.toBeNull();
   });
 
+  it("the page line under the heading", async () => {
+    const { el } = await openAt("&section=options");
+    expect(root(el).querySelector("h2.ls-page-title")?.textContent).toBe("Site options");
+    expect(root(el).querySelector(".ls-page-intro")?.textContent).toBe("Settings for the whole site.");
+    expect(page(el).shadowRoot.querySelector('[data-row="options"] .ls-row-toggle')).toBeNull();
+  });
+
   it("Show opens the first problem's item page", async () => {
     const fx = build();
     fx.mock.validateErrors = { l2: { name: "name_required" } };
