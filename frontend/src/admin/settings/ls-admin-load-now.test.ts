@@ -27,8 +27,7 @@ async function card(load: AdminLoad, over: Record<string, unknown> = {}): Promis
 }
 const segmented = (el: El) =>
   el.shadowRoot.querySelector("ls-segmented") as
-    | (HTMLElement & { options: { value: string; label: string }[]; value: string; disabled: boolean })
-    | null;
+    (HTMLElement & { options: { value: string; label: string }[]; value: string; disabled: boolean }) | null;
 
 afterEach(() => void (document.body.innerHTML = ""));
 
@@ -184,7 +183,9 @@ describe("ls-admin-load-now", () => {
 
   it("an unavailable select keeps the control disabled and says so", async () => {
     for (const state of ["unavailable", undefined]) {
-      const el = await card(adminLoad(), { hass: state === undefined ? ({ states: {} } as unknown as HomeAssistant) : hass(state) });
+      const el = await card(adminLoad(), {
+        hass: state === undefined ? ({ states: {} } as unknown as HomeAssistant) : hass(state),
+      });
       expect(segmented(el)!.disabled).toBe(true);
       expect(deepText(el)).toContain("Keeping it on or off isn't available right now.");
       expect(deepText(el)).not.toContain("Turn that on");
@@ -202,5 +203,16 @@ describe("ls-admin-load-now", () => {
   it("uses logical CSS properties only", () => {
     const ctor = customElements.get("ls-admin-load-now") as unknown as { elementStyles: { cssText: string }[] };
     expect(ctor.elementStyles.flatMap((s) => physicalDeclarations(s.cssText))).toEqual([]);
+  });
+
+  it("Why now carries a disclosure marker that follows the state", async () => {
+    const el = await card(adminLoad());
+    const summary = el.shadowRoot.querySelector("summary")!;
+    expect(summary.textContent).toContain("▸");
+    const details = el.shadowRoot.querySelector("details")!;
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    await el.updateComplete;
+    expect(el.shadowRoot.querySelector("summary")!.textContent).toContain("▾");
   });
 });

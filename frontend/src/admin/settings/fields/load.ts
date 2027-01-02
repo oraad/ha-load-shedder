@@ -4,7 +4,7 @@ import "../ls-admin-load-action";
 import "../ls-admin-load-now";
 import { getPath, isBlank } from "../working-copy";
 import { filterOf, numberSpec, type JsonField } from "./spec";
-import type { EditorEnv, FieldDescriptor, ItemFields, SpecialPiece } from "./types";
+import type { FieldDescriptor, ItemFields, SpecialPiece } from "./types";
 
 const spec = defaults.load as unknown as Record<string, JsonField>;
 const label = (key: string): string => `admin.field.load.${key}`;
@@ -54,11 +54,6 @@ const NOW: SpecialPiece = {
   },
 };
 
-const powerHelp = (env: EditorEnv): string =>
-  isBlank(getPath(env.item, "power_entity"))
-    ? env.t(help("power_entity"))
-    : `${env.t(help("power_entity"))} ${env.t(help("current_hidden"))}`;
-
 const ACTION: SpecialPiece = {
   topic: "action",
   key: "action",
@@ -96,7 +91,14 @@ export const LOAD_FIELDS: ItemFields = {
       secondary: "entity_id",
       help: help("entity_id"),
     },
-    { key: "tier_id", control: "choice", topic: "target", label: label("tier_id"), choices: "tiers" },
+    {
+      key: "tier_id",
+      control: "choice",
+      topic: "target",
+      label: label("tier_id"),
+      choices: "tiers",
+      display: "badged",
+    },
     {
       key: "order",
       control: "number",
@@ -111,7 +113,8 @@ export const LOAD_FIELDS: ItemFields = {
       topic: "power",
       label: label("power_entity"),
       filter: filterOf(get("power_entity")),
-      help: powerHelp,
+      display: "chip",
+      help: help("power_entity"),
     },
     {
       key: "current_entity",

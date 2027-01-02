@@ -628,17 +628,20 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
       }
       case "load_shedder/admin/config/suggest_inverter":
         return structuredClone(SUGGEST_INVERTER);
-      case "load_shedder/admin/config/suggest_load":
+      case "load_shedder/admin/config/suggest_load": {
+        // The AC offers turning off or a lower set point; the number has no range here, the server answers out_of_range.
+        const climate = msg.entity_id === "climate.living_room";
         return {
-          name: "",
-          kinds: [],
-          values: {},
+          name: climate ? "Living room AC" : "",
+          kinds: climate ? ["turn_off", "set_temperature"] : [],
+          values: climate ? { set_temperature: { step: 1 } } : {},
           default_action: null,
           defaults: {},
           power_entity: null,
           related_entities: [],
           next_order: 1,
         };
+      }
       case "config_entries/get_single":
         return { config_entry: { state: "loaded" } };
       default:

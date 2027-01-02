@@ -34,6 +34,8 @@ export interface EditorEnv {
 export interface FieldChoiceSpec {
   /** A number for a stored sign (1, -1); the field maps the chosen option back to it. */
   value: string | number;
+  /** Shown in front of the name by a `badged` display. */
+  badge?: string;
   /** An i18n key for a static list; already-translated text for the lists built at run time. */
   label: string;
 }
@@ -72,8 +74,8 @@ export interface FieldDescriptor extends FieldRef {
   help?: string | ((env: EditorEnv) => string | undefined);
   /** An i18n key, shown while the control is empty. */
   placeholder?: string;
-  /** A choice drawn as `ls-segmented`; a multiple choice as chips with a button to add the free ones. */
-  display?: "segmented" | "chips";
+  /** A choice drawn as `ls-segmented`, or as a box with a badge; a multiple choice as chips with a button to add the free ones; "chip": a single sensor as a chip with its live value. */
+  display?: "segmented" | "chips" | "badged" | "chip";
   /** Chips: an i18n key, the text of the add button. */
   addLabel?: string;
   /** Keep the label for assistive technology only, where the card draws its own caption. */

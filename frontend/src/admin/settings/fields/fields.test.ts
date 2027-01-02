@@ -941,6 +941,57 @@ describe("grid, generator and solar pages as cards", () => {
       expect(el.shadowRoot!.querySelector("ls-card[data-card='now']")).toBeNull();
     });
 
+    it("the tier box shows the level badge and the tier name", async () => {
+      const el = await loadEditor(saved);
+      const field = el.shadowRoot!.querySelector("ls-admin-field[data-field='tier_id']") as HTMLElement & {
+        shadowRoot: ShadowRoot;
+        updateComplete: Promise<boolean>;
+      };
+      await field.updateComplete;
+      const box = field.shadowRoot.querySelector("[data-box]")!;
+      const level = config.tiers["t1"]!["level"];
+      expect(box.querySelector("[data-level]")!.textContent).toBe(String(level));
+      expect(box.textContent).toContain(String(config.tiers["t1"]!["name"]));
+      // the choosing control stays a native select
+      expect(field.shadowRoot.querySelector("select")).not.toBeNull();
+    });
+
+    it("the power sensor is a chip with its live value", async () => {
+      const e = envOf("load", "l1", saved);
+      e.hass = {
+        states: {
+          "sensor.p": {
+            entity_id: "sensor.p",
+            state: "1.1",
+            attributes: { friendly_name: "Living room AC power", unit_of_measurement: "kW" },
+          },
+        },
+      } as unknown as HomeAssistant;
+      const el = await mount<El>("ls-admin-item-editor", {
+        fields: fieldsOf("load", saved),
+        env: e,
+        errors: {},
+        resetKey: 0,
+      });
+      const picker = el.shadowRoot!.querySelector(
+        "ls-admin-entity-picker[data-field='power_entity']"
+      ) as HTMLElement & {
+        shadowRoot: ShadowRoot;
+        updateComplete: Promise<boolean>;
+      };
+      await picker.updateComplete;
+      const chip = picker.shadowRoot.querySelector(".ls-chip")!;
+      expect(chip.textContent).toContain("Living room AC power");
+      expect(chip.textContent).toContain("1.1 kW");
+      expect(chip.querySelector("button")).not.toBeNull();
+      expect(picker.shadowRoot.querySelector("button.ls-box")).toBeNull();
+      expect(picker.shadowRoot.querySelector<HTMLElement>(".ls-combo")!.hidden).toBe(true);
+    });
+
+    it("there is no current-sensor note", () => {
+      expect(translator.t("admin.help.load.current_hidden")).toBe("admin.help.load.current_hidden");
+    });
+
     it("no empty action card without a kind to show", async () => {
       const el = await loadEditor(saved);
       expect(cardsOf(el)).not.toContain("action");

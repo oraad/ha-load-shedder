@@ -623,7 +623,6 @@
   "admin.help.load.order": "Lower numbers are switched off first. Leave empty to put it last.",
   "admin.help.load.action": "The choices come from the device: turn it off, or change a setting that uses less power.",
   "admin.help.load.power_entity": "Load Shedder reads how much it uses right now.",
-  "admin.help.load.current_hidden": "The current sensor shows here only while there is no power sensor.",
   "admin.help.load.rated_w": "Typical power while on. Used as its size when there is no reading.",
   "admin.help.load.surge_factor": "How many times its rated power it draws when it starts: 3 for a compressor, 1 for a heater.",
   "admin.help.load.min_times": "Protects compressors.",

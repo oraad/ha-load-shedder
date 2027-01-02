@@ -635,7 +635,6 @@
   "admin.help.load.order": "تُفصل الأرقام الأصغر أولاً. اتركه فارغاً لوضعه في الآخر.",
   "admin.help.load.action": "تأتي الخيارات من الجهاز: إيقافه، أو تغيير إعداد يستهلك قدرة أقل.",
   "admin.help.load.power_entity": "يقرأ Load Shedder كم يستهلك الآن.",
-  "admin.help.load.current_hidden": "يظهر مستشعر التيار هنا فقط عندما لا يوجد مستشعر قدرة.",
   "admin.help.load.rated_w": "القدرة المعتادة أثناء التشغيل. تُستخدم كحجمه عند عدم وجود قراءة.",
   "admin.help.load.surge_factor": "كم مرة يسحب قدرته المقنّنة عند البدء: 3 للضاغط، 1 للسخّان.",
   "admin.help.load.min_times": "يحمي الضواغط.",

@@ -27,6 +27,7 @@ export class LsAdminEntityPicker extends LitElement {
     disabled: { type: Boolean },
     help: { type: String },
     secondary: { type: String },
+    display: { type: String },
     labelHidden: { type: Boolean },
     valueText: { attribute: false },
     roleText: { attribute: false },
@@ -207,6 +208,8 @@ export class LsAdminEntityPicker extends LitElement {
   declare help: string;
   /** "entity_id": a single value also shows its entity id as secondary text under the box. */
   declare secondary: "" | "entity_id";
+  /** "chip": a single value is a chip with its value and a remove button, like the chips of a multiple picker. */
+  declare display: "" | "chip";
   /** Keep the label for assistive technology only, where the page draws its own caption. */
   declare labelHidden: boolean;
   /** Multiple: entity id → its reading ("236 V"), shown in the chip after the name. */
@@ -237,6 +240,7 @@ export class LsAdminEntityPicker extends LitElement {
     this.disabled = false;
     this.help = "";
     this.secondary = "";
+    this.display = "";
     this.labelHidden = false;
     this.valueText = {};
     this.roleText = {};
@@ -376,7 +380,7 @@ export class LsAdminEntityPicker extends LitElement {
   }
 
   private showsBox(chosen: string[]): boolean {
-    return !this.multiple && !this.editing;
+    return !this.multiple && !this.editing && !(this.display === "chip" && chosen.length > 0);
   }
 
   private describedBy(errId: string): string | undefined {
@@ -423,7 +427,9 @@ export class LsAdminEntityPicker extends LitElement {
     const value = this.valueText[id];
     const role = this.roleText[id];
     const text = html`${exists ? html`<bdi>${name}</bdi>` : nothing}${
-      value === undefined ? nothing : html`${exists ? " · " : nothing}<bdi dir="ltr" class="ls-chip-value">${value}</bdi>`
+      value === undefined
+        ? nothing
+        : html`${exists ? " · " : nothing}<bdi dir="ltr" class="ls-chip-value">${value}</bdi>`
     }${role === undefined ? nothing : html` · ${role}`}`;
     return html`<span class="ls-chip"
       ><span class="ls-chip-text"
@@ -476,7 +482,10 @@ export class LsAdminEntityPicker extends LitElement {
     errId: string
   ): TemplateResult {
     return html`
-      <div class="ls-combo" ?hidden=${this.showsBox(chosen)}>
+      <div
+        class="ls-combo"
+        ?hidden=${this.showsBox(chosen) || (this.display === "chip" && !this.editing && chosen.length > 0)}
+      >
         <input
           id=${this.uid}
           type="text"
@@ -525,7 +534,7 @@ export class LsAdminEntityPicker extends LitElement {
         for=${this.showsBox(chosen) ? `${this.uid}-box` : this.searching ? this.uid : nothing}
         >${this.label}</label
       >
-      ${chosen.length === 0 || !this.multiple ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
+      ${chosen.length === 0 || (!this.multiple && this.display !== "chip") ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
       ${this.showsBox(chosen) ? this.renderBox(chosen[0] ?? null, errId) : nothing}
       ${
         this.multiple && !this.adding

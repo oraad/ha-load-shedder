@@ -12,6 +12,8 @@ import { formatNumber, formatTime, parseNumber, parseTime } from "./number-forma
 export interface FieldChoice {
   value: string | number;
   label: string;
+  /** "badged" display: a short mark (a tier's level) drawn in front of the name in the closed box. */
+  badge?: string;
 }
 export interface FieldChangeDetail {
   value: unknown;
@@ -83,6 +85,50 @@ export class LsAdminField extends LitElement {
         color: var(--ls-text-secondary);
         font-size: var(--ls-font-small, 0.875rem);
         overflow-wrap: anywhere;
+      }
+      .ls-badged {
+        position: relative;
+        display: flex;
+      }
+      .ls-badged select {
+        position: absolute;
+        inset: 0;
+        inline-size: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .ls-badged .ls-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        box-sizing: border-box;
+        inline-size: 100%;
+        min-block-size: 48px;
+        padding-inline: 8px;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      .ls-badged .ls-box .ls-grow {
+        flex: 1 1 auto;
+      }
+      .ls-badged:focus-within .ls-box {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-lvl {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        inline-size: 24px;
+        block-size: 24px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        background: var(--ls-divider);
+        color: var(--ls-text-secondary);
+        font-size: 12px;
+        font-weight: 600;
       }
       .ls-numbox {
         display: flex;
@@ -230,7 +276,7 @@ export class LsAdminField extends LitElement {
   declare help: string;
   /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
   declare placeholder: string;
-  declare display: "" | "segmented" | "chips";
+  declare display: "" | "segmented" | "chips" | "badged";
   /** Keep the label for assistive technology only, where the page draws its own caption. */
   declare labelHidden: boolean;
   /** Chips: the text of the button that reveals the list of choices still free to add ("+ Add source"). */
@@ -649,7 +695,17 @@ export class LsAdminField extends LitElement {
         }}
       ></ls-segmented>`;
     }
-    return html`<div class="ls-row">
+    const shown = this.choices.find((c) => String(c.value) === current);
+    return html`<div class="ls-row ${this.display === "badged" ? "ls-badged" : ""}">
+      ${
+        this.display === "badged"
+          ? html`<div class="ls-box" aria-hidden="true" data-box>
+              ${shown?.badge === undefined ? nothing : html`<span class="ls-lvl" data-level>${shown.badge}</span>`}
+              <bdi class="ls-grow">${shown?.label ?? this.t("admin.field.none")}</bdi>
+              <span>▾</span>
+            </div>`
+          : nothing
+      }
       <select
         id=${this.uid}
         class="ls-grow"

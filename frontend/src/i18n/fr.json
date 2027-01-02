@@ -623,7 +623,6 @@
   "admin.help.load.order": "Les numéros les plus bas sont délestés en premier. Laissez vide pour le mettre en dernier.",
   "admin.help.load.action": "Les choix viennent de l'appareil : l'éteindre, ou changer un réglage qui consomme moins.",
   "admin.help.load.power_entity": "Load Shedder lit ce qu'il consomme en ce moment.",
-  "admin.help.load.current_hidden": "Le capteur de courant n'apparaît ici que s'il n'y a pas de capteur de puissance.",
   "admin.help.load.rated_w": "Puissance habituelle en marche. Sert de taille quand il n'y a pas de mesure.",
   "admin.help.load.surge_factor": "Combien de fois sa puissance nominale il appelle au démarrage : 3 pour un compresseur, 1 pour un radiateur.",
   "admin.help.load.min_times": "Protège les compresseurs.",

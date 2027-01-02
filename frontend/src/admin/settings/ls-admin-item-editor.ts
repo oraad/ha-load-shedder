@@ -339,11 +339,25 @@ export class LsAdminItemEditor extends LitElement {
         .sort((a, b) => level(a) - level(b))
         .map((id) => {
           const name = draft.working.tiers[id]?.["name"];
-          return { value: id, label: typeof name === "string" && name !== "" ? name : id };
+          const level = draft.working.tiers[id]?.["level"];
+          return {
+            value: id,
+            label: typeof name === "string" && name !== "" ? name : id,
+            ...(typeof level === "number" ? { badge: String(level) } : {}),
+          };
         });
     }
     if (typeof choices === "function") return resolve(choices, this.env) ?? [];
     return choices.map((c) => ({ value: c.value, label: t(c.label) }));
+  }
+
+  /** A single sensor chip's reading ("1.1 kW"), from the live state. */
+  private readings(value: unknown): Record<string, string> {
+    if (typeof value !== "string") return {};
+    const state = this.env.hass.states[value];
+    if (state === undefined || state.state === "unavailable" || state.state === "unknown") return {};
+    const unit = state.attributes.unit_of_measurement;
+    return { [value]: `${state.state}${typeof unit === "string" && unit !== "" ? ` ${unit}` : ""}` };
   }
 
   private renderField(field: FieldDescriptor, error: string): TemplateResult {
@@ -370,6 +384,8 @@ export class LsAdminItemEditor extends LitElement {
         .error=${error}
         .help=${helpText}
         .secondary=${field.secondary ?? ""}
+        .display=${field.display === "chip" ? "chip" : ""}
+        .valueText=${this.readings(value)}
         .addLabel=${field.addLabel === undefined ? "" : t(field.addLabel)}
         .t=${t}
         .lang=${lang}
