@@ -129,7 +129,7 @@ export class LsSheddingCard extends LitElement {
     const feed = this.feed;
     if (feed === undefined) return nothing;
     if (feed.limit_missing === "battery")
-      return html`<div class="line">${renderIcon("mdi:information-outline")}<span>${this.t("shedding.limit_missing_battery")}</span></div>`;
+      return html`<div class="line"><span>${this.t("shedding.limit_missing_battery")}</span></div>`;
     const pct = feed.limit_pct;
     const mark = pct === null ? null : feed.limit_mark_pct;
     return html`<ls-meter

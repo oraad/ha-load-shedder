@@ -116,7 +116,7 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
   `mockup-household-v2.png` (the mockup HTML rendered at 1280 px), `mockup-phone.png` and `mockup-wide.png` (element crops). Exits non-zero on a console or page error.
 - It serves the bundle named in `custom_components/load_shedder/frontend/build-manifest.json`, so rebuild first
   (`npm run build`) to see source changes.
-- `mock/fixture.mjs` holds the fake `hass` and status feed (one site "Home", supply Generator, 88 % of the limit, three
+- `mock/fixture.mjs` holds the fake `hass` and status feed (one site "Home", supply Generator, 72 % of the limit with the mark at 90 %, three
   tiers, seven loads, an admin user); `mock/page.html` defines the default Home Assistant theme variables, stub `ha-icon` (real mdi paths from `@mdi/js`) and `ha-card` elements, and mounts
   `<load-shedder-household-panel>` (`?lang=en|ar&theme=light|dark&w=<px>`; `narrow` below 870 px, `dir="rtl"` for `ar`).
 - Env overrides: `PW_FRONTEND` (a checkout with `node_modules/@playwright/test`), `CHROME` (chrome-headless-shell),

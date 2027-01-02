@@ -45,6 +45,11 @@ describe("ls-meter", () => {
     expect(meter(el)).toBeNull();
     expect(el.shadowRoot.textContent).toContain("No limit set");
   });
+  it("colours the mark with the theme's text colour, not a hex", () => {
+    const css = LsMeter.styles.toString().replace(/\s+/g, " ");
+    expect(css).toMatch(/\.mark \{[^}]*background: var\(--ls-text\)/);
+    expect(/\.mark \{[^}]*#[0-9a-f]{3,6}/i.test(css)).toBe(false);
+  });
   it("draws no mark by default", async () => {
     const el = await mount<El>("ls-meter", { value: 50, label: "x" });
     expect(el.shadowRoot.querySelector(".mark")).toBeNull();

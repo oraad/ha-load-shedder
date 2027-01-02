@@ -141,6 +141,7 @@ describe("ls-shedding-card", () => {
     const el = await mk({ feed: feed({ limit_pct: null, limit_mark_pct: null, limit_missing: "battery" }) });
     expect(q(el, "ls-meter")).toBeNull();
     expect(text(el)).toContain("The battery's limit isn't known");
+    expect(el.shadowRoot.querySelector(".line ha-icon")).toBeNull();
     expect(text(el)).not.toContain("Limit unknown");
   });
   it("shows Limit unknown when no limit is missing", async () => {

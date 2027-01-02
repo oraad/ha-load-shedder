@@ -24,7 +24,7 @@ export class LsMeter extends LitElement {
       position: absolute;
       inset-block: -4px;
       inline-size: 2px;
-      background: #424242;
+      background: var(--ls-text);
       border-radius: 1px;
     }
     .bar {
