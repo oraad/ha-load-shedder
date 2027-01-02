@@ -443,8 +443,7 @@
   "admin.field.source.voltage.pf_estimate": "Power factor",
   "admin.field.source.battery.power_sign": "Power direction",
   "admin.field.source.battery.capacity_kwh": "Capacity",
-  "admin.field.source.battery.inverter_limit_w": "Inverter limit",
-  "admin.field.source.battery.inverter_output_entity": "Inverter output",
+  "admin.field.source.battery.inverter_output_entity": "Output power sensor (optional)",
   "admin.field.input_group.name": "Name",
   "admin.field.input_group.members": "Sources",
   "admin.field.input_group.input_present.entity_id": "Input sensor",
@@ -587,5 +586,16 @@
   "admin.item.revert.source": "Revert changes to this source",
   "admin.item.revert.tier": "Revert changes to this tier",
   "admin.item.revert.load": "Revert changes to this load",
-  "admin.item.revert.input_group": "Revert changes to this input group"
+  "admin.item.revert.input_group": "Revert changes to this input group",
+  "admin.settings.topic.source.inverter": "Inverter",
+  "admin.help.source.battery.advanced": "Capacity and power direction.",
+  "admin.help.source.battery.inverter_limit": "The most your inverter can supply at once. Load Shedder switches devices off before the house goes over it while it runs on the battery.",
+  "admin.help.source.battery.inverter_output": "Without it Load Shedder uses the house power.",
+  "admin.field.source.battery.inverter_max_output": "Maximum output",
+  "admin.inverter.no_limit": "No inverter limit: Load Shedder can't protect your inverter from overload.",
+  "admin.inverter.mode_number": "Enter a number",
+  "admin.inverter.mode_sensor": "Use a sensor",
+  "admin.inverter.found": "Found in Home Assistant: {name} · {value}",
+  "admin.inverter.use_it": "Use it",
+  "admin.inverter.use_it_named": "Use {name}"
 }

@@ -443,8 +443,7 @@
   "admin.field.source.voltage.pf_estimate": "Facteur de puissance",
   "admin.field.source.battery.power_sign": "Sens de la puissance",
   "admin.field.source.battery.capacity_kwh": "Capacité",
-  "admin.field.source.battery.inverter_limit_w": "Limite de l'onduleur",
-  "admin.field.source.battery.inverter_output_entity": "Sortie de l'onduleur",
+  "admin.field.source.battery.inverter_output_entity": "Capteur de puissance de sortie (facultatif)",
   "admin.field.input_group.name": "Nom",
   "admin.field.input_group.members": "Sources",
   "admin.field.input_group.input_present.entity_id": "Capteur d'entrée",
@@ -587,5 +586,16 @@
   "admin.item.revert.source": "Annuler les modifications de cette source",
   "admin.item.revert.tier": "Annuler les modifications de ce palier",
   "admin.item.revert.load": "Annuler les modifications de cette charge",
-  "admin.item.revert.input_group": "Annuler les modifications de ce groupe d'entrée"
+  "admin.item.revert.input_group": "Annuler les modifications de ce groupe d'entrée",
+  "admin.settings.topic.source.inverter": "Onduleur",
+  "admin.help.source.battery.advanced": "Capacité et sens de la puissance.",
+  "admin.help.source.battery.inverter_limit": "La puissance maximale que votre onduleur peut fournir à la fois. Load Shedder coupe des appareils avant que la maison ne la dépasse, tant qu'elle fonctionne sur la batterie.",
+  "admin.help.source.battery.inverter_output": "Sans lui, Load Shedder utilise la puissance de la maison.",
+  "admin.field.source.battery.inverter_max_output": "Sortie maximale",
+  "admin.inverter.no_limit": "Aucune limite d'onduleur : Load Shedder ne peut pas protéger votre onduleur d'une surcharge.",
+  "admin.inverter.mode_number": "Saisir un nombre",
+  "admin.inverter.mode_sensor": "Utiliser un capteur",
+  "admin.inverter.found": "Trouvé dans Home Assistant : {name} · {value}",
+  "admin.inverter.use_it": "L'utiliser",
+  "admin.inverter.use_it_named": "Utiliser {name}"
 }

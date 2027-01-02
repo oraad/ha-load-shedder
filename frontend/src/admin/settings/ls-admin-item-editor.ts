@@ -233,25 +233,37 @@ export class LsAdminItemEditor extends LitElement {
     await this.updateComplete;
     if (this.env === undefined || this.fields === undefined) return false;
     const { entries, visible } = this.layout();
-    const index = entries.findIndex((entry) => entry.kind === "field" && entry.field.key === key);
+    let index = entries.findIndex((entry) => entry.kind === "field" && entry.field.key === key);
+    // A piece answers for the keys it writes; it finds the control itself.
+    if (index < 0) index = entries.findIndex((entry) => entry.kind === "piece" && entry.piece.refs?.includes(key));
     const found = entries[index];
-    if (found === undefined || found.kind !== "field" || visible[index] !== true) return false;
-    const { field } = found;
+    if (found === undefined || visible[index] !== true) return false;
+    const meta = metaOf(found);
     if (this.fields.cards === true) {
       const id = this.env.id;
-      const spec = this.fields.topicSpecs?.[field.topic];
-      if (spec?.gate !== undefined) this.gateOn = LsAdminItemEditor.withKey(this.gateOn, `${id}:${field.topic}`, true);
-      if (field.more !== undefined)
+      const spec = this.fields.topicSpecs?.[meta.topic];
+      if (spec?.gate !== undefined) this.gateOn = LsAdminItemEditor.withKey(this.gateOn, `${id}:${meta.topic}`, true);
+      if (meta.more !== undefined)
         this.openMore = LsAdminItemEditor.withKey(
           this.openMore,
-          `${id}:${field.topic}:${LsAdminItemEditor.moreId(field.more)}`,
+          `${id}:${meta.topic}:${LsAdminItemEditor.moreId(meta.more)}`,
           true
         );
-      if (field.advanced === true)
-        this.openCards = LsAdminItemEditor.withKey(this.openCards, `${id}:${field.topic}`, true);
+      if (meta.advanced === true)
+        this.openCards = LsAdminItemEditor.withKey(this.openCards, `${id}:${meta.topic}`, true);
     } else {
-      const details = this.renderRoot.querySelector<HTMLDetailsElement>(`[data-topic="${field.topic}"] details`);
+      const details = this.renderRoot.querySelector<HTMLDetailsElement>(`[data-topic="${meta.topic}"] details`);
       if (details !== null) details.open = true;
+    }
+    if (found.kind === "piece") {
+      await this.updateComplete;
+      const host = this.renderRoot.querySelector<
+        HTMLElement & { focusTarget?: (key: string) => Promise<HTMLElement | null> }
+      >(`[data-piece="${found.piece.key}"]`);
+      const inner = (await host?.focusTarget?.(key)) ?? null;
+      if (inner === null) return false;
+      await this.focusControl(inner);
+      return true;
     }
     await this.updateComplete;
     const target = this.renderRoot.querySelector<HTMLElement>(`[data-field="${key}"]`);

@@ -47,6 +47,7 @@ export class LsAdminField extends LitElement {
     help: { type: String },
     placeholder: { type: String },
     display: { type: String },
+    labelHidden: { type: Boolean },
     held: { state: true },
     addText: { state: true },
     addInvalid: { state: true },
@@ -66,6 +67,14 @@ export class LsAdminField extends LitElement {
         font-size: var(--ls-font-small, 0.875rem);
         font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      .ls-sr {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       .ls-help {
         color: var(--ls-text-secondary);
@@ -194,6 +203,8 @@ export class LsAdminField extends LitElement {
   /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
   declare placeholder: string;
   declare display: "" | "segmented";
+  /** Keep the label for assistive technology only, where the page draws its own caption. */
+  declare labelHidden: boolean;
   declare held: string | null;
   declare addText: string;
   declare addInvalid: boolean;
@@ -220,6 +231,7 @@ export class LsAdminField extends LitElement {
     this.help = "";
     this.placeholder = "";
     this.display = "";
+    this.labelHidden = false;
     this.held = null;
     this.addText = "";
     this.addInvalid = false;
@@ -561,7 +573,9 @@ export class LsAdminField extends LitElement {
     // A multiple choice is a group of checkboxes: its caption labels the group, not one input.
     if (this.control === "choice" && this.multiple)
       return html`<span id="${this.uid}-label" class="ls-field-label">${this.label}</span>`;
-    return html`<label id="${this.uid}-label" class="ls-field-label" for=${this.uid}>${this.label}</label>`;
+    return html`<label id="${this.uid}-label" class="ls-field-label ${this.labelHidden ? "ls-sr" : ""}" for=${this.uid}
+      >${this.label}</label
+    >`;
   }
 
   protected override render() {

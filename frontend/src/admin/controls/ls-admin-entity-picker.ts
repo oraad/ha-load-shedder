@@ -27,6 +27,7 @@ export class LsAdminEntityPicker extends LitElement {
     disabled: { type: Boolean },
     help: { type: String },
     secondary: { type: String },
+    labelHidden: { type: Boolean },
     valueText: { attribute: false },
     roleText: { attribute: false },
     addLabel: { type: String },
@@ -51,6 +52,14 @@ export class LsAdminEntityPicker extends LitElement {
         font-size: var(--ls-font-small, 0.875rem);
         font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      .ls-sr {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       .ls-help {
         color: var(--ls-text-secondary);
@@ -195,6 +204,8 @@ export class LsAdminEntityPicker extends LitElement {
   declare help: string;
   /** "entity_id": a single value also shows its entity id as secondary text under the box. */
   declare secondary: "" | "entity_id";
+  /** Keep the label for assistive technology only, where the page draws its own caption. */
+  declare labelHidden: boolean;
   /** Multiple: entity id → its reading ("236 V"), shown in the chip after the name. */
   declare valueText: Record<string, string>;
   /** Multiple: entity id → the job the server found for it, shown last in the chip. */
@@ -223,6 +234,7 @@ export class LsAdminEntityPicker extends LitElement {
     this.disabled = false;
     this.help = "";
     this.secondary = "";
+    this.labelHidden = false;
     this.valueText = {};
     this.roleText = {};
     this.addLabel = "";
@@ -502,7 +514,7 @@ export class LsAdminEntityPicker extends LitElement {
     return html`<div class="ls-field">
       <label
         id="${this.uid}-label"
-        class="ls-field-label"
+        class="ls-field-label ${this.labelHidden ? "ls-sr" : ""}"
         for=${this.showsBox(chosen) ? `${this.uid}-box` : this.searching ? this.uid : nothing}
         >${this.label}</label
       >

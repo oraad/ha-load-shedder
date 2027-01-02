@@ -443,8 +443,7 @@
   "admin.field.source.voltage.pf_estimate": "معامل القدرة",
   "admin.field.source.battery.power_sign": "اتجاه القدرة",
   "admin.field.source.battery.capacity_kwh": "السعة",
-  "admin.field.source.battery.inverter_limit_w": "حد العاكس",
-  "admin.field.source.battery.inverter_output_entity": "خرج العاكس",
+  "admin.field.source.battery.inverter_output_entity": "مستشعر قدرة الخرج (اختياري)",
   "admin.field.input_group.name": "الاسم",
   "admin.field.input_group.members": "المصادر",
   "admin.field.input_group.input_present.entity_id": "مستشعر المدخل",
@@ -599,5 +598,16 @@
   "admin.item.revert.source": "التراجع عن تعديلات هذا المصدر",
   "admin.item.revert.tier": "التراجع عن تعديلات مستوى الأولوية هذا",
   "admin.item.revert.load": "التراجع عن تعديلات هذا الحمل",
-  "admin.item.revert.input_group": "التراجع عن تعديلات مجموعة المدخل هذه"
+  "admin.item.revert.input_group": "التراجع عن تعديلات مجموعة المدخل هذه",
+  "admin.settings.topic.source.inverter": "العاكس",
+  "admin.help.source.battery.advanced": "السعة واتجاه القدرة.",
+  "admin.help.source.battery.inverter_limit": "أقصى قدرة يستطيع العاكس تزويدها دفعة واحدة. يفصل Load Shedder الأجهزة قبل أن يتجاوز المنزل هذا الحد أثناء العمل على البطارية.",
+  "admin.help.source.battery.inverter_output": "بدونه يستخدم Load Shedder قدرة المنزل.",
+  "admin.field.source.battery.inverter_max_output": "أقصى خرج",
+  "admin.inverter.no_limit": "لا يوجد حد للعاكس: لا يستطيع Load Shedder حماية العاكس من الحمل الزائد.",
+  "admin.inverter.mode_number": "إدخال رقم",
+  "admin.inverter.mode_sensor": "استخدام مستشعر",
+  "admin.inverter.found": "وُجد في Home Assistant: {name} · {value}",
+  "admin.inverter.use_it": "استخدمه",
+  "admin.inverter.use_it_named": "استخدام {name}"
 }

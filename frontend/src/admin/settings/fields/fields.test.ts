@@ -243,13 +243,15 @@ const fieldByLabel = (el: El, label: string): HTMLElement & { updateComplete: Pr
     ),
   ].find((f) => f.label === label)!;
 
+type Focusable = { focusField: (key: string) => Promise<boolean> };
+
 describe("source and input group lists", () => {
   it.each([
     ["watchedGen", ["sensors", "limit", "generator", "advanced"]],
     ["controlledGen", ["sensors", "limit", "generator", "advanced"]],
     ["invertedGrid", ["sensors", "limit", "advanced"]],
     ["statusGrid", ["sensors", "limit", "advanced"]],
-    ["battery", ["sensors", "advanced"]],
+    ["battery", ["sensors", "inverter", "advanced"]],
     ["solar", ["sensors"]],
   ])("%s renders with its topics", async (name, topics) => {
     const item = SOURCES[name]!;
@@ -261,7 +263,7 @@ describe("source and input group lists", () => {
   it("the topics per kind follow the design", () => {
     expect(fieldsOf("source", SOURCES["invertedGrid"]!).topics).toEqual(["sensors", "limit", "advanced"]);
     expect(fieldsOf("source", SOURCES["watchedGen"]!).topics).toEqual(["sensors", "limit", "generator", "advanced"]);
-    expect(fieldsOf("source", SOURCES["battery"]!).topics).toEqual(["sensors", "advanced"]);
+    expect(fieldsOf("source", SOURCES["battery"]!).topics).toEqual(["sensors", "inverter", "advanced"]);
     expect(fieldsOf("source", SOURCES["solar"]!).topics).toEqual(["sensors"]);
   });
 
@@ -284,6 +286,40 @@ describe("source and input group lists", () => {
     ]);
     const position = group.special!.find((p) => p.key === "position")!;
     expect([position.topic, position.errorKeys]).toEqual(["position", ["position"]]);
+  });
+
+  it("the battery's Inverter card is one piece that owns the limit keys", () => {
+    const battery = fieldsOf("source", SOURCES["battery"]!);
+    const piece = battery.special!.find((p) => p.key === "inverter")!;
+    expect(piece.topic).toBe("inverter");
+    expect(piece.refs).toEqual([
+      "battery.inverter_limit_w",
+      "battery.inverter_limit_entity",
+      "battery.inverter_output_entity",
+    ]);
+    expect(piece.errorKeys).toEqual([...piece.refs!, "battery"]);
+    expect(battery.fields.map((f) => f.key)).toEqual(["name", "battery.power_sign", "battery.capacity_kwh"]);
+    expect(battery.topicSpecs?.["advanced"]?.help).toBe("admin.help.source.battery.advanced");
+    const refs = fieldRefs("source", SOURCES["battery"]!, ctx()).map((r) => r.key);
+    // A source's battery keys fold into one whole ref.
+    expect(refs).toContain("battery");
+  });
+
+  it("focusField reaches the limit number, and the picker in sensor mode", async () => {
+    const el = (await editor("source", "s1", SOURCES["battery"]!)) as El & Focusable;
+    expect(await el.focusField("battery.inverter_limit_w")).toBe(true);
+    const piece = el.shadowRoot!.querySelector<HTMLElement>("ls-admin-inverter")!;
+    const field = piece.shadowRoot!.querySelector<HTMLElement>("ls-admin-field")!;
+    expect(field.shadowRoot!.activeElement).toBe(field.shadowRoot!.querySelector("input"));
+    const sensor = (await editor("source", "s1", {
+      ...SOURCES["battery"]!,
+      battery: { soc_entity: "sensor.soc", inverter_limit_entity: "sensor.rated" },
+    })) as El & Focusable;
+    expect(await sensor.focusField("battery.inverter_limit_w")).toBe(true);
+    const picker = sensor
+      .shadowRoot!.querySelector("ls-admin-inverter")!
+      .shadowRoot!.querySelector<HTMLElement>("ls-admin-entity-picker[data-limit]")!;
+    expect(picker.shadowRoot!.activeElement).not.toBeNull();
   });
 
   it("the flow direction is a number, not text", async () => {

@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import "../../controls/ls-admin-entity-picker";
 import defaults from "../defaults.json";
+import "../ls-admin-inverter";
 import "../ls-admin-shared-input";
 import "../ls-admin-source-sensors";
 import "../ls-admin-state-map";
@@ -379,9 +380,23 @@ const external = (): FieldDescriptor[] => {
 const battery = (): FieldDescriptor[] => [
   sign("battery.power_sign", has("battery.power_entity")),
   number("battery.capacity_kwh", "advanced", advanced),
-  number("battery.inverter_limit_w", "advanced", advanced),
-  entity("battery.inverter_output_entity", "advanced", advanced),
 ];
+
+const INVERTER: SpecialPiece = {
+  topic: "inverter",
+  key: "inverter",
+  errorKeys: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity", "battery"],
+  refs: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity"],
+  render: (env, update) =>
+    html`<ls-admin-inverter
+      data-piece="inverter"
+      .env=${env}
+      @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
+        e.stopPropagation();
+        update(e.detail.key, e.detail.value);
+      }}
+    ></ls-admin-inverter>`,
+};
 
 const ADVANCED_HELP = { help: "admin.help.source.advanced" };
 
@@ -399,9 +414,10 @@ const build = (kind: SourceKind): ItemFields => {
     return {
       type: "source",
       cards: true,
-      topics: ["sensors", "advanced"],
+      topics: ["sensors", "inverter", "advanced"],
+      topicSpecs: { advanced: { help: "admin.help.source.battery.advanced" } },
       fields: [name, ...battery()],
-      special: [sensorsPiece(["battery"])],
+      special: [sensorsPiece(["battery"]), INVERTER],
     };
   }
   const isGenerator = kind === "generator";
