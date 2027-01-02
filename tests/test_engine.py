@@ -315,6 +315,14 @@ def test_battery_cap_falls_back_to_number_when_sensor_unavailable() -> None:
     assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=8000)  # noqa: SLF001 - the tick's cap is what is under test
 
 
+@pytest.mark.parametrize("reading", [0, -500])
+def test_battery_cap_falls_back_to_number_when_sensor_reads_zero_or_negative(reading: float) -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit", inverter_limit_w=8000)
+    world.put("sensor.limit", reading, "W")
+    run(engine, world)
+    assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=8000)  # noqa: SLF001 - the tick's cap is what is under test
+
+
 def test_battery_cap_absent_when_sensor_unreadable_and_no_number() -> None:
     engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
     world.put("sensor.limit", "abc", "W")
