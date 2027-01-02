@@ -177,6 +177,7 @@
   "admin.field.add_value": "إضافة",
   "admin.field.none": "غير محدد",
   "admin.picker.search": "ابحث بالاسم أو معرّف الكيان",
+  "admin.picker.choose": "اختر مستشعرًا",
   "admin.picker.no_match": "لا يوجد كيان مطابق.",
   "admin.picker.narrow": "اكتب لتضييق القائمة",
   "admin.picker.used_by": "مستخدم في {name}",

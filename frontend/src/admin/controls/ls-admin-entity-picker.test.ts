@@ -352,4 +352,49 @@ describe("ls-admin-entity-picker", () => {
       change.stop();
     });
   });
+
+  it("an empty single field is the box with a placeholder", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    const box = el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!;
+    expect(box.textContent).toContain("Choose a sensor");
+    expect(box.textContent).toContain("▾");
+    expect(box.querySelector("[data-placeholder]")!.classList.contains("ls-secondary")).toBe(true);
+    expect(el.shadowRoot!.querySelector(".ls-combo")!.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("activating the empty box opens the search, focused", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("[data-box]")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".ls-combo")!.hasAttribute("hidden")).toBe(false);
+    expect(el.shadowRoot!.activeElement).toBe(input(el));
+  });
+
+  it("Escape on the empty search returns focus to the box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    await key(el, "Escape");
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(el.shadowRoot!.querySelector("[data-box]"));
+  });
+
+  it("a pick from the empty box fires the change and returns to the box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props());
+    const change = listen("ls-field-change");
+    el.shadowRoot!.querySelector<HTMLElement>("[data-box]")!.click();
+    await el.updateComplete;
+    await type(el, "alpha");
+    await key(el, "ArrowDown");
+    await key(el, "Enter");
+    expect(change.seen.map((e) => e.detail.value)).toEqual(["sensor.a"]);
+    expect(el.shadowRoot!.querySelector("[data-box]")).not.toBeNull();
+    change.stop();
+  });
+
+  it("a multiple picker has no empty box", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ multiple: true, value: [] }));
+    expect(el.shadowRoot!.querySelector("[data-box]")).toBeNull();
+  });
 });

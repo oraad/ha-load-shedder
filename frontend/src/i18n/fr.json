@@ -177,6 +177,7 @@
   "admin.field.add_value": "Ajouter",
   "admin.field.none": "Non défini",
   "admin.picker.search": "Rechercher par nom ou identifiant d'entité",
+  "admin.picker.choose": "Choisir un capteur",
   "admin.picker.no_match": "Aucune entité correspondante.",
   "admin.picker.narrow": "Saisissez pour affiner la liste",
   "admin.picker.used_by": "Utilisé par {name}",

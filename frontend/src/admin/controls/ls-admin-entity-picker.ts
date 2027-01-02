@@ -373,7 +373,7 @@ export class LsAdminEntityPicker extends LitElement {
   }
 
   private showsBox(chosen: string[]): boolean {
-    return !this.multiple && chosen.length > 0 && !this.editing;
+    return !this.multiple && !this.editing;
   }
 
   private describedBy(errId: string): string | undefined {
@@ -381,8 +381,8 @@ export class LsAdminEntityPicker extends LitElement {
     return ids.length === 0 ? undefined : ids.join(" ");
   }
 
-  private renderBox(id: string, errId: string): TemplateResult {
-    const exists = this.hass.states[id] !== undefined;
+  private renderBox(id: string | null, errId: string): TemplateResult {
+    const exists = id !== null && this.hass.states[id] !== undefined;
     return html`<button
         type="button"
         id="${this.uid}-box"
@@ -400,14 +400,18 @@ export class LsAdminEntityPicker extends LitElement {
         }}
       >
         ${
-          exists
-            ? html`<span id="${this.uid}-value">${friendlyName(this.hass, id)}</span>`
-            : html`<span id="${this.uid}-value"><bdi>${id}</bdi></span>
-                <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>`
+          id === null
+            ? html`<span id="${this.uid}-value" class="ls-secondary" data-placeholder
+                >${this.t("admin.picker.choose")}</span
+              >`
+            : exists
+              ? html`<span id="${this.uid}-value">${friendlyName(this.hass, id)}</span>`
+              : html`<span id="${this.uid}-value"><bdi>${id}</bdi></span>
+                  <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>`
         }
         <span aria-hidden="true">▾</span>
       </button>
-      ${this.secondary === "entity_id" && exists ? html`<bdi class="ls-secondary">${id}</bdi>` : nothing}`;
+      ${this.secondary === "entity_id" && exists && id !== null ? html`<bdi class="ls-secondary">${id}</bdi>` : nothing}`;
   }
 
   private renderChip(id: string): TemplateResult {
@@ -519,7 +523,7 @@ export class LsAdminEntityPicker extends LitElement {
         >${this.label}</label
       >
       ${chosen.length === 0 || !this.multiple ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
-      ${this.showsBox(chosen) ? this.renderBox(chosen[0]!, errId) : nothing}
+      ${this.showsBox(chosen) ? this.renderBox(chosen[0] ?? null, errId) : nothing}
       ${
         this.multiple && !this.adding
           ? html`<ls-button

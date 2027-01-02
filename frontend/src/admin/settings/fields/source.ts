@@ -378,14 +378,16 @@ const external = (): FieldDescriptor[] => {
 };
 
 const battery = (): FieldDescriptor[] => [
-  sign("battery.power_sign", has("battery.power_entity")),
-  number("battery.capacity_kwh", "advanced", advanced),
+  // `battery` as a whole (a missing level sensor) is the sensors piece's, so these claim only their own key.
+  { ...sign("battery.power_sign", has("battery.power_entity")), errorKeys: ["battery.power_sign"] },
+  number("battery.capacity_kwh", "advanced", { ...advanced, errorKeys: ["battery.capacity_kwh"] }),
 ];
 
 const INVERTER: SpecialPiece = {
   topic: "inverter",
   key: "inverter",
   errorKeys: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity", "battery"],
+  own: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity"],
   refs: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity"],
   render: (env, update) =>
     html`<ls-admin-inverter

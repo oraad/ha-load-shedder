@@ -177,6 +177,7 @@
   "admin.field.add_value": "Add",
   "admin.field.none": "Not set",
   "admin.picker.search": "Search by name or entity ID",
+  "admin.picker.choose": "Choose a sensor",
   "admin.picker.no_match": "No matching entity.",
   "admin.picker.narrow": "Type to narrow the list",
   "admin.picker.used_by": "Used by {name}",

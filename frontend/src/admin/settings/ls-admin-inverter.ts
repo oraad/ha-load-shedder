@@ -11,6 +11,7 @@ import { suggestInverter, type InverterCandidate, type InverterSuggestions } fro
 import defaults from "./defaults.json";
 import type { EditorEnv } from "./fields/types";
 import { filterOf, type JsonField } from "./fields/spec";
+import { errorText } from "./errors";
 import { isolate } from "./isolate";
 import { getPath, isBlank } from "./working-copy";
 
@@ -194,6 +195,10 @@ export class LsAdminInverter extends LitElement {
     const limitW = getPath(env.item, LIMIT_W);
     const limitEntity = getPath(env.item, LIMIT_ENTITY);
     const output = getPath(env.item, OUTPUT);
+    const errorOf = (key: string): string => {
+      const code = env.errors?.[key];
+      return code === undefined ? "" : errorText(t, code);
+    };
     const noLimit = isBlank(limitW) && isBlank(limitEntity);
     const onLimit = (e: Event, key: string): void => {
       e.stopPropagation();
@@ -228,6 +233,8 @@ export class LsAdminInverter extends LitElement {
               .scale=${1000}
               .step=${"0.1"}
               .help=${t("admin.help.source.battery.inverter_limit")}
+              .error=${errorOf(LIMIT_W)}
+              ?data-invalid=${errorOf(LIMIT_W) !== ""}
               .t=${t}
               .lang=${lang}
               .resetKey=${env.resetKey}
@@ -243,16 +250,15 @@ export class LsAdminInverter extends LitElement {
               .value=${isBlank(limitEntity) ? null : limitEntity}
               .label=${t("admin.field.source.battery.inverter_max_output")}
               .help=${t("admin.help.source.battery.inverter_limit")}
-              .error=${""}
+              .error=${errorOf(LIMIT_ENTITY)}
+              ?data-invalid=${errorOf(LIMIT_ENTITY) !== ""}
               .t=${t}
               .lang=${lang}
               @ls-field-change=${(e: Event) => onLimit(e, LIMIT_ENTITY)}
             ></ls-admin-entity-picker>`
       }
       ${this.suggestion("max_output", mode === "number" ? isBlank(limitW) : isBlank(limitEntity), (c) =>
-        mode === "number"
-          ? this.emit(LIMIT_W, Math.round(c.value_w / 100) * 100)
-          : this.emit(LIMIT_ENTITY, c.entity_id)
+        mode === "number" ? this.emit(LIMIT_W, Math.round(c.value_w / 100) * 100) : this.emit(LIMIT_ENTITY, c.entity_id)
       )}
       <ls-admin-entity-picker
         data-output
@@ -263,7 +269,8 @@ export class LsAdminInverter extends LitElement {
         .value=${isBlank(output) ? null : output}
         .label=${t("admin.field.source.battery.inverter_output_entity")}
         .help=${t("admin.help.source.battery.inverter_output")}
-        .error=${""}
+        .error=${errorOf(OUTPUT)}
+        ?data-invalid=${errorOf(OUTPUT) !== ""}
         .t=${t}
         .lang=${lang}
         @ls-field-change=${(e: Event) => onLimit(e, OUTPUT)}

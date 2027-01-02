@@ -7,6 +7,7 @@ import type { HomeAssistant } from "../../types/hass";
 import type { SiteContext } from "../ws";
 import { startDraft } from "./working-copy";
 import { ctx, siteConfig } from "./config.test-util";
+import { fieldsOf } from "./fields";
 import type { EditorEnv, ItemFields } from "./fields/types";
 import { LsAdminItemEditor } from "./ls-admin-item-editor";
 import type { ItemChangeDetail } from "./ls-admin-item-editor";
@@ -439,5 +440,34 @@ describe("ls-admin-item-editor cards", () => {
     const el = await mount<Editor>("ls-admin-item-editor", props());
     expect(root(el).querySelector("ls-card")).toBeNull();
     expect(root(el).querySelectorAll("section")).toHaveLength(2);
+  });
+
+  it("a piece gets the errors on its own keys and the rest show once under it", async () => {
+    const item = { kind: "battery", name: "Battery", battery: { soc_entity: "sensor.soc" } };
+    const e = { ...env(item), id: "battery", entryId: "e1" };
+    e.hass = { states: {}, callWS: async () => ({ max_output: null, output_power: null }) } as unknown as HomeAssistant;
+    const el = await mount<Editor>("ls-admin-item-editor", {
+      fields: fieldsOf("source", item),
+      env: e,
+      errors: {
+        "battery.inverter_limit_w": "out_of_range",
+        "battery.inverter_output_entity": "not_power_sensor",
+        battery: "battery_level_required",
+      },
+      resetKey: 0,
+    });
+    const piece = root(el).querySelector("ls-admin-inverter") as HTMLElement & { updateComplete: Promise<boolean> };
+    await piece.updateComplete;
+    const number = piece.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { error: string };
+    const output = piece.shadowRoot!.querySelector("ls-admin-entity-picker[data-output]") as HTMLElement & {
+      error: string;
+    };
+    expect(number.error).not.toBe("");
+    expect(output.error).toBe("Choose a sensor that reports power in W, kW or MW.");
+    // the key the piece does not own is placed once; the owned ones are not repeated on top or under the piece
+    expect(root(el).querySelectorAll("ls-alert.ls-top")).toHaveLength(0);
+    const under = [...root(el).querySelectorAll(".ls-error")].map((x) => x.textContent);
+    expect(under.filter((x) => x!.includes("state-of-charge"))).toHaveLength(1);
+    expect(under.filter((x) => x!.includes("reports power"))).toHaveLength(0);
   });
 });

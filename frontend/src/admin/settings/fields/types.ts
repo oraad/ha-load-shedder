@@ -23,6 +23,8 @@ export interface EditorEnv {
   resetKey?: unknown;
   /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
   entryId?: string;
+  /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
+  errors?: Record<string, string>;
 }
 
 export interface FieldChoiceSpec {
@@ -78,6 +80,8 @@ export interface SpecialPiece {
   key: string;
   render: (env: EditorEnv, update: (key: string, value: unknown) => void) => TemplateResult | typeof nothing;
   errorKeys: string[];
+  /** Stored keys whose errors the piece shows itself, under their controls, through `env.errors`. */
+  own?: string[];
   visible?: (env: EditorEnv) => boolean;
   /** Set for a piece that belongs in a collapsed Advanced topic. */
   advanced?: boolean;

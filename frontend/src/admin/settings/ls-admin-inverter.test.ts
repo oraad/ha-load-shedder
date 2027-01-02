@@ -269,3 +269,29 @@ describe("ls-admin-inverter", () => {
     heard.stop();
   });
 });
+
+describe("ls-admin-inverter errors", () => {
+  it("an error goes under its own control", async () => {
+    const callWS = vi.fn(() => NONE as unknown);
+    const { env } = envOf(ask({ inverter_limit_entity: "sensor.rated" }), callWS);
+    env.errors = {
+      "battery.inverter_limit_entity": "not_power_sensor",
+      "battery.inverter_output_entity": "not_power_sensor",
+    };
+    const el = await mount<El>("ls-admin-inverter", { env });
+    await flush(el);
+    const [limit, output] = pickers(el) as unknown as { error: string }[];
+    expect(limit!.error).toBe("Choose a sensor that reports power in W, kW or MW.");
+    expect(output!.error).toBe("Choose a sensor that reports power in W, kW or MW.");
+  });
+
+  it("an error on the number goes under the number", async () => {
+    const callWS = vi.fn(() => NONE as unknown);
+    const { env } = envOf(ask({ inverter_limit_w: 0 }), callWS);
+    env.errors = { "battery.inverter_limit_w": "out_of_range" };
+    const el = await mount<El>("ls-admin-inverter", { env });
+    await flush(el);
+    expect((numberField(el) as unknown as { error: string }).error).not.toBe("");
+    expect(pickers(el).every((p) => (p as unknown as { error: string }).error === "")).toBe(true);
+  });
+});

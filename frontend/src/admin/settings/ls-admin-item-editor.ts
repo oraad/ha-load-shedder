@@ -209,8 +209,12 @@ export class LsAdminItemEditor extends LitElement {
         ? isVisible(entry.field, ctx, item)
         : entry.piece.visible === undefined || entry.piece.visible(this.env)
     );
+    // A piece that shows some errors itself keeps them out of the placement, so none shows twice.
+    const owned = new Set(
+      entries.flatMap((entry, i) => (entry.kind === "piece" && visible[i] === true ? (entry.piece.own ?? []) : []))
+    );
     const { byField, top } = placeErrors(
-      this.errors,
+      Object.fromEntries(Object.entries(this.errors).filter(([key]) => !owned.has(key))),
       entries.map((entry, i) => ({
         errorKeys: entry.kind === "field" ? errorKeysOf(entry.field) : entry.piece.errorKeys,
         visible: visible[i] ?? false,
@@ -408,7 +412,7 @@ export class LsAdminItemEditor extends LitElement {
         const code = byField.get(index);
         const error = code === undefined ? "" : errorText(t, code);
         if (entry.kind === "field") return this.renderField(entry.field, error);
-        return html`${entry.piece.render(this.env, (key, value) => this.emitChange(key, value))}${
+        return html`${entry.piece.render(this.pieceEnv(entry.piece), (key, value) => this.emitChange(key, value))}${
           error === "" ? nothing : html`<div class="ls-error" role="alert">${error}</div>`
         }`;
       }
@@ -436,9 +440,16 @@ export class LsAdminItemEditor extends LitElement {
     </section>`;
   }
 
+  /** What a piece renders with: the editor's env, plus the errors on the keys the piece shows itself. */
+  private pieceEnv(piece: SpecialPiece): EditorEnv {
+    if (piece.own === undefined) return this.env;
+    const errors = Object.fromEntries(Object.entries(this.errors).filter(([key]) => piece.own!.includes(key)));
+    return { ...this.env, errors };
+  }
+
   private renderEntry(entry: Entry, error: string): TemplateResult {
     if (entry.kind === "field") return this.renderField(entry.field, error);
-    return html`${entry.piece.render(this.env, (key, value) => this.emitChange(key, value))}${
+    return html`${entry.piece.render(this.pieceEnv(entry.piece), (key, value) => this.emitChange(key, value))}${
       error === "" ? nothing : html`<div class="ls-error" role="alert">${error}</div>`
     }`;
   }
