@@ -35,6 +35,17 @@ function answer(over: Partial<InferSourceAnswer> = {}): InferSourceAnswer {
   };
 }
 
+const NAMES: Record<string, string> = {
+  "sensor.grid_status": "Grid status",
+  "sensor.grid_w": "Grid power",
+  "sensor.v": "Grid voltage",
+};
+const READINGS: Record<string, string> = {
+  "sensor.grid_status": "Off",
+  "sensor.grid_w": "1.4 kW",
+  "sensor.v": "236 V",
+};
+
 function setup(handler: (msg: Msg) => unknown, item: Item = GRID, usedBy: Record<string, string> = {}) {
   const callWS = vi.fn(async (msg: Msg) => handler(msg));
   const draft = startDraft(siteConfig());
@@ -45,8 +56,22 @@ function setup(handler: (msg: Msg) => unknown, item: Item = GRID, usedBy: Record
     item,
     id: "grid",
     hass: {
-      states: {},
-      callWS: async (msg: Msg) => (msg.type.endsWith("live_values") ? { values: [] } : callWS(msg)),
+      states: Object.fromEntries(
+        ["sensor.grid_status", "sensor.grid_w", "sensor.v", "sensor.new", "sensor.x", "sensor.y"].map((id) => [
+          id,
+          { entity_id: id, state: "1", attributes: { friendly_name: NAMES[id] ?? id } },
+        ])
+      ),
+      callWS: async (msg: Msg) =>
+        msg.type.endsWith("live_values")
+          ? {
+              values: (msg["entities"] as { entity_id: string }[]).map(({ entity_id }) => ({
+                entity_id,
+                text: READINGS[entity_id] ?? "",
+                state: "",
+              })),
+            }
+          : callWS(msg),
     } as unknown as HomeAssistant,
     t: en.t,
     lang: "en",
@@ -62,9 +87,15 @@ const flush = async (el: El): Promise<void> => {
   await el.updateComplete;
 };
 const picker = (el: El) =>
-  el.shadowRoot!.querySelector<HTMLElement & { value: unknown; filter: unknown; usedBy: unknown; multiple: boolean }>(
-    "ls-admin-entity-picker"
-  )!;
+  el.shadowRoot!.querySelector<
+    HTMLElement & {
+      value: unknown;
+      filter: unknown;
+      usedBy: unknown;
+      multiple: boolean;
+      valueText: Record<string, string>;
+    }
+  >("ls-admin-entity-picker")!;
 async function choose(el: El, ids: string[]): Promise<void> {
   picker(el).dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: ids }, bubbles: true }));
   await el.updateComplete;
@@ -79,7 +110,20 @@ async function workOut(el: El): Promise<void> {
 afterEach(() => void (document.body.innerHTML = ""));
 
 describe("ls-admin-source-sensors", () => {
-  it("shows a live value for every sensor of the working item, with its sign", async () => {
+  it("a chip shows the friendly name and value", async () => {
+    const { env } = setup(() => answer());
+    const el = await mountIt(env);
+    await flush(el);
+    expect(picker(el).valueText).toEqual({
+      "sensor.grid_status": "Off",
+      "sensor.grid_w": "1.4 kW",
+      "sensor.v": "236 V",
+    });
+    const chips = [...picker(el).shadowRoot!.querySelectorAll(".ls-chip")].map((c) => c.firstElementChild!.textContent);
+    expect(chips).toEqual(["Grid status · Off", "Grid power · 1.4 kW", "Grid voltage · 236 V"]);
+  });
+
+  it("asks for the reading with the direction of each sensor", async () => {
     const item = { ...GRID, flow: { ...(GRID["flow"] as Item), sign: -1 } };
     const { env } = setup(() => answer(), item);
     const el = await mountIt(env);
@@ -89,6 +133,24 @@ describe("ls-admin-source-sensors", () => {
       { entity_id: "sensor.grid_w", sign: -1 },
       { entity_id: "sensor.v" },
     ]);
+  });
+
+  it("the value list is gone", async () => {
+    const { env } = setup(() => answer());
+    const el = await mountIt(env);
+    await flush(el);
+    const live = el.shadowRoot!.querySelector("ls-admin-live-value")!;
+    expect(live.hasAttribute("silent")).toBe(true);
+    expect(live.shadowRoot!.querySelector("ul")).toBeNull();
+    expect(live.shadowRoot!.textContent!.trim()).toBe("");
+  });
+
+  it("an unavailable reading shows a warning in the chip", async () => {
+    const { env } = setup(() => answer());
+    const el = await mountIt(env);
+    (el as unknown as { live: unknown }).live = { values: {}, failed: { "sensor.v": true } };
+    await el.updateComplete;
+    expect(picker(el).valueText["sensor.v"]).toBe("⚠ Unavailable");
   });
 
   it("shows the picker with the source's sensors, the used-by map and the sensor domains", async () => {
@@ -157,9 +219,7 @@ describe("ls-admin-source-sensors", () => {
       group: env.draft.working.input_groups["g1"],
     });
     expect(heard.seen.map((e) => e.detail)).toEqual([{ key: "evidence", value: evidence }]);
-    const shown = el.shadowRoot!.querySelector("ls-admin-roles")!.shadowRoot!.textContent!;
-    expect(shown).toContain("sensor.new");
-    expect(shown).toContain("230 V");
+    expect(el.shadowRoot!.querySelector("ls-admin-roles")).toBeNull();
     heard.stop();
   });
 
@@ -238,6 +298,34 @@ describe("ls-admin-source-sensors", () => {
     expect(heard.seen.map((e) => e.detail)).toEqual([{ key: "evidence", value: evidence }]);
     expect(el.shadowRoot!.querySelector("ls-admin-state-map")).toBeNull();
     heard.stop();
+  });
+
+  it("the state map is a table named after the sensor", async () => {
+    const { env } = setup(() => answer({ unmatched_states: ["Weird"], asks: ["state_map"] }));
+    const el = await mountIt(env);
+    await choose(el, ["sensor.grid_status"]);
+    await workOut(el);
+    const map = el.shadowRoot!.querySelector("ls-admin-state-map") as HTMLElement & {
+      sensorName: string;
+      updateComplete: Promise<boolean>;
+    };
+    expect(map.sensorName).toBe("Grid status");
+    await map.updateComplete;
+    expect(map.shadowRoot!.querySelector("table caption")!.textContent).toContain("Grid status");
+  });
+
+  it("the roles block shows only while it asks something", async () => {
+    const roles = [{ entity_id: "sensor.grid_w", role: "flow", sign: 1 as const, text: "1 W" }];
+    const none = setup(() => answer({ roles: [{ entity_id: "sensor.new", role: "line_live", sign: 1, text: "1 V" }] }));
+    const quiet = await mountIt(none.env);
+    await choose(quiet, ["sensor.new"]);
+    await workOut(quiet);
+    expect(quiet.shadowRoot!.querySelector("ls-admin-roles")).toBeNull();
+    const asks = setup(() => answer({ roles }));
+    const loud = await mountIt(asks.env);
+    await choose(loud, ["sensor.grid_w"]);
+    await workOut(loud);
+    expect(loud.shadowRoot!.querySelector("ls-admin-roles")).not.toBeNull();
   });
 
   describe("reversing a direction", () => {
@@ -356,7 +444,6 @@ describe("ls-admin-source-sensors", () => {
     await choose(el, ["sensor.grid_status", "sensor.grid_w", "sensor.new", "sensor.v"]);
     await workOut(el);
     expect(sourceSensors(el.env.item).map((s) => s.entity_id)[1]).toBe("sensor.new");
-    expect(el.shadowRoot!.querySelector("ls-admin-roles")).not.toBeNull();
     expect(button(el, "work-out")).toBeNull();
     expect([...(picker(el).value as string[])].sort()).toEqual(
       ["sensor.grid_status", "sensor.grid_w", "sensor.new", "sensor.v"].sort()

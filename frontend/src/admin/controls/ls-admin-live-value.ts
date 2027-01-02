@@ -1,9 +1,14 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
-import { define } from "../../components/events";
+import { define, fire } from "../../components/events";
 import type { Translate } from "../../i18n";
 import type { HassEntity, HomeAssistant } from "../../types/hass";
 import { adminStyles } from "../admin-styles";
 import { liveValues, type LiveValue } from "../ws";
+
+export interface LiveValuesDetail {
+  values: Record<string, LiveValue>;
+  failed: Record<string, boolean>;
+}
 
 export interface LiveEntity {
   entity_id: string;
@@ -13,12 +18,16 @@ export interface LiveEntity {
 const BATCH = 50;
 const MIN_GAP_MS = 1000;
 
-/** One line per entity with the reading the backend would use (`live_values`). */
+/**
+ * One line per entity with the reading the backend would use (`live_values`). With `silent` it draws nothing and
+ * reports the readings as `ls-live-values {values, failed}` for a host that shows them in its own words.
+ */
 export class LsAdminLiveValue extends LitElement {
   static override properties = {
     hass: { attribute: false },
     entities: { attribute: false },
     t: { attribute: false },
+    silent: { type: Boolean },
     values: { state: true },
     failed: { state: true },
   };
@@ -35,6 +44,7 @@ export class LsAdminLiveValue extends LitElement {
   declare hass: HomeAssistant;
   declare entities: LiveEntity[];
   declare t: Translate;
+  declare silent: boolean;
   declare values: Record<string, LiveValue>;
   declare failed: Record<string, boolean>;
   private seen: Record<string, HassEntity | undefined> = {};
@@ -47,6 +57,7 @@ export class LsAdminLiveValue extends LitElement {
     super();
     this.entities = [];
     this.t = (key) => key;
+    this.silent = false;
     this.values = {};
     this.failed = {};
   }
@@ -145,8 +156,14 @@ export class LsAdminLiveValue extends LitElement {
     }
   }
 
+  protected override updated(changed: PropertyValues): void {
+    if (this.silent && (changed.has("values") || changed.has("failed"))) {
+      fire<LiveValuesDetail>(this, "ls-live-values", { values: this.values, failed: this.failed });
+    }
+  }
+
   protected override render() {
-    if (this.entities.length === 0) return nothing;
+    if (this.silent || this.entities.length === 0) return nothing;
     return html`<ul>
       ${this.entities.map((e) => {
         const id = e.entity_id;

@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import "../../components/ls-button";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import type { HassEntity, HomeAssistant } from "../../types/hass";
@@ -26,6 +27,10 @@ export class LsAdminEntityPicker extends LitElement {
     disabled: { type: Boolean },
     help: { type: String },
     secondary: { type: String },
+    valueText: { attribute: false },
+    roleText: { attribute: false },
+    addLabel: { type: String },
+    adding: { state: true },
     editing: { state: true },
     open: { state: true },
     query: { state: true },
@@ -135,6 +140,9 @@ export class LsAdminEntityPicker extends LitElement {
         flex-wrap: wrap;
         gap: 8px;
       }
+      .ls-add {
+        align-self: flex-start;
+      }
       .ls-chip {
         display: inline-flex;
         flex-wrap: wrap;
@@ -180,6 +188,14 @@ export class LsAdminEntityPicker extends LitElement {
   declare help: string;
   /** "entity_id": a single value also shows its entity id as secondary text under the box. */
   declare secondary: "" | "entity_id";
+  /** Multiple: entity id → its reading ("236 V"), shown in the chip after the name. */
+  declare valueText: Record<string, string>;
+  /** Multiple: entity id → the job the server found for it, shown last in the chip. */
+  declare roleText: Record<string, string>;
+  /** Multiple: the text of the button that reveals the search ("+ Add sensor"). */
+  declare addLabel: string;
+  /** Multiple: the search was revealed by the add button. */
+  declare adding: boolean;
   /** A single value's box was activated: the search input shows in its place. */
   declare editing: boolean;
   declare open: boolean;
@@ -200,6 +216,10 @@ export class LsAdminEntityPicker extends LitElement {
     this.disabled = false;
     this.help = "";
     this.secondary = "";
+    this.valueText = {};
+    this.roleText = {};
+    this.addLabel = "";
+    this.adding = false;
     this.editing = false;
     this.open = false;
     this.query = "";
@@ -210,6 +230,18 @@ export class LsAdminEntityPicker extends LitElement {
     if (changed.has("editing") && this.editing) {
       this.refocusBox = false;
       this.renderRoot.querySelector<HTMLInputElement>("input")?.focus();
+    }
+    if (changed.has("adding") && this.adding) {
+      this.refocusAdd = false;
+      this.open = true;
+      this.renderRoot.querySelector<HTMLInputElement>("input")?.focus();
+    }
+    if (this.refocusAdd) {
+      const add = this.renderRoot.querySelector<HTMLElement>("[data-add]");
+      if (add !== null) {
+        this.refocusAdd = false;
+        add.focus();
+      }
     }
     if (this.refocusBox) {
       const box = this.renderRoot.querySelector<HTMLElement>("[data-box]");
@@ -238,10 +270,16 @@ export class LsAdminEntityPicker extends LitElement {
 
   /** Set by a pick or Escape on a single value: the box gets focus back once it is shown again. */
   private refocusBox = false;
+  /** Set by a pick or Escape on a multiple value: the add button gets focus back once it is shown again. */
+  private refocusAdd = false;
 
   private close(refocus = false): void {
-    if (refocus && !this.multiple) this.refocusBox = true;
+    if (refocus) {
+      if (this.multiple) this.refocusAdd = true;
+      else this.refocusBox = true;
+    }
     this.editing = false;
+    this.adding = false;
     this.open = false;
     this.query = "";
     this.active = -1;
@@ -311,6 +349,10 @@ export class LsAdminEntityPicker extends LitElement {
     fire(this, "ls-field-blur", undefined);
   }
 
+  private get searching(): boolean {
+    return !this.multiple || this.adding;
+  }
+
   private showsBox(chosen: string[]): boolean {
     return !this.multiple && chosen.length > 0 && !this.editing;
   }
@@ -352,11 +394,17 @@ export class LsAdminEntityPicker extends LitElement {
   private renderChip(id: string): TemplateResult {
     const exists = this.hass.states[id] !== undefined;
     const name = friendlyName(this.hass, id);
+    const value = this.valueText[id];
+    const role = this.roleText[id];
+    const text = [exists ? name : "", value ?? "", role ?? ""].filter((part) => part !== "");
     return html`<span class="ls-chip"
       >${
         exists
-          ? html`<span>${name}</span> <bdi class="ls-secondary">${id}</bdi>`
-          : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>`
+          ? html`<span>${text.join(" · ")}</span
+              >${value === undefined ? html` <bdi class="ls-secondary">${id}</bdi>` : nothing}`
+          : html`<bdi>${id}</bdi> <span class="ls-missing">⚠ ${this.t("admin.picker.missing")}</span>${
+                value === undefined ? nothing : html` <span dir="ltr">· ${value}</span>`
+              }`
       }<button
         type="button"
         aria-label=${this.t("admin.picker.remove", { name: exists ? name : id })}
@@ -391,17 +439,14 @@ export class LsAdminEntityPicker extends LitElement {
     </div>`;
   }
 
-  protected override render() {
-    const chosen = this.chosen();
-    const { matches, more } = this.shown();
-    const listId = `${this.uid}-list`;
-    const errId = `${this.uid}-error`;
-    return html`<div class="ls-field">
-      <label id="${this.uid}-label" class="ls-field-label" for=${this.showsBox(chosen) ? `${this.uid}-box` : this.uid}
-        >${this.label}</label
-      >
-      ${chosen.length === 0 || !this.multiple ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
-      ${this.showsBox(chosen) ? this.renderBox(chosen[0]!, errId) : nothing}
+  private renderCombo(
+    chosen: string[],
+    matches: HassEntity[],
+    more: boolean,
+    listId: string,
+    errId: string
+  ): TemplateResult {
+    return html`
       <div class="ls-combo" ?hidden=${this.showsBox(chosen)}>
         <input
           id=${this.uid}
@@ -436,6 +481,37 @@ export class LsAdminEntityPicker extends LitElement {
           ${more ? html`<div class="ls-note">${this.t("admin.picker.narrow")}</div>` : nothing}
         </div>
       </div>
+    `;
+  }
+
+  protected override render() {
+    const chosen = this.chosen();
+    const { matches, more } = this.shown();
+    const listId = `${this.uid}-list`;
+    const errId = `${this.uid}-error`;
+    return html`<div class="ls-field">
+      <label
+        id="${this.uid}-label"
+        class="ls-field-label"
+        for=${this.showsBox(chosen) ? `${this.uid}-box` : this.searching ? this.uid : nothing}
+        >${this.label}</label
+      >
+      ${chosen.length === 0 || !this.multiple ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
+      ${this.showsBox(chosen) ? this.renderBox(chosen[0]!, errId) : nothing}
+      ${
+        this.multiple && !this.adding
+          ? html`<ls-button
+              class="ls-add"
+              data-add
+              variant="outlined"
+              .label=${this.addLabel === "" ? this.t("admin.picker.add") : this.addLabel}
+              ?disabled=${this.disabled}
+              aria-describedby=${this.help === "" ? nothing : `${this.uid}-help`}
+              @click=${() => (this.adding = true)}
+            ></ls-button>`
+          : nothing
+      }
+      ${this.searching ? this.renderCombo(chosen, matches, more, listId, errId) : nothing}
       ${this.help === "" ? nothing : html`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
       ${
         this.error === ""

@@ -95,6 +95,13 @@ const SHARED: SpecialPiece = {
     ></ls-admin-shared-input>`,
 };
 
+/** What a state map calls its sensor: the friendly name, else the entity id. */
+const sensorNameOf = (env: EditorEnv, id: unknown): string => {
+  if (typeof id !== "string") return "";
+  const name = env.hass.states[id]?.attributes.friendly_name;
+  return typeof name === "string" && name.trim() !== "" ? name : id;
+};
+
 const stateMapPiece = (key: string, role: "status" | "hint", errorKeys: string[]): SpecialPiece => ({
   topic: "advanced",
   key,
@@ -106,6 +113,7 @@ const stateMapPiece = (key: string, role: "status" | "hint", errorKeys: string[]
     html`<ls-admin-state-map
       .key=${key}
       .label=${env.t(label(key))}
+      .sensorName=${sensorNameOf(env, getPath(env.item, `evidence:${role}.entity_id`))}
       .states=${[]}
       .value=${stateMapOf(getPath(env.item, key))}
       .choices=${statusChoices(env)}
@@ -151,6 +159,7 @@ const STARTING: SpecialPiece = {
           : html`<ls-admin-state-map
               key="state_map"
               .label=${env.t(label("generator.starting.state_map"))}
+              .sensorName=${sensorNameOf(env, id)}
               .states=${[]}
               .value=${stateMapOf(current["state_map"])}
               .choices=${statusChoices(env)}

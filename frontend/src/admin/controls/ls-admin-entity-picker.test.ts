@@ -28,7 +28,12 @@ function props(over: Record<string, unknown> = {}, lang: "en" | "ar" | "fr" = "e
 }
 const input = (el: Picker): HTMLInputElement => el.shadowRoot!.querySelector("input")!;
 const options = (el: Picker): HTMLElement[] => [...el.shadowRoot!.querySelectorAll<HTMLElement>("[role=option]")];
+const addButton = (el: Picker): HTMLElement | null => el.shadowRoot!.querySelector<HTMLElement>("ls-button[data-add]");
 async function type(el: Picker, text: string): Promise<void> {
+  if (el.multiple && addButton(el) !== null) {
+    addButton(el)!.click();
+    await el.updateComplete;
+  }
   input(el).focus();
   input(el).value = text;
   input(el).dispatchEvent(new Event("input", { bubbles: true }));
@@ -265,5 +270,73 @@ describe("ls-admin-entity-picker", () => {
     input(el).dispatchEvent(new Event("blur"));
     await el.updateComplete;
     expect(el.shadowRoot!.activeElement).not.toBe(el.shadowRoot!.querySelector("[data-box]"));
+  });
+
+  describe("multiple chips and the add button", () => {
+    const many = (over: Record<string, unknown> = {}) =>
+      mount<Picker>(
+        "ls-admin-entity-picker",
+        props({ multiple: true, value: ["sensor.a", "sensor.b"], addLabel: "+ Add sensor", ...over })
+      );
+    const chipTexts = (el: Picker): string[] =>
+      [...el.shadowRoot!.querySelectorAll(".ls-chip")].map((c) => c.firstElementChild!.textContent!.trim());
+
+    it("a chip shows the friendly name and value", async () => {
+      const el = await many({ valueText: { "sensor.a": "236 V", "sensor.b": "1.4 kW" } });
+      expect(chipTexts(el)).toEqual(["Alpha · 236 V", "Beta · 1.4 kW"]);
+      expect(el.shadowRoot!.querySelector(".ls-chip bdi")).toBeNull();
+    });
+
+    it("a chip shows its role when given", async () => {
+      const el = await many({ valueText: { "sensor.a": "236 V" }, roleText: { "sensor.a": "voltage" } });
+      expect(chipTexts(el)[0]).toBe("Alpha · 236 V · voltage");
+    });
+
+    it("Add sensor shows an outlined button and no search yet", async () => {
+      const el = await many();
+      const add = addButton(el)!;
+      expect(add.getAttribute("variant")).toBe("outlined");
+      expect((add as HTMLElement & { label: string }).label).toBe("+ Add sensor");
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+    });
+
+    it("Add sensor reveals the search and focuses it", async () => {
+      const el = await many();
+      addButton(el)!.click();
+      await el.updateComplete;
+      expect(input(el)).not.toBeNull();
+      expect(el.shadowRoot!.activeElement).toBe(input(el));
+      expect(addButton(el)).toBeNull();
+    });
+
+    it("Escape hides an empty search again and gives the button focus back", async () => {
+      const el = await many();
+      addButton(el)!.click();
+      await el.updateComplete;
+      await key(el, "Escape");
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      expect(addButton(el)).not.toBeNull();
+    });
+
+    it("leaving the search empty hides it", async () => {
+      const el = await many();
+      addButton(el)!.click();
+      await el.updateComplete;
+      input(el).dispatchEvent(new Event("blur"));
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+    });
+
+    it("a pick adds the sensor and hides the search", async () => {
+      const el = await many({ value: ["sensor.a"] });
+      const change = listen("ls-field-change");
+      await type(el, "beta");
+      await key(el, "ArrowDown");
+      await key(el, "Enter");
+      expect(change.seen.at(-1)!.detail.value).toEqual(["sensor.a", "sensor.b"]);
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      change.stop();
+    });
   });
 });
