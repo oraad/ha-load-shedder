@@ -109,9 +109,9 @@ export interface AdminActiveHeadroom {
   binding: "w" | "a" | null;
 }
 
-/** Where the inverter's limit comes from: a sensor that reads, the entered number, none at all, or a sensor that is silent. */
+/** Where the inverter's limit comes from: a sensor that reads, a sensor that is silent with the entered number used, only an entered number, none at all, or a sensor that is silent. */
 export interface AdminBatteryLimit {
-  state: "sensor" | "number" | "none" | "unknown";
+  state: "sensor" | "number" | "entered" | "none" | "unknown";
   entity_id: string | null;
   entity_name: string | null;
 }
@@ -233,7 +233,7 @@ function normaliseActive(raw: unknown): AdminActiveHeadroom | null {
 function normaliseBatteryLimit(raw: unknown): AdminBatteryLimit | null {
   if (!isObject(raw)) return null;
   const state = raw["state"];
-  if (state !== "sensor" && state !== "number" && state !== "none" && state !== "unknown") return null;
+  if (state !== "sensor" && state !== "number" && state !== "entered" && state !== "none" && state !== "unknown") return null;
   return { state, entity_id: nullableText(raw["entity_id"]), entity_name: nullableText(raw["entity_name"]) };
 }
 

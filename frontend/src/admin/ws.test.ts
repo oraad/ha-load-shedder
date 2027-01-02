@@ -265,6 +265,7 @@ describe("normaliseOverview", () => {
         entity_id: null,
         entity_name: null,
       });
+      expect(normaliseOverview({ battery_limit: { state: "entered" } }).battery_limit?.state).toBe("entered");
       const given = { state: "number", entity_id: "sensor.x", entity_name: "Inverter rated power" };
       expect(normaliseOverview({ battery_limit: given }).battery_limit).toEqual(given);
     });

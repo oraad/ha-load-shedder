@@ -65,11 +65,12 @@ class BatteryLimit:
     """
     Where the battery's inverter limit comes from this tick.
 
-    ``sensor`` the limit sensor reads, ``number`` the sensor does not read and the entered limit is used, ``none``
-    no limit is set at all, ``unknown`` the sensor does not read and no number is set. ``entity_id`` is the sensor.
+    ``sensor`` the limit sensor reads, ``number`` a sensor is configured but does not read and the entered limit is
+    used, ``entered`` only a number is set (no sensor configured), ``none`` no limit is set at all, ``unknown`` the
+    sensor does not read and no number is set. ``entity_id`` is the sensor.
     """
 
-    state: Literal["sensor", "number", "none", "unknown"]
+    state: Literal["sensor", "number", "entered", "none", "unknown"]
     entity_id: str | None = None
 
 

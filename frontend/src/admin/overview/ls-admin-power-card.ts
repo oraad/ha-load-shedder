@@ -152,7 +152,7 @@ export class LsAdminPowerCard extends LitElement {
               ></ls-meter>
               <div class="legend">${limit.markLine}</div>`
       }
-      ${limitState === null || limitState === "sensor" ? nothing : this.batteryLimitLine(o, limitState)}
+      ${limitState === null || limitState === "sensor" || limitState === "entered" ? nothing : this.batteryLimitLine(o, limitState)}
       ${limitState === "none" ? nothing : this.note()}
     </ls-card>`;
   }

@@ -668,6 +668,12 @@ async def test_overview_battery_limit(hass: HomeAssistant) -> None:
         "entity_name": "Inverter limit",
     }
     hass.states.async_remove("sensor.inv_limit")
+    _set(coordinator, battery_limit=BatteryLimit("entered", None))
+    assert build_overview(hass, _config_entry(hass))["battery_limit"] == {
+        "state": "entered",
+        "entity_id": None,
+        "entity_name": None,
+    }
     _set(coordinator, battery_limit=BatteryLimit("unknown", "sensor.inv_limit"))
     assert build_overview(hass, _config_entry(hass))["battery_limit"]["entity_name"] == "sensor.inv_limit"  # type: ignore[index]
 

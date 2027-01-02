@@ -175,6 +175,12 @@ describe("ls-admin-power-card battery limit lines", () => {
     expect(meter(el)).not.toBeNull();
   });
 
+  it("a number with no sensor configured shows the meter and no line", async () => {
+    const el = await card(onBattery({ state: "entered", entity_id: null, entity_name: null }));
+    expect(alerts(el)).toHaveLength(0);
+    expect(meter(el)).not.toBeNull();
+  });
+
   it("A6: no limit shows no meter and the Set it line instead of the Recommended note", async () => {
     const el = await card(onBattery({ state: "none", entity_id: null, entity_name: null }, { active_headroom: null }), {
       id: "battery",

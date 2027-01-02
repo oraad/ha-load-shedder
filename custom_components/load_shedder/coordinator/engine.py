@@ -804,7 +804,9 @@ class Engine:
             if sensed is not None and sensed > 0:
                 return CapSpec(max_current_a=None, max_power_w=sensed), BatteryLimit("sensor", sensor_id)
         if battery.inverter_limit_w is not None:
-            return CapSpec(max_current_a=None, max_power_w=battery.inverter_limit_w), BatteryLimit("number", sensor_id)
+            return CapSpec(max_current_a=None, max_power_w=battery.inverter_limit_w), BatteryLimit(
+                "entered" if sensor_id is None else "number", sensor_id
+            )
         return None, BatteryLimit("none" if sensor_id is None else "unknown", sensor_id)
 
     def _read_load_power(self, ctx: _Context) -> None:

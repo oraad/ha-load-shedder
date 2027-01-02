@@ -347,6 +347,9 @@ def test_battery_limit_states() -> None:
     engine, world = _limited_battery()
     assert run(engine, world)[0].battery_limit == BatteryLimit("none", None)
 
+    engine, world = _limited_battery(inverter_limit_w=12000)
+    assert run(engine, world)[0].battery_limit == BatteryLimit("entered", None)
+
     engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
     world.put("sensor.limit", "unavailable", "W")
     assert run(engine, world)[0].battery_limit == BatteryLimit("unknown", "sensor.limit")
