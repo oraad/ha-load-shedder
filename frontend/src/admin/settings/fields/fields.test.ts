@@ -3,6 +3,7 @@ import { mount } from "../../../components/helpers.test-util";
 import { createTranslator } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { Item, ItemType } from "../../ws";
+import { adminLoad } from "../../fixtures.test-util";
 import { ctx, siteConfig } from "../config.test-util";
 import "../ls-admin-item-editor";
 import { errorKeysOf, placeErrors } from "../errors";
@@ -155,7 +156,7 @@ describe("field lists", () => {
   it("topics follow the forms", () => {
     expect(fieldsOf("options", {}).topics).toEqual(["general", "house_load", "advanced"]);
     expect(fieldsOf("tier", {}).topics).toEqual(["tier", "advanced"]);
-    expect(fieldsOf("load", {}).topics).toEqual(["target", "action", "power", "advanced"]);
+    expect(fieldsOf("load", {}).topics).toEqual(["now", "target", "action", "power", "advanced"]);
   });
 
   it("a base error on a load shows at the top, not under the action", async () => {
@@ -911,5 +912,110 @@ describe("grid, generator and solar pages as cards", () => {
       (p) => p.key === "generator.starting"
     )!;
     expect([starting.topic, starting.more]).toEqual(["generator", "admin.settings.more.runtimes"]);
+  });
+
+  describe("the load page as cards", () => {
+    const cardsOf = (el: El): string[] =>
+      [...el.shadowRoot!.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset["card"]!);
+    const loadEditor = async (item: Item, live?: ReturnType<typeof adminLoad>): Promise<El> => {
+      const e = envOf("load", "l1", item);
+      if (live !== undefined) {
+        e.live = live;
+        e.now = new Date("2027-01-02T12:00:00Z");
+      }
+      return mount<El>("ls-admin-item-editor", { fields: fieldsOf("load", item), env: e, errors: {}, resetKey: 0 });
+    };
+    const saved = { name: "AC", entity_id: "climate.ac", tier_id: "t1", power_entity: "sensor.p" };
+
+    it("load page has the drawn cards in order", async () => {
+      const el = await loadEditor(saved, adminLoad({ id: "l1" }));
+      expect(fieldsOf("load", {}).cards).toBe(true);
+      expect(fieldsOf("load", {}).topicSpecs?.["now"]).toEqual({ wide: true, bare: true });
+      const withAction = await loadEditor(
+        { ...saved, action: { kind: "set_temperature", value: 28 } },
+        adminLoad({ id: "l1" })
+      );
+      expect(cardsOf(withAction)).toEqual(["now", "target", "action", "power", "advanced"]);
+      expect(cardsOf(el)).toEqual(["now", "target", "power", "advanced"]);
+      // one "Right now" heading: the piece's own card, not a second one around it
+      expect(el.shadowRoot!.querySelector("ls-card[data-card='now']")).toBeNull();
+    });
+
+    it("no empty action card without a kind to show", async () => {
+      const el = await loadEditor(saved);
+      expect(cardsOf(el)).not.toContain("action");
+    });
+
+    it("right now only for a saved load with a feed row", async () => {
+      const without = await loadEditor(saved);
+      expect(without.shadowRoot!.querySelector("ls-admin-load-now")).toBeNull();
+      const withRow = await loadEditor(saved, adminLoad({ id: "l1", override_allowed: true }));
+      const now = withRow.shadowRoot!.querySelector("ls-admin-load-now") as
+        (HTMLElement & { draftAllowed: boolean; load: { id: string } }) | null;
+      expect(now).not.toBeNull();
+      expect(now!.load.id).toBe("l1");
+      expect(now!.draftAllowed).toBe(true);
+      const off = await loadEditor({ ...saved, override_allowed: false }, adminLoad({ id: "l1" }));
+      expect(
+        (off.shadowRoot!.querySelector("ls-admin-load-now") as unknown as { draftAllowed: boolean }).draftAllowed
+      ).toBe(false);
+    });
+
+    it("current sensor hidden while a power sensor is set", async () => {
+      const hidden = await loadEditor(saved);
+      expect(keysShown(hidden)).not.toContain("Current sensor");
+      const shown = await loadEditor({ ...saved, power_entity: "" });
+      expect(keysShown(shown)).toContain("Current sensor");
+    });
+
+    it("hidden current sensor keeps its stored value", () => {
+      const item = { ...saved, current_entity: "sensor.amps" };
+      expect(fieldRefs("load", item, ctx()).map((r) => r.key)).not.toContain("current_entity");
+      expect(fieldRefs("load", { ...item, power_entity: "" }, ctx()).map((r) => r.key)).toContain("current_entity");
+    });
+
+    it("advanced holds surge, times, related and the override switch", async () => {
+      const list = fieldsOf("load", {});
+      const advanced = list.fields.filter((f) => f.topic === "advanced").map((f) => f.key);
+      expect(advanced).toEqual(["surge_factor", "min_on_s", "min_off_s", "related_entities", "override_allowed"]);
+      const pairs = list.fields.filter((f) => f.pair === true).map((f) => f.key);
+      expect(pairs).toEqual(expect.arrayContaining(["min_on_s", "min_off_s"]));
+      expect(list.fields.find((f) => f.key === "override_allowed")?.control).toBe("toggle");
+      expect(list.fields.find((f) => f.key === "related_entities")?.display).toBe("chips");
+    });
+
+    it("the labels follow the spec", async () => {
+      const el = await loadEditor(saved);
+      const shown = keysShown(el);
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          "Name",
+          "Device to switch",
+          "Tier",
+          "Switch-off order in its tier",
+          "Power sensor",
+          "Rated power",
+        ])
+      );
+      const labels = (key: string): string => translator.t(`admin.field.load.${key}`);
+      expect(labels("surge_factor")).toBe("Start-up surge");
+      expect(labels("min_on_s")).toBe("Stays on at least");
+      expect(labels("min_off_s")).toBe("Stays off at least");
+      expect(labels("override_allowed")).toBe("People may keep it on or off by hand");
+      expect(labels("action")).toBe("What Load Shedder does");
+      expect(translator.t("admin.settings.topic.load.now")).toBe("Right now");
+      expect(translator.t("admin.settings.topic.load.target")).toBe("Device");
+      expect(translator.t("admin.settings.topic.load.action")).toBe("When it is switched off");
+    });
+
+    it("the device picker shows the entity id as secondary text, with the spec's help", () => {
+      const f = fieldsOf("load", {}).fields.find((x) => x.key === "entity_id")!;
+      expect(f.secondary).toBe("entity_id");
+      expect(translator.t(f.help as string)).toBe("One device can belong to one load only.");
+      const order = fieldsOf("load", {}).fields.find((x) => x.key === "order")!;
+      expect(translator.t(order.help as string)).toBe(
+        "Lower numbers are switched off first. Leave empty to put it last."
+      );
+    });
   });
 });

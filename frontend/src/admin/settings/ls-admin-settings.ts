@@ -512,6 +512,8 @@ export class LsAdminSettings extends LitElement {
       lang: this.lang,
       openRows: this.openRows,
       suggestions: this.suggestions,
+      overview: this.overview,
+      now: this.now,
       toggle: (id) => this.toggle(id),
     };
   }

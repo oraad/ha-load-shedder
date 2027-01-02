@@ -4,7 +4,7 @@ import type { nothing, TemplateResult } from "lit";
 import type { Lang, Translate } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { EntityFilter } from "../../controls/entity-search";
-import type { Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
+import type { AdminLoad, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
 import type { Draft, FieldRef } from "../working-copy";
 
 export interface EditorEnv {
@@ -23,6 +23,10 @@ export interface EditorEnv {
   resetKey?: unknown;
   /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
   entryId?: string;
+  /** A saved load's row of the overview feed; set only for a load the feed lists, never for a new one. */
+  live?: AdminLoad;
+  /** The page clock the row lines already use. */
+  now?: Date;
   /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
   errors?: Record<string, string>;
 }
@@ -105,6 +109,8 @@ export interface TopicSpec {
   help?: string;
   /** The card spans the whole row. */
   wide?: boolean;
+  /** The topic's piece draws its own card: the editor adds no heading and no frame around it. */
+  bare?: boolean;
   /** A switch as the card's first control: the other entries show only while it is on. */
   gate?: { key: string; label: string; helpOff: string };
 }

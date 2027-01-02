@@ -4,7 +4,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import type { Lang, Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import type { HomeAssistant } from "../../types/hass";
-import type { Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
+import type { AdminOverview, Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
 import { rowSummary, sourceSensors } from "./summaries";
@@ -24,6 +24,9 @@ export interface RowHost {
   lang: Lang;
   openRows: Set<string>;
   suggestions: Record<string, LoadSuggestion>;
+  /** The overview feed and the page clock (ms), for a saved load's "Right now" card. */
+  overview?: AdminOverview | undefined;
+  now?: number;
   toggle(id: string): void;
 }
 
@@ -77,6 +80,13 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
   };
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;
+  if (id in host.draft.working.loads && !(id in host.draft.added)) {
+    const live = host.overview?.loads.find((load) => load.id === id);
+    if (live !== undefined) {
+      env.live = live;
+      env.now = new Date(host.now === undefined || host.now === 0 ? Date.now() : host.now);
+    }
+  }
   return env;
 }
 

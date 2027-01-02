@@ -370,6 +370,7 @@ export class LsAdminItemEditor extends LitElement {
         .error=${error}
         .help=${helpText}
         .secondary=${field.secondary ?? ""}
+        .addLabel=${field.addLabel === undefined ? "" : t(field.addLabel)}
         .t=${t}
         .lang=${lang}
         ?disabled=${this.disabled}
@@ -496,6 +497,12 @@ export class LsAdminItemEditor extends LitElement {
     const hasError = list.some(({ index }) => byField.has(index));
     const help = spec?.help === undefined ? nothing : html`<p class="ls-card-help">${t(spec.help)}</p>`;
     const cardKey = `${id}:${topic}`;
+    // A bare topic's piece draws its own card, so no second one wraps it.
+    if (spec?.bare === true) {
+      return html`<div data-card=${topic} class=${spec.wide === true ? "ls-wide" : ""}>
+        ${this.renderRows(list, byField)}
+      </div>`;
+    }
     const advanced = list.every(({ entry }) => metaOf(entry).advanced === true);
     if (advanced) {
       const open = hasError || this.openCards.has(cardKey);
