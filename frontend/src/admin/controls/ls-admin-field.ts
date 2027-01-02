@@ -1,6 +1,11 @@
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
+import "../../components/ls-button";
+import "../../components/ls-segmented";
+import "../../components/ls-switch";
+import type { SwitchChangeDetail } from "../../components/ls-switch";
+import type { SegmentedChangeDetail } from "../../components/ls-segmented";
 import { adminStyles } from "../admin-styles";
 import { formatNumber, formatTime, parseNumber, parseTime } from "./number-format";
 
@@ -40,6 +45,12 @@ export class LsAdminField extends LitElement {
     lang: { type: String },
     disabled: { type: Boolean },
     resetKey: { attribute: false },
+    help: { type: String },
+    placeholder: { type: String },
+    display: { type: String },
+    labelHidden: { type: Boolean },
+    addLabel: { type: String },
+    adding: { state: true },
     held: { state: true },
     addText: { state: true },
     addInvalid: { state: true },
@@ -55,8 +66,61 @@ export class LsAdminField extends LitElement {
         padding-block: 4px;
       }
       .ls-field-label {
-        font-weight: 600;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
         overflow-wrap: anywhere;
+      }
+      .ls-sr {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
+      }
+      .ls-numbox {
+        display: flex;
+        align-items: center;
+        box-sizing: border-box;
+        inline-size: 8rem;
+        max-inline-size: 100%;
+        min-block-size: 48px;
+        padding-inline: 8px;
+        gap: 4px;
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      .ls-numbox:focus-within {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-numbox.ls-invalid {
+        border: 2px solid var(--ls-error);
+      }
+      .ls-numbox input[type="text"] {
+        flex: 1 1 auto;
+        inline-size: 0;
+        min-block-size: 44px;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+        border: none;
+        outline: none;
+        text-align: start;
+      }
+      .ls-unit {
+        flex: none;
+        color: var(--ls-text-secondary);
+      }
+      input.ls-default {
+        color: var(--ls-text-secondary);
       }
       input[type="text"] {
         box-sizing: border-box;
@@ -74,8 +138,7 @@ export class LsAdminField extends LitElement {
         border: 2px solid var(--ls-error);
       }
       input:focus-visible,
-      select:focus-visible,
-      .ls-switch:focus-visible {
+      select:focus-visible {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
       }
@@ -102,7 +165,32 @@ export class LsAdminField extends LitElement {
         border-radius: 24px;
       }
       .ls-chip button {
+        min-inline-size: 48px;
+        min-block-size: 48px;
+        color: inherit;
+        font: inherit;
+        background: transparent;
         border: none;
+        cursor: pointer;
+      }
+      .ls-chip button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+      .ls-add-choice {
+        align-self: flex-start;
+        min-block-size: 48px;
+        max-inline-size: 100%;
+        padding-inline: 8px;
+        font: inherit;
+        color: var(--ls-text);
+        background: var(--ls-surface);
+        border: 1px solid var(--ls-divider);
+        border-radius: var(--ls-radius);
+      }
+      ls-button.ls-add {
+        align-self: flex-start;
       }
       .ls-check {
         display: flex;
@@ -110,16 +198,11 @@ export class LsAdminField extends LitElement {
         gap: 8px;
         min-block-size: 48px;
       }
-      .ls-switch-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        min-block-size: 48px;
-        cursor: pointer;
+      ls-switch {
+        max-inline-size: 100%;
+        margin-block: 12px;
       }
-      .ls-check input,
-      .ls-switch {
+      .ls-check input {
         inline-size: 24px;
         block-size: 24px;
         margin: 0;
@@ -143,6 +226,18 @@ export class LsAdminField extends LitElement {
   declare disabled: boolean;
   /** Change it to drop typed text the field is holding (Discard, Revert, reload with an unchanged value). */
   declare resetKey: unknown;
+  /** Ready text shown under the control and linked to it. */
+  declare help: string;
+  /** Ready text shown while a number or text is empty; numbers without a default fall back to "—". */
+  declare placeholder: string;
+  declare display: "" | "segmented" | "chips";
+  /** Keep the label for assistive technology only, where the page draws its own caption. */
+  declare labelHidden: boolean;
+  /** Chips: the text of the button that reveals the list of choices still free to add ("+ Add source"). */
+  declare addLabel: string;
+  /** Chips: the list of free choices is showing. */
+  declare adding: boolean;
+  private refocusAdd = false;
   declare held: string | null;
   declare addText: string;
   declare addInvalid: boolean;
@@ -166,6 +261,12 @@ export class LsAdminField extends LitElement {
     this.t = (key) => key;
     this.lang = "en";
     this.disabled = false;
+    this.help = "";
+    this.placeholder = "";
+    this.display = "";
+    this.labelHidden = false;
+    this.addLabel = "";
+    this.adding = false;
     this.held = null;
     this.addText = "";
     this.addInvalid = false;
@@ -320,17 +421,22 @@ export class LsAdminField extends LitElement {
   }
 
   private aria(message: string) {
-    return message === ""
-      ? { invalid: nothing, described: nothing }
-      : { invalid: "true", described: `${this.uid}-error` };
-  }
-
-  private defaultNote() {
-    return this.isDefault ? html`<span class="ls-secondary">${this.t("admin.field.default")}</span>` : nothing;
+    const ids = [this.help === "" ? "" : `${this.uid}-help`, message === "" ? "" : `${this.uid}-error`].filter(
+      (id) => id !== ""
+    );
+    return {
+      invalid: message === "" ? nothing : "true",
+      described: ids.length === 0 ? nothing : ids.join(" "),
+    };
   }
 
   private unitNote() {
     return this.unit === "" ? nothing : html`<span class="ls-secondary"><bdi>${this.unit}</bdi></span>`;
+  }
+
+  private placeholderText(isNumber: boolean): string {
+    if (this.placeholder !== "") return this.placeholder;
+    return isNumber && (this.shownDefault === null || this.shownDefault === undefined) ? "—" : "";
   }
 
   private renderSingleNumberOrText(message: string): TemplateResult {
@@ -352,21 +458,24 @@ export class LsAdminField extends LitElement {
           : isTime
             ? formatTime(this.value, this.lang)
             : String(this.value));
-    return html`<div class="ls-row">
-      <input
-        id=${this.uid}
-        type="text"
-        class="ls-grow"
-        dir=${isNumber || isTime ? "ltr" : nothing}
-        inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
-        .value=${shown}
-        ?disabled=${this.disabled}
-        aria-invalid=${a.invalid}
-        aria-describedby=${a.described}
-        @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
-        @blur=${this.onBlur}
-      />
-      ${this.unitNote()}${this.defaultNote()}
+    const empty = this.value === null || this.value === undefined;
+    const input = html`<input
+      id=${this.uid}
+      type="text"
+      class=${this.isDefault && empty ? "ls-grow ls-default" : "ls-grow"}
+      dir=${isNumber || isTime ? "ltr" : nothing}
+      inputmode=${isNumber ? "decimal" : isTime ? "numeric" : nothing}
+      placeholder=${this.placeholderText(isNumber) || nothing}
+      .value=${shown}
+      ?disabled=${this.disabled}
+      aria-invalid=${a.invalid}
+      aria-describedby=${a.described}
+      @input=${isNumber ? this.onNumberInput : isTime ? this.onTimeInput : this.onTextInput}
+      @blur=${this.onBlur}
+    />`;
+    if (!isNumber) return html`<div class="ls-row">${input}${this.unitNote()}</div>`;
+    return html`<div class="ls-numbox ${message === "" ? "" : "ls-invalid"}">
+      ${input}${this.unit === "" ? nothing : html`<span class="ls-unit"><bdi>${this.unit}</bdi></span>`}
     </div>`;
   }
 
@@ -422,15 +531,92 @@ export class LsAdminField extends LitElement {
       : "";
   }
 
-  protected override updated(): void {
+  protected override updated(changed: PropertyValues): void {
+    if (changed.has("adding") && this.adding) this.shadowRoot?.querySelector<HTMLElement>("[data-add-choice]")?.focus();
+    if (this.refocusAdd) {
+      const add = this.shadowRoot?.querySelector<HTMLElement>("[data-add]");
+      if (add !== null && add !== undefined) {
+        this.refocusAdd = false;
+        add.focus();
+      }
+    }
     // The options render after the select's own value binding, so select the option once they exist.
     if (this.control !== "choice" || this.multiple) return;
     const select = this.shadowRoot?.querySelector("select");
     if (select !== null && select !== undefined) select.value = this.currentChoice();
   }
 
+  private onAddChoice(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const picked = select.value;
+    if (picked === "") return;
+    // onCheck keeps the choices' own order.
+    this.onCheck(picked, true);
+    this.adding = false;
+    this.refocusAdd = true;
+  }
+
+  private onAddChoiceKey(event: KeyboardEvent): void {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    this.adding = false;
+    this.refocusAdd = true;
+  }
+
+  /** A multiple choice as removable chips and a button that reveals the choices not yet chosen. */
+  private renderChoiceChips(message: string): TemplateResult {
+    const a = this.aria(message);
+    const selected = this.list().map(String);
+    const nameOf = (id: string): string => this.choices.find((c) => String(c.value) === id)?.label ?? id;
+    const free = this.choices.filter((c) => !selected.includes(String(c.value)));
+    return html`<div role="group" class="ls-chips" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>
+        ${selected.map(
+          (id) =>
+            html`<span class="ls-chip" data-chip=${id}
+              ><bdi>${nameOf(id)}</bdi
+              ><button
+                type="button"
+                aria-label=${this.t("admin.field.remove_value", { value: nameOf(id) })}
+                ?disabled=${this.disabled}
+                @click=${() => this.onCheck(id, false)}
+              >
+                ✕
+              </button></span
+            >`
+        )}
+      </div>
+      ${
+        free.length === 0 || this.adding
+          ? nothing
+          : html`<ls-button
+              class="ls-add"
+              data-add
+              variant="outlined"
+              .label=${this.addLabel}
+              ?disabled=${this.disabled}
+              @click=${() => (this.adding = true)}
+            ></ls-button>`
+      }
+      ${
+        this.adding && free.length > 0
+          ? html`<select
+              class="ls-add-choice"
+              data-add-choice
+              aria-label=${this.addLabel}
+              @change=${this.onAddChoice}
+              @keydown=${this.onAddChoiceKey}
+              @blur=${() => (this.adding = false)}
+            >
+              <option value="" selected>${this.t("admin.field.choose")}</option>
+              ${free.map((c) => html`<option value=${String(c.value)}>${c.label}</option>`)}
+            </select>`
+          : nothing
+      }`;
+  }
+
   private renderChoice(message: string): TemplateResult {
     const a = this.aria(message);
+    if (this.multiple && this.display === "chips") return this.renderChoiceChips(message);
     if (this.multiple) {
       const selected = new Set(this.list().map(String));
       return html`<div role="group" aria-labelledby="${this.uid}-label" aria-describedby=${a.described}>
@@ -449,6 +635,20 @@ export class LsAdminField extends LitElement {
       </div>`;
     }
     const current = this.currentChoice();
+    if (this.display === "segmented") {
+      return html`<ls-segmented
+        id=${this.uid}
+        .options=${this.choices.map((c) => ({ value: String(c.value), label: c.label }))}
+        .value=${current}
+        .label=${this.label}
+        ?disabled=${this.disabled}
+        aria-describedby=${a.described}
+        @ls-segmented-change=${(e: CustomEvent<SegmentedChangeDetail>) => {
+          e.stopPropagation();
+          this.emit(this.choices.find((c) => String(c.value) === e.detail.value)?.value ?? e.detail.value);
+        }}
+      ></ls-segmented>`;
+    }
     return html`<div class="ls-row">
       <select
         id=${this.uid}
@@ -463,30 +663,23 @@ export class LsAdminField extends LitElement {
         <option value="" ?selected=${current === ""}>${this.t("admin.field.none")}</option>
         ${this.choices.map((c) => html`<option value=${String(c.value)} ?selected=${String(c.value) === current}>${c.label}</option>`)}
       </select>
-      ${this.defaultNote()}
     </div>`;
   }
 
   private renderToggle(message: string): TemplateResult {
-    const a = this.aria(message);
     const on = (this.value === null || this.value === undefined ? this.shownDefault : this.value) === true;
-    return html`<label class="ls-switch-row">
-      <input
-        id=${this.uid}
-        class="ls-switch"
-        type="checkbox"
-        role="switch"
-        .checked=${on}
-        aria-checked=${on ? "true" : "false"}
-        ?disabled=${this.disabled}
-        aria-invalid=${a.invalid}
-        aria-describedby=${a.described}
-        @change=${(e: Event) => this.emit((e.target as HTMLInputElement).checked)}
-        @blur=${this.onBlur}
-      />
-      <span class="ls-field-label ls-grow">${this.label}</span>
-      <span>${on ? this.t("admin.field.on") : this.t("admin.field.off")}</span>${this.defaultNote()}
-    </label>`;
+    return html`<ls-switch
+      id=${this.uid}
+      .checked=${on}
+      .label=${this.label}
+      .description=${this.help}
+      .errorText=${message}
+      ?disabled=${this.disabled}
+      @ls-switch-change=${(e: CustomEvent<SwitchChangeDetail>) => {
+        e.stopPropagation();
+        this.emit(e.detail.checked);
+      }}
+    ></ls-switch>`;
   }
 
   private renderLabel() {
@@ -494,7 +687,9 @@ export class LsAdminField extends LitElement {
     // A multiple choice is a group of checkboxes: its caption labels the group, not one input.
     if (this.control === "choice" && this.multiple)
       return html`<span id="${this.uid}-label" class="ls-field-label">${this.label}</span>`;
-    return html`<label id="${this.uid}-label" class="ls-field-label" for=${this.uid}>${this.label}</label>`;
+    return html`<label id="${this.uid}-label" class="ls-field-label ${this.labelHidden ? "ls-sr" : ""}" for=${this.uid}
+      >${this.label}</label
+    >`;
   }
 
   protected override render() {
@@ -504,10 +699,13 @@ export class LsAdminField extends LitElement {
     else if (this.control === "choice") body = this.renderChoice(message);
     else if (this.multiple) body = this.renderChips(message);
     else body = this.renderSingleNumberOrText(message);
+    // A toggle's own shadow draws and links its help and error; an id cannot point across a shadow root.
+    const toggle = this.control === "toggle";
     return html`<div class="ls-field">
       ${this.renderLabel()} ${body}
+      ${this.help === "" || toggle ? nothing : html`<div id="${this.uid}-help" class="ls-help">${this.help}</div>`}
       ${
-        message === ""
+        message === "" || toggle
           ? nothing
           : html`<div id="${this.uid}-error" class="ls-error" role="alert">
               <span aria-hidden="true">⚠</span><span>${message}</span>

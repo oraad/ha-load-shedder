@@ -138,6 +138,7 @@ class BatterySpec:
     capacity_kwh: float | None = None
     capacity_entity: str | None = None
     inverter_limit_w: float | None = None
+    inverter_limit_entity: str | None = None
     inverter_output_entity: str | None = None
 
 
@@ -368,6 +369,7 @@ def _battery(data: Mapping[str, Any] | None) -> BatterySpec | None:
         capacity_kwh=data.get("capacity_kwh"),
         capacity_entity=data.get("capacity_entity"),
         inverter_limit_w=data.get("inverter_limit_w"),
+        inverter_limit_entity=data.get("inverter_limit_entity"),
         inverter_output_entity=data.get("inverter_output_entity"),
     )
 

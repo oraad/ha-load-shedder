@@ -185,11 +185,46 @@ describe("ls-admin-settings", () => {
       expect(row(el, "S9").querySelector(".ls-lrow-icon.ls-off")).not.toBeNull();
     });
 
-    it("Add power source opens the add flow on the page", async () => {
+    it("Add power source asks the panel for the new page and draws nothing inline", async () => {
       const { el } = await mountSettings({ section: "sources", overview: ov() });
+      const heard = listen("ls-add-source");
       root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
       await el.updateComplete;
-      expect(root(el).querySelector("[data-section=sources] > ls-admin-source-add")).not.toBeNull();
+      expect(heard.seen).toHaveLength(1);
+      heard.stop();
+      expect(root(el).querySelector("ls-admin-source-add")).toBeNull();
+    });
+
+    it("adding shows the add page alone", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov(), adding: true });
+      expect(root(el).querySelector("ls-admin-source-add")).not.toBeNull();
+      expect(root(el).querySelector("[data-section=sources]")).toBeNull();
+      expect(root(el).querySelector("[data-section=input_groups]")).toBeNull();
+    });
+
+    it("the add page is a new element for another site, and a late answer for the first cannot land", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov(), adding: true });
+      const first = root(el).querySelector("ls-admin-source-add")!;
+      el.entryId = "e2";
+      await settle(el);
+      const second = root(el).querySelector("ls-admin-source-add")!;
+      expect(second).not.toBe(first);
+      expect((second as unknown as { kind: unknown }).kind).toBeNull();
+      expect(first.isConnected).toBe(false);
+    });
+
+    it("Cancel on the add page asks the panel to close it and focus returns to the button", async () => {
+      const { el } = await mountSettings({ section: "sources", overview: ov(), adding: true });
+      const heard = listen("ls-add-cancel");
+      root(el)
+        .querySelector("ls-admin-source-add")!
+        .dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect(heard.seen).toHaveLength(1);
+      heard.stop();
+      el.adding = false;
+      await settle(el);
+      expect(root(el).activeElement?.getAttribute("data-action")).toBe("add-source");
     });
 
     it("no sources shows the empty state", async () => {
@@ -202,9 +237,11 @@ describe("ls-admin-settings", () => {
       );
       expect(empty["actionLabel"]).toBe("+ Add power source");
       empty["actionLabel"] = "+ Add power source";
+      const heard = listen("ls-add-source");
       (empty as unknown as HTMLElement).dispatchEvent(new CustomEvent("ls-empty-action", { bubbles: true }));
       await el.updateComplete;
-      expect(root(el).querySelector("ls-admin-source-add")).not.toBeNull();
+      expect(heard.seen).toHaveLength(1);
+      heard.stop();
     });
 
     it("a source problem shows the page alert", async () => {
@@ -627,7 +664,7 @@ describe("ls-admin-settings", () => {
     it("a staged source fires ls-open-item", async () => {
       const { el } = await mountSettings({ section: "sources" });
       const opened = listen("ls-open-item");
-      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      el.adding = true;
       await el.updateComplete;
       root(el)
         .querySelector("ls-admin-source-add")!
@@ -1068,7 +1105,7 @@ describe("ls-admin-settings", () => {
         (entity) => entity
       );
     async function openPanel(el: Settings): Promise<HTMLElement> {
-      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      el.adding = true;
       await el.updateComplete;
       return panel(el)!;
     }
@@ -1077,20 +1114,12 @@ describe("ls-admin-settings", () => {
         new CustomEvent("ls-source-staged", { detail: { id, answer: a }, bubbles: true, composed: true })
       );
 
-    it("the button opens the panel with the page's context", async () => {
+    it("the add page gets the page's context", async () => {
       const { el } = await mountSettings({ section: "sources" });
       expect(panel(el)).toBeNull();
       const p = await openPanel(el);
       expect((p as unknown as { entryId: string }).entryId).toBe("e1");
       expect((p as unknown as { ctx: unknown }).ctx).toEqual(ctx());
-    });
-
-    it("the panel opens at the top of the Sources section, under its heading", async () => {
-      const { el } = await mountSettings({ section: "sources" });
-      const p = await openPanel(el);
-      const section = root(el).querySelector("[data-section=sources]")!;
-      expect(section.firstElementChild!.localName).toBe("h3");
-      expect(section.children[1]).toBe(p);
     });
 
     it("staging adds the source and asks the panel to open its page", async () => {
@@ -1104,7 +1133,8 @@ describe("ls-admin-settings", () => {
       expect(el.draft.added["S9"]).toBe("source");
       expect(el.draft.working.sources["S9"]?.["name"]).toBe("Backup");
       expect(count(el)).toBe(before + 1);
-      expect(panel(el)).toBeNull();
+      el.adding = false;
+      await settle(el);
       expect(row(el, "S9").textContent).toContain("Backup");
     });
 
@@ -1123,34 +1153,27 @@ describe("ls-admin-settings", () => {
       await el.updateComplete;
       expect(el.draft.added["G9"]).toBe("input_group");
       expect(count(el)).toBe(before + 2);
+      el.adding = false;
+      await settle(el);
       expect(row(el, "G9")).not.toBeNull();
     });
 
-    it("Cancel stages nothing and puts focus back on the button", async () => {
+    it("Cancel stages nothing", async () => {
       const { el } = await mountSettings({ section: "sources" });
       const heard = listen("ls-draft-change");
       const p = await openPanel(el);
       p.dispatchEvent(new CustomEvent("ls-cancel", { bubbles: true, composed: true }));
       await settle(el);
-      expect(panel(el)).toBeNull();
       expect(heard.seen).toEqual([]);
       expect(Object.keys(el.draft.added)).toEqual([]);
-      expect(root(el).activeElement?.getAttribute("data-action")).toBe("add-source");
       heard.stop();
-    });
-
-    it("a reset closes the panel", async () => {
-      const { el } = await mountSettings({ section: "sources" });
-      await openPanel(el);
-      el.resetKey = 1;
-      await el.updateComplete;
-      expect(panel(el)).toBeNull();
     });
 
     it("an edit on an added source's row changes the working copy", async () => {
       const { el } = await mountSettings({ section: "sources" });
       stage(await openPanel(el), "S9", answer());
       await el.updateComplete;
+      el.adding = false;
       el.item = "S9";
       await el.updateComplete;
       itemChange(editorOf(el, "S9"), "S9", "name", "Renamed");
@@ -1185,7 +1208,7 @@ describe("ls-admin-settings", () => {
         new CustomEvent("ls-source-staged", { detail: { id, answer: a }, bubbles: true, composed: true })
       );
     async function openPanel(el: Settings): Promise<void> {
-      root(el).querySelector<HTMLElement>("[data-action=add-source]")!.click();
+      el.adding = true;
       await el.updateComplete;
     }
     function sourceHass(infer: (msg: Record<string, unknown>) => unknown, shared: Record<string, string> = {}) {
@@ -1212,7 +1235,7 @@ describe("ls-admin-settings", () => {
       await openPanel(el);
       const p = panel(el)!;
       await p.updateComplete;
-      p.shadowRoot!.querySelector<HTMLInputElement>("input[name=kind][value=generator]")!.click();
+      p.shadowRoot!.querySelector<HTMLInputElement>("[data-kind=generator]")!.click();
       await settle(el);
       await settle(el);
     }
@@ -1260,7 +1283,7 @@ describe("ls-admin-settings", () => {
       const { el } = await mountSettings({ section: "sources", hass }, removed);
       await chooseGenerator(el);
       expect(infers(callWS).at(-1)).toMatchObject({ shared_with: "none" });
-      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=add-to-changes]")!.click();
+      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("[data-action=add-to-changes]")!.click();
       await settle(el);
       const items = changesOf(el).items;
       expect(items.filter((c) => c.op === "add").map((c) => (c as { type: string }).type)).toEqual(["source"]);
@@ -1275,7 +1298,7 @@ describe("ls-admin-settings", () => {
       const { el } = await mountSettings({ section: "sources", hass }, first);
       await chooseGenerator(el);
       expect(infers(callWS)[0]).not.toHaveProperty("shared_with");
-      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=add-to-changes]")!.click();
+      panel(el)!.shadowRoot!.querySelector<HTMLButtonElement>("[data-action=add-to-changes]")!.click();
       await settle(el);
       const groups = changesOf(el).items.filter((c) => c.op === "add" && c.type === "input_group");
       expect(groups.map((c) => c.id)).toEqual(["hg"]);

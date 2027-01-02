@@ -83,6 +83,7 @@ from custom_components.load_shedder.coordinator.supply import (
     resolve_supply,
 )
 from custom_components.load_shedder.data import (
+    BatterySpec,
     CapSpec,
     EvidenceSpec,
     LoadSpec,
@@ -311,14 +312,20 @@ class Engine:
         self._decisions: deque[dict[str, Any]] = deque(decisions[-_DECISIONS_KEPT:], maxlen=_DECISIONS_KEPT)
         self._next_seq = 1 + max((seq for record in decisions if isinstance(seq := record.get("seq"), int)), default=0)
         self._battery = battery_source(config)
+        # The battery cap is worked out again every tick in the read step: the limit sensor, else the fixed number.
         self._battery_cap: CapSpec | None = None
-        if self._battery is not None and self._battery.battery is not None:
-            limit = self._battery.battery.inverter_limit_w
-            self._battery_cap = None if limit is None else CapSpec(max_current_a=None, max_power_w=limit)
+        self._battery_capped = (
+            self._battery is not None
+            and self._battery.battery is not None
+            and (
+                self._battery.battery.inverter_limit_w is not None
+                or self._battery.battery.inverter_limit_entity is not None
+            )
+        )
         self._own_flow = {
             sid for sid, source in config.sources.items() if source.kind in ("grid", "generator") and source.flow
         }
-        if self._battery_cap is not None and self._battery and self._battery.battery:
+        if self._battery_capped and self._battery and self._battery.battery:
             if self._battery.battery.inverter_output_entity is not None:
                 self._own_flow.add(_BATTERY)
 
@@ -762,7 +769,8 @@ class Engine:
                     self._feed(sid, reading.watts, reading.amps, reading.ts)
             elif source.cap is not None and house_w is not None:
                 self._feed(sid, house_w, None, house_ts)
-        if self._battery_cap is not None and battery is not None:
+        self._battery_cap = self._read_battery_cap(battery, states)
+        if self._battery_capped and battery is not None:
             if battery.inverter_output_entity is not None:
                 state = states(battery.inverter_output_entity)
                 watts = read_power_w(state)
@@ -771,6 +779,19 @@ class Engine:
             elif house_w is not None:
                 self._feed(_BATTERY, house_w, None, house_ts)
         self._read_load_power(ctx)
+
+    @staticmethod
+    def _read_battery_cap(battery: BatterySpec | None, states: StateView) -> CapSpec | None:
+        """Work out this tick's battery cap: a readable positive limit sensor, else the fixed limit, else none."""
+        if battery is None:
+            return None
+        watts: float | None = None
+        if battery.inverter_limit_entity is not None:
+            sensed = read_power_w(states(battery.inverter_limit_entity))
+            watts = sensed if sensed is not None and sensed > 0 else None
+        if watts is None:
+            watts = battery.inverter_limit_w
+        return None if watts is None else CapSpec(max_current_a=None, max_power_w=watts)
 
     def _read_load_power(self, ctx: _Context) -> None:
         targets = [sid for sid in ctx.connected if sid in self._own_flow]

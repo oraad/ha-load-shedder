@@ -822,3 +822,32 @@ def test_generator_soc_follows_the_band_unit(unit: str, errors: dict[str, Any]) 
         "gen1": {**site.sources["gen1"], "generator": {"start_soc_below": 120}},
     }
     assert check_site(_with(site, sources=sources), is_numeric=_numeric) == errors
+
+
+def _limited(entity: str = "sensor.limit") -> SiteDraft:
+    sources = {
+        **_base().sources,
+        "bat1": {
+            "kind": "battery",
+            "name": "Battery",
+            "battery": {"soc_entity": "sensor.soc", "inverter_limit_entity": entity},
+        },
+    }
+    return _with(sources=sources)
+
+
+def test_check_site_rejects_non_power_limit_sensor() -> None:
+    """A limit sensor that exists and reports something other than W, kW or MW is refused on its key."""
+    result = check_site(_limited(), is_numeric=_numeric, attributes_of=lambda _id: {"unit_of_measurement": "A"})
+    assert result == {"bat1": {"battery.inverter_limit_entity": "not_power_sensor"}}
+
+
+@pytest.mark.parametrize("unit", ["W", "kW", "MW"])
+def test_check_site_accepts_power_limit_sensor(unit: str) -> None:
+    attributes = {"unit_of_measurement": unit}
+    assert check_site(_limited(), is_numeric=_numeric, attributes_of=lambda _id: attributes) == {}
+
+
+def test_check_site_accepts_missing_limit_sensor() -> None:
+    """An entity that does not exist is the repair issue's business, not the check's."""
+    assert check_site(_limited("sensor.gone"), is_numeric=_numeric) == {}

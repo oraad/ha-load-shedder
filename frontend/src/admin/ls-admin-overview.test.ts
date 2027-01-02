@@ -56,3 +56,18 @@ describe("ls-admin-overview", () => {
     expect(ctor.elementStyles.flatMap((s) => physicalDeclarations(s.cssText))).toEqual([]);
   });
 });
+
+describe("ls-admin-overview recommended", () => {
+  const base = { sources: { b: { kind: "battery", name: "Battery", battery: {} } }, input_groups: {}, tiers: { t: {} }, loads: { l: {} }, options: {} };
+  it("the note moves to Power now once setup is complete", async () => {
+    const el = await mountOverview({ monitor_only: false }, { stored: base as never });
+    expect(el.shadowRoot.querySelector("ls-admin-setup-card")).toBeNull();
+    const power = el.shadowRoot.querySelector("ls-admin-power-card") as HTMLElement & { recommended?: { id: string } };
+    expect(power.recommended).toEqual({ id: "b" });
+  });
+  it("while setup is open the card lists it and Power now has no note", async () => {
+    const el = await mountOverview({ monitor_only: true }, { stored: base as never });
+    const power = el.shadowRoot.querySelector("ls-admin-power-card") as HTMLElement & { recommended?: unknown };
+    expect(power.recommended).toBeUndefined();
+  });
+});

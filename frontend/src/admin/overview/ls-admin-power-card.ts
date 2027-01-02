@@ -1,7 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
+import "../../components/ls-alert";
 import "../../components/ls-card";
 import "../../components/ls-meter";
-import { define } from "../../components/events";
+import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
 import { sharedStyles } from "../../lib/styles";
 import type { AdminOverview } from "../ws";
@@ -11,6 +12,7 @@ import { candidateNames, limitReading, powerLine, supplyName, supplyUnknown } fr
 export class LsAdminPowerCard extends LitElement {
   static override properties = {
     overview: { attribute: false },
+    recommended: { attribute: false },
     t: { attribute: false },
     lang: { type: String },
   };
@@ -34,6 +36,10 @@ export class LsAdminPowerCard extends LitElement {
         font-size: var(--ls-font-small);
         overflow-wrap: anywhere;
       }
+      ls-alert {
+        display: block;
+        margin-block-start: var(--ls-space-3);
+      }
       ls-meter {
         margin-block-start: var(--ls-space-2);
       }
@@ -41,6 +47,8 @@ export class LsAdminPowerCard extends LitElement {
   ];
 
   declare overview: AdminOverview | undefined;
+  /** Set once setup is complete and a battery still lacks an inverter limit. */
+  declare recommended?: { id: string };
   declare t: Translate;
   declare lang: Lang;
 
@@ -48,6 +56,17 @@ export class LsAdminPowerCard extends LitElement {
     super();
     this.t = (key) => key;
     this.lang = "en";
+  }
+
+  private note() {
+    const rec = this.recommended;
+    if (rec === undefined) return nothing;
+    return html`<ls-alert
+      tone="info"
+      .text=${this.t("admin.power.recommended")}
+      .actionLabel=${this.t("admin.setup.set_it")}
+      @ls-alert-action=${() => fire(this, "ls-fix", { id: rec.id, section: "sources", field: "battery.inverter_limit_w" })}
+    ></ls-alert>`;
   }
 
   protected override render() {
@@ -65,6 +84,7 @@ export class LsAdminPowerCard extends LitElement {
             ? nothing
             : html`<div class="sec">${t("admin.supply.candidates", { names: candidateNames(o, t) })}</div>`
         }
+        ${this.note()}
       </ls-card>`;
     }
     const line = powerLine(o, lang, t);
@@ -83,6 +103,7 @@ export class LsAdminPowerCard extends LitElement {
               .name=${t("shedding.meter_name")}
             ></ls-meter>`
       }
+      ${this.note()}
     </ls-card>`;
   }
 }

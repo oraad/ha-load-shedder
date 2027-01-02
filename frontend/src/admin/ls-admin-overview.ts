@@ -71,7 +71,10 @@ export class LsAdminOverview extends LitElement {
             ? nothing
             : html`<ls-admin-setup-card .setup=${setup} .t=${t}></ls-admin-setup-card>`
         }
-        <ls-admin-power-card .overview=${o} .t=${t} .lang=${this.lang}></ls-admin-power-card>
+        <ls-admin-power-card
+          .overview=${o}
+          .recommended=${setup?.complete === true ? setup.recommended : undefined}
+          .t=${t} .lang=${this.lang}></ls-admin-power-card>
         <ls-admin-shedding-card .overview=${o} .t=${t} .lang=${this.lang}></ls-admin-shedding-card>
         <ls-admin-sources-card .overview=${o} .errors=${errors} .t=${t} .lang=${this.lang}></ls-admin-sources-card>
         <ls-admin-tiers-card .overview=${o} .now=${this.now} .t=${t} .lang=${this.lang}></ls-admin-tiers-card>

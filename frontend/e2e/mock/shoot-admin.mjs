@@ -3,7 +3,7 @@
  *
  * Files: admin-<state>-<route>-<lang>-<theme>-<width>.png for states setup and running; routes list (360 only),
  * overview, activity and sources-dirty (running only: it needs the edited site); langs en/ar; themes light/dark;
- * widths 360/1280. And the mockup crops mockup-admin-*.png.
+ * widths 360/1280. And the mockup crops mockup-admin-*.png, mockup-pr3a-*.png and mockup-pr3b1-*.png.
  *
  * The route is part of the page URL (`admin.html?state=&lang=&theme=&w=&section=&item=`); every parameter the harness
  * does not know is passed on untouched, so a later navigation scheme needs no change here. Today's build has tabs and no
@@ -35,11 +35,41 @@ const ROUTES = {
   sources: { query: { section: "sources" }, states: ["running", "setup", "blank"] },
   tiers: { query: { section: "tiers" }, states: ["running", "setup", "blank"] },
   loads: { query: { section: "loads" }, states: ["running", "setup", "blank"] },
+  options: { query: { section: "options" }, states: ["running"] },
   // The item pages (frame 4 is the Generator, ⋮ open). A route with `item` throws unless the page marks that item.
   "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
   "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
   "item-tier": { query: { section: "tiers", item: "t1" }, states: ["running"], item: "t1" },
   "item-load": { query: { section: "loads", item: "l1" }, states: ["running"], item: "l1" },
+  // The 3b-1 pages (admin-pr3b1-v2). `open` lists controls to click once the page is up; a control a later task builds
+  // is a soft miss (printed) until `--all`, when it is an error. `pending` routes need a later task and are skipped
+  // unless `--all`: the Overview's Recommended step (Task 10).
+  "item-battery": { query: { section: "sources", item: "battery" }, states: ["running"], item: "battery" },
+  "item-grid": { query: { section: "sources", item: "grid" }, states: ["running"], item: "grid" },
+  "item-grid-advanced": {
+    query: { section: "sources", item: "grid" },
+    states: ["running"],
+    item: "grid",
+    open: ['[data-card="advanced"] [data-toggle]'],
+  },
+  "item-solar": { query: { section: "sources", item: "solar" }, states: ["running"], item: "solar" },
+  "item-group": { query: { section: "sources", item: "g1" }, states: ["running"], item: "g1" },
+  // Frame 1: the generator only watched (control off) with a breaker size of 0, which the mock validate rejects.
+  "item-generator-watched": { query: { section: "sources", item: "gen" }, states: ["watched"], item: "gen" },
+  "item-generator-control": {
+    query: { section: "sources", item: "gen" },
+    states: ["running"],
+    item: "gen",
+    open: ['[data-more="limits"]'],
+  },
+  "new-source": {
+    query: { section: "sources", add: "source" },
+    states: ["running"],
+    addPage: true,
+    open: ['[data-kind="generator"]'],
+  },
+  "overview-recommended": { query: { section: "overview" }, states: ["recommended"] },
+  "overview-done": { query: { section: "overview" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
 };
@@ -49,18 +79,26 @@ const ROUTES = {
 const MAX_POWER = { en: "Maximum power", ar: "أقصى قدرة" };
 
 const TITLES = {
-  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads" },
-  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال" },
+  en: { overview: "Overview", activity: "Activity", sources: "Sources", tiers: "Tiers", loads: "Loads", options: "Site options" },
+  ar: { overview: "نظرة عامة", activity: "النشاط", sources: "المصادر", tiers: "مستويات الأولوية", loads: "الأحمال", options: "إعدادات الموقع" },
 };
 
 export async function runAdmin({ browser, base, out, watch, errors }) {
   const pass = process.argv.includes("--pass")
     ? new URLSearchParams(process.argv[process.argv.indexOf("--pass") + 1])
     : new URLSearchParams();
+  const all = process.argv.includes("--all");
   const mockupsOnly = process.argv.includes("--mockups-only");
-  for (const state of mockupsOnly ? [] : ["setup", "running", "blank"]) {
+  // `--routes a,b` shoots only those routes (and no mockup crops).
+  const only = process.argv.includes("--routes") ? process.argv[process.argv.indexOf("--routes") + 1].split(",") : null;
+  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
+      if (only !== null && !only.includes(route)) continue;
+      if (def.pending && !all) {
+        console.log(`skipped ${route}: needs a later task (pass --all)`);
+        continue;
+      }
       for (const lang of ["en", "ar"]) {
         for (const theme of ["light", "dark"]) {
           for (const width of def.widths ?? [360, 1280]) {
@@ -74,6 +112,8 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await page.waitForFunction(() => window.__ready === true, null, { timeout: 20000 });
             await navigateByTab(page, route, lang, name, def, width);
             if (def.item) await assertItemPage(page, name, def.item);
+            if (def.addPage) await assertAddPage(page, name);
+            for (const selector of def.open ?? []) await openControl(page, errors, name, selector, all);
             if (def.itemMenu) await openItemMenu(page, name, def.item);
             if (def.openMenu) await openMenu(page, name);
             if (def.click) await page.locator(def.click).first().click();
@@ -86,7 +126,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
       }
     }
   }
-  await cropMockups(browser, base, out, watch);
+  if (only === null) await cropMockups(browser, base, out, watch);
 }
 
 /** The moment every run renders at, so relative times ("back in about 25 min", Today/Yesterday) never change. */
@@ -133,7 +173,7 @@ async function navigateByTab(page, route, lang, name, def, width) {
   }
   if (narrow) {
     // An item page's top bar is the item header, not the section's: assertItemPage checks that page.
-    if (def.item !== undefined) return;
+    if (def.item !== undefined || def.addPage) return;
     const title = (await page.locator(".ls-header-title").first().innerText()).trim();
     const back = page.locator(".ls-header .ls-back");
     if (title !== TITLES[lang]?.[def.query.section] || (await back.count()) === 0 || !(await back.first().isVisible()))
@@ -161,6 +201,28 @@ async function assertItemPage(page, name, id) {
   const back = header.locator("button.back");
   if ((await back.count()) === 0 || !(await back.first().isVisible()))
     throw new Error(`${name}: the item page of ${id} has no visible Back button`);
+}
+
+/** Assert the new-power-source page is shown: the header of an item page with no id yet, and a Back button. */
+async function assertAddPage(page, name) {
+  const header = page.locator("ls-admin-item-header").first();
+  if ((await header.count()) === 0 || !(await header.isVisible()))
+    throw new Error(`${name}: add=source is not shown: no visible ls-admin-item-header`);
+}
+
+/**
+ * Click a control the route needs open (the closed Advanced card, "More limit settings", a kind tile). A control
+ * that is not there yet is printed, and an error under `--all`: the shot must never show a page that is not open.
+ */
+async function openControl(page, errors, name, selector, all) {
+  const control = page.locator(selector).first();
+  if ((await control.count()) === 0 || !(await control.isVisible())) {
+    if (all) errors.push(`${name}: nothing to open at ${selector}`);
+    else console.log(`${name}: not built yet, nothing at ${selector}`);
+    return;
+  }
+  await control.click();
+  await page.waitForTimeout(200);
 }
 
 /** Open the item header's ⋮ menu and assert its entries (revert, open in Home Assistant, remove) are on screen. */
@@ -304,7 +366,26 @@ async function cropMockups(browser, base, out, watch) {
   watch(pr3a, "mockup-admin-pr3a");
   await pr3a.goto(`${base}/mockup-admin-pr3a.html`);
   await pr3a.waitForTimeout(300);
-  const frames = await pr3a.evaluate(() =>
+  await cropFrames(pr3a, out, "admin-pr3a-v1", ["sources", "tiers", "loads", "item", "empty", "phone"].map((n) => `mockup-pr3a-${n}.png`));
+  await pr3a.close();
+
+  // admin-pr3b1-v2: frames "1." … "8." by the same rule, numbered by their label (frame 8 sits before frame 7 in the
+  // file). Files mockup-pr3b1-1.png … -8.png.
+  const pr3b1 = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  watch(pr3b1, "mockup-admin-pr3b1");
+  await pr3b1.goto(`${base}/mockup-admin-pr3b1.html`);
+  await pr3b1.waitForTimeout(300);
+  await cropFrames(pr3b1, out, "admin-pr3b1-v2", [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `mockup-pr3b1-${n}.png`), true);
+  await pr3b1.close();
+}
+
+/**
+ * Crop the labelled frames of a mockup page, one file per name. With `byNumber` the names are in frame-number order
+ * and the frames may sit in any order in the file; otherwise they must come in the file's order. Throws when a label
+ * is not "<n>. …", a frame is empty, or the count differs.
+ */
+async function cropFrames(page, out, source, files, byNumber = false) {
+  const frames = await page.evaluate(() =>
     [...document.querySelectorAll(".label")].map((label) => {
       const boxes = [];
       for (let el = label.nextElementSibling; el !== null && !el.matches(".label"); el = el.nextElementSibling) {
@@ -319,22 +400,18 @@ async function cropMockups(browser, base, out, watch) {
       return { text: label.textContent.trim(), boxes };
     })
   );
-  const names = ["sources", "tiers", "loads", "item", "empty", "phone"];
-  if (frames.length !== names.length) throw new Error(`admin-pr3a-v1 has ${frames.length} frames, expected ${names.length}`);
+  if (frames.length !== files.length) throw new Error(`${source} has ${frames.length} frames, expected ${files.length}`);
   for (const [i, frame] of frames.entries()) {
-    if (!frame.text.startsWith(`${i + 1}.`) || frame.boxes.length === 0)
-      throw new Error(`admin-pr3a-v1 frame ${i + 1} is not "${i + 1}. …" with content: "${frame.text}"`);
+    const number = Number(/^(\d+)\./.exec(frame.text)?.[1]);
+    const index = byNumber ? number - 1 : i;
+    if (!Number.isInteger(number) || number !== index + 1 || frame.boxes.length === 0 || files[index] === undefined)
+      throw new Error(`${source} frame ${i + 1} is not "${index + 1}. …" with content: "${frame.text}"`);
     // A few pixels of margin so a border or bezel on the outer edge is not shaved; the labels are 22 px away.
     const PAD = 6;
     const x = Math.max(0, Math.min(...frame.boxes.map((b) => b.x)) - PAD);
     const y = Math.max(0, Math.min(...frame.boxes.map((b) => b.y)) - PAD);
     const right = Math.max(...frame.boxes.map((b) => b.x + b.width)) + PAD;
     const bottom = Math.max(...frame.boxes.map((b) => b.y + b.height)) + PAD;
-    await pr3a.screenshot({
-      path: join(out, `mockup-pr3a-${names[i]}.png`),
-      fullPage: true,
-      clip: { x, y, width: right - x, height: bottom - y },
-    });
+    await page.screenshot({ path: join(out, files[index]), fullPage: true, clip: { x, y, width: right - x, height: bottom - y } });
   }
-  await pr3a.close();
 }

@@ -14,6 +14,7 @@ import {
   saveConfig,
   subscribeOverview,
   subscribeTrace,
+  suggestInverter,
   suggestLoad,
   suggestSource,
   validateConfig,
@@ -285,6 +286,14 @@ describe("normaliseOverview", () => {
       { type: "load_shedder/admin/config/suggest_source", entry_id: "e1", kind: "battery" },
       { type: "load_shedder/admin/config/infer_source", entry_id: "e1", ...request },
       { type: "load_shedder/admin/config/infer_group", entry_id: "e1", ...group },
+    ]);
+  });
+
+  it("suggestInverter sends the battery's sensors", async () => {
+    const { hass, callWS } = fakeHass();
+    await suggestInverter(hass, "e1", ["sensor.soc", "sensor.bat_w"]);
+    expect(callWS.mock.calls.map(([m]) => m)).toEqual([
+      { type: "load_shedder/admin/config/suggest_inverter", entry_id: "e1", entity_ids: ["sensor.soc", "sensor.bat_w"] },
     ]);
   });
 

@@ -80,6 +80,7 @@ def referenced_entities(config: SiteConfig) -> set[str]:
                 battery.voltage_entity,
                 battery.power_entity,
                 battery.capacity_entity,
+                battery.inverter_limit_entity,
                 battery.inverter_output_entity,
             )
         if source.generator is not None:

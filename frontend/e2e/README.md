@@ -87,6 +87,15 @@ grid, answer the input sensor question (`Inverter input present`), Add to change
 with the grid preferred, one Save. `config/get` then shows the generator (with its `kind`), a group with both members, `mode: "ats"`,
 and the site reloaded exactly once.
 
+Source and input group pages (3b-1, `sources-scenario.mjs`): in every matrix cell each source row opens its own page, and so does an input group (an empty one staged with "+ Add input group" and discarded again, as the scratch site has no group yet) with the
+right `dir`, no overflow at 360 px, 48 px targets (not at 768) and Back to Sources; the New power source page (generator chosen) has the same checks.
+Once at the end of the admin flow (en, light, 1280): the input group's "+ Add source" shows while another source could join, its select stays while the
+dropdown opens (headless Chromium draws no native popup, so this is focus and visibility only), a choice adds a member chip and Discard (with its confirmation)
+clears it; the new "Generator 2" starts with control off, turning it on writes nothing, picking the start switch `Generator 2 output` (`input_boolean.gen2_out`)
+and Save stores `generator.output_entity`, and after a reload control is still on with the switch shown; a new Battery is added on the New power source page
+(sensors `Battery state of charge` and `Battery power`, template sensors of the scratch config, then "Work out roles"), "Use it" on its Maximum output fills `12` kW
+(from the template sensor `Inverter rated power`), the suggestion line goes, and Save stores `battery.inverter_limit_w: 12000`. Screenshots: `pr3b1-*.png`.
+
 ## Mock harness
 
 Renders the committed household panel build with the household mockup's example data (no Home Assistant needed), so a

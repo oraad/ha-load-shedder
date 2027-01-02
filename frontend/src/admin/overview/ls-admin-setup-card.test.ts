@@ -132,3 +132,33 @@ describe("ls-admin-setup-card", () => {
     expect(el.shadowRoot.textContent!.trim()).toBe("");
   });
 });
+
+describe("ls-admin-setup-card recommended", () => {
+  it("the card lists it under the steps", async () => {
+    const el = await card(state({ recommended: { id: "battery" } }));
+    const row = el.shadowRoot.querySelector('[data-step="recommended"]')!;
+    expect(row).not.toBeNull();
+    expect(row.textContent).toContain("Recommended: set your inverter's maximum output");
+    expect(row.textContent).toContain("so Load Shedder can protect it while on battery");
+    const rows = [...el.shadowRoot.querySelectorAll(".row")];
+    expect(rows[rows.length - 1]).toBe(row);
+    expect(deepText(el)).toContain("1 of 5 done");
+  });
+
+  it("Set it fires ls-fix with the battery and the field", async () => {
+    const el = await card(state({ recommended: { id: "battery" } }));
+    const seen = listen("ls-fix");
+    const set = byLabel(el, "Set it");
+    expect(set.variant).toBe("text");
+    set.click();
+    seen.stop();
+    expect(seen.seen.map((e) => e.detail)).toEqual([
+      { id: "battery", section: "sources", field: "battery.inverter_limit_w" },
+    ]);
+  });
+
+  it("no row without a recommendation", async () => {
+    const el = await card(state());
+    expect(el.shadowRoot.querySelector('[data-step="recommended"]')).toBeNull();
+  });
+});

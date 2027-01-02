@@ -118,6 +118,11 @@ _SOURCE_PATHS: dict[str, str | None] = {
     "inverter_limit_w": "battery.inverter_limit_w",
     "inverter_output_entity": "battery.inverter_output_entity",
 }
+# The battery page has its own field of the same name as the breaker-limit one.
+_BATTERY_PATHS: dict[str, str | None] = {
+    **_SOURCE_PATHS,
+    "inverter_limit_entity": "battery.inverter_limit_entity",
+}
 _GROUP_PATHS: dict[str, str | None] = {
     "name": "name",
     "members": "members",
@@ -299,7 +304,7 @@ def _source() -> Fields:
             advanced_schema("grid", grid, line_numeric=numeric, nominal_v=DEFAULT_NOMINAL_V), _SOURCE_PATHS
         ).items():
             fields.setdefault(path, {}).update(described)
-    fields.update(_form_paths(advanced_schema("battery", {}, line_numeric=False, nominal_v=0), _SOURCE_PATHS))
+    fields.update(_form_paths(advanced_schema("battery", {}, line_numeric=False, nominal_v=0), _BATTERY_PATHS))
     _limits(fields, SOURCE_LIMITS)
     for path in ("flow.sign", "battery.power_sign"):
         fields[path]["choices"] = list(SIGN_VALUES.values())

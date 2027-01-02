@@ -11,6 +11,7 @@ from custom_components.load_shedder.config_flow_handler.handler import (
     async_suggest_sensors,
     async_suggested_name,
 )
+from custom_components.load_shedder.config_flow_handler.inverter_hints import suggest_inverter_sensors
 from custom_components.load_shedder.config_flow_handler.live import live_text, numeric_or_unknown, states_of
 from custom_components.load_shedder.config_flow_handler.load_edit import device_suggestions
 from custom_components.load_shedder.config_flow_handler.schemas.load import value_spec
@@ -77,6 +78,7 @@ __all__ = [
     "ws_config_infer_group",
     "ws_config_infer_source",
     "ws_config_save",
+    "ws_config_suggest_inverter",
     "ws_config_suggest_load",
     "ws_config_suggest_source",
     "ws_config_validate",
@@ -448,6 +450,27 @@ async def ws_config_suggest_source(
 
 
 @websocket_api.websocket_command(
+    {"type": "load_shedder/admin/config/suggest_inverter", **_ENTRY, probatio.Required("entity_ids"): [str]}
+)
+@websocket_api.require_admin
+@callback
+def ws_config_suggest_inverter(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Suggest the sensors that could be the battery inverter's maximum output and output power."""
+    if entry_or_error(hass, connection, msg) is None:
+        return
+    maximum, output = suggest_inverter_sensors(hass, msg["entity_ids"])
+    connection.send_result(
+        msg["id"],
+        {
+            "max_output": None if maximum is None else dataclasses.asdict(maximum),
+            "output_power": None if output is None else dataclasses.asdict(output),
+        },
+    )
+
+
+@websocket_api.websocket_command(
     {
         "type": "load_shedder/admin/config/infer_source",
         **_ENTRY,
@@ -525,5 +548,6 @@ def async_register_admin_config_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_config_import)
     websocket_api.async_register_command(hass, ws_config_suggest_load)
     websocket_api.async_register_command(hass, ws_config_suggest_source)
+    websocket_api.async_register_command(hass, ws_config_suggest_inverter)
     websocket_api.async_register_command(hass, ws_config_infer_source)
     websocket_api.async_register_command(hass, ws_config_infer_group)

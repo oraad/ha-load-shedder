@@ -15,6 +15,7 @@ export class LsAdminStateMap extends LitElement {
   static override properties = {
     key: { type: String },
     label: { type: String },
+    sensorName: { type: String },
     states: { attribute: false },
     value: { attribute: false },
     choices: { attribute: false },
@@ -37,6 +38,37 @@ export class LsAdminStateMap extends LitElement {
       legend {
         padding: 0;
         font-weight: 600;
+      }
+      table {
+        inline-size: 100%;
+        border-collapse: collapse;
+      }
+      caption {
+        padding-block-end: 8px;
+        text-align: start;
+        color: var(--ls-text-secondary);
+      }
+      caption strong {
+        color: var(--ls-text);
+      }
+      tr {
+        border-block-start: 1px solid var(--ls-divider);
+      }
+      th,
+      td {
+        padding-block: 4px;
+        padding-inline: 4px 8px;
+        text-align: start;
+        font-weight: 400;
+        overflow-wrap: anywhere;
+      }
+      td {
+        inline-size: 60%;
+      }
+      .ls-help {
+        margin: 8px 0 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
       }
       .ls-state {
         display: flex;
@@ -71,6 +103,8 @@ export class LsAdminStateMap extends LitElement {
 
   declare key: string;
   declare label: string;
+  /** The sensor the states belong to: when set the map is a table headed "What each state of {name} means". */
+  declare sensorName: string;
   declare states: string[];
   declare value: Record<string, string> | null;
   declare choices: FieldChoiceSpec[];
@@ -82,6 +116,7 @@ export class LsAdminStateMap extends LitElement {
     super();
     this.key = "";
     this.label = "";
+    this.sensorName = "";
     this.states = [];
     this.value = {};
     this.choices = [];
@@ -118,22 +153,51 @@ export class LsAdminStateMap extends LitElement {
     });
   }
 
+  private renderSelect(state: string) {
+    return html`<select
+      data-state=${state}
+      aria-label=${this.t("admin.settings.state_map.state", { state })}
+      ?disabled=${this.disabled}
+      @change=${(e: Event) => this.onChange(state, (e.target as HTMLSelectElement).value)}
+    >
+      <option value="">${this.t("admin.settings.state_map.unmapped")}</option>
+      ${this.choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
+    </select>`;
+  }
+
+  /** The heading with the sensor's name in bold; the name sits in the translated sentence where the host put it. */
+  private renderTitle() {
+    const mark = "\u0001";
+    const [before = "", after = ""] = this.t("admin.settings.state_map.title", { name: mark }).split(mark);
+    return html`${before}<strong><bdi>${this.sensorName}</bdi></strong
+      >${after}`;
+  }
+
+  private renderTable() {
+    return html`<table>
+        <caption>
+          ${this.renderTitle()}
+        </caption>
+        ${this.rows.map(
+          (state) =>
+            html`<tr>
+              <th scope="row"><bdi>${state}</bdi></th>
+              <td>${this.renderSelect(state)}</td>
+            </tr>`
+        )}
+      </table>
+      <p class="ls-help">${this.t("admin.settings.state_map.help")}</p>`;
+  }
+
   protected override render() {
+    if (this.sensorName !== "") return this.renderTable();
     return html`<fieldset>
       ${this.label === "" ? nothing : html`<legend>${this.label}</legend>`}
       ${this.rows.map(
         (state) =>
           html`<div class="ls-state">
             <span class="ls-state-name"><bdi>${state}</bdi></span>
-            <select
-              data-state=${state}
-              aria-label=${this.t("admin.settings.state_map.state", { state })}
-              ?disabled=${this.disabled}
-              @change=${(e: Event) => this.onChange(state, (e.target as HTMLSelectElement).value)}
-            >
-              <option value="">${this.t("admin.settings.state_map.unmapped")}</option>
-              ${this.choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
-            </select>
+            ${this.renderSelect(state)}
           </div>`
       )}
     </fieldset>`;

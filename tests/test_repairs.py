@@ -28,6 +28,7 @@ from .site_builders import (  # noqa: TID251 - shared test builders
     load,
     record_events,
     setup,
+    source,
     tier,
     yield_loop,
 )
@@ -198,6 +199,20 @@ async def test_repair_unit_unusable(hass: HomeAssistant, freezer: FrozenDateTime
     hass.states.async_set("sensor.l1_power", "5", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 1.5)
     assert _keys(hass) == set()
+
+
+async def test_repair_flags_limit_sensor_unit(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A battery's inverter limit sensor in an unsupported unit is reported like any other power sensor."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    hass.states.async_set("switch.l1", "on")
+    hass.states.async_set("sensor.lim", "5", {"unit_of_measurement": "A"})
+    data = {"soc_entity": "sensor.soc", "inverter_limit_entity": "sensor.lim"}
+    await setup(hass, entry([grid(), source("battery", "bat1", "Battery", battery=data), tier(), load()]))
+    await _settle(hass, freezer)
+    assert _issues(hass)[f"{ENTRY_ID}_unit_unusable_sensor.lim"].translation_placeholders == {
+        "entity_id": "sensor.lim",
+        "unit": "A",
+    }
 
 
 @pytest.mark.parametrize(

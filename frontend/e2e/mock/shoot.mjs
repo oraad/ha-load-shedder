@@ -4,7 +4,7 @@
  *   node e2e/mock/shoot.mjs [--out <dir>] [--open]   (default /tmp/opencode/ls-shots/mock/)
  *   node e2e/mock/shoot.mjs --panel admin [--out <dir>]   (the admin panel and both admin mockups)
  *
- * --panel admin --mockups-only writes just the mockup crops (mockup-admin-*.png and mockup-pr3a-*.png).
+ * --panel admin --mockups-only writes just the mockup crops (mockup-admin-*.png, mockup-pr3a-*.png and mockup-pr3b1-*.png); --all also runs the routes that need a later task.
  * --open also writes panel-*-open.png with every tier's device list opened.
  *
  * Env: PW_FRONTEND (a checkout holding node_modules/@playwright/test), CHROME (chrome-headless-shell),
@@ -57,6 +57,7 @@ const server = createServer((req, res) => {
   else if (path === "/mockup-admin-layout.html") file = join(adminMockups, "admin-layout-c-v2.html");
   else if (path === "/mockup-admin-pr2.html") file = join(adminMockups, "admin-pr2-v1.html");
   else if (path === "/mockup-admin-pr3a.html") file = join(adminMockups, "admin-pr3a-v1.html");
+  else if (path === "/mockup-admin-pr3b1.html") file = join(adminMockups, "admin-pr3b1-v2.html");
   else if (path === "/admin.html") file = join(here, "admin.html");
   if (!file || !existsSync(file)) {
     res.writeHead(404).end("not found");

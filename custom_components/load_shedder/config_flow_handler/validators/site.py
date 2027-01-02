@@ -197,6 +197,26 @@ def _check(errors: SiteErrors, item_id: str, check: Callable[[], object]) -> Non
         errors[item_id] = {"base": INVALID_ITEM}
 
 
+_POWER_UNITS = frozenset({"W", "kW", "MW"})
+
+
+def _check_limit_sensor(source: Mapping[str, Any], attributes_of: Callable[[str], Mapping[str, Any]]) -> None:
+    """
+    Check the battery's inverter limit sensor reports power; a sensor that does not exist yet is left to the repair.
+
+    Raises:
+        SourceInvalid: ``not_power_sensor`` on ``battery.inverter_limit_entity``.
+
+    """
+    battery = source.get("battery")
+    entity_id = battery.get("inverter_limit_entity") if isinstance(battery, Mapping) else None
+    if not isinstance(entity_id, str) or not entity_id:
+        return
+    attributes = attributes_of(entity_id)
+    if attributes and attributes.get("unit_of_measurement") not in _POWER_UNITS:
+        raise SourceInvalid("not_power_sensor", "battery.inverter_limit_entity")
+
+
 def _check_options(errors: SiteErrors, options: Mapping[str, Any]) -> None:
     """Record the options' errors under ``OPTIONS_ID``; options that cannot be read are an invalid item."""
     try:
@@ -255,6 +275,7 @@ def check_site(
                 check_source(s, grouped=i in grouped, is_numeric=is_numeric),
                 check_limits(s, SOURCE_LIMITS),
                 check_limits(s, {key: band_limit(unit) for key in SOURCE_BAND_KEYS}),
+                _check_limit_sensor(s, attributes_of),
             ),
         )
     for source_id in batteries[1:]:

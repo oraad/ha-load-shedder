@@ -16,7 +16,7 @@ import {
   states,
   waitUp,
 } from "./instance.mjs";
-import { sourceShots, sourcesFlow } from "./sources-scenario.mjs";
+import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
@@ -705,7 +705,8 @@ try {
           }
 
           await openSection(page, "sources");
-          await sourceShots({ page, tag, width, snap, check, overflow, sleep });
+          await sourceShots({ page, tag, lang, width, snap, check, overflow, inspect, checkTargets, sleep });
+          await sourcePages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep });
           check(
             `[${tag}] sources: no console errors from our bundles`,
             problems.length === 0,
@@ -1105,6 +1106,14 @@ try {
           }
         }
       }
+      // 3b-1: the input group's add select, generator control with a start switch, a battery's maximum output.
+      await openAdmin(page, "sources");
+      await pr3b1Flow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID });
+      check(
+        "admin: no console errors from our bundles (3b-1 flows)",
+        problems.length === 0,
+        problems.slice(0, 3).join(" | ")
+      );
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

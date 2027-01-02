@@ -24,6 +24,7 @@
     "members_required",
     "min_v_above_nominal",
     "name_required",
+    "not_power_sensor",
     "out_of_range",
     "preferred_required",
     "preset_needs_percent",
@@ -348,6 +349,14 @@
       "min": 0.1,
       "step": "any",
       "unit": "kWh"
+    },
+    "battery.inverter_limit_entity": {
+      "device_class": [
+        "power"
+      ],
+      "domains": [
+        "sensor"
+      ]
     },
     "battery.inverter_limit_w": {
       "max": 10000000,

@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import "../../controls/ls-admin-entity-picker";
 import defaults from "../defaults.json";
+import "../ls-admin-inverter";
 import "../ls-admin-shared-input";
 import "../ls-admin-source-sensors";
 import "../ls-admin-state-map";
@@ -32,11 +33,16 @@ const number = (path: string, topic: string, extra: Partial<FieldDescriptor> = {
   ...numberSpec(get(path)),
   ...extra,
 });
-const minutes = (path: string): FieldDescriptor => ({ ...number(path, "generator"), unit: "min", scale: 60 });
-const percentOrVolts = (path: string, topic: string): FieldDescriptor =>
+const minutes = (path: string, extra: Partial<FieldDescriptor> = {}): FieldDescriptor => ({
+  ...number(path, "generator", extra),
+  unit: "min",
+  scale: 60,
+});
+const percentOrVolts = (path: string, topic: string, extra: Partial<FieldDescriptor> = {}): FieldDescriptor =>
   number(path, topic, {
     unit: bandUnit,
     visible: (ctx) => ctx.has_battery,
+    ...extra,
   });
 const entity = (path: string, topic: string, extra: Partial<FieldDescriptor> = {}): FieldDescriptor => ({
   key: path,
@@ -47,6 +53,14 @@ const entity = (path: string, topic: string, extra: Partial<FieldDescriptor> = {
   ...extra,
 });
 const advanced = { advanced: true } as const;
+
+const HOW = "admin.settings.sub.how_it_starts";
+const WHEN = "admin.settings.sub.when_to_run";
+const MORE_LIMITS = "admin.settings.more.limits";
+const QUIET = "admin.settings.more.quiet";
+const RUNTIMES = "admin.settings.more.runtimes";
+const help = (path: string): string => `admin.help.source.${path}`;
+const pair = { pair: true } as const;
 
 /** The other grid and generator sources of the working copy, for the generator's "stop when this is back". */
 const otherExternal = (env: EditorEnv): FieldChoiceSpec[] =>
@@ -66,7 +80,7 @@ const stateMapOf = (value: unknown): Record<string, string> | null =>
   isRecord(value) ? (value as Record<string, string>) : null;
 
 const SENSOR_ERRORS = ["sensors", "flow", "evidence", "voltage", "battery", "solar_entities"];
-const sensorsPiece = (refs: string[]): SpecialPiece => ({
+const sensorsPiece = (refs: string[], help?: string): SpecialPiece => ({
   topic: "sensors",
   key: "sensors",
   errorKeys: SENSOR_ERRORS,
@@ -74,6 +88,7 @@ const sensorsPiece = (refs: string[]): SpecialPiece => ({
   render: (env, update) =>
     html`<ls-admin-source-sensors
       .env=${env}
+      .help=${help === undefined ? "" : env.t(help)}
       @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
         e.stopPropagation();
         update(e.detail.key, e.detail.value);
@@ -82,12 +97,13 @@ const sensorsPiece = (refs: string[]): SpecialPiece => ({
 });
 
 const SHARED: SpecialPiece = {
-  topic: "shared",
+  topic: "sensors",
   key: "group",
   errorKeys: ["group"],
   render: (env, update) =>
     html`<ls-admin-shared-input
       .env=${env}
+      .help=${env.t("admin.help.source.group")}
       @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
         e.stopPropagation();
         update(e.detail.key, e.detail.value);
@@ -95,17 +111,26 @@ const SHARED: SpecialPiece = {
     ></ls-admin-shared-input>`,
 };
 
+/** What a state map calls its sensor: the friendly name, else the entity id. */
+const sensorNameOf = (env: EditorEnv, id: unknown): string => {
+  if (typeof id !== "string") return "";
+  const name = env.hass.states[id]?.attributes.friendly_name;
+  return typeof name === "string" && name.trim() !== "" ? name : id;
+};
+
 const stateMapPiece = (key: string, role: "status" | "hint", errorKeys: string[]): SpecialPiece => ({
   topic: "advanced",
   key,
   errorKeys,
   advanced: true,
+  before: "flow.threshold",
   refs: [key],
   visible: (env) => getPath(env.item, `evidence:${role}.entity_id`) !== undefined,
   render: (env, update) =>
     html`<ls-admin-state-map
       .key=${key}
       .label=${env.t(label(key))}
+      .sensorName=${sensorNameOf(env, getPath(env.item, `evidence:${role}.entity_id`))}
       .states=${[]}
       .value=${stateMapOf(getPath(env.item, key))}
       .choices=${statusChoices(env)}
@@ -125,6 +150,8 @@ const STARTING: SpecialPiece = {
   key: "generator.starting",
   errorKeys: ["starting", "generator.starting"],
   refs: ["generator.starting"],
+  sub: WHEN,
+  more: RUNTIMES,
   render: (env, update) => {
     const stored = getPath(env.item, "generator.starting");
     const current = isRecord(stored) ? stored : {};
@@ -151,6 +178,7 @@ const STARTING: SpecialPiece = {
           : html`<ls-admin-state-map
               key="state_map"
               .label=${env.t(label("generator.starting.state_map"))}
+              .sensorName=${sensorNameOf(env, id)}
               .states=${[]}
               .value=${stateMapOf(current["state_map"])}
               .choices=${statusChoices(env)}
@@ -174,10 +202,40 @@ const name: FieldDescriptor = {
   clearable: false,
 };
 
+const fmt = (env: EditorEnv, value: number): string =>
+  new Intl.NumberFormat(env.lang, { maximumFractionDigits: 1 }).format(value);
+
+/** "Stay below" in amps: only while a breaker size is set. */
+const stayBelowHelp = (env: EditorEnv): string | undefined => {
+  const size = getPath(env.item, "cap.max_current_a");
+  if (typeof size !== "number" || size <= 0) return undefined;
+  const stored = getPath(env.item, "cap.target_pct");
+  const pct = typeof stored === "number" ? stored : get("cap.target_pct").default;
+  if (typeof pct !== "number") return undefined;
+  return env.t(help("cap.target_pct"), { pct: fmt(env, pct), amps: fmt(env, (size * pct) / 100) });
+};
+
+const tolerant = (_ctx: unknown, item: Record<string, unknown>): boolean => getPath(item, "cap.profile") === "tolerant";
+const enforced = (ctx: { has_battery: boolean }, item: Record<string, unknown>): boolean =>
+  ctx.has_battery && getPath(item, "cap.inverter_enforced") === true;
+
 const limit = (): FieldDescriptor[] => [
-  number("cap.max_current_a", "limit", { errorKeys: ["cap.max_current_a", "max_current_a", "cap"] }),
-  number("cap.max_power_w", "limit"),
-  number("cap.target_pct", "limit"),
+  number("cap.max_current_a", "limit", { ...pair, errorKeys: ["cap.max_current_a", "max_current_a", "cap"] }),
+  number("cap.max_power_w", "limit", { ...pair, placeholder: "admin.placeholder.no_limit" }),
+  number("cap.target_pct", "limit", { help: stayBelowHelp }),
+  {
+    key: "cap.inverter_enforced",
+    control: "toggle",
+    topic: "limit",
+    label: label("cap.inverter_enforced"),
+    default: get("cap.inverter_enforced").default,
+    // `config/validate` answers with the staged site's context, so an unsaved battery source counts.
+    visible: (ctx) => ctx.has_battery,
+  },
+  entity("cap.inverter_limit_entity", "limit", {
+    visible: enforced,
+    help: help("cap.inverter_limit_entity"),
+  }),
   {
     key: "cap.profile",
     control: "choice",
@@ -185,26 +243,29 @@ const limit = (): FieldDescriptor[] => [
     label: label("cap.profile"),
     choices: choicesOf("cap_profile", ["strict", "tolerant"]),
     default: get("cap.profile").default,
+    display: "segmented",
+    more: MORE_LIMITS,
+    help: help("cap.profile"),
   },
   number("cap.tolerant_over_pct", "limit", {
-    visible: (_ctx, item) => getPath(item, "cap.profile") === "tolerant",
+    ...pair,
+    more: MORE_LIMITS,
+    visible: tolerant,
     errorKeys: ["cap.tolerant_over_pct", "tolerant_over_pct", "cap"],
   }),
-  number("cap.tolerant_duration_s", "limit", {
-    visible: (_ctx, item) => getPath(item, "cap.profile") === "tolerant",
-  }),
-  {
-    key: "cap.inverter_enforced",
-    control: "toggle",
-    topic: "limit",
-    label: label("cap.inverter_enforced"),
-    default: get("cap.inverter_enforced").default,
-  },
-  entity("cap.inverter_limit_entity", "limit"),
+  number("cap.tolerant_duration_s", "limit", { ...pair, more: MORE_LIMITS, visible: tolerant }),
 ];
 
+const whenToRun = { sub: WHEN } as const;
+const quiet = { sub: WHEN, more: QUIET } as const;
+const runtimes = { sub: WHEN, more: RUNTIMES } as const;
+
 const generator = (): FieldDescriptor[] => [
-  entity("generator.output_entity", "generator", { errorKeys: ["generator.output_entity", "output", "generator"] }),
+  entity("generator.output_entity", "generator", {
+    sub: HOW,
+    secondary: "entity_id",
+    errorKeys: ["generator.output_entity", "output", "generator"],
+  }),
   {
     key: "generator.output_mode",
     control: "choice",
@@ -212,36 +273,55 @@ const generator = (): FieldDescriptor[] => [
     label: label("generator.output_mode"),
     choices: choicesOf("output_mode", ["hold", "pulse"]),
     default: get("generator.output_mode").default,
+    sub: HOW,
+    display: "segmented",
+    help: help("generator.output_mode"),
   },
-  minutes("generator.warmup_s"),
-  percentOrVolts("generator.start_soc_below", "generator"),
-  number("generator.start_load_above_w", "generator"),
-  entity("generator.start_permission_entity", "generator"),
-  percentOrVolts("generator.stop_soc_above", "generator"),
-  number("generator.stop_load_below_w", "generator"),
+  minutes("generator.warmup_s", { sub: HOW, help: help("generator.warmup_s") }),
+  percentOrVolts("generator.start_soc_below", "generator", { ...whenToRun, ...pair }),
+  percentOrVolts("generator.stop_soc_above", "generator", { ...whenToRun, ...pair }),
+  number("generator.start_load_above_w", "generator", { ...whenToRun, ...pair }),
+  number("generator.stop_load_below_w", "generator", { ...whenToRun, ...pair }),
   {
     key: "generator.stop_when_source_available",
     control: "choice",
     topic: "generator",
     label: label("generator.stop_when_source_available"),
     choices: otherExternal,
+    ...whenToRun,
   },
-  { key: "generator.quiet_start", control: "time", topic: "generator", label: label("generator.quiet_start") },
-  { key: "generator.quiet_end", control: "time", topic: "generator", label: label("generator.quiet_end") },
-  percentOrVolts("generator.quiet_start_soc_below", "generator"),
-  number("generator.quiet_start_load_above_w", "generator"),
-  minutes("generator.min_run_s"),
-  minutes("generator.max_run_s"),
-  minutes("generator.cooldown_s"),
-  minutes("generator.rest_s"),
-  minutes("generator.fail_start_s"),
-  minutes("generator.fail_stop_s"),
+  {
+    key: "generator.quiet_start",
+    control: "time",
+    topic: "generator",
+    label: label("generator.quiet_start"),
+    ...quiet,
+    ...pair,
+  },
+  {
+    key: "generator.quiet_end",
+    control: "time",
+    topic: "generator",
+    label: label("generator.quiet_end"),
+    ...quiet,
+    ...pair,
+  },
+  percentOrVolts("generator.quiet_start_soc_below", "generator", { ...quiet, ...pair }),
+  number("generator.quiet_start_load_above_w", "generator", { ...quiet, ...pair }),
+  minutes("generator.min_run_s", { ...runtimes, ...pair }),
+  minutes("generator.max_run_s", { ...runtimes, ...pair }),
+  minutes("generator.cooldown_s", { ...runtimes, ...pair }),
+  minutes("generator.rest_s", { ...runtimes, ...pair }),
+  minutes("generator.fail_start_s", { ...runtimes, ...pair }),
+  minutes("generator.fail_stop_s", { ...runtimes, ...pair }),
+  entity("generator.start_permission_entity", "generator", runtimes),
   {
     key: "generator.household_may_start",
     control: "toggle",
     topic: "generator",
     label: label("generator.household_may_start"),
     default: get("generator.household_may_start").default,
+    help: help("generator.household_may_start"),
   },
 ];
 
@@ -262,11 +342,12 @@ const external = (): FieldDescriptor[] => {
     ...number(path, "advanced", { ...advanced, visible: has(path) }),
     errorKeys: [path, "line_live", "evidence"],
   });
-  const voltage = (path: string, also: string[]): FieldDescriptor =>
+  const voltage = (path: string, also: string[], extra: Partial<FieldDescriptor>): FieldDescriptor =>
     number(path, "advanced", {
       ...advanced,
       visible: (_c, item) => present(item, "voltage"),
       errorKeys: [path, ...also],
+      ...extra,
     });
   return [
     number("flow.threshold", "advanced", { ...advanced, visible: onFlow }),
@@ -290,38 +371,82 @@ const external = (): FieldDescriptor[] => {
       errorKeys: ["evidence:line_live.max_age_s", "line_live", "evidence"],
     }),
     entity("evidence:hint.entity_id", "advanced", { ...advanced, errorKeys: ["evidence:hint.entity_id"] }),
-    voltage("voltage.nominal_v", []),
-    voltage("voltage.min_v", ["voltage"]),
-    voltage("voltage.pf_estimate", []),
+    voltage("voltage.nominal_v", [], { pair: "group" }),
+    voltage("voltage.min_v", ["voltage"], { pair: "group", help: help("voltage.min_v") }),
+    voltage("voltage.pf_estimate", [], { pair: "group" }),
   ];
 };
 
 const battery = (): FieldDescriptor[] => [
-  sign("battery.power_sign", has("battery.power_entity")),
-  number("battery.capacity_kwh", "advanced", advanced),
-  number("battery.inverter_limit_w", "advanced", advanced),
-  entity("battery.inverter_output_entity", "advanced", advanced),
+  // `battery` as a whole (a missing level sensor) is the sensors piece's, so these claim only their own key.
+  { ...sign("battery.power_sign", has("battery.power_entity")), errorKeys: ["battery.power_sign"] },
+  number("battery.capacity_kwh", "advanced", { ...advanced, errorKeys: ["battery.capacity_kwh"] }),
 ];
+
+const INVERTER: SpecialPiece = {
+  topic: "inverter",
+  key: "inverter",
+  errorKeys: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity", "battery"],
+  own: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity"],
+  refs: ["battery.inverter_limit_w", "battery.inverter_limit_entity", "battery.inverter_output_entity"],
+  render: (env, update) =>
+    html`<ls-admin-inverter
+      data-piece="inverter"
+      .env=${env}
+      @ls-piece-update=${(e: CustomEvent<{ key: string; value: unknown }>) => {
+        e.stopPropagation();
+        update(e.detail.key, e.detail.value);
+      }}
+    ></ls-admin-inverter>`,
+};
+
+const ADVANCED_HELP = { help: "admin.help.source.advanced" };
 
 const build = (kind: SourceKind): ItemFields => {
   if (kind === "solar") {
-    return { type: "source", topics: ["sensors"], fields: [name], special: [sensorsPiece(["solar_entities"])] };
+    return {
+      type: "source",
+      cards: true,
+      topics: ["sensors"],
+      fields: [name],
+      special: [sensorsPiece(["solar_entities"], "admin.help.source.sensors_solar")],
+    };
   }
   if (kind === "battery") {
     return {
       type: "source",
-      topics: ["sensors", "advanced"],
+      cards: true,
+      topics: ["sensors", "inverter", "advanced"],
+      topicSpecs: { advanced: { help: "admin.help.source.battery.advanced" } },
       fields: [name, ...battery()],
-      special: [sensorsPiece(["battery"])],
+      special: [sensorsPiece(["battery"]), INVERTER],
     };
   }
   const isGenerator = kind === "generator";
   return {
     type: "source",
-    topics: ["sensors", "shared", "limit", ...(isGenerator ? ["generator"] : []), "advanced"],
+    cards: true,
+    topics: ["sensors", "limit", ...(isGenerator ? ["generator"] : []), "advanced"],
+    topicSpecs: {
+      advanced: ADVANCED_HELP,
+      ...(isGenerator
+        ? {
+            generator: {
+              gate: {
+                key: "generator.output_entity",
+                label: "admin.settings.gate.generator",
+                helpOff: "admin.settings.gate.generator_off",
+              },
+            },
+          }
+        : {}),
+    },
     fields: [name, ...limit(), ...(isGenerator ? generator() : []), ...external()],
     special: [
-      sensorsPiece(["flow", "evidence", "voltage"]),
+      sensorsPiece(
+        ["flow", "evidence", "voltage"],
+        isGenerator ? "admin.help.source.sensors_generator" : "admin.help.source.sensors_grid"
+      ),
       SHARED,
       ...(isGenerator ? [STARTING] : []),
       STATUS_MAP,

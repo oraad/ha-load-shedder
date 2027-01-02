@@ -3,6 +3,7 @@ import { define, fire } from "../../components/events";
 import { adminStyles } from "../admin-styles";
 import "../controls/ls-admin-entity-picker";
 import "../controls/ls-admin-live-value";
+import type { LiveValuesDetail } from "../controls/ls-admin-live-value";
 import { inferSource, isInferErrors, type InferSourceAnswer, type Item } from "../ws";
 import defaults from "./defaults.json";
 import { errorText } from "./errors";
@@ -35,6 +36,7 @@ const sameList = (a: string[], b: string[]): boolean => a.length === b.length &&
 export class LsAdminSourceSensors extends LitElement {
   static override properties = {
     env: { attribute: false },
+    help: { type: String },
     chosen: { state: true },
     answer: { state: true },
     errors: { state: true },
@@ -42,6 +44,7 @@ export class LsAdminSourceSensors extends LitElement {
     failed: { state: true },
     busy: { state: true },
     stateMap: { state: true },
+    live: { state: true },
   };
   static override styles = [
     ...adminStyles,
@@ -94,6 +97,7 @@ export class LsAdminSourceSensors extends LitElement {
   ];
 
   declare env: EditorEnv;
+  declare help: string;
   declare chosen: string[] | null;
   declare answer: InferSourceAnswer | null;
   declare errors: string[];
@@ -101,6 +105,7 @@ export class LsAdminSourceSensors extends LitElement {
   declare failed: boolean;
   declare busy: boolean;
   declare stateMap: Record<string, string>;
+  declare live: LiveValuesDetail;
   private applied: string[] | null = null;
   private lastBase = "";
   private lastReset: unknown;
@@ -108,6 +113,7 @@ export class LsAdminSourceSensors extends LitElement {
 
   constructor() {
     super();
+    this.help = "";
     this.chosen = null;
     this.answer = null;
     this.errors = [];
@@ -115,11 +121,41 @@ export class LsAdminSourceSensors extends LitElement {
     this.failed = false;
     this.busy = false;
     this.stateMap = {};
+    this.live = { values: {}, failed: {} };
   }
 
   private get base(): string[] {
     if (this.env === undefined) return [];
     return [...new Set(sourceSensors(this.env.item).map((s) => s.entity_id))];
+  }
+
+  /** Each listed sensor's reading in words, for its chip; a sensor not asked about yet has none. */
+  private get valueText(): Record<string, string> {
+    const text: Record<string, string> = {};
+    for (const id of this.list) {
+      if (this.live.failed[id]) text[id] = `⚠ ${this.env.t("admin.live.unavailable")}`;
+      else {
+        const reading = this.live.values[id]?.text;
+        if (reading !== undefined && reading !== "") text[id] = reading;
+      }
+    }
+    return text;
+  }
+
+  private lastEntities: { entity_id: string; sign?: 1 | -1 }[] = [];
+
+  /**
+   * The sensors to ask `live_values` about: the listed ones, with the direction the stored item gives them. The same
+   * array comes back while the content is unchanged, so the silent reader is not told to start over on every render.
+   */
+  private get liveEntities(): { entity_id: string; sign?: 1 | -1 }[] {
+    const signs = new Map(sourceSensors(this.env.item).map((s) => [s.entity_id, s.sign]));
+    const next = this.list.map((entity_id) => {
+      const sign = signs.get(entity_id);
+      return sign === undefined ? { entity_id } : { entity_id, sign };
+    });
+    if (JSON.stringify(next) !== JSON.stringify(this.lastEntities)) this.lastEntities = next;
+    return this.lastEntities;
   }
 
   private get list(): string[] {
@@ -268,6 +304,18 @@ export class LsAdminSourceSensors extends LitElement {
     void this.run();
   }
 
+  /** The status sensor the state-map question is about: its friendly name, else its entity id. */
+  private statusName(): string {
+    const fromRoles = this.answer?.roles.find((r) => r.role === "status")?.entity_id;
+    const evidence = this.answer?.data["evidence"] ?? this.env.item["evidence"];
+    const entry = Array.isArray(evidence) ? evidence.find((e) => isRecord(e) && e["role"] === "status") : undefined;
+    const stored = isRecord(entry) && typeof entry["entity_id"] === "string" ? entry["entity_id"] : undefined;
+    const id = fromRoles ?? stored ?? this.list[0];
+    if (id === undefined) return "";
+    const name = this.env.hass.states[id]?.attributes.friendly_name;
+    return typeof name === "string" && name.trim() !== "" ? name : id;
+  }
+
   private noteText(key: string): string | undefined {
     const full = `admin.settings.note.${key}`;
     const text = this.env.t(full);
@@ -291,19 +339,24 @@ export class LsAdminSourceSensors extends LitElement {
         multiple
         .usedBy=${this.env.usedBy ?? {}}
         .value=${this.list}
+        .valueText=${this.valueText}
+        .addLabel=${t("admin.picker.add_sensor")}
         .label=${t("admin.field.source.sensors")}
+        .help=${this.help}
         .error=${""}
         .t=${t}
         .lang=${lang}
         @ls-field-change=${this.onPick}
       ></ls-admin-entity-picker>
       <ls-admin-live-value
+        silent
         .hass=${hass}
-        .entities=${sourceSensors(this.env.item).map(({ entity_id, sign }) => ({
-          entity_id,
-          ...(sign === undefined ? {} : { sign }),
-        }))}
+        .entities=${this.liveEntities}
         .t=${t}
+        @ls-live-values=${(e: CustomEvent<LiveValuesDetail>) => {
+          e.stopPropagation();
+          this.live = e.detail;
+        }}
       ></ls-admin-live-value>
       ${
         this.stale
@@ -327,6 +380,7 @@ export class LsAdminSourceSensors extends LitElement {
           ? html`<ls-admin-state-map
               key="state_map"
               .label=${t("admin.field.source.evidence:status.state_map")}
+              .sensorName=${this.statusName()}
               .states=${answer.unmatched_states}
               .value=${this.stateMap}
               .choices=${this.env.ctx.status_values.map((value) => ({
@@ -340,7 +394,7 @@ export class LsAdminSourceSensors extends LitElement {
           : nothing
       }
       ${
-        answer === null
+        answer === null || reversible.length === 0
           ? nothing
           : html`<ls-admin-roles
               .roles=${answer.roles}

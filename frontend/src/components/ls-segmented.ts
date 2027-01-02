@@ -93,6 +93,13 @@ export class LsSegmented extends LitElement {
     </div>`;
   }
 
+  /** Focus the selected segment, else the first: the radio group's one tab stop. */
+  override focus(options?: FocusOptions): void {
+    const buttons = [...(this.shadowRoot?.querySelectorAll("button") ?? [])];
+    const selected = this.options.findIndex((o) => o.value === this.value);
+    buttons[selected === -1 ? 0 : selected]?.focus(options);
+  }
+
   private _select(value: string): void {
     if (this.disabled) return;
     fire<SegmentedChangeDetail>(this, "ls-segmented-change", { value });

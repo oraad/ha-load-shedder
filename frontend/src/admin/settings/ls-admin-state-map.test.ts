@@ -87,4 +87,29 @@ describe("ls-admin-state-map", () => {
       .join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
   });
+
+  it("is a table named after the sensor when it has a sensor name", async () => {
+    const el = await mount<El>(
+      "ls-admin-state-map",
+      props({ sensorName: "Grid status", states: ["on", "off", "Break"], value: { on: "grid" } })
+    );
+    const root = el.shadowRoot!;
+    expect(root.querySelector("fieldset")).toBeNull();
+    expect(root.querySelector("caption")!.textContent!.replace(/\s+/g, " ").trim()).toBe(
+      "What each state of Grid status means"
+    );
+    expect(root.querySelector("caption strong")!.textContent).toBe("Grid status");
+    const rows = [...root.querySelectorAll("tr")];
+    expect(rows.map((r) => r.querySelector("th")!.textContent!.trim())).toEqual(["on", "off", "Break"]);
+    expect(selects(el)[0]!.value).toBe("grid");
+    expect(root.querySelector(".ls-help")!.textContent).toBe('States left "Not mapped" are treated as unknown.');
+  });
+
+  it("the table keeps emitting the whole map", async () => {
+    const el = await mount<El>("ls-admin-state-map", props({ sensorName: "Grid status", value: { on: "grid" } }));
+    const update = listen("ls-piece-update");
+    await pick(el, 1, "gen");
+    expect(update.seen[0]!.detail).toEqual({ key: "position.state_map", value: { on: "grid", off: "gen" } });
+    update.stop();
+  });
 });

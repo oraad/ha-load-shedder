@@ -25,6 +25,21 @@ describe("admin route", () => {
     expect(routeSearch("?section=sources", { section: "sources", item: "" })).toBe("?section=sources");
   });
 
+  it("add=source reads and writes", () => {
+    expect(readRoute("?config_entry=e1&section=sources&add=source")).toEqual({
+      section: "sources",
+      item: undefined,
+      add: "source",
+    });
+    expect(readRoute("?section=sources&add=bogus").add).toBeUndefined();
+    expect(
+      routeSearch("?config_entry=e1&section=sources", { section: "sources", item: undefined, add: "source" })
+    ).toBe("?config_entry=e1&section=sources&add=source");
+    expect(routeSearch("?config_entry=e1&section=sources&add=source", { section: "sources", item: "s1" })).toBe(
+      "?config_entry=e1&section=sources&item=s1"
+    );
+  });
+
   it("sectionOf names the section of an item", () => {
     const draft = startDraft(siteConfig());
     expect(sectionOf(draft, "grid")).toBe("sources");

@@ -734,12 +734,14 @@
             "power_sign": "Sens de la puissance",
             "capacity_kwh": "Capacité",
             "inverter_limit_w": "Limite de l'onduleur",
+            "inverter_limit_entity": "Capteur de limite de l'onduleur",
             "inverter_output_entity": "Sortie de l'onduleur"
           },
           "data_description": {
             "power_sign": "Choisissez « Inversé » lorsque le capteur affiche des valeurs négatives pendant la décharge.",
             "capacity_kwh": "Capacité utilisable en kWh.",
             "inverter_limit_w": "Puissance maximale que l'onduleur peut fournir.",
+            "inverter_limit_entity": "Un capteur de la puissance maximale que l'onduleur peut fournir, en W, kW ou MW. Il remplace la limite fixe tant qu'il a une valeur.",
             "inverter_output_entity": "Un capteur de la puissance de sortie de l'onduleur."
           },
           "sections": {
@@ -821,6 +823,7 @@
         "battery_level_required": "Choisissez un capteur d'état de charge ou un capteur de tension.",
         "slow_sensor": "Ce capteur ne se met à jour que toutes les {interval_s} s, plus lentement que {warn_s} s. Une limite stricte peut réagir trop tard. Validez à nouveau pour le conserver. Si l'onduleur impose lui-même la limite, réglez-le sous Modifier → Limite du disjoncteur → « L'onduleur impose la limite » ; sinon annulez et choisissez un capteur de flux plus rapide.",
         "min_v_above_nominal": "La tension minimale ne doit pas dépasser la tension nominale.",
+        "not_power_sensor": "Choisissez un capteur qui mesure la puissance en W, kW ou MW.",
         "sensor_unusable": "{sensor} ne peut pas être utilisé ici. Choisissez un capteur de puissance, de courant ou de tension, un capteur marche/arrêt ou un capteur de statut.",
         "role_taken": "{sensor} a le même rôle qu'un autre capteur choisi. Choisissez un seul capteur par rôle.",
         "shared_detected": "Certains de ces capteurs appartiennent déjà à {other}. Si les deux alimentent la même entrée de l'onduleur, laissez-le choisi sous « Partage une entrée de l'onduleur avec » et validez à nouveau. Validez en le laissant vide pour garder les sources séparées.",

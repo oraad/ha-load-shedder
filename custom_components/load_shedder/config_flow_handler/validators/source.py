@@ -305,7 +305,13 @@ def build_generator(user_input: Mapping[str, Any], stored: Mapping[str, Any] | N
     return generator
 
 
-_BATTERY_TUNABLES = ("power_sign", "capacity_kwh", "inverter_limit_w", "inverter_output_entity")
+_BATTERY_TUNABLES = (
+    "power_sign",
+    "capacity_kwh",
+    "inverter_limit_w",
+    "inverter_limit_entity",
+    "inverter_output_entity",
+)
 
 
 def edit_battery(user_input: Mapping[str, Any], stored: Mapping[str, Any]) -> dict[str, Any]:

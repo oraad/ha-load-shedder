@@ -7,8 +7,10 @@ import type { HomeAssistant } from "../../types/hass";
 import type { SiteContext } from "../ws";
 import { startDraft } from "./working-copy";
 import { ctx, siteConfig } from "./config.test-util";
+import { fieldsOf } from "./fields";
 import type { EditorEnv, ItemFields } from "./fields/types";
 import { LsAdminItemEditor } from "./ls-admin-item-editor";
+import type { ItemChangeDetail } from "./ls-admin-item-editor";
 
 type Editor = LsAdminItemEditor & { updateComplete: Promise<boolean> };
 
@@ -68,13 +70,13 @@ describe("ls-admin-item-editor", () => {
     expect((limit as unknown as { error: string }).error).toBe("Outside the allowed range.");
   });
 
-  it("shows the default with its note", async () => {
+  it("shows the default in secondary text without a note", async () => {
     const el = await mount<Editor>("ls-admin-item-editor", props());
     const limit = fieldEls(el).find((f) => (f as unknown as { label: string }).label === "admin.test.limit")!;
     await (limit as unknown as { updateComplete: Promise<boolean> }).updateComplete;
     const input = limit.shadowRoot!.querySelector("input")!;
     expect(input.value).toBe("5");
-    expect(limit.shadowRoot!.textContent).toContain("(default)");
+    expect(limit.shadowRoot!.textContent).not.toContain("(default)");
   });
 
   it("hides a field that is not visible", async () => {
@@ -140,10 +142,10 @@ describe("ls-admin-item-editor", () => {
     expect(fieldEls(el)[0]!.shadowRoot!.querySelector("input")!.value).toBe("230");
   });
 
-  it("renders top errors first in an alert list", async () => {
+  it("renders top errors first in one alert", async () => {
     const el = await mount<Editor>("ls-admin-item-editor", props({ errors: { base: "name_required", zzz: "nope" } }));
-    const list = root(el).querySelector("ul[role='alert']")!;
-    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Enter a name.", "Problem: nope"]);
+    const list = root(el).querySelector("ls-alert")!;
+    expect((list as unknown as { text: string }).text).toBe("Enter a name. Problem: nope");
     expect(
       list.compareDocumentPosition(root(el).querySelector("section")!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
@@ -222,8 +224,10 @@ describe("ls-admin-item-editor", () => {
       "ls-admin-item-editor",
       props({ fields: hidden, errors: { name: "name_required" } })
     );
-    const items = [...root(el).querySelectorAll("ul[role='alert'] li")].map((li) => li.textContent);
-    expect(items).toEqual(["Enter a name."]);
+    const alerts = [...root(el).querySelectorAll<HTMLElement>("ls-alert")];
+    expect(alerts.map((a) => a.getAttribute("text") ?? (a as unknown as { text: string }).text)).toEqual([
+      "Enter a name.",
+    ]);
   });
 
   it("translates the label of a static choice", async () => {
@@ -248,5 +252,249 @@ describe("ls-admin-item-editor", () => {
   it("uses logical CSS only", () => {
     const css = (LsAdminItemEditor.styles as unknown as { cssText: string }[]).map((s) => s.cssText).join("\n");
     expect(physicalDeclarations(css)).toEqual([]);
+  });
+});
+
+describe("ls-admin-item-editor cards", () => {
+  const cardFields: ItemFields = {
+    type: "source",
+    cards: true,
+    topics: ["name", "limits", "gen", "advanced"],
+    topicSpecs: {
+      advanced: { help: "admin.test.adv_help" },
+      gen: { gate: { key: "out", label: "admin.test.gate", helpOff: "admin.test.gate_off" } },
+    },
+    fields: [
+      { key: "name", control: "text", topic: "name", label: "admin.test.name" },
+      { key: "a", control: "number", topic: "limits", label: "admin.test.a", sub: "admin.test.sub1", pair: true },
+      { key: "b", control: "number", topic: "limits", label: "admin.test.b", sub: "admin.test.sub1", pair: true },
+      { key: "c", control: "number", topic: "limits", label: "admin.test.c", sub: "admin.test.sub2" },
+      {
+        key: "d",
+        control: "number",
+        topic: "limits",
+        label: "admin.test.d",
+        sub: "admin.test.sub2",
+        more: "admin.test.more.limits",
+      },
+      { key: "out", control: "text", topic: "gen", label: "admin.test.out" },
+      { key: "run", control: "number", topic: "gen", label: "admin.test.run" },
+      { key: "adv", control: "number", topic: "advanced", advanced: true, label: "admin.test.adv" },
+    ],
+  };
+  const cprops = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    fields: cardFields,
+    env: env({ name: "Mains" }),
+    errors: {},
+    resetKey: 0,
+    ...over,
+  });
+  const card = (el: Editor, topic: string): HTMLElement | null => root(el).querySelector(`[data-card="${topic}"]`);
+  const keysIn = (node: ParentNode | null): string[] =>
+    [...(node?.querySelectorAll<HTMLElement>("[data-field]") ?? [])].map((f) => f.dataset["field"]!);
+
+  it("cards layout puts each topic in a card", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    const cards = [...root(el).querySelectorAll("ls-card")];
+    expect(cards.map((c) => c.getAttribute("data-card"))).toEqual(["name", "limits", "gen", "advanced"]);
+    expect(root(el).querySelector("section")).toBeNull();
+    expect(keysIn(card(el, "name"))).toEqual(["name"]);
+  });
+
+  it("advanced is a closed card with its help", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    const adv = card(el, "advanced")!;
+    expect(keysIn(adv)).toEqual([]);
+    expect(adv.textContent).toContain("admin.test.adv_help");
+    adv.querySelector<HTMLElement>("[data-toggle]")!.click();
+    await el.updateComplete;
+    expect(keysIn(card(el, "advanced"))).toEqual(["adv"]);
+  });
+
+  it("fields with one sub share one heading", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    const heads = [...card(el, "limits")!.querySelectorAll(".ls-sub")].map((h) => h.textContent!.trim());
+    expect(heads).toEqual(["admin.test.sub1", "admin.test.sub2"]);
+    expect(card(el, "limits")!.querySelectorAll(".ls-pair")).toHaveLength(1);
+  });
+
+  it("more hides its fields until opened", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    expect(keysIn(card(el, "limits"))).toEqual(["a", "b", "c"]);
+    const more = card(el, "limits")!.querySelector<HTMLElement>('[data-more="limits"]')!;
+    expect(more.textContent).toContain("admin.test.more.limits");
+    more.click();
+    await el.updateComplete;
+    expect(keysIn(card(el, "limits"))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("a run of group-paired fields shares one row", async () => {
+    const group: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["limits"],
+      fields: ["a", "b", "c"].map((key) => ({
+        key,
+        control: "number" as const,
+        topic: "limits",
+        label: `admin.test.${key}`,
+        pair: "group" as const,
+      })),
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: group }));
+    const rows = card(el, "limits")!.querySelectorAll(".ls-pair");
+    expect(rows).toHaveLength(1);
+    expect(keysIn(rows[0] ?? null)).toEqual(["a", "b", "c"]);
+  });
+
+  it("a piece can sit before a field", async () => {
+    const piece = (key: string, before?: string) => ({
+      topic: "limits",
+      key,
+      errorKeys: [key],
+      ...(before === undefined ? {} : { before }),
+      render: () => html`<i data-piece=${key}></i>`,
+    });
+    const placed: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["limits"],
+      fields: ["a", "b"].map((key) => ({
+        key,
+        control: "number" as const,
+        topic: "limits",
+        label: `admin.test.${key}`,
+      })),
+      special: [piece("after"), piece("first", "a")],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: placed }));
+    const order = [...card(el, "limits")!.querySelectorAll<HTMLElement>("[data-field], [data-piece]")].map(
+      (n) => n.dataset["field"] ?? n.dataset["piece"]
+    );
+    expect(order).toEqual(["first", "a", "b", "after"]);
+  });
+
+  it("an error behind More opens it", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ errors: { d: "out_of_range" } }));
+    expect(keysIn(card(el, "limits"))).toContain("d");
+  });
+
+  it("an error in Advanced opens the card", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ errors: { adv: "out_of_range" } }));
+    expect(keysIn(card(el, "advanced"))).toEqual(["adv"]);
+  });
+
+  it("a gate shows only its switch while off", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    const gen = card(el, "gen")!;
+    expect(keysIn(gen)).toEqual([]);
+    expect(gen.querySelector("ls-switch")).not.toBeNull();
+    expect((gen.querySelector("ls-switch") as unknown as { description: string }).description).toBe(
+      "admin.test.gate_off"
+    );
+  });
+
+  it("a gate is on when its key is set", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ env: env({ out: "switch.x" }) }));
+    expect(keysIn(card(el, "gen"))).toEqual(["out", "run"]);
+  });
+
+  it("turning a gate on shows its fields and writes nothing", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    const change = listen("ls-item-change");
+    card(el, "gen")!
+      .querySelector<HTMLElement>("ls-switch")!
+      .dispatchEvent(new CustomEvent("ls-switch-change", { detail: { checked: true } }));
+    await el.updateComplete;
+    expect(keysIn(card(el, "gen"))).toEqual(["out", "run"]);
+    expect(change.seen).toHaveLength(0);
+    change.stop();
+  });
+
+  it("turning a gate off writes the gate key as null", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ env: env({ out: "switch.x" }) }));
+    const change = listen("ls-item-change");
+    card(el, "gen")!
+      .querySelector<HTMLElement>("ls-switch")!
+      .dispatchEvent(new CustomEvent("ls-switch-change", { detail: { checked: false } }));
+    expect(change.seen.map((e) => e.detail as ItemChangeDetail)).toEqual([{ id: "t1", key: "out", value: null }]);
+    change.stop();
+  });
+
+  it("unplaced errors show one alert on top", async () => {
+    const el = await mount<Editor>(
+      "ls-admin-item-editor",
+      cprops({ errors: { base: "name_required", zzz: "out_of_range" } })
+    );
+    expect(root(el).querySelectorAll("ls-alert")).toHaveLength(1);
+    expect(root(el).querySelector("ls-alert")!.getAttribute("tone")).toBe("error");
+  });
+
+  it("focusField opens a closed More and focuses the field", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", cprops());
+    expect(await el.focusField("d")).toBe(true);
+    const field = root(el).querySelector<HTMLElement>('[data-field="d"]')!;
+    expect(field.shadowRoot!.activeElement).toBe(field.shadowRoot!.querySelector("input"));
+    expect(await el.focusField("nope")).toBe(false);
+  });
+
+  it("focusField on a segmented field focuses its selected segment", async () => {
+    const segFields: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["gen"],
+      fields: [
+        {
+          key: "mode",
+          control: "choice",
+          display: "segmented",
+          topic: "gen",
+          label: "admin.test.mode",
+          choices: [
+            { value: "a", label: "admin.test.mode_a" },
+            { value: "b", label: "admin.test.mode_a" },
+          ],
+        },
+      ],
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: segFields, env: env({ mode: "b" }) }));
+    expect(await el.focusField("mode")).toBe(true);
+    const seg = root(el).querySelector('[data-field="mode"]')!.shadowRoot!.querySelector("ls-segmented")!;
+    expect(seg.shadowRoot!.activeElement).toBe(seg.shadowRoot!.querySelectorAll("button")[1]);
+  });
+
+  it("without cards the editor is unchanged", async () => {
+    const el = await mount<Editor>("ls-admin-item-editor", props());
+    expect(root(el).querySelector("ls-card")).toBeNull();
+    expect(root(el).querySelectorAll("section")).toHaveLength(2);
+  });
+
+  it("a piece gets the errors on its own keys and the rest show once under it", async () => {
+    const item = { kind: "battery", name: "Battery", battery: { soc_entity: "sensor.soc" } };
+    const e = { ...env(item), id: "battery", entryId: "e1" };
+    e.hass = { states: {}, callWS: async () => ({ max_output: null, output_power: null }) } as unknown as HomeAssistant;
+    const el = await mount<Editor>("ls-admin-item-editor", {
+      fields: fieldsOf("source", item),
+      env: e,
+      errors: {
+        "battery.inverter_limit_w": "out_of_range",
+        "battery.inverter_output_entity": "not_power_sensor",
+        battery: "battery_level_required",
+      },
+      resetKey: 0,
+    });
+    const piece = root(el).querySelector("ls-admin-inverter") as HTMLElement & { updateComplete: Promise<boolean> };
+    await piece.updateComplete;
+    const number = piece.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { error: string };
+    const output = piece.shadowRoot!.querySelector("ls-admin-entity-picker[data-output]") as HTMLElement & {
+      error: string;
+    };
+    expect(number.error).not.toBe("");
+    expect(output.error).toBe("Choose a sensor that reports power in W, kW or MW.");
+    // the key the piece does not own is placed once; the owned ones are not repeated on top or under the piece
+    expect(root(el).querySelectorAll("ls-alert.ls-top")).toHaveLength(0);
+    const under = [...root(el).querySelectorAll(".ls-error")].map((x) => x.textContent);
+    expect(under.filter((x) => x!.includes("state-of-charge"))).toHaveLength(1);
+    expect(under.filter((x) => x!.includes("reports power"))).toHaveLength(0);
   });
 });

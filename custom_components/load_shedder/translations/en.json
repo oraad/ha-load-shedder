@@ -734,12 +734,14 @@
             "power_sign": "Power direction",
             "capacity_kwh": "Capacity",
             "inverter_limit_w": "Inverter limit",
+            "inverter_limit_entity": "Inverter limit sensor",
             "inverter_output_entity": "Inverter output"
           },
           "data_description": {
             "power_sign": "Choose \"Reversed\" when the sensor shows negative numbers while discharging.",
             "capacity_kwh": "Usable capacity in kWh.",
             "inverter_limit_w": "Most the inverter can deliver.",
+            "inverter_limit_entity": "A sensor with the most the inverter can deliver, in W, kW or MW. It is used instead of the fixed limit while it has a value.",
             "inverter_output_entity": "A sensor with the inverter's output power."
           },
           "sections": {
@@ -821,6 +823,7 @@
         "battery_level_required": "Choose either a state-of-charge sensor or a voltage sensor.",
         "slow_sensor": "This sensor updates only every {interval_s} s, slower than {warn_s} s. A strict cap may react too late. Submit again to keep it. If the inverter enforces the limit itself, set that under Edit → Breaker limit → \"Inverter enforces the limit\"; otherwise cancel and pick a faster flow sensor.",
         "min_v_above_nominal": "The lowest voltage must not be above the nominal voltage.",
+        "not_power_sensor": "Choose a sensor that reports power in W, kW or MW.",
         "sensor_unusable": "{sensor} cannot be used here. Choose a power, current or voltage sensor, an on/off sensor or a status sensor.",
         "role_taken": "{sensor} does the same job as another chosen sensor. Choose one sensor for each job.",
         "shared_detected": "Some of these sensors already belong to {other}. If both feed the same inverter input, keep it chosen under \"Shares an inverter input with\" and submit again. Submit with it empty to keep the sources separate.",

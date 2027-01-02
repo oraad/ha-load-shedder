@@ -25,6 +25,9 @@ const NOT_EDITED: Record<"options" | "tier" | "load" | "source" | "input_group",
   source: {
     sensors:
       "the sensors piece edits the sensor slots and rebuilds flow, evidence, voltage, battery and solar_entities",
+    "battery.inverter_limit_w": "the Inverter card (ls-admin-inverter) edits it",
+    "battery.inverter_limit_entity": "the Inverter card (ls-admin-inverter) edits it",
+    "battery.inverter_output_entity": "the Inverter card (ls-admin-inverter) edits it",
     "generator.starting": "the starting piece edits the whole value: its entity and its state map",
   },
   input_group: {

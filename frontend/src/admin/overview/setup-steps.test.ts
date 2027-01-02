@@ -47,3 +47,34 @@ describe("setupSteps", () => {
     expect(state.steps[1]?.done).toBe(true);
   });
 });
+
+describe("setupSteps recommended", () => {
+  const withBattery = (battery: Record<string, unknown>) => {
+    const base = siteConfig();
+    return siteConfig({
+      sources: { ...base.sources, battery: { kind: "battery", name: "Battery", evidence: [], battery } },
+    });
+  };
+
+  it("a battery without a limit is recommended", () => {
+    const state = setupSteps(withBattery({ soc_entity: "sensor.soc" }), {}, false, t);
+    expect(state.recommended).toEqual({ id: "battery" });
+  });
+
+  it("a battery with a limit sensor is not", () => {
+    const state = setupSteps(
+      withBattery({ soc_entity: "sensor.soc", inverter_limit_entity: "sensor.limit" }),
+      {},
+      false,
+      t
+    );
+    expect(state.recommended).toBeUndefined();
+    expect(setupSteps(withBattery({ inverter_limit_w: 12000 }), {}, false, t).recommended).toBeUndefined();
+  });
+
+  it("the recommendation is not counted", () => {
+    const state = setupSteps(withBattery({}), {}, false, t);
+    expect(state).toMatchObject({ done: 5, total: 5, complete: true, recommended: { id: "battery" } });
+    expect(state.steps).toHaveLength(5);
+  });
+});

@@ -55,8 +55,8 @@ const flush = async (el: El): Promise<void> => {
   await el.updateComplete;
 };
 const root = (el: El): ShadowRoot => el.shadowRoot!;
-const kind = (el: El, value: string): HTMLInputElement =>
-  root(el).querySelector<HTMLInputElement>(`input[name=kind][value=${value}]`)!;
+const kind = (el: El, value: string): HTMLButtonElement =>
+  root(el).querySelector<HTMLButtonElement>(`[data-kind=${value}]`)!;
 async function choose(el: El, value: string): Promise<void> {
   kind(el, value).click();
   await flush(el);
@@ -65,12 +65,12 @@ const workOut = (el: El): HTMLButtonElement | null =>
   el.shadowRoot!.querySelector<HTMLButtonElement>("button[data-action=work-out]");
 const picker = (el: El, label?: string) =>
   [
-    ...root(el).querySelectorAll<HTMLElement & { value: unknown; filter: unknown; label: string }>(
+    ...root(el).querySelectorAll<HTMLElement & { value: unknown; filter: unknown; label: string; help: string }>(
       "ls-admin-entity-picker"
     ),
   ].find((p) => label === undefined || p.label === label)!;
 const addButton = (el: El): HTMLButtonElement =>
-  root(el).querySelector<HTMLButtonElement>("button[data-action=add-to-changes]")!;
+  root(el).querySelector<HTMLButtonElement>("[data-action=add-to-changes]")!;
 const inferCalls = (callWS: ReturnType<typeof vi.fn>): Msg[] =>
   callWS.mock.calls.map((c) => c[0] as Msg).filter((m) => m.type.endsWith("infer_source"));
 async function pick(el: El, p: HTMLElement, value: unknown): Promise<void> {
@@ -81,10 +81,175 @@ async function pick(el: El, p: HTMLElement, value: unknown): Promise<void> {
 afterEach(() => void (document.body.innerHTML = ""));
 
 describe("ls-admin-source-add", () => {
+  it("only the kind card shows before a choice", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    const cards = [...root(el).querySelectorAll<HTMLElement>("ls-card")];
+    expect(cards.map((c) => c.dataset["card"])).toEqual(["kind"]);
+    expect((cards[0] as unknown as { heading: string }).heading).toBe("What kind of power source?");
+    expect(root(el).querySelector("ls-admin-field[data-field=name]")).toBeNull();
+    expect(addButton(el).disabled).toBe(true);
+  });
+
+  it("kinds are tiles with radio semantics", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    const group = root(el).querySelector<HTMLElement>('[role="radiogroup"]')!;
+    expect(group.getAttribute("aria-label")).toBe("What kind of power source?");
+    const tiles = [...group.querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(tiles.map((tile) => tile.dataset["kind"])).toEqual(["grid", "generator", "solar"]);
+    expect(tiles.map((tile) => tile.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
+    expect(tiles.map((tile) => tile.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+    tiles[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flush(el);
+    // Arrows move focus and the tab stop only; nothing is chosen until Space, Enter or a click.
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("false");
+    expect(kind(el, "generator").getAttribute("tabindex")).toBe("0");
+    expect(kind(el, "grid").getAttribute("tabindex")).toBe("-1");
+    expect(root(el).activeElement).toBe(kind(el, "generator"));
+    kind(el, "generator").click();
+    await flush(el);
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
+    kind(el, "generator").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await flush(el);
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
+    expect(root(el).activeElement).toBe(kind(el, "grid"));
+    kind(el, "grid").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await flush(el);
+    expect(root(el).activeElement).toBe(kind(el, "solar"));
+  });
+
+  it("arrow keys on the tiles keep the form already filled in", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const field = () => root(el).querySelector<HTMLElement & { value: unknown }>("ls-admin-field[data-field=name]")!;
+    field().dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: "Backup" }, bubbles: true }));
+    await flush(el);
+    kind(el, "generator").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flush(el);
+    expect(kind(el, "generator").getAttribute("aria-checked")).toBe("true");
+    expect(field().value).toBe("Backup");
+  });
+
+  it("the battery tile is absent when a battery exists", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    expect(root(el).querySelector("[data-kind=battery]")).toBeNull();
+  });
+
+  it("a choice brings the cards that belong to the kind", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    const cards = () => [...root(el).querySelectorAll<HTMLElement>("ls-card")].map((c) => c.dataset["card"]);
+    await choose(el, "generator");
+    expect(cards()).toEqual(["kind", "sensors", "limit", "generator"]);
+    await choose(el, "solar");
+    expect(cards()).toEqual(["kind", "sensors"]);
+    const sensors = root(el).querySelector("[data-card=sensors]")!;
+    expect((sensors as unknown as { heading: string }).heading).toBe("Name and sensors");
+    expect(picker(el, "Sensors").help).toBe(
+      "Pre-filled with the sensors that look like they belong to this source. Load Shedder works out what each one tells it."
+    );
+  });
+
+  it("chips show the roles worked out, and a reading beside the name", async () => {
+    const { props } = setup(
+      router(
+        () =>
+          answer({
+            roles: [
+              { entity_id: "sensor.gen_power", role: "flow", sign: 1, text: "820 W" },
+              { entity_id: "sensor.gen_v", role: "line_voltage", sign: 1, text: "236 V" },
+            ],
+          }),
+        () => suggestion({ entity_ids: ["sensor.gen_power", "sensor.gen_v"] })
+      )
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const chips = picker(el, "Sensors") as unknown as {
+      roleText: Record<string, string>;
+      valueText: Record<string, string>;
+    };
+    expect(chips.roleText).toEqual({
+      "sensor.gen_power": "power flow",
+      "sensor.gen_v": "line voltage (shows the line is live)",
+    });
+    expect(chips.valueText).toEqual({ "sensor.gen_power": "820 W", "sensor.gen_v": "236 V" });
+  });
+
+  it("the input question shows under the shared input", async () => {
+    const { props } = setup(
+      router((msg) => (msg["input_entity"] === undefined ? answer({ asks: ["input_entity"] }) : answer()))
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(
+      root(el).querySelector("ls-admin-entity-picker[label='Sensor that shows the shared input is live']")
+    ).toBeNull();
+    await selectShare(el, "gen");
+    const limit = root(el).querySelector("[data-card=limit]")!;
+    const question = [...limit.querySelectorAll<HTMLElement & { label: string }>("ls-admin-entity-picker")].find(
+      (p) => p.label === "Sensor that shows the shared input is live"
+    );
+    expect(question).toBeDefined();
+    expect(limit.querySelector("select[data-field=shared_with]")).not.toBeNull();
+  });
+
+  it("the status state map is in Name and sensors; the breaker help reads as drawn", async () => {
+    const { props } = setup(router(() => answer({ asks: ["state_map"], unmatched_states: ["weird"] })));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    expect(root(el).querySelector("[data-card=sensors] ls-admin-state-map[key=state_map]")).not.toBeNull();
+    expect(root(el).querySelector<HTMLElement & { help: string }>("[data-card=limit] [data-field=breaker]")!.help).toBe(
+      "The rest of the limit settings are on the source's own page once it is added."
+    );
+  });
+
+  it("the generator switch brings Start switch and the household permission", async () => {
+    const { props } = setup(router(() => answer()));
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "generator");
+    const card = root(el).querySelector("[data-card=generator]")!;
+    expect(card.querySelector("ls-admin-entity-picker")).toBeNull();
+    const toggle = card.querySelector<HTMLElement & { label: string; help: string }>(
+      "ls-admin-field[data-field=can_start]"
+    )!;
+    expect(toggle.help).toBe("You can turn this on now or later on its page.");
+    expect(toggle.label).toBe("Load Shedder starts and stops the generator");
+    toggle.dispatchEvent(new CustomEvent("ls-field-change", { detail: { value: true }, bubbles: true }));
+    await flush(el);
+    expect(picker(el, "Start switch")).toBeDefined();
+    expect(card.querySelector<HTMLElement & { label: string }>("ls-admin-field[data-field=may_start]")!.label).toBe(
+      "The household may start it"
+    );
+  });
+
+  it("Add to changes says what is missing", async () => {
+    const { props } = setup(
+      router(() => answer()),
+      {}
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    expect(root(el).querySelector("[data-reason]")).toBeNull();
+    const { props: unnamed } = setup(
+      router(
+        () => answer(),
+        () => suggestion({ name: "" })
+      )
+    );
+    document.body.innerHTML = "";
+    const bare = await mount<El>("ls-admin-source-add", unnamed);
+    await choose(bare, "generator");
+    expect(addButton(bare).disabled).toBe(true);
+    expect(root(bare).querySelector("[data-reason]")!.textContent).toContain("Enter a name.");
+  });
+
   it("lists the kinds and hides Battery when the site has one", async () => {
     const { props } = setup(router(() => answer()));
     const el = await mount<El>("ls-admin-source-add", props);
-    expect([...root(el).querySelectorAll<HTMLInputElement>("input[name=kind]")].map((i) => i.value)).toEqual([
+    expect([...root(el).querySelectorAll<HTMLElement>("[data-kind]")].map((i) => i.dataset["kind"])).toEqual([
       "grid",
       "generator",
       "solar",
@@ -101,7 +266,7 @@ describe("ls-admin-source-add", () => {
   });
 
   it("follows the working copy for Battery: a staged one hides it, one staged for removal shows it", async () => {
-    const kinds = (el: El) => [...root(el).querySelectorAll<HTMLInputElement>("input[name=kind]")].map((i) => i.value);
+    const kinds = (el: El) => [...root(el).querySelectorAll<HTMLElement>("[data-kind]")].map((i) => i.dataset["kind"]);
     const removed = startDraft(siteConfig());
     removed.removed.add("battery");
     const { props } = setup(
@@ -141,8 +306,9 @@ describe("ls-admin-source-add", () => {
     expect(String(calls[0]!["source_id"])).toHaveLength(26);
     expect(calls[0]).not.toHaveProperty("group_id");
     expect(picker(el, "Sensors").value).toEqual(["sensor.gen_power"]);
-    const roles = root(el).querySelector<HTMLElement & { roles: { text: string }[] }>("ls-admin-roles")!;
-    expect(roles.roles.map((r) => r.text)).toEqual(["820 W"]);
+    expect((picker(el, "Sensors") as unknown as { roleText: Record<string, string> }).roleText).toEqual({
+      "sensor.gen_power": "power flow",
+    });
   });
 
   it("shows what the server could not suggest", async () => {
@@ -170,7 +336,7 @@ describe("ls-admin-source-add", () => {
     const el = await mount<El>("ls-admin-source-add", props);
     await choose(el, "generator");
     expect(addButton(el).disabled).toBe(true);
-    const output = picker(el, "Start output");
+    const output = picker(el, "Start switch");
     expect(output.filter).toEqual({ domains: ["switch", "input_boolean", "button", "input_button", "script"] });
     await pick(el, output, "switch.gen");
     const last = inferCalls(callWS).at(-1)!;
@@ -514,7 +680,7 @@ describe("ls-admin-source-add", () => {
     const detail = (staged.seen[0] as CustomEvent).detail as { id: string; answer: InferSourceAnswer };
     expect(detail.id).toBe(String(inferCalls(callWS)[0]!["source_id"]));
     expect(detail.answer).toEqual(last);
-    root(el).querySelector<HTMLButtonElement>("button[data-action=cancel]")!.click();
+    root(el).querySelector<HTMLButtonElement>("[data-action=cancel]")!.click();
     expect(cancelled.seen).toHaveLength(1);
     staged.stop();
     cancelled.stop();

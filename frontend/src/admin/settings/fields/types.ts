@@ -23,6 +23,8 @@ export interface EditorEnv {
   resetKey?: unknown;
   /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
   entryId?: string;
+  /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
+  errors?: Record<string, string>;
 }
 
 export interface FieldChoiceSpec {
@@ -56,6 +58,24 @@ export interface FieldDescriptor extends FieldRef {
   visible?: (ctx: SiteContext, item: Item) => boolean;
   /** Defaults to the key and its first part. */
   errorKeys?: string[];
+  /** Card layout: an i18n key of the sub-heading this field sits under inside its card. */
+  sub?: string;
+  /** Card layout: an i18n key of the collapsed line ("More ...") this field sits behind. */
+  more?: string;
+  /** Card layout: beside the next `pair` field on wide screens; `"group"` puts a whole run of them in one row. */
+  pair?: boolean | "group";
+  /** Text under the control: an i18n key, or a function giving ready text (or nothing). */
+  help?: string | ((env: EditorEnv) => string | undefined);
+  /** An i18n key, shown while the control is empty. */
+  placeholder?: string;
+  /** A choice drawn as `ls-segmented`; a multiple choice as chips with a button to add the free ones. */
+  display?: "segmented" | "chips";
+  /** Chips: an i18n key, the text of the add button. */
+  addLabel?: string;
+  /** Keep the label for assistive technology only, where the card draws its own caption. */
+  labelHidden?: boolean;
+  /** A sensor box that shows the entity id as secondary text under it. */
+  secondary?: "entity_id";
 }
 
 /** A piece of an editor that is not one field: the tier preset, the load action, a state map. */
@@ -64,11 +84,29 @@ export interface SpecialPiece {
   key: string;
   render: (env: EditorEnv, update: (key: string, value: unknown) => void) => TemplateResult | typeof nothing;
   errorKeys: string[];
+  /** Stored keys whose errors the piece shows itself, under their controls, through `env.errors`. */
+  own?: string[];
   visible?: (env: EditorEnv) => boolean;
   /** Set for a piece that belongs in a collapsed Advanced topic. */
   advanced?: boolean;
   /** The stored keys the piece writes, for the diff; `fieldRefs` adds them to those of the fields. */
   refs?: string[];
+  /** The key of the field this piece renders in front of; without it a piece follows all the fields of its topic. */
+  before?: string;
+  /** Card layout, as on a field. */
+  sub?: string;
+  more?: string;
+  pair?: boolean | "group";
+}
+
+/** What a card shows besides its fields. */
+export interface TopicSpec {
+  /** An i18n key: one line under the card's heading. */
+  help?: string;
+  /** The card spans the whole row. */
+  wide?: boolean;
+  /** A switch as the card's first control: the other entries show only while it is on. */
+  gate?: { key: string; label: string; helpOff: string };
 }
 
 export interface ItemFields {
@@ -76,6 +114,9 @@ export interface ItemFields {
   topics: string[];
   fields: FieldDescriptor[];
   special?: SpecialPiece[];
+  /** Topics as cards in a grid instead of plain sections. */
+  cards?: boolean;
+  topicSpecs?: Record<string, TopicSpec>;
 }
 
 export function resolve<T>(value: T | ((env: EditorEnv) => T) | undefined, env: EditorEnv): T | undefined {

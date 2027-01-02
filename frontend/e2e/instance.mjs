@@ -41,12 +41,26 @@ input_boolean:
   pump: { name: Garden pump, initial: true }
   gen2_run: { name: Generator 2 running, initial: false }
   inverter_live: { name: Inverter input live, initial: true }
+  gen2_out: { name: Generator 2 output, initial: false }
 template:
   - binary_sensor:
       - name: Generator 2 state
         state: "{{ is_state('input_boolean.gen2_run', 'on') }}"
       - name: Inverter input present
         state: "{{ is_state('input_boolean.inverter_live', 'on') }}"
+  - sensor:
+      - name: Battery state of charge
+        unit_of_measurement: "%"
+        device_class: battery
+        state: "78"
+      - name: Battery power
+        unit_of_measurement: W
+        device_class: power
+        state: "1400"
+      - name: Inverter rated power
+        unit_of_measurement: W
+        device_class: power
+        state: "12000"
 input_number:
   grid_w: { name: Grid power, min: 0, max: 10000, initial: 200, step: 1, unit_of_measurement: W }
 `;

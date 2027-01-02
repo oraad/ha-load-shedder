@@ -8,6 +8,8 @@ export type AdminSection = "overview" | "sources" | "tiers" | "loads" | "activit
 export interface AdminRoute {
   section: AdminSection | undefined;
   item: string | undefined;
+  /** `add=source`: the page for a new power source (Sources only, never together with an item). */
+  add?: "source" | undefined;
 }
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = ["overview", "sources", "tiers", "loads", "activity", "options"];
@@ -45,6 +47,7 @@ export function readRoute(search: string): AdminRoute {
   return {
     section: ADMIN_SECTIONS.find((s) => s === section),
     item: item === null || item === "" ? undefined : item,
+    add: params.get("add") === "source" ? "source" : undefined,
   };
 }
 
@@ -54,6 +57,7 @@ export function routeSearch(search: string, route: AdminRoute): string {
   for (const [key, value] of [
     ["section", route.section],
     ["item", route.item],
+    ["add", route.add],
   ] as const) {
     if (value === undefined || value === "") params.delete(key);
     else params.set(key, value);

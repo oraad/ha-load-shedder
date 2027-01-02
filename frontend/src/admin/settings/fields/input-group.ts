@@ -47,8 +47,12 @@ const onPiece =
     update(e.detail.key, e.detail.value);
   };
 
+const MORE = "admin.settings.more.input_sensors";
+
 const GROUP_INPUT: SpecialPiece = {
-  topic: "input",
+  topic: "mode",
+  more: MORE,
+  before: "input_present.threshold",
   key: "input_present",
   errorKeys: ["input_present"],
   refs: [
@@ -63,7 +67,8 @@ const GROUP_INPUT: SpecialPiece = {
 };
 
 const POSITION: SpecialPiece = {
-  topic: "position",
+  topic: "mode",
+  more: MORE,
   key: "position",
   errorKeys: ["position"],
   refs: ["position"],
@@ -74,7 +79,8 @@ const POSITION: SpecialPiece = {
 const presentField = (path: string, extra: Partial<FieldDescriptor>): FieldDescriptor => ({
   key: path,
   control: "number",
-  topic: "input",
+  topic: "mode",
+  more: MORE,
   label: label(path),
   errorKeys: [path, "input_present"],
   ...numberSpec(get(path)),
@@ -83,7 +89,8 @@ const presentField = (path: string, extra: Partial<FieldDescriptor>): FieldDescr
 
 export const GROUP_FIELDS: ItemFields = {
   type: "input_group",
-  topics: ["members", "input", "mode", "position"],
+  cards: true,
+  topics: ["members", "mode"],
   fields: [
     { key: "name", control: "text", topic: "members", label: label("name") },
     {
@@ -93,6 +100,9 @@ export const GROUP_FIELDS: ItemFields = {
       topic: "members",
       label: label("members"),
       choices: memberChoices,
+      display: "chips",
+      addLabel: "admin.field.input_group.add_source",
+      help: "admin.help.input_group.members",
     },
     presentField("input_present.threshold", { visible: hasPresent("input_present.threshold") }),
     presentField("input_present.on_states", {
@@ -108,6 +118,9 @@ export const GROUP_FIELDS: ItemFields = {
       label: label("mode"),
       choices: choicesOf("group_mode", ["manual", "ats"]),
       default: get("mode").default,
+      display: "segmented",
+      labelHidden: true,
+      help: "admin.help.input_group.mode",
     },
     {
       key: "preferred",
@@ -115,6 +128,7 @@ export const GROUP_FIELDS: ItemFields = {
       topic: "mode",
       label: label("preferred"),
       choices: preferredChoices,
+      help: "admin.help.input_group.preferred",
       visible: (_ctx, item) => (item["mode"] ?? "manual") === "ats",
     },
   ],
