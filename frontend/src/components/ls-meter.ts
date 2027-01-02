@@ -76,10 +76,16 @@ export class LsMeter extends LitElement {
     if (this.value === null) return html`<div class="label">${this.label}</div>`;
     const now = Math.min(100, Math.max(0, this.value));
     const tone = this.value >= this.errorAt ? "error" : this.value >= this.warnAt ? "warning" : "ok";
+    // A mark at 100 % stops its own width short of the end, so it stays inside the bar.
+    const markAt = this.markAt === null ? null : Math.min(100, Math.max(0, this.markAt));
     const mark =
-      this.markAt === null
+      markAt === null
         ? nothing
-        : html`<div class="mark" aria-hidden="true" style="inset-inline-start: ${Math.min(100, Math.max(0, this.markAt))}%"></div>`;
+        : html`<div
+            class="mark"
+            aria-hidden="true"
+            style="inset-inline-start: ${markAt >= 100 ? "calc(100% - 2px)" : `${markAt}%`}"
+          ></div>`;
     return html`<div class="track"><div
         class="bar ${tone}"
         role="meter"

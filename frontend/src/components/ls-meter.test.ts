@@ -61,6 +61,11 @@ describe("ls-meter", () => {
     expect(mark.getAttribute("aria-hidden")).toBe("true");
     expect(el.shadowRoot.querySelector('[role="meter"]')).not.toBeNull();
   });
+  it("keeps a mark at 100 % inside the bar", async () => {
+    const el = await mount<El>("ls-meter", { value: 50, label: "x", markAt: 100 });
+    const mark = el.shadowRoot.querySelector(".mark") as HTMLElement;
+    expect(mark.getAttribute("style")).toContain("inset-inline-start: calc(100% - 2px)");
+  });
   it("warns at the mark and errors only above 100", async () => {
     const at = await mount<El>("ls-meter", { value: 90, label: "x", markAt: 90, warnAt: 90, errorAt: 100.0001 });
     expect(meter(at)!.classList.contains("warning")).toBe(true);
