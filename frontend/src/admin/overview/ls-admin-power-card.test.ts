@@ -151,6 +151,14 @@ describe("ls-admin-power-card", () => {
     expect(text(el)).not.toContain(" W");
   });
 
+  it("warns at 89.6 % against a 90 % mark, the household panel's tone", async () => {
+    const el = await card({ active_headroom: active({ room_a: 0.04 }) });
+    const bar = meter(el) as unknown as { value: number; warnAt: number; shadowRoot: ShadowRoot };
+    expect(bar.value).toBe(90);
+    expect(bar.warnAt).toBe(90);
+    expect(bar.shadowRoot.querySelector('[role="meter"]')!.classList.contains("warning")).toBe(true);
+  });
+
   it("does not show the battery level", async () => {
     const el = await card();
     expect(text(el)).not.toContain("64");

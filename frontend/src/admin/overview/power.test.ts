@@ -45,6 +45,12 @@ describe("limitReading", () => {
     expect(r.markLine).toBe("Switches devices off from 9 A");
   });
 
+  it("rounds the percent and the mark to whole percents, like the household feed", () => {
+    const r = read({ active_headroom: active({ room_a: 0.04, target_pct: 89.6 }) })!;
+    expect(r.pct).toBe(90);
+    expect(r.markPct).toBe(90);
+  });
+
   it("says when over the size", () => {
     const r = read({ active_headroom: active({ room_a: -1.6 }) })!;
     expect(r.pct).toBeGreaterThan(100);
@@ -59,7 +65,7 @@ describe("limitReading", () => {
 
   it("names the inverter's limit in kW", () => {
     const r = read({ active_headroom: battery(), sources: [] })!;
-    expect(r.pct).toBeCloseTo(50.83, 1);
+    expect(r.pct).toBe(51);
     expect(r.label).toBe("6.1 kW of the inverter's 12 kW");
     expect(r.markLine).toBe("Switches devices off from 10.8 kW");
   });
@@ -69,7 +75,7 @@ describe("limitReading", () => {
       active_headroom: active({ cap_w: 2300, binding: "w", target_w: 2070, room_w: 500, room_a: 1.8 }),
     })!;
     expect(r.label).toBe("1.6 kW of the generator's 2.3 kW");
-    expect(r.pct).toBeCloseTo((1570 / 2300) * 100);
+    expect(r.pct).toBe(68);
     expect(r.markLine).toBe("Switches devices off from 2.1 kW");
   });
 

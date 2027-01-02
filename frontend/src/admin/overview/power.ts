@@ -90,12 +90,13 @@ export function limitReading(o: AdminOverview, lang: string, t: Translate): Limi
   const target = (unit === "a" ? a.target_a : a.target_w) as number;
   const room = (unit === "a" ? a.room_a : a.room_w) as number;
   const used = Math.max(0, target - room);
-  const pct = (used / size) * 100;
+  // Whole percents, as the household feed rounds them, so one tick gets one tone in both panels.
+  const pct = Math.round((used / size) * 100);
   const kind = a.limit_kind === "inverter" ? "inverter" : activeSource(o)?.kind === "generator" ? "generator" : "grid";
   const from = amountText(target, unit, lang, t);
   return {
     pct,
-    markPct: a.target_pct,
+    markPct: Math.round(a.target_pct),
     label: t(`admin.power.of.${kind}`, { used: amountText(used, unit, lang, t), size: amountText(size, unit, lang, t) }),
     markLine: t(pct > 100 ? "admin.power.over" : "admin.power.mark", { target: from }),
   };
