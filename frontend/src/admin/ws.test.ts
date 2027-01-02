@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../types/hass";
 import {
+  configImport,
   entryState,
   errorCode,
   exportConfig,
@@ -347,3 +348,45 @@ describe("normaliseOverview", () => {
     expect(isInferErrors(null)).toBe(false);
   });
 });
+
+describe("configImport", () => {
+  it("sends a dry run with the document and normalises the preview", async () => {
+    const callWS = vi.fn(async () => ({
+      revision: "r1",
+      blockers: [{ code: "id_clash", site: "Cabin", ids: ["a"] }, "junk", { nocode: 1 }],
+      errors: { s1: { name: "name_required" } },
+      diff: { added: [{ id: "t", type: "tier", title: "Night" }], changed: "bad" },
+    }));
+    const hass = { callWS } as unknown as HomeAssistant;
+    const out = await configImport(hass, "e1", { format: "x" }, true);
+    expect(callWS).toHaveBeenCalledWith({
+      type: "load_shedder/admin/config/import",
+      entry_id: "e1",
+      document: { format: "x" },
+      dry_run: true,
+    });
+    expect(out.blockers).toEqual([{ code: "id_clash", site: "Cabin", ids: ["a"] }]);
+    expect(out.error_limits).toEqual({});
+    expect(out.diff).toEqual({
+      added: [{ id: "t", type: "tier", title: "Night" }],
+      changed: [],
+      removed: [],
+      options: [],
+    });
+  });
+
+  it("sends a real run with the base revision and returns the save result", async () => {
+    const callWS = vi.fn(async () => ({ saved: true, revision: "r2" }));
+    const hass = { callWS } as unknown as HomeAssistant;
+    const out = await configImport(hass, "e1", { format: "x" }, false, "r1");
+    expect(callWS).toHaveBeenCalledWith({
+      type: "load_shedder/admin/config/import",
+      entry_id: "e1",
+      document: { format: "x" },
+      dry_run: false,
+      base_revision: "r1",
+    });
+    expect(out).toEqual({ saved: true, revision: "r2" });
+  });
+});
+

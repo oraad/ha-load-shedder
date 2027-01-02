@@ -54,14 +54,14 @@ the segmented control sets the pause select to `pause_until_resumed`, turns the 
 switch then restores `automatic`.
 
 Admin panel (`/load-shedder-admin?config_entry=<id>`): the panel has six sections (Overview, Sources, Tiers, Loads, Activity, Site options),
-named by `section=` in the address, and a ⋮ menu (Export settings, Release all switched-off devices, Open in Home Assistant). A phone (below 870 px)
+named by `section=` in the address, and a ⋮ menu (Export settings, Import settings, Release all switched-off devices, Open in Home Assistant). A phone (below 870 px)
 opens on the list of sections; a wide screen on the Overview. In every matrix cell the owner sees the household panel's Admin link and the admin panel
 opens; a phone shows the list of six sections (no overflow at 360 px, touch targets >= 48 px); then for each of the six sections, opened through the
 navigation (a phone goes back to the list first): the address names the section, the host has the right `dir`, touch targets are >= 48 px, and there is no
 horizontal overflow at 360 px (`en` and `ar`); no console error from our bundles. Screenshots: `*-admin-list.png`, `*-admin-<section>.png`.
 
 Once (en, light, 1280), as the owner: the Overview's Tiers and loads card lists three loads; expanding the "Why now" of a shed load shows at least one
-`blocks` check; the Activity page shows a "switched off" record; the ⋮ menu offers its three entries and Export settings downloads JSON (Playwright
+`blocks` check; the Activity page shows a "switched off" record; the ⋮ menu offers its four entries and Export settings downloads JSON (Playwright
 download event) with 8 `subentries`; right after the household "Turn on now" the Shedding card still offers Release all and no Cancel release (a request
 is not a release in force) and the menu's Release all is enabled; before Release all the script drops the grid reading to 50 W (under the cap), waits 15 s
 and takes the baseline (reasons of the loads still shed, their release/restore records on the Activity page); after the press it republishes the grid value

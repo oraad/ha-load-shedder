@@ -4,18 +4,21 @@ import type { Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import { sharedStyles } from "../../lib/styles";
 
-export type AdminMenuAction = "export" | "release_all" | "cancel_release" | "open_in_ha";
+export type AdminMenuAction = "export" | "import" | "release_all" | "cancel_release" | "open_in_ha";
 
 interface Entry {
   action: AdminMenuAction;
   label: string;
   disabled: boolean;
+  /** A line under the label, said for a disabled entry. */
+  reason?: string;
 }
 
 /** The ⋮ button of the admin top bar and its menu of site-wide actions. Fires `ls-menu`. */
 export class LsAdminMenu extends LitElement {
   static override properties = {
     anyShed: { type: Boolean },
+    dirty: { type: Boolean },
     releaseActive: { type: Boolean },
     t: { attribute: false },
     _open: { state: true },
@@ -70,6 +73,11 @@ export class LsAdminMenu extends LitElement {
       .item:focus-visible {
         outline-offset: -2px;
       }
+      .item .reason {
+        display: block;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+      }
       .item[aria-disabled="true"] {
         opacity: 0.5;
         cursor: default;
@@ -78,6 +86,8 @@ export class LsAdminMenu extends LitElement {
   ];
 
   declare anyShed: boolean;
+  /** The working copy has unsaved changes: importing would replace them. */
+  declare dirty: boolean;
   declare releaseActive: boolean;
   declare t: Translate;
   declare _open: boolean;
@@ -89,6 +99,7 @@ export class LsAdminMenu extends LitElement {
   constructor() {
     super();
     this.anyShed = false;
+    this.dirty = false;
     this.releaseActive = false;
     this.t = (key) => key;
     this._open = false;
@@ -108,6 +119,12 @@ export class LsAdminMenu extends LitElement {
     const { t } = this;
     return [
       { action: "export", label: t("admin.menu.export"), disabled: false },
+      {
+        action: "import",
+        label: t("admin.menu.import"),
+        disabled: this.dirty,
+        ...(this.dirty ? { reason: t("admin.menu.import_dirty") } : {}),
+      },
       this.releaseActive
         ? {
             action: "cancel_release",
@@ -226,7 +243,11 @@ export class LsAdminMenu extends LitElement {
                     aria-disabled=${entry.disabled ? "true" : nothing}
                     @click=${() => this._choose(entry)}
                   >
-                    ${entry.label}
+                    <span>
+                      ${entry.label}${
+                        entry.reason === undefined ? nothing : html`<span class="reason">${entry.reason}</span>`
+                      }
+                    </span>
                   </button>`
               )}
             </div>`

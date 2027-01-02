@@ -763,17 +763,18 @@ try {
       const RELEASE_RECORD = /turned back on|release|restor/i;
       await openSection(page, "overview");
 
-      // The ⋮ menu: Export settings, Release all switched-off devices, Open in Home Assistant.
+      // The ⋮ menu: Export settings, Import settings, Release all switched-off devices, Open in Home Assistant.
       await page.locator(`${ADMIN} ls-admin-menu button.trigger`).click();
       const menuItems = await page
         .locator(`${ADMIN} ls-admin-menu [role=menuitem]`)
         .evaluateAll((els) => els.map((el) => el.textContent.trim()));
       check(
-        "admin: the ⋮ menu offers Export, Release all and Open in Home Assistant",
-        menuItems.length === 3 &&
+        "admin: the ⋮ menu offers Export, Import, Release all and Open in Home Assistant",
+        menuItems.length === 4 &&
           /^Export/.test(menuItems[0]) &&
-          /^Release all/.test(menuItems[1]) &&
-          /Home Assistant/.test(menuItems[2]),
+          /^Import/.test(menuItems[1]) &&
+          /^Release all/.test(menuItems[2]) &&
+          /Home Assistant/.test(menuItems[3]),
         JSON.stringify(menuItems)
       );
       await page.keyboard.press("Escape");

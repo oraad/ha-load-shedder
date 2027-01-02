@@ -53,4 +53,16 @@ describe("admin route", () => {
     expect(sectionOf(draft, "options")).toBe("options");
     expect(sectionOf(draft, "nope")).toBeUndefined();
   });
+
+  it("reads and writes the Import page", () => {
+    expect(readRoute("?config_entry=e1&page=import")).toEqual({ section: undefined, item: undefined, page: "import" });
+    expect(readRoute("?page=other").page).toBeUndefined();
+    expect(routeSearch("?config_entry=e1", { section: undefined, item: undefined, page: "import" })).toBe(
+      "?config_entry=e1&page=import"
+    );
+    expect(routeSearch("?config_entry=e1&page=import", { section: "overview", item: undefined })).toBe(
+      "?config_entry=e1&section=overview"
+    );
+  });
 });
+

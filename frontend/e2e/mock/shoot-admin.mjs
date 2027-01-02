@@ -88,7 +88,35 @@ const ROUTES = {
   "overview-done": { query: { section: "overview" }, states: ["running"] },
   // Frame 2 of the mockup: the ⋮ menu open on the wide Overview.
   menu: { query: { section: "overview" }, widths: [1280], states: ["running"], openMenu: true },
+  // The Import page (import-v1): frame 2 (no file), 3 (a clean preview), 5a (blocked), 5b (item problems). `file` is
+  // chosen through the page's own input, as a person would; the fixture answers the dry run by the state `imp-<frame>`.
+  "import-choose": { query: { page: "import" }, states: ["running"], importPage: true },
+  "import-3": { query: { page: "import" }, states: ["imp-3"], importPage: true, file: "home-settings-2027-01-02.json" },
+  "import-5a": { query: { page: "import" }, states: ["imp-5a"], importPage: true, file: "cabin-settings.json" },
+  "import-5b": { query: { page: "import" }, states: ["imp-5b"], importPage: true, file: "home-old.json" },
 };
+
+/** The file a route chooses: an export with the items the dry-run frames name (the page words ids by these titles). */
+function importFile(name) {
+  const item = (subentry_id, subentry_type, label) => ({ subentry_id, subentry_type, data: { name: label }, unique_id: null });
+  return {
+    name,
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: "load_shedder_export",
+        version: 1,
+        entry: { options: {} },
+        subentries: [
+          item("gen", "source", "Generator"),
+          item("pump", "load", "Pool pump"),
+          item("dryer", "load", "Dryer"),
+          item("night", "tier", "Night"),
+        ],
+      })
+    ),
+  };
+}
 
 /** The section titles the panel shows, by language (the top bar names the section on a narrow section page). */
 /** The label of the Grid source's power cap field, by language (`admin.field.source.cap.max_power_w`). */
@@ -107,7 +135,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
   const mockupsOnly = process.argv.includes("--mockups-only");
   // `--routes a,b` shoots only those routes (and no mockup crops).
   const only = process.argv.includes("--routes") ? process.argv[process.argv.indexOf("--routes") + 1].split(",") : null;
-  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank", "pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7"]) {
+  for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank", "pn-a1", "pn-a2", "pn-a3", "pn-a4", "pn-a5", "pn-a6", "pn-a7", "imp-3", "imp-5a", "imp-5b"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
       if (only !== null && !only.includes(route)) continue;
@@ -129,6 +157,10 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
             await navigateByTab(page, route, lang, name, def, width);
             if (def.item) await assertItemPage(page, name, def.item);
             if (def.addPage) await assertAddPage(page, name);
+            if (def.file) {
+              await page.locator("ls-admin-import input[type=file]").setInputFiles(importFile(def.file));
+              await page.locator("ls-admin-import section.group, ls-admin-import ls-alert").first().waitFor({ timeout: 5000 });
+            }
             for (const selector of def.open ?? []) await openControl(page, errors, name, selector, all);
             if (def.itemMenu) await openItemMenu(page, name, def.item);
             if (def.openMenu) await openMenu(page, name);
@@ -180,6 +212,11 @@ async function navigateByTab(page, route, lang, name, def, width) {
     return;
   }
   const narrow = width < 870; // the mock page's narrow breakpoint (admin.html)
+  if (def.importPage) {
+    const shown = page.locator("ls-admin-import");
+    if ((await shown.count()) !== 1 || !(await shown.isVisible())) throw new Error(`${name}: the Import page is not shown`);
+    return;
+  }
   if (def.query.section === undefined) {
     if (!narrow) return;
     const rows = page.locator("ls-admin-nav button[data-section]");
@@ -253,13 +290,13 @@ async function openItemMenu(page, name, id) {
     throw new Error(`${name}: the item ⋮ menu did not open with its three entries`);
 }
 
-/** Open the ⋮ menu by clicking it, and assert the menu with its three entries is on screen. */
+/** Open the ⋮ menu by clicking it, and assert the menu with its four entries is on screen. */
 async function openMenu(page, name) {
   await page.locator('ls-admin-menu button[aria-haspopup="menu"]').first().click();
   const items = page.locator('ls-admin-menu [role="menuitem"]');
   await page.waitForTimeout(150);
-  if ((await items.count()) !== 3 || !(await items.first().isVisible()))
-    throw new Error(`${name}: the ⋮ menu did not open with its three entries`);
+  if ((await items.count()) !== 4 || !(await items.first().isVisible()))
+    throw new Error(`${name}: the ⋮ menu did not open with its four entries`);
 }
 
 /** Open a section through the navigation: the side card when it is on screen, else back to the phone's list first. */

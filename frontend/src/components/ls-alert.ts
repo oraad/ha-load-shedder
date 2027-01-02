@@ -13,7 +13,10 @@ const ICONS: Record<LsAlertTone, string> = {
   success: "mdi:check-circle",
 };
 
-/** An inline message with an icon and an optional action; the tone never relies on colour alone. */
+/**
+ * An inline message with an icon and an optional action; the tone never relies on colour alone. Children of the
+ * element follow the text, for a heading over several lines.
+ */
 export class LsAlert extends LitElement {
   static override properties = {
     tone: { type: String },
@@ -69,14 +72,14 @@ export class LsAlert extends LitElement {
   }
 
   protected override render() {
-    if (this.text === "") return nothing;
+    if (this.text === "" && this.childElementCount === 0) return nothing;
     const role = !this.quiet && (this.tone === "error" || this.tone === "warning") ? "alert" : "status";
     const action = this.actionLabel ?? "";
     return html`<div class="alert ${this.tone}" role=${role}>
       ${renderIcon(ICONS[this.tone])}<span class="ls-grow"
         >${
           this.heading === undefined || this.heading === "" ? nothing : html`<b>${this.heading}</b> `
-        }${this.text}</span
+        }${this.text}<slot></slot></span
       >${
         action === ""
           ? nothing
