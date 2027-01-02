@@ -93,27 +93,50 @@ export async function sourceShots({ page, tag, lang, width, snap, check, overflo
  * Starts and ends on the Sources section.
  */
 export async function sourcePages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep }) {
-  const rows = page.locator(`${SETTINGS} [data-section=sources] [data-row], ${SETTINGS} [data-section=input_groups] [data-row]`);
-  const ids = await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-row")));
+  const sourceRows = page.locator(`${SETTINGS} [data-section=sources] [data-row]`);
+  const ids = await sourceRows.evaluateAll((els) => els.map((el) => el.getAttribute("data-row")));
   check(`[${tag}] source pages: the Sources section lists its sources`, ids.length >= 2, `rows=${ids.join(",")}`);
-  for (const id of ids) {
-    await page.locator(`${SETTINGS} [data-row="${id}"] button.ls-lrow-main`).first().click();
-    await page.locator(`${ADMIN} ls-admin-item-header[data-item="${id}"]`).waitFor({ timeout: 30000 });
-    await sleep(900);
+  const pageChecks = async (id, what) => {
     const info = await inspect(page, ADMIN);
-    check(`[${tag}] source page ${id}: dir matches the language`, info.dir === (lang === "ar" ? "rtl" : "ltr"), `dir=${info.dir}`);
+    check(`[${tag}] ${what} ${id}: dir matches the language`, info.dir === (lang === "ar" ? "rtl" : "ltr"), `dir=${info.dir}`);
     if (width === 360) {
       const o = await overflow(page, ADMIN);
       check(
-        `[${tag}] source page ${id}: no horizontal overflow`,
+        `[${tag}] ${what} ${id}: no horizontal overflow`,
         !o.docOverflow && o.wide.length === 0,
         o.wide.slice(0, 5).join(" | ")
       );
     }
-    if (width !== 768) checkTargets(tag, `source page ${id}`, info);
+    if (width !== 768) checkTargets(tag, `${what} ${id}`, info);
+  };
+  for (const id of ids) {
+    await page.locator(`${SETTINGS} [data-row="${id}"] button.ls-lrow-main`).first().click();
+    await page.locator(`${ADMIN} ls-admin-item-header[data-item="${id}"]`).waitFor({ timeout: 30000 });
+    await sleep(900);
+    await pageChecks(id, "source page");
     await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
     await page.locator(`${SETTINGS} [data-section=sources] [data-row]`).first().waitFor({ timeout: 30000 });
   }
+  // The input group page: the scratch site has no group yet at this point, so stage an empty one with "+ Add input group"
+  // (it opens on its page), check it, go Back and discard it again.
+  await page.locator(`${SETTINGS} [data-action=add-group]`).click();
+  const header = page.locator(`${ADMIN} ls-admin-item-header[data-item]`);
+  await header.waitFor({ timeout: 30000 });
+  const groupId = await header.first().getAttribute("data-item");
+  await sleep(900);
+  await pageChecks(groupId, "input group page");
+  await page.locator(`${ADMIN} ls-admin-item-header .back`).first().click();
+  const groupRows = page.locator(`${SETTINGS} [data-section=input_groups] [data-row]`);
+  await groupRows.first().waitFor({ timeout: 30000 });
+  check(`[${tag}] input group pages: the Sources section lists an input group`, (await groupRows.count()) >= 1);
+  const discardWord = lang === "ar" ? "تجاهل" : "Discard";
+  await page.locator(`${ADMIN} ls-admin-change-bar`).getByRole("button", { name: discardWord, exact: true }).click();
+  await page.locator(`${ADMIN} ls-admin-confirm button.ls-primary`).first().click();
+  await sleep(800);
+  check(
+    `[${tag}] input group pages: Discard removes the staged group`,
+    (await groupRows.count()) === 0 && (await page.locator(`${ADMIN} ls-admin-change-bar`).count()) === 0
+  );
 }
 
 /** The functional flow, en only. Changes the site. */

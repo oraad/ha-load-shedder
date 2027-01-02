@@ -87,7 +87,7 @@ grid, answer the input sensor question (`Inverter input present`), Add to change
 with the grid preferred, one Save. `config/get` then shows the generator (with its `kind`), a group with both members, `mode: "ats"`,
 and the site reloaded exactly once.
 
-Source and input group pages (3b-1, `sources-scenario.mjs`): in every matrix cell each source row and each input group row opens its own page with the
+Source and input group pages (3b-1, `sources-scenario.mjs`): in every matrix cell each source row opens its own page, and so does an input group (an empty one staged with "+ Add input group" and discarded again, as the scratch site has no group yet) with the
 right `dir`, no overflow at 360 px, 48 px targets (not at 768) and Back to Sources; the New power source page (generator chosen) has the same checks.
 Once at the end of the admin flow (en, light, 1280): the input group's "+ Add source" shows while another source could join, its select stays while the
 dropdown opens (headless Chromium draws no native popup, so this is focus and visibility only), a choice adds a member chip and Discard (with its confirmation)
