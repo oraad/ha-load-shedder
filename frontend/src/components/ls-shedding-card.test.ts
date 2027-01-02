@@ -142,6 +142,8 @@ describe("ls-shedding-card", () => {
     expect(q(el, "ls-meter")).toBeNull();
     expect(text(el)).toContain("The battery's limit isn't known");
     expect(el.shadowRoot.querySelector(".line ha-icon")).toBeNull();
+    // The same small size as the meter's label, as the mockup draws it (a style rule: jsdom cannot measure it).
+    expect(el.shadowRoot.querySelector(".line.limit-missing")).not.toBeNull();
     expect(text(el)).not.toContain("Limit unknown");
   });
   it("shows Limit unknown when no limit is missing", async () => {

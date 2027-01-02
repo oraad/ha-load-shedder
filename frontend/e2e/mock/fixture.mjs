@@ -52,7 +52,10 @@ const TIERS = [
   },
 ];
 
-/** `variant` "battery-missing" is frame B4 of power-now-v1: on battery, the inverter limit is not known. */
+/**
+ * `variant` is a frame of power-now-v1: "battery-missing" is B4 (on battery, the inverter limit is not known),
+ * "pct94" is B2 (past the mark) and "pct51-battery" is B3 (on battery with a limit).
+ */
 export function buildFixture({ language = "en", dark = false, build = "mock", variant = "" } = {}) {
   const now = Date.now();
   const entities = {};
@@ -66,7 +69,7 @@ export function buildFixture({ language = "en", dark = false, build = "mock", va
     devices[id] = { id, name, via_device_id: via, identifiers: [["load_shedder", identifier]] };
   };
   dev("site", "Home", "e1");
-  ent("sensor.home_supply", "site", "supply_source", "Generator");
+  ent("sensor.home_supply", "site", "supply_source", variant === "battery-missing" || variant === "pct51-battery" ? "Battery" : "Generator");
   ent("select.home_pause", "site", "pause", "automatic", {
     options: ["automatic", "pause_60", "pause_120", "pause_until_resumed"],
   });
@@ -104,7 +107,7 @@ export function buildFixture({ language = "en", dark = false, build = "mock", va
         entry_id: "e1",
         name: "Home",
         monitor_only: false,
-        limit_pct: variant === "battery-missing" ? null : 72,
+        limit_pct: variant === "battery-missing" ? null : variant === "pct94" ? 94 : variant === "pct51-battery" ? 51 : 72,
         limit_mark_pct: variant === "battery-missing" ? null : 90,
         limit_missing: variant === "battery-missing" ? "battery" : null,
         pause_open_ended: false,

@@ -645,11 +645,14 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         color: var(--ls-text-secondary);
         overflow-wrap: anywhere;
       }
+      .line.limit-missing {
+        font-size: var(--ls-font-small);
+      }
       .line.strong {
         color: var(--ls-text);
         font-weight: 600;
       }
-    `]}constructor(){super(),this.t=e=>e,this.lang=`en`,this.now=new Date,this.showPause=!0,this.showGenerators=!0}_choose(e,t){V(this,`ls-select-option`,{entityId:e.entityId,option:t})}_status(e){let t=this.t,n=[e.supplyText===``?t(`shedding.supply_unknown`):t(`shedding.status_supply`,{supply:e.supplyText})],r=e.tiers.filter(e=>e.state===`switched_off`).length;return r>0&&n.push(t(`shedding.tiers_off`,{n:r})),k`<div class="status">${n.join(` · `)}</div>`}_meter(){let e=this.feed;if(e===void 0)return j;if(e.limit_missing===`battery`)return k`<div class="line"><span>${this.t(`shedding.limit_missing_battery`)}</span></div>`;let t=e.limit_pct,n=t===null?null:e.limit_mark_pct;return k`<ls-meter
+    `]}constructor(){super(),this.t=e=>e,this.lang=`en`,this.now=new Date,this.showPause=!0,this.showGenerators=!0}_choose(e,t){V(this,`ls-select-option`,{entityId:e.entityId,option:t})}_status(e){let t=this.t,n=[e.supplyText===``?t(`shedding.supply_unknown`):t(`shedding.status_supply`,{supply:e.supplyText})],r=e.tiers.filter(e=>e.state===`switched_off`).length;return r>0&&n.push(t(`shedding.tiers_off`,{n:r})),k`<div class="status">${n.join(` · `)}</div>`}_meter(){let e=this.feed;if(e===void 0)return j;if(e.limit_missing===`battery`)return k`<div class="line limit-missing"><span>${this.t(`shedding.limit_missing_battery`)}</span></div>`;let t=e.limit_pct,n=t===null?null:e.limit_mark_pct;return k`<ls-meter
       .value=${t}
       .markAt=${n}
       .warnAt=${n??80}
