@@ -6,7 +6,7 @@ import type { HomeAssistant } from "../../types/hass";
 import { deepText } from "../overview/deep-text.test-util";
 import { adminLoad } from "../fixtures.test-util";
 import type { AdminLoad } from "../ws";
-import "./ls-admin-load-now";
+import { LsAdminLoadNow } from "./ls-admin-load-now";
 
 type El = HTMLElement & { shadowRoot: ShadowRoot; updateComplete: Promise<boolean> };
 const t = createTranslator("en").t;
@@ -214,5 +214,18 @@ describe("ls-admin-load-now", () => {
     details.dispatchEvent(new Event("toggle"));
     await el.updateComplete;
     expect(el.shadowRoot.querySelector("summary")!.textContent).toContain("▾");
+  });
+
+  it("the closed marker is mirrored in rtl, the open one never", async () => {
+    const el = await card(adminLoad());
+    const css = (LsAdminLoadNow.styles as unknown as { cssText: string }[]).map((x) => x.cssText).join("\n");
+    expect(css).toMatch(/\.ls-marker\[data-closed\]:dir\(rtl\)\s*\{\s*transform:\s*scaleX\(-1\)/);
+    const marker = () => el.shadowRoot.querySelector(".ls-marker")!;
+    expect(marker().hasAttribute("data-closed")).toBe(true);
+    const details = el.shadowRoot.querySelector("details")!;
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    await el.updateComplete;
+    expect(marker().hasAttribute("data-closed")).toBe(false);
   });
 });

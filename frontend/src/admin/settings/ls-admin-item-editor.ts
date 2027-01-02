@@ -1,3 +1,4 @@
+import { disclosureMarker, disclosureStyles } from "../disclosure";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { define, fire } from "../../components/events";
@@ -66,6 +67,7 @@ export class LsAdminItemEditor extends LitElement {
     openCards: { state: true },
   };
   static override styles = [
+    disclosureStyles,
     ...adminStyles,
     css`
       section,
@@ -534,7 +536,7 @@ export class LsAdminItemEditor extends LitElement {
             aria-expanded=${open ? "true" : "false"}
             @click=${toggle}
           >
-            <span aria-hidden="true">${open ? "▾" : "▸"}</span><strong>${title}</strong>
+            ${disclosureMarker(open)}<strong>${title}</strong>
           </button>
           ${help} ${open ? this.renderRows(list, byField) : nothing}
         </div>
@@ -601,7 +603,7 @@ export class LsAdminItemEditor extends LitElement {
                 this.openMore = LsAdminItemEditor.withKey(this.openMore, moreKey, !open);
               }}
             >
-              <span aria-hidden="true">${open ? "▾" : "▸"}</span>${t(more)}
+              ${disclosureMarker(open)}${t(more)}
             </button>
             ${open ? this.renderRows(inMore, byField) : nothing}`
         );

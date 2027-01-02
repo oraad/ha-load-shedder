@@ -7,6 +7,7 @@ import type { Lang, Translate } from "../../i18n";
 import { duration } from "../../lib/format";
 import { sharedStyles } from "../../lib/styles";
 import type { HomeAssistant } from "../../types/hass";
+import { disclosureMarker, disclosureStyles } from "../disclosure";
 import "../ls-admin-load-why";
 import { clearLockoutButton, type AdminActionDetail } from "../overview/actions";
 import { loadLiveParts } from "../words";
@@ -35,6 +36,7 @@ export class LsAdminLoadNow extends LitElement {
   };
   static override styles = [
     sharedStyles,
+    disclosureStyles,
     css`
       :host {
         display: block;
@@ -184,9 +186,7 @@ export class LsAdminLoadNow extends LitElement {
           : nothing
       }
       <details @toggle=${(e: Event) => (this._whyOpen = (e.target as HTMLDetailsElement).open)}>
-        <summary>
-          <span aria-hidden="true" class="marker">${this._whyOpen ? "▾" : "▸"}</span>${t("admin.why.title")}
-        </summary>
+        <summary>${disclosureMarker(this._whyOpen)}${t("admin.why.title")}</summary>
         <ls-admin-load-why .checks=${load.why} .t=${t} .lang=${this.lang} .now=${this.now}></ls-admin-load-why>
       </details>
     </ls-card>`;

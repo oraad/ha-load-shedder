@@ -323,6 +323,11 @@ export class LsAdminEntityPicker extends LitElement {
 
   private removeId(id: string): void {
     this.emit(this.multiple ? this.chosen().filter((v) => v !== id) : null);
+    // A cleared chip opens the search at once, so the next pick needs no extra click.
+    if (!this.multiple && this.display === "chip") {
+      this.editing = true;
+      this.open = true;
+    }
   }
 
   private onInput(event: Event): void {
