@@ -17,6 +17,7 @@ import {
   waitUp,
 } from "./instance.mjs";
 import { loadTierPages, pr3b2Flow } from "./loads-scenario.mjs";
+import { importFlow } from "./import-scenario.mjs";
 import { powerNowFlow } from "./power-now-scenario.mjs";
 import { rangeErrorsFlow } from "./range-errors-scenario.mjs";
 import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
@@ -1128,6 +1129,9 @@ try {
       await rangeErrorsFlow({ page, lang: "en", check, snap, sleep });
       // Power now and the household bar measure against the active limit, with a mark (read-only).
       await powerNowFlow({ page, check, snap, sleep, entryId: ENTRY_ID, base: BASE });
+      // The Import settings page and the Configure link; it ends by importing a changed rated power.
+      await importFlow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID, base: BASE });
+      check("admin: no console errors from our bundles (import)", problems.length === 0, problems.slice(0, 3).join(" | "));
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});

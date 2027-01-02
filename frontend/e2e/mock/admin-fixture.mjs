@@ -617,7 +617,7 @@ const SUGGEST_INVERTER = {
   output_power: { entity_id: "sensor.inverter_output_power", name: "Inverter output power", value_w: 1600 },
 };
 
-/** The dry run the Import page gets in the drawn frames of import-v1 (3: a clean preview, 5a: blocked, 5b: item problems). */
+/** The dry run the Import page gets in the drawn frames of import-v1 (3: a clean preview, 5a: blocked, 5b: item problems, 5c: not a settings file). */
 function importAnswer(frame) {
   const none = { added: [], changed: [], removed: [], options: [] };
   if (frame === "5a")
@@ -631,6 +631,9 @@ function importAnswer(frame) {
       error_limits: {},
       diff: none,
     };
+  // 5c: not a Load Shedder file, and from a newer version (the mockup draws both lines in one card).
+  if (frame === "5c")
+    return { revision: "rev1", blockers: [{ code: "invalid_format", ids: [] }, { code: "unsupported_version" }], errors: {}, error_limits: {}, diff: none };
   if (frame === "5b")
     return {
       revision: "rev1",
