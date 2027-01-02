@@ -9,6 +9,10 @@ describe("admin route", () => {
     expect(readRoute("")).toEqual({ section: undefined, item: undefined });
   });
 
+  it("a Configure link (config_entry only) has no section, which the panel shows as the Overview", () => {
+    expect(readRoute("?config_entry=abc")).toEqual({ section: undefined, item: undefined });
+  });
+
   it("unknown section is undefined", () => {
     expect(readRoute("?section=bogus&item=x")).toEqual({ section: undefined, item: "x" });
     expect(readRoute("?section=")).toEqual({ section: undefined, item: undefined });
