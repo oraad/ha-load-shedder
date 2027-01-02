@@ -2452,7 +2452,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         ${[`none`,...n].map(t=>g`<option value=${t}>${e(`admin.field.choice.tier_preset.${t}`)}</option>`)}
       </select>
       <div class="ls-help" id="preset-help">${this.presetHelp()}</div>
-    </div>`}});var lg=A.tier,ug=e=>`admin.field.tier.${e}`,dg=e=>lg[e]??{},fg=A.band_max,pg=e=>e.ctx.band_unit??``,mg=e=>`admin.help.tier.${e}`,hg={topic:`tier`,key:`position`,errorKeys:[],before:`allowed_sources`,render:e=>g`<div class="ls-readonly" data-position>
+    </div>`}});var lg=A.tier,ug=e=>`admin.field.tier.${e}`,dg=e=>lg[e]??{},fg=A.band_max,pg=e=>e.ctx.band_unit??``,mg=e=>`admin.help.tier.${e}`,hg={topic:`tier`,key:`position`,errorKeys:[],refs:[`level`],before:`allowed_sources`,render:e=>g`<div class="ls-readonly" data-position>
       <span class="ls-field-label">${e.t(`admin.field.tier.position`)}</span>
       <span class="ls-readonly-text"><bdi>${pp(e.draft,e.id,e.t,e.lang)}</bdi></span>
       <span class="ls-help">${e.t(mg(`position`))}</span>
@@ -4551,7 +4551,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(l_,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`773704933145`?g`<ls-banner
+      ${this._build!==``&&this._build!==`bed14ee0615c`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

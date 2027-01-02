@@ -137,7 +137,8 @@ describe("the tier page as cards", () => {
     const el = await editor(draft, "t1");
     const keys = [...el.shadowRoot!.querySelectorAll<HTMLElement>("[data-field]")].map((f) => f.dataset["field"]);
     expect(keys).not.toContain("level");
-    expect(fieldRefs("tier", draft.working.tiers["t1"]!, ctx()).map((r) => r.key)).not.toContain("level");
+    // It is not drawn, but it is sent when it changes (below) and for a new tier.
+    expect(fieldRefs("tier", draft.working.tiers["t1"]!, ctx()).map((r) => r.key)).toContain("level");
     const next = startDraft(config);
     next.working.tiers["t1"] = { ...next.working.tiers["t1"]!, name: "Comfort 2" };
     const changes = buildChanges(
@@ -147,6 +148,19 @@ describe("the tier page as cards", () => {
     );
     expect(JSON.stringify(changes)).not.toContain("level");
     expect(next.working.tiers["t1"]!["level"]).toBe(1);
+  });
+
+  it("a new tier is sent with its level, and a reorder writes the changed levels", () => {
+    const fieldsOf = (type: "tier", item: Record<string, unknown>) => fieldRefs(type, item, ctx());
+    const added = startDraft(config);
+    added.working.tiers["new"] = { name: "Late", level: 9, allowed_sources: ["grid"] };
+    added.added["new"] = "tier";
+    const addOp = buildChanges(added, fieldsOf as never, (id) => id).items.find((c) => c.op === "add");
+    expect(addOp).toMatchObject({ op: "add", type: "tier", data: { name: "Late", level: 9 } });
+    const moved = startDraft(config);
+    moved.working.tiers["t1"] = { ...moved.working.tiers["t1"]!, level: 7 };
+    const updateOp = buildChanges(moved, fieldsOf as never, (id) => id).items.find((c) => c.op === "update");
+    expect(updateOp).toMatchObject({ op: "update", id: "t1", set: { level: 7 } });
   });
 
   it("the position reads in words and the help points to the Tiers page", async () => {

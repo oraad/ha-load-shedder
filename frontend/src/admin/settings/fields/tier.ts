@@ -21,6 +21,8 @@ const POSITION: SpecialPiece = {
   topic: "tier",
   key: "position",
   errorKeys: [],
+  // The page shows no level box, but the level still travels: a new tier needs one and the Tiers page's Move up/down writes it.
+  refs: ["level"],
   before: "allowed_sources",
   render: (env) =>
     html`<div class="ls-readonly" data-position>
