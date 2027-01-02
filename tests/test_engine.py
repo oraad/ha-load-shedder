@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from custom_components.load_shedder.coordinator.engine import Engine, EngineSnapshot, LoadStatus, PlannedAction
+from custom_components.load_shedder.coordinator.engine_types import BatteryLimit
 from custom_components.load_shedder.coordinator.freshness import ReportLog
 from custom_components.load_shedder.coordinator.reasons import Reason, StatusReason
 from custom_components.load_shedder.coordinator.store import RuntimeData
@@ -328,6 +329,55 @@ def test_battery_cap_absent_when_sensor_unreadable_and_no_number() -> None:
     world.put("sensor.limit", "abc", "W")
     run(engine, world)
     assert engine._cap_for("battery") is None  # noqa: SLF001 - the tick's cap is what is under test
+
+
+def test_battery_limit_states() -> None:
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit", inverter_limit_w=12000)
+    world.put("sensor.limit", 12000, "W")
+    snapshot, _ = run(engine, world)
+    assert snapshot.battery_limit == BatteryLimit("sensor", "sensor.limit")
+    world.put("sensor.limit", "unavailable", "W")
+    snapshot, _ = run(engine, world, 10)
+    assert snapshot.battery_limit == BatteryLimit("number", "sensor.limit")
+    assert engine._cap_for("battery") == CapSpec(max_current_a=None, max_power_w=12000)  # noqa: SLF001 - the tick's cap is under test
+    world.put("sensor.limit", 12000, "W")
+    snapshot, _ = run(engine, world, 20)
+    assert snapshot.battery_limit == BatteryLimit("sensor", "sensor.limit")
+
+    engine, world = _limited_battery()
+    assert run(engine, world)[0].battery_limit == BatteryLimit("none", None)
+
+    engine, world = _limited_battery(inverter_limit_entity="sensor.limit")
+    world.put("sensor.limit", "unavailable", "W")
+    assert run(engine, world)[0].battery_limit == BatteryLimit("unknown", "sensor.limit")
+
+    engine, world, _ = make(sources=(grid(),))
+    assert run(engine, world)[0].battery_limit is None
+
+
+def test_active_headroom_cap_a_and_target_pct() -> None:
+    engine, world, _ = make(
+        sources=(
+            SourceSpec(
+                id="grid",
+                kind="grid",
+                name="grid",
+                flow=EvidenceSpec("sensor.grid_w", "flow", max_age_s=FOREVER),
+                evidence=(EvidenceSpec("sensor.grid_status", "status", max_age_s=FOREVER),),
+                cap=CapSpec(max_current_a=10, max_power_w=None, target_pct=90),
+            ),
+        )
+    )
+    flow(world, 500)
+    active = run(engine, world)[0].active_headroom
+    assert active is not None
+    assert (active.cap_a, active.target_pct) == (10, 90)
+
+    engine, world, _ = make(sources=(grid(1000),))
+    flow(world, 500)
+    active = run(engine, world)[0].active_headroom
+    assert active is not None
+    assert active.cap_a is None
 
 
 def test_inverter_enforced_cap_warns_instead_of_shedding() -> None:

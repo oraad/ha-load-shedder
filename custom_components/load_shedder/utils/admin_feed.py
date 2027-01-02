@@ -143,6 +143,16 @@ def _battery(coordinator: LoadShedderCoordinator) -> dict[str, Any] | None:
     return {"soc": soc, "runtime_h": coordinator.data.runtime_h}
 
 
+def _battery_limit(coordinator: LoadShedderCoordinator) -> dict[str, Any] | None:
+    """Return where the battery's limit comes from this tick, with the limit sensor's friendly name."""
+    limit = coordinator.data.battery_limit
+    if limit is None:
+        return None
+    state = None if limit.entity_id is None else coordinator.hass.states.get(limit.entity_id)
+    name = limit.entity_id if state is None else state.attributes.get("friendly_name", limit.entity_id)
+    return {"state": limit.state, "entity_id": limit.entity_id, "entity_name": name}
+
+
 def _tiers(coordinator: LoadShedderCoordinator, texts: Texts) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for tier in coordinator.site.tiers:
@@ -335,7 +345,10 @@ def build_overview(hass: HomeAssistant, entry: LoadShedderConfigEntry) -> dict[s
             "target_w": active.target_w,
             "limit_kind": active.limit_kind,
             "binding": active.binding,
+            "cap_a": active.cap_a,
+            "target_pct": active.target_pct,
         },
+        "battery_limit": _battery_limit(coordinator),
         "overload": snapshot.overload,
         "shed_level": snapshot.shed_level,
         "battery": _battery(coordinator),
