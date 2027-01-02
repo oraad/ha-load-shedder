@@ -17,6 +17,7 @@ import {
   waitUp,
 } from "./instance.mjs";
 import { loadTierPages, pr3b2Flow } from "./loads-scenario.mjs";
+import { rangeErrorsFlow } from "./range-errors-scenario.mjs";
 import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1120,9 +1121,27 @@ try {
         problems.length === 0,
         problems.slice(0, 3).join(" | ")
       );
+      // Range errors name their limits (en; nothing is saved).
+      await openAdmin(page, "sources");
+      await rangeErrorsFlow({ page, lang: "en", check, snap, sleep });
     } catch (e) {
       check("admin: functional flow", false, String(e).split("\n")[0]);
       await snap(page, "admin-error").catch(() => {});
+    }
+    await context.close();
+  }
+
+  // The same range errors in Arabic (owner, 1280); the battery exists by now. Nothing is saved.
+  await setLanguage("ar");
+  {
+    const { page, context, problems } = await newPage(owner, { lang: "ar", dark: false, width: 1280 });
+    try {
+      await openAdmin(page, "sources");
+      await rangeErrorsFlow({ page, lang: "ar", check, snap, sleep });
+      check("admin: no console errors from our bundles (range errors, ar)", problems.length === 0, problems.slice(0, 3).join(" | "));
+    } catch (e) {
+      check("admin: range errors (ar)", false, String(e).split("\n")[0]);
+      await snap(page, "range-errors-ar-error").catch(() => {});
     }
     await context.close();
   }

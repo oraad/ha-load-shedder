@@ -295,6 +295,28 @@ describe("ls-admin-inverter errors", () => {
     expect(pickers(el).every((p) => (p as unknown as { error: string }).error === "")).toBe(true);
   });
 
+  it("a range error names its limits in kW, the box's unit", async () => {
+    const callWS = vi.fn(() => NONE as unknown);
+    const { env } = envOf(ask({ inverter_limit_w: 0 }), callWS);
+    env.errors = { "battery.inverter_limit_w": "out_of_range" };
+    env.errorLimits = { "battery.inverter_limit_w": { min: 1, max: 10000000, unit: "W" } };
+    const el = await mount<El>("ls-admin-inverter", { env });
+    await flush(el);
+    expect((numberField(el) as unknown as { error: string }).error).toBe("Enter a value from 0.001 to 10000\u00a0kW.");
+  });
+
+  it("the same limit shows in kW under the segmented control in sensor mode", async () => {
+    const callWS = vi.fn(() => NONE as unknown);
+    const { env } = envOf(ask({ inverter_limit_w: 0, inverter_limit_entity: "sensor.rated" }), callWS);
+    env.errors = { "battery.inverter_limit_w": "out_of_range" };
+    env.errorLimits = { "battery.inverter_limit_w": { min: 1, unit: "W" } };
+    const el = await mount<El>("ls-admin-inverter", { env });
+    await flush(el);
+    expect(el.shadowRoot!.querySelector(".ls-other-error")!.textContent).toContain(
+      "Enter a value of at least 0.001\u00a0kW."
+    );
+  });
+
   it("an error on the number shows under the segmented control while in sensor mode", async () => {
     const callWS = vi.fn(() => NONE as unknown);
     const { env } = envOf(ask({ inverter_limit_w: 0, inverter_limit_entity: "sensor.rated" }), callWS);

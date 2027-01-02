@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../types/hass";
-import type { Changes, SiteConfig, SiteErrors } from "../ws";
+import type { Changes, ErrorLimits, SiteConfig, SiteErrors } from "../ws";
 import { siteConfig } from "./config.test-util";
 import { removeItem, addTier, serialise } from "./operations";
 import { SettingsController, storageKey } from "./settings-controller";
@@ -822,5 +822,126 @@ describe("notices and guards", () => {
     controller.requestSave();
     await controller.save();
     expect(count("config/save")).toBe(0);
+  });
+});
+
+describe("error limits", () => {
+  const LIMITS: ErrorLimits = { l1: { rated_w: { min: 1, max: 100, unit: "W" } } };
+  const ERRORS: SiteErrors = { l1: { rated_w: "out_of_range" } };
+  const OTHER: ErrorLimits = { l1: { rated_w: { min: 5 } } };
+  const ctxOf = () => siteConfig().context;
+  const withLimits = (errors: SiteErrors, error_limits?: ErrorLimits) => ({ errors, error_limits, context: ctxOf() });
+
+  it("load: the first validate answers the stored site's limits", async () => {
+    const { controller } = setup(scripted({ validate: () => withLimits(ERRORS, LIMITS) }));
+    await controller.open("e1");
+    expect(controller.errors).toEqual(ERRORS);
+    expect(controller.errorLimits).toEqual(LIMITS);
+  });
+
+  it("an answer without error_limits means none", async () => {
+    const { controller } = setup(scripted({ validate: () => withLimits(ERRORS) }));
+    await controller.open("e1");
+    expect(controller.errorLimits).toEqual({});
+  });
+
+  it("validate: the next answer replaces the limits, and a clean one clears them", async () => {
+    let n = 0;
+    const { controller } = setup(
+      scripted({
+        validate: (msg) => {
+          if ((msg.changes?.items.length ?? 0) === 0 && msg.changes?.options === undefined) return withLimits({});
+          return n++ === 0 ? withLimits(ERRORS, LIMITS) : withLimits({});
+        },
+      })
+    );
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errorLimits).toEqual(LIMITS);
+    controller.update(rename(controller.draft as Draft, "l1", "B"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errors).toEqual({});
+    expect(controller.errorLimits).toEqual({});
+  });
+
+  async function openWithStoredLimits() {
+    const made = setup(
+      scripted({
+        validate: (msg) =>
+          (msg.changes?.items.length ?? 0) === 0 && msg.changes?.options === undefined
+            ? withLimits(ERRORS, LIMITS)
+            : withLimits({ l1: { rated_w: "out_of_range" } }, OTHER),
+      })
+    );
+    await made.controller.open("e1");
+    return made;
+  }
+
+  it("validate with no changes: base limits come back", async () => {
+    const { controller } = await openWithStoredLimits();
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errorLimits).toEqual(OTHER);
+    controller.discardAll();
+    expect(controller.errorLimits).toEqual(LIMITS);
+  });
+
+  it("undo to clean restores the stored limits", async () => {
+    const { controller } = await openWithStoredLimits();
+    const clean = controller.draft as Draft;
+    controller.update(rename(clean, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errorLimits).toEqual(OTHER);
+    controller.update(clean);
+    expect(controller.errors).toEqual(ERRORS);
+    expect(controller.errorLimits).toEqual(LIMITS);
+  });
+
+  it("a stale debounced validate with no changes restores the stored limits", async () => {
+    const { controller } = await openWithStoredLimits();
+    const clean = controller.draft as Draft;
+    controller.update(rename(clean, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errorLimits).toEqual(OTHER);
+    controller.update(clean);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(controller.errorLimits).toEqual(LIMITS);
+  });
+
+  it("save refused: the answer's limits are kept beside its errors", async () => {
+    const { controller } = setup(scripted({ save: () => ({ saved: false, errors: ERRORS, error_limits: LIMITS }) }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await controller.save();
+    expect(controller.errors).toEqual(ERRORS);
+    expect(controller.errorLimits).toEqual(LIMITS);
+  });
+
+  it("save refused without error_limits leaves none", async () => {
+    const { controller } = setup(scripted({ save: () => ({ saved: false, errors: ERRORS }) }));
+    await controller.open("e1");
+    controller.update(rename(controller.draft as Draft, "l1", "A"));
+    await vi.advanceTimersByTimeAsync(500);
+    await controller.save();
+    expect(controller.errors).toEqual(ERRORS);
+    expect(controller.errorLimits).toEqual({});
+  });
+
+  it("reset: another site drops the previous site's limits at once", async () => {
+    let entry = "e1";
+    const { controller } = setup(
+      scripted({
+        validate: (msg) => {
+          entry = msg.entry_id ?? entry;
+          return entry === "e1" ? withLimits(ERRORS, LIMITS) : withLimits({});
+        },
+      })
+    );
+    await controller.open("e1");
+    expect(controller.errorLimits).toEqual(LIMITS);
+    await controller.open("e2");
+    expect(controller.errors).toEqual({});
+    expect(controller.errorLimits).toEqual({});
   });
 });

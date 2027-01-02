@@ -13,6 +13,7 @@ import { friendlyName } from "../controls/entity-search";
 import {
   suggestLoad,
   type AdminOverview,
+  type ErrorLimits,
   type Item,
   type LoadSuggestion,
   type SiteContext,
@@ -70,6 +71,7 @@ export class LsAdminSettings extends LitElement {
     draft: { attribute: false },
     ctx: { attribute: false },
     errors: { attribute: false },
+    errorLimits: { attribute: false },
     narrow: { type: Boolean },
     section: { type: String },
     item: { type: String },
@@ -133,6 +135,7 @@ export class LsAdminSettings extends LitElement {
   declare draft: Draft;
   declare ctx: SiteContext;
   declare errors: SiteErrors;
+  declare errorLimits: ErrorLimits;
   declare narrow: boolean;
   /** The one section this page shows; `undefined` shows every block. */
   declare section: EditorSection | undefined;
@@ -159,6 +162,7 @@ export class LsAdminSettings extends LitElement {
   constructor() {
     super();
     this.errors = {};
+    this.errorLimits = {};
     this.narrow = false;
     this.section = undefined;
     this.item = undefined;
@@ -521,9 +525,7 @@ export class LsAdminSettings extends LitElement {
       await editor?.focusFirst();
       return;
     }
-    const target = this.renderRoot.querySelector<HTMLElement>(
-      `[data-row="${id}"] .ls-lrow-main`
-    );
+    const target = this.renderRoot.querySelector<HTMLElement>(`[data-row="${id}"] .ls-lrow-main`);
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
   }
@@ -604,6 +606,7 @@ export class LsAdminSettings extends LitElement {
         .fields=${fieldsFor(host, type, id, item)}
         .env=${rowEnv(host, id, item)}
         .errors=${this.errors[id] ?? {}}
+        .errorLimits=${this.errorLimits[id] ?? {}}
         .resetKey=${this.resetKey}
         @ls-add-load=${(e: CustomEvent<{ tierId: string }>) => this.onAddLoad(e)}
       ></ls-admin-item-editor>
@@ -819,6 +822,7 @@ export class LsAdminSettings extends LitElement {
           .fields=${fieldsFor(host, "options", "options", options)}
           .env=${rowEnv(host, "options", options)}
           .errors=${this.errors["options"] ?? {}}
+          .errorLimits=${this.errorLimits["options"] ?? {}}
           .resetKey=${this.resetKey}
         ></ls-admin-item-editor>
       </div>

@@ -213,7 +213,9 @@ export class LsAdminInverter extends LitElement {
     const output = getPath(env.item, OUTPUT);
     const errorOf = (key: string): string => {
       const code = env.errors?.[key];
-      return code === undefined ? "" : errorText(t, code);
+      // The number box shows kW of a stored W: the limits read the same way.
+      const shown = key === LIMIT_W ? { scale: 1000, unit: "kW" } : {};
+      return code === undefined ? "" : errorText(t, code, env.errorLimits?.[key], { ...shown, lang });
     };
     const noLimit = isBlank(limitW) && isBlank(limitEntity);
     const onLimit = (e: Event, key: string): void => {
@@ -222,9 +224,7 @@ export class LsAdminInverter extends LitElement {
       this.emit(key, isBlank(value) ? null : value);
     };
     return html`${
-        noLimit
-          ? html`<ls-alert tone="warning" quiet .text=${t("admin.inverter.no_limit")}></ls-alert>`
-          : nothing
+        noLimit ? html`<ls-alert tone="warning" quiet .text=${t("admin.inverter.no_limit")}></ls-alert>` : nothing
       }
       <div class="ls-caption">${t("admin.field.source.battery.inverter_max_output")}</div>
       <ls-segmented

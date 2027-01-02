@@ -10,14 +10,17 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
+from custom_components.load_shedder.config_flow_handler.validators.limits import OPTION_LIMITS, limit_payload
 from custom_components.load_shedder.config_flow_handler.validators.load import next_order_in
 from custom_components.load_shedder.config_flow_handler.validators.options import build_options, check_options, minutes
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
+    _check,
     band_unit,
     battery_ids,
     check_site,
     existing_members,
+    limits_of_errors,
     live_group_id,
     load_entities,
     membership,
@@ -860,3 +863,50 @@ def test_check_site_accepts_power_limit_sensor(unit: str) -> None:
 def test_check_site_accepts_missing_limit_sensor() -> None:
     """An entity that does not exist is the repair issue's business, not the check's."""
     assert check_site(_limited("sensor.gone"), is_numeric=_numeric) == {}
+
+
+def test_check_site_records_range_limits() -> None:
+    """Each first ``out_of_range`` error of a field leaves the limit it broke; a later one does not replace it."""
+    site = _base()
+    grid = {**site.sources["grid1"], "cap": {"max_current_a": 0}}
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    errors = check_site(_with(sources={**site.sources, "grid1": grid}), is_numeric=_numeric, error_limits=found)
+    assert errors == {"grid1": {"cap.max_current_a": "out_of_range"}}
+    assert found == {"grid1": {"cap.max_current_a": {"min": 0.1, "max": 10000, "unit": "A"}}}
+
+    found = {}
+    check_site(_with(options={"margin_w": -5}), is_numeric=_numeric, error_limits=found)
+    assert found == {"options": {"margin_w": {"min": 0, "max": 100000, "unit": "W"}}}
+
+    tiers = {**site.tiers, "t2": {**site.tiers["t2"], "shed_below": 150, "restore_above": 160}}
+    found = {}
+    check_site(_with(tiers=tiers), is_numeric=_numeric, error_limits=found)
+    assert found == {"t2": {"shed_below": {"min": 0, "max": 100, "unit": "%"}}}
+
+    loads = {**site.loads, "l1": _load("climate.a", "t1", 500, {"kind": "set_temperature", "value": 35})}
+    found = {}
+    check_site(
+        _with(loads=loads),
+        is_numeric=_numeric,
+        attributes_of=lambda _id: {"min_temp": 16, "max_temp": 30},
+        error_limits=found,
+    )
+    assert found == {"l1": {"action": {"min": 16, "max": 30}}}
+
+
+def test_check_site_keeps_the_first_limit_of_a_field() -> None:
+    """A second range error on the same field of an item does not replace the first limit."""
+    errors: dict[str, dict[str, str]] = {}
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    for key in ("margin_w", "nominal_v"):
+        raised = SourceInvalid("out_of_range", "shared", limit=OPTION_LIMITS[key])
+        _check(errors, "x", lambda raised=raised: (_ for _ in ()).throw(raised), found)
+    assert found == {"x": {"shared": limit_payload(OPTION_LIMITS["margin_w"])}}
+
+
+def test_limits_of_errors_drops_replaced() -> None:
+    """A limit stays only while its field's error is still ``out_of_range``."""
+    limit = {"min": 1, "max": 9}
+    limits = {"t1": {"level": limit}, "t2": {"level": limit}, "t3": {"level": limit, "name": limit}}
+    errors = {"t1": {"base": "invalid_format"}, "t2": {"level": "level_in_use"}, "t3": {"level": "out_of_range"}}
+    assert limits_of_errors(errors, limits) == {"t3": {"level": limit}}

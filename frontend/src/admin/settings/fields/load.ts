@@ -58,6 +58,13 @@ const ACTION: SpecialPiece = {
   topic: "action",
   key: "action",
   errorKeys: ["action"],
+  // A temperature value is shown in Home Assistant's unit, as the action piece draws it.
+  limitDisplay: (env) => {
+    const kind = getPath(env.item, "action.kind");
+    return kind === "set_temperature" || kind === "set_water_temperature"
+      ? { unit: env.hass.config?.unit_system?.temperature ?? "°C" }
+      : {};
+  },
   // No card without a control: nothing to choose and no stored kind, or the only kind is "turn off".
   visible: (env) => {
     const stored = getPath(env.item, "action.kind");

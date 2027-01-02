@@ -209,6 +209,8 @@
   "admin.error.name_required": "أدخل اسمًا.",
   "admin.error.not_power_sensor": "اختر مستشعرًا يقيس القدرة بوحدة W أو kW أو MW.",
   "admin.error.out_of_range": "خارج النطاق المسموح.",
+  "admin.error.out_of_range_between": "أدخل قيمة من {min} إلى {max}{unit}.",
+  "admin.error.out_of_range_min": "أدخل قيمة لا تقل عن {min}{unit}.",
   "admin.error.preferred_required": "اختر المصدر المفضّل من بين الأعضاء.",
   "admin.error.preset_needs_percent": "قيم الضبط المسبق بالنسبة المئوية. أدخل قيم الجهد بنفسك إذا كانت البطارية تُقاس بالفولت.",
   "admin.error.rated_required": "أدخل القدرة المقنّنة، أعلى من 0 W.",

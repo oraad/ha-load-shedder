@@ -1,7 +1,7 @@
 """Pure validation of the source and input group forms: form input in, stored data out, or ``SourceInvalid``."""
 
 from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from custom_components.load_shedder.const import (
     DEFAULT_CAP_PROFILE,
@@ -18,6 +18,9 @@ from custom_components.load_shedder.const import (
 from custom_components.load_shedder.utils.duration import duration_to_s
 
 from .edit_rule import is_blank
+
+if TYPE_CHECKING:
+    from .limits import Limit
 
 type IsNumeric = Callable[[str], bool | None]
 
@@ -41,15 +44,17 @@ class SourceInvalid(Exception):
     """
     A form cannot be saved; ``key`` is the translated error and ``field`` the form field it belongs to.
 
-    ``sensor`` is the entity id of the sensor the error is about, when there is one.
+    ``sensor`` is the entity id of the sensor the error is about, when there is one; ``limit`` is the range an
+    ``out_of_range`` error broke.
     """
 
-    def __init__(self, key: str, field: str = BASE, sensor: str | None = None) -> None:
-        """Remember the error key, the field and the sensor."""
+    def __init__(self, key: str, field: str = BASE, sensor: str | None = None, limit: Limit | None = None) -> None:
+        """Remember the error key, the field, the sensor and the limit."""
         super().__init__(key)
         self.key = key
         self.field = field
         self.sensor = sensor
+        self.limit = limit
 
 
 def _domain(entity_id: str) -> str:

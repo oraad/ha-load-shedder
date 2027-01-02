@@ -8,7 +8,7 @@ import type { SiteContext } from "../ws";
 import { startDraft } from "./working-copy";
 import { ctx, siteConfig } from "./config.test-util";
 import { fieldsOf } from "./fields";
-import type { EditorEnv, ItemFields } from "./fields/types";
+import type { EditorEnv, ItemFields, SpecialPiece } from "./fields/types";
 import { LsAdminItemEditor } from "./ls-admin-item-editor";
 import type { ItemChangeDetail } from "./ls-admin-item-editor";
 
@@ -496,5 +496,162 @@ describe("ls-admin-item-editor cards", () => {
     const under = [...root(el).querySelectorAll(".ls-error")].map((x) => x.textContent);
     expect(under.filter((x) => x!.includes("state-of-charge"))).toHaveLength(1);
     expect(under.filter((x) => x!.includes("reports power"))).toHaveLength(0);
+  });
+
+  describe("range errors name their limits", () => {
+    const cap = (): ItemFields => ({
+      type: "source",
+      topics: ["limit"],
+      fields: [
+        {
+          key: "cap.max_current_a",
+          control: "number",
+          topic: "limit",
+          unit: "A",
+          label: "admin.test.limit",
+          errorKeys: ["cap.max_current_a", "max_current_a", "cap"],
+        },
+        { key: "cap.max_power_w", control: "number", topic: "limit", unit: "kW", scale: 1000, label: "admin.test.run" },
+      ],
+    });
+    const errorOf = (el: Editor, key: string): string =>
+      (root(el).querySelector(`[data-field="${key}"]`) as unknown as { error: string }).error;
+
+    it("a number field shows the limits in its unit", async () => {
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({
+          fields: cap(),
+          errors: { "cap.max_current_a": "out_of_range" },
+          errorLimits: { "cap.max_current_a": { min: 0.1, max: 10000, unit: "A" } },
+        })
+      );
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 0.1 to 10000\u00a0A.");
+    });
+
+    it("finds the limit under the error's own key, not the field's", async () => {
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({
+          fields: cap(),
+          errors: { max_current_a: "out_of_range" },
+          errorLimits: { max_current_a: { min: 1 } },
+        })
+      );
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value of at least 1\u00a0A.");
+    });
+
+    it("a scaled box reads the numbers in the box's unit", async () => {
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({
+          fields: cap(),
+          errors: { "cap.max_power_w": "out_of_range" },
+          errorLimits: { "cap.max_power_w": { min: 1, max: 10000000, unit: "W" } },
+        })
+      );
+      expect(errorOf(el, "cap.max_power_w")).toBe("Enter a value from 0.001 to 10000\u00a0kW.");
+    });
+
+    it("a field unit that is a function of the env is resolved as the field does", async () => {
+      const fn = cap();
+      fn.fields[0] = { ...fn.fields[0]!, unit: () => "°F" };
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({
+          fields: fn,
+          errors: { "cap.max_current_a": "out_of_range" },
+          errorLimits: { "cap.max_current_a": { min: 1, max: 5, unit: "A" } },
+        })
+      );
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5\u00a0°F.");
+    });
+
+    it("a box without a unit shows the server's", async () => {
+      const bare = cap();
+      bare.fields[0] = { ...bare.fields[0]!, unit: undefined };
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({
+          fields: bare,
+          errors: { "cap.max_current_a": "out_of_range" },
+          errorLimits: { "cap.max_current_a": { min: 1, max: 5, unit: "A" } },
+        })
+      );
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5\u00a0A.");
+    });
+
+    it("an error without a limit keeps the short text", async () => {
+      const el = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({ fields: cap(), errors: { "cap.max_current_a": "out_of_range" } })
+      );
+      expect(errorOf(el, "cap.max_current_a")).toBe("Outside the allowed range.");
+    });
+
+    it("a piece says how its limits are shown; without that, the server's unit", async () => {
+      const piece = (limitDisplay?: SpecialPiece["limitDisplay"]): ItemFields => ({
+        type: "load",
+        topics: ["basics"],
+        fields: [],
+        special: [
+          {
+            topic: "basics",
+            key: "action",
+            errorKeys: ["action"],
+            render: () => html`<i></i>`,
+            ...(limitDisplay === undefined ? {} : { limitDisplay }),
+          },
+        ],
+      });
+      const limits = { action: { min: 16, max: 30, unit: "°C" } };
+      const plain = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({ fields: piece(), errors: { action: "out_of_range" }, errorLimits: limits })
+      );
+      expect(root(plain).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30\u00a0°C.");
+      const shown = await mount<Editor>(
+        "ls-admin-item-editor",
+        props({ fields: piece(() => ({ unit: "°F" })), errors: { action: "out_of_range" }, errorLimits: limits })
+      );
+      expect(root(shown).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30\u00a0°F.");
+    });
+
+    it("the real load action piece uses Home Assistant's temperature unit", async () => {
+      const item = { name: "AC", action: { kind: "set_temperature", value: 99 } };
+      const e = {
+        ...env(item),
+        id: "l1",
+        hass: { states: {}, config: { unit_system: { temperature: "°F" } } } as unknown as HomeAssistant,
+      };
+      const el = await mount<Editor>("ls-admin-item-editor", {
+        fields: fieldsOf("load", item),
+        env: e,
+        errors: { action: "out_of_range" },
+        errorLimits: { action: { min: 16, max: 30, unit: "°C" } },
+        resetKey: 0,
+      });
+      expect(root(el).textContent).toContain("Enter a value from 16 to 30\u00a0°F.");
+    });
+
+    it("the inverter's kW box shows kW numbers, also under its own keys", async () => {
+      const item = { kind: "battery", name: "Battery", battery: { soc_entity: "sensor.soc", inverter_limit_w: 1 } };
+      const e = { ...env(item), id: "battery", entryId: "e1" };
+      e.hass = {
+        states: {},
+        callWS: async () => ({ max_output: null, output_power: null }),
+      } as unknown as HomeAssistant;
+      const el = await mount<Editor>("ls-admin-item-editor", {
+        fields: fieldsOf("source", item),
+        env: e,
+        errors: { "battery.inverter_limit_w": "out_of_range" },
+        errorLimits: { "battery.inverter_limit_w": { min: 100, max: 10000000, unit: "W" } },
+        resetKey: 0,
+      });
+      const piece = root(el).querySelector("ls-admin-inverter") as HTMLElement & { updateComplete: Promise<boolean> };
+      await piece.updateComplete;
+      const number = piece.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { error: string };
+      expect(number.error).toBe("Enter a value from 0.1 to 10000\u00a0kW.");
+    });
   });
 });

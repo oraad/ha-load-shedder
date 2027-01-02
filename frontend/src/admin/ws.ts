@@ -372,6 +372,15 @@ export interface Changes {
 /** Error codes by item id, then field key; `options` is the id of the site options. */
 export type SiteErrors = Record<string, Record<string, string>>;
 
+/** The limits a range error broke, in the stored unit; `unit` is the server's, shown only where the box has none. */
+export interface ErrorLimit {
+  min: number;
+  max?: number;
+  unit?: string;
+}
+/** Limits by item id, then field key, beside `SiteErrors`; only for `out_of_range` errors. */
+export type ErrorLimits = Record<string, Record<string, ErrorLimit>>;
+
 export interface LiveValue {
   entity_id: string;
   text: string;
@@ -398,7 +407,7 @@ export function validateConfig(
   hass: HomeAssistant,
   entryId: string,
   changes: Changes
-): Promise<{ errors: SiteErrors; context: SiteContext }> {
+): Promise<{ errors: SiteErrors; error_limits?: ErrorLimits; context: SiteContext }> {
   return hass.callWS({ type: "load_shedder/admin/config/validate", entry_id: entryId, changes });
 }
 
@@ -408,7 +417,7 @@ export function saveConfig(
   entryId: string,
   changes: Changes,
   baseRevision: string
-): Promise<{ saved: true; revision: string } | { saved: false; errors: SiteErrors }> {
+): Promise<{ saved: true; revision: string } | { saved: false; errors: SiteErrors; error_limits?: ErrorLimits }> {
   return hass.callWS({
     type: "load_shedder/admin/config/save",
     entry_id: entryId,

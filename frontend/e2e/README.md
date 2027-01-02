@@ -99,6 +99,8 @@ and Save stores `generator.output_entity`, and after a reload control is still o
 Load, tier and Site options pages (3b-2, `loads-scenario.mjs`): in every matrix cell each load page and each tier page (and the Site options page) has the right `dir`, no overflow at 360 px, 48 px targets (not at 768), and Back to its section.
 Once at the end of the admin flow (en, light, 1280): on Garden pump's page the "Right now" card's "On for 1 h" sets `select.garden_pump_override` to a `keep_on_*` option, the segment shows highlighted, no change bar appears, and Automatic sets the select back; on the Comfort tier page "+ Add load" opens a new load in that tier (discarded with Discard), toggling one "Runs on" chip and Save stores it in `allowed_sources` (it stays after a reload); on Site options "+ Add" under "Keep on for" takes `45` and Save stores `45` in `override_durations_min` (it stays after a reload). Screenshots: `pr3b2-*.png`.
 
+Range errors (`range-errors-scenario.mjs`): once in `en` (at the end of the admin flow) and once in `ar` (own page, 1280 px, light), nothing saved. On the Grid's page a breaker size of `0` must read the limits under the box in the box's unit ("Enter a value from 0.1 to 10000 A." in `en`; the Arabic sentence with Arabic digits in `ar`); on the battery's page a Maximum output of `0` must read them in kW (0.001 to 10000 kW); Discard clears the change bar. Screenshots: `range-errors-*.png`.
+
 ## Mock harness
 
 Renders the committed household panel build with the household mockup's example data (no Home Assistant needed), so a

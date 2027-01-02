@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from .limits import OPTION_LIMITS, check_limits
+from .limits import OPTION_LIMITS, check_limits, limit_payload
 from .source import SourceInvalid
 
 SECTION_HOUSE_LOAD = "house_load"
@@ -67,9 +67,13 @@ def build_options(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[s
     return options, errors
 
 
-def check_options(options: Mapping[str, Any]) -> dict[str, str]:
+def check_options(
+    options: Mapping[str, Any], limits: dict[str, dict[str, float | str]] | None = None
+) -> dict[str, str]:
     """
     Check the stored options; absent keys pass.
+
+    ``limits``, when given, is filled with the limit of the field whose error was recorded, if it carries one.
 
     Returns:
         The error key of each invalid field.
@@ -85,5 +89,8 @@ def check_options(options: Mapping[str, Any]) -> dict[str, str]:
     try:
         check_limits(options, OPTION_LIMITS)
     except SourceInvalid as err:
-        errors.setdefault(err.field, err.key)
+        if err.field not in errors:
+            errors[err.field] = err.key
+            if limits is not None and err.limit is not None:
+                limits[err.field] = limit_payload(err.limit)
     return errors

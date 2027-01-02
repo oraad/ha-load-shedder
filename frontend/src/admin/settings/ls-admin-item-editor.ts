@@ -10,7 +10,7 @@ import { adminStyles } from "../admin-styles";
 import type { FieldChangeDetail, FieldChoice, FieldPendingDetail } from "../controls/ls-admin-field";
 import "../controls/ls-admin-entity-picker";
 import "../controls/ls-admin-field";
-import { errorKeysOf, errorText, placeErrors } from "./errors";
+import { errorKeysOf, errorText, placeErrors, type PlacedError } from "./errors";
 import {
   isVisible,
   resolve,
@@ -21,6 +21,7 @@ import {
   type SpecialPiece,
   type TopicSpec,
 } from "./fields/types";
+import type { ErrorLimit } from "../ws";
 import { getPath, isBlank } from "./working-copy";
 
 export interface ItemChangeDetail {
@@ -60,6 +61,7 @@ export class LsAdminItemEditor extends LitElement {
     fields: { attribute: false },
     env: { attribute: false },
     errors: { attribute: false },
+    errorLimits: { attribute: false },
     resetKey: { attribute: false },
     disabled: { type: Boolean },
     gateOn: { state: true },
@@ -191,6 +193,8 @@ export class LsAdminItemEditor extends LitElement {
   declare fields: ItemFields;
   declare env: EditorEnv;
   declare errors: Record<string, string>;
+  /** The limits of the range errors in `errors`, by the same keys. */
+  declare errorLimits: Record<string, ErrorLimit>;
   declare resetKey: unknown;
   declare disabled: boolean;
   /** R10: gates the admin turned on in this page view, by `<item id>:<topic>`. Turning one on writes nothing. */
@@ -202,6 +206,7 @@ export class LsAdminItemEditor extends LitElement {
   constructor() {
     super();
     this.errors = {};
+    this.errorLimits = {};
     this.disabled = false;
     this.gateOn = new Set();
     this.openMore = new Set();
@@ -447,15 +452,14 @@ export class LsAdminItemEditor extends LitElement {
   private renderTopic(
     topic: string,
     entries: { entry: Entry; index: number }[],
-    byField: Map<number, string>
+    byField: Map<number, PlacedError>
   ): TemplateResult {
     const { t } = this.env;
     const body = repeat(
       entries,
       ({ entry }) => (entry.kind === "field" ? `f:${entry.field.key}` : `p:${entry.piece.key}`),
       ({ entry, index }) => {
-        const code = byField.get(index);
-        const error = code === undefined ? "" : errorText(t, code);
+        const error = this.placedText(byField.get(index), entry);
         if (entry.kind === "field") return this.renderField(entry.field, error);
         return html`${entry.piece.render(this.pieceEnv(entry.piece), (key, value) => this.emitChange(key, value))}${
           error === "" ? nothing : html`<div class="ls-error" role="alert">${error}</div>`
@@ -485,11 +489,31 @@ export class LsAdminItemEditor extends LitElement {
     </section>`;
   }
 
-  /** What a piece renders with: the editor's env, plus the errors on the keys the piece shows itself. */
+  /**
+   * The text of a placed error. A range error names the limits its server answer carried, in what the box shows:
+   * the field's scale and unit, resolved as the field renders them; a piece says so with `limitDisplay`.
+   */
+  private placedText(placed: PlacedError | undefined, entry?: Entry): string {
+    if (placed === undefined) return "";
+    const { t, lang } = this.env;
+    let shown: { scale?: number; unit?: string } = {};
+    if (entry?.kind === "field") {
+      const unit = resolve(entry.field.unit, this.env) ?? "";
+      shown = {
+        ...(entry.field.scale === undefined ? {} : { scale: entry.field.scale }),
+        ...(unit === "" ? {} : { unit }),
+      };
+    } else if (entry?.kind === "piece") shown = entry.piece.limitDisplay?.(this.env) ?? {};
+    return errorText(t, placed.code, this.errorLimits[placed.key], { ...shown, lang });
+  }
+
+  /** What a piece renders with: the editor's env, plus the errors and limits on the keys the piece shows itself. */
   private pieceEnv(piece: SpecialPiece): EditorEnv {
     if (piece.own === undefined) return this.env;
-    const errors = Object.fromEntries(Object.entries(this.errors).filter(([key]) => piece.own!.includes(key)));
-    return { ...this.env, errors };
+    const own = (key: string): boolean => piece.own!.includes(key);
+    const errors = Object.fromEntries(Object.entries(this.errors).filter(([key]) => own(key)));
+    const errorLimits = Object.fromEntries(Object.entries(this.errorLimits).filter(([key]) => own(key)));
+    return { ...this.env, errors, errorLimits };
   }
 
   private renderEntry(entry: Entry, error: string): TemplateResult {
@@ -500,11 +524,10 @@ export class LsAdminItemEditor extends LitElement {
   }
 
   /** A list of entries as rows; consecutive `pair` entries go two to a row, beside each other while there is room. */
-  private renderRows(list: { entry: Entry; index: number }[], byField: Map<number, string>): TemplateResult[] {
+  private renderRows(list: { entry: Entry; index: number }[], byField: Map<number, PlacedError>): TemplateResult[] {
     const { t } = this.env;
     const one = ({ entry, index }: { entry: Entry; index: number }): TemplateResult => {
-      const code = byField.get(index);
-      return this.renderEntry(entry, code === undefined ? "" : errorText(t, code));
+      return this.renderEntry(entry, this.placedText(byField.get(index), entry));
     };
     const rows: TemplateResult[] = [];
     for (let i = 0; i < list.length; i++) {
@@ -527,7 +550,7 @@ export class LsAdminItemEditor extends LitElement {
   private renderCard(
     topic: string,
     list: { entry: Entry; index: number }[],
-    byField: Map<number, string>
+    byField: Map<number, PlacedError>
   ): TemplateResult {
     const { t, id } = this.env;
     const spec = this.fields.topicSpecs?.[topic];
@@ -653,7 +676,7 @@ export class LsAdminItemEditor extends LitElement {
             class="ls-top"
             tone="error"
             role="alert"
-            .text=${top.map((code) => errorText(t, code)).join(" ")}
+            .text=${top.map((placed) => this.placedText(placed)).join(" ")}
           ></ls-alert>`;
     if (this.fields.cards === true) {
       return html`${alert}
