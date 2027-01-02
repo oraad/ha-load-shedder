@@ -14,6 +14,7 @@ from custom_components.load_shedder.coordinator.engine_inputs import battery_sou
 from custom_components.load_shedder.coordinator.engine_types import EngineSnapshot, LoadStatus
 from custom_components.load_shedder.coordinator.reasons import Reason
 from custom_components.load_shedder.entity_utils.tiers import tier_state
+from custom_components.load_shedder.select.override import AUTOMATIC, KEEP_OFF, KEEP_ON_PREFIX
 from custom_components.load_shedder.utils.owners import owner_name
 from custom_components.load_shedder.utils.status_feed import _LOGBOOK_KIND, _iso
 from custom_components.load_shedder.utils.supply_text import supply_source_text
@@ -66,9 +67,20 @@ def _check(
     return {"key": key, "result": result, "reason": reason, "text": text, "params": values, "eta": eta}
 
 
-def _entity_id(hass: HomeAssistant, entry: LoadShedderConfigEntry, subentry_id: str, key: str) -> str | None:
-    """Return the entity id of a subentry's sensor, or None when it does not exist."""
-    return er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{subentry_id}_{key}")
+def _entity_id(
+    hass: HomeAssistant, entry: LoadShedderConfigEntry, subentry_id: str, key: str, platform: str = "sensor"
+) -> str | None:
+    """Return the entity id of a subentry's entity on a platform, or None when it does not exist."""
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{subentry_id}_{key}")
+
+
+def _override_options(durations_min: tuple[int, ...]) -> list[dict[str, Any]]:
+    """List the override select's choices in its order, with the kind and minutes of each."""
+    return [
+        {"option": AUTOMATIC, "kind": "automatic", "minutes": None},
+        *({"option": f"{KEEP_ON_PREFIX}{minutes}", "kind": "keep_on", "minutes": minutes} for minutes in durations_min),
+        {"option": KEEP_OFF, "kind": "keep_off", "minutes": None},
+    ]
 
 
 def _update_interval_s(coordinator: LoadShedderCoordinator, source_id: str) -> float | None:
@@ -253,6 +265,7 @@ def _loads(coordinator: LoadShedderCoordinator, entry: LoadShedderConfigEntry, t
         if status is None:
             continue
         tier = tiers.get(load.tier_id)
+        override_entity_id = _entity_id(coordinator.hass, entry, load.id, "override", "select")
         result.append(
             {
                 "id": load.id,
@@ -266,6 +279,11 @@ def _loads(coordinator: LoadShedderCoordinator, entry: LoadShedderConfigEntry, t
                 "eta": _iso(status.reason.eta),
                 "override_mode": status.override_mode,
                 "override_until": _iso(status.override_until),
+                "override_entity_id": override_entity_id,
+                "override_allowed": load.override_allowed,
+                "override_options": (
+                    [] if override_entity_id is None else _override_options(site.site.override_durations_min)
+                ),
                 "turn_on_requested": status.turn_on_requested,
                 "released": load.id in snapshot.released,
                 "why": _why(coordinator, texts, load.id, status),

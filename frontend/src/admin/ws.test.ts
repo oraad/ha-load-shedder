@@ -157,6 +157,32 @@ describe("normaliseOverview", () => {
     expect(o.loads[1]?.why[0]?.key).toBe("tier");
   });
 
+  it("parses override fields", () => {
+    const options = [
+      { option: "automatic", kind: "automatic", minutes: null },
+      { option: "keep_on_60", kind: "keep_on", minutes: 60 },
+      { option: "keep_off", kind: "keep_off", minutes: null },
+    ];
+    const o = normaliseOverview({
+      loads: [{ id: "a", override_entity_id: "select.a_override", override_allowed: true, override_options: options }],
+    });
+    expect(o.loads[0]?.override_entity_id).toBe("select.a_override");
+    expect(o.loads[0]?.override_allowed).toBe(true);
+    expect(o.loads[0]?.override_options).toEqual(options);
+  });
+
+  it("defaults missing override fields", () => {
+    const o = normaliseOverview({
+      loads: [
+        { id: "a" },
+        { id: "b", override_allowed: "yes", override_options: [3, { option: "x", kind: "bogus", minutes: 5 }] },
+      ],
+    });
+    expect(o.loads[0]).toMatchObject({ override_entity_id: null, override_allowed: false, override_options: [] });
+    expect(o.loads[1]?.override_allowed).toBe(false);
+    expect(o.loads[1]?.override_options).toEqual([]);
+  });
+
   it("keeps good fields untouched", () => {
     const o = normaliseOverview({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2, loads: [] });
     expect(o).toMatchObject({ entry_id: "e1", name: "Home", monitor_only: true, shed_level: 2 });

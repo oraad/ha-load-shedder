@@ -34,6 +34,13 @@ export function adminLoad(over: Partial<AdminLoad> = {}): AdminLoad {
     eta: null,
     override_mode: null,
     override_until: null,
+    override_entity_id: "select.water_heater_override",
+    override_allowed: true,
+    override_options: [
+      { option: "automatic", kind: "automatic", minutes: null },
+      { option: "keep_on_60", kind: "keep_on", minutes: 60 },
+      { option: "keep_off", kind: "keep_off", minutes: null },
+    ],
     turn_on_requested: false,
     released: false,
     why: [check()],

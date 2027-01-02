@@ -814,6 +814,26 @@ async def test_live_values(hass: HomeAssistant, hass_ws_client: WebSocketGenerat
     assert mode["states"] == ["grid", "gen"]
 
 
+async def test_live_values_merges_mapped_states(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """States the entity no longer reports but the mapping names follow its own."""
+    await _site(hass)
+    hass.states.async_set("sensor.mode", "On", {"options": ["On", "Off"]})
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {
+            "type": "load_shedder/admin/live_values",
+            "entities": [{"entity_id": "sensor.mode", "mapped": ["Break"]}, {"entity_id": "sensor.mode"}],
+        }
+    )
+    reply = await client.receive_json()
+
+    assert reply["success"], reply
+    with_mapped, without = reply["result"]["values"]
+    assert with_mapped["states"] == ["On", "Off", "Break"]
+    assert without["states"] == ["On", "Off"]
+
+
 @pytest.mark.parametrize("count", [0, 51])
 async def test_live_values_limits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator, count: int) -> None:
     """An empty batch and one over fifty are refused as invalid_format."""
