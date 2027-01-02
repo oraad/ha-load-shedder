@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .limits import GROUP_LIMITS, SOURCE_BAND_KEYS, SOURCE_LIMITS, TIER_LIMITS, band_limit, check_limits
+from .limits import GROUP_LIMITS, SOURCE_BAND_KEYS, SOURCE_LIMITS, TIER_LIMITS, band_limit, check_limits, limit_payload
 from .load import check_load
 from .options import check_options
 from .source import (
@@ -23,6 +23,7 @@ OPTIONS_ID = "options"
 INVALID_ITEM = "invalid_format"
 
 type SiteErrors = dict[str, dict[str, str]]
+type ErrorLimits = dict[str, dict[str, dict[str, float | str]]]
 type Items = Mapping[str, Any]
 
 
@@ -187,12 +188,18 @@ def _is_malformed(item: Any, *, strings: str | None = None, mappings: str | None
     )
 
 
-def _check(errors: SiteErrors, item_id: str, check: Callable[[], object]) -> None:
+def _check(
+    errors: SiteErrors, item_id: str, check: Callable[[], object], error_limits: ErrorLimits | None = None
+) -> None:
     """Run one item's check and record the first error it raises; an item the check cannot read is malformed."""
     try:
         check()
     except SourceInvalid as error:
-        errors.setdefault(item_id, {}).setdefault(error.field, error.key)
+        fields = errors.setdefault(item_id, {})
+        if error.field not in fields:
+            fields[error.field] = error.key
+            if error_limits is not None and error.limit is not None:
+                error_limits.setdefault(item_id, {})[error.field] = limit_payload(error.limit)
     except _MALFORMED:
         errors[item_id] = {"base": INVALID_ITEM}
 
@@ -217,15 +224,34 @@ def _check_limit_sensor(source: Mapping[str, Any], attributes_of: Callable[[str]
         raise SourceInvalid("not_power_sensor", "battery.inverter_limit_entity")
 
 
-def _check_options(errors: SiteErrors, options: Mapping[str, Any]) -> None:
+def _check_options(errors: SiteErrors, options: Mapping[str, Any], error_limits: ErrorLimits | None) -> None:
     """Record the options' errors under ``OPTIONS_ID``; options that cannot be read are an invalid item."""
+    limits: dict[str, dict[str, float | str]] = {}
     try:
-        found = check_options(options)
+        found = check_options(options, limits)
     except _MALFORMED:
         errors[OPTIONS_ID] = {"base": INVALID_ITEM}
         return
     if found:
         errors[OPTIONS_ID] = found
+        if error_limits is not None and limits:
+            error_limits[OPTIONS_ID] = limits
+
+
+def limits_of_errors(errors: SiteErrors, limits: ErrorLimits) -> ErrorLimits:
+    """
+    Keep the limits whose error is still ``out_of_range``.
+
+    Returns:
+        A new mapping; an item whose error was replaced, or a field with another code, has no entry.
+
+    """
+    kept: ErrorLimits = {}
+    for item_id, fields in limits.items():
+        for field, limit in fields.items():
+            if errors.get(item_id, {}).get(field) == "out_of_range":
+                kept.setdefault(item_id, {})[field] = limit
+    return kept
 
 
 def _shaped(items: Items, errors: SiteErrors, **fields: str) -> Iterable[tuple[str, Mapping[str, Any]]]:
@@ -243,12 +269,14 @@ def check_site(
     is_numeric: IsNumeric,
     foreign_load_entities: Collection[str] = (),
     attributes_of: Callable[[str], Mapping[str, Any]] = lambda _entity_id: {},
+    error_limits: ErrorLimits | None = None,
 ) -> SiteErrors:
     """
     Check a whole staged site against its final state.
 
     An item that cannot be read at all gets ``{"base": INVALID_ITEM}`` and no other error. ``attributes_of`` gives the
-    attributes of a load's target entity, which bound a numeric action's value.
+    attributes of a load's target entity, which bound a numeric action's value. ``error_limits``, when given, is filled
+    in place with the limit each recorded ``out_of_range`` error broke, by item id and field.
 
     Returns:
         The first error key of each item that has one, by item id and field; ``{}`` when the site is valid.
@@ -266,7 +294,7 @@ def check_site(
 
     band_limits = {key: band_limit(unit) for key in ("shed_below", "restore_above")} if battery is not None else {}
 
-    _check_options(errors, site.options)
+    _check_options(errors, site.options, error_limits)
     for source_id, source in _shaped(sources, errors, mappings="evidence"):
         _check(
             errors,
@@ -277,6 +305,7 @@ def check_site(
                 check_limits(s, {key: band_limit(unit) for key in SOURCE_BAND_KEYS}),
                 _check_limit_sensor(s, attributes_of),
             ),
+            error_limits,
         )
     for source_id in batteries[1:]:
         if errors.get(source_id, {}).get("base") != INVALID_ITEM:
@@ -297,6 +326,7 @@ def check_site(
                 ),
                 check_limits(g, GROUP_LIMITS),
             ),
+            error_limits,
         )
 
     for tier_id, tier in _shaped(site.tiers, errors, strings="allowed_sources"):
@@ -321,6 +351,7 @@ def check_site(
                 check_limits(t, TIER_LIMITS),
                 check_limits(t, band_limits),
             ),
+            error_limits,
         )
 
     for load_id, load in _shaped(site.loads, errors):
@@ -336,5 +367,6 @@ def check_site(
                     attributes=attributes_of(v["entity_id"]),
                 ),
             ),
+            error_limits,
         )
     return errors

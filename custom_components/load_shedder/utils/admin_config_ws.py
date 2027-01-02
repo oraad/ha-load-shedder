@@ -44,12 +44,14 @@ from custom_components.load_shedder.config_flow_handler.validators.load import (
 )
 from custom_components.load_shedder.config_flow_handler.validators.roles import position_hits
 from custom_components.load_shedder.config_flow_handler.validators.site import (
+    ErrorLimits,
     SiteDraft,
     SiteErrors,
     band_unit,
     battery_ids,
     check_site,
     existing_members,
+    limits_of_errors,
     load_entities,
 )
 from custom_components.load_shedder.config_flow_handler.validators.source import BATTERY, EXTERNAL_KINDS, STATUS_VALUES
@@ -177,13 +179,16 @@ def ws_config_get(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_result(msg["id"], config_document(hass, entry))
 
 
-def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, Any]) -> tuple[SiteDraft, SiteErrors]:
+def staged_site(
+    hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, Any]
+) -> tuple[SiteDraft, SiteErrors, ErrorLimits]:
     """
     Stage a change set on the stored site and check the result.
 
     Returns:
-        The staged draft and the errors by item id. A change error under ``base`` stands alone for its item; any other
-        change error replaces the site check's error for the same field.
+        The staged draft, the errors by item id and the limits of the ``out_of_range`` errors. A change error under
+        ``base`` stands alone for its item; any other change error replaces the site check's error for the same
+        field, and a limit never outlives the error it belongs to.
 
     """
     taken_ids = {
@@ -193,15 +198,17 @@ def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, A
         for subentry_id in other.subentries
     }
     staged, change_errors = stage_changes(site_draft_of(entry), changes, taken_ids=taken_ids)
+    found: ErrorLimits = {}
     errors = check_site(
         staged,
         is_numeric=lambda entity_id: numeric_or_unknown(hass, entity_id),
         foreign_load_entities=other_sites_load_entities(hass, entry.entry_id),
         attributes_of=lambda entity_id: _attributes_of(hass, entity_id),
+        error_limits=found,
     )
     for item_id, change in change_errors.items():
         errors[item_id] = change if "base" in change else {**errors.get(item_id, {}), **change}
-    return staged, errors
+    return staged, errors, limits_of_errors(errors, found)
 
 
 @websocket_api.websocket_command(
@@ -212,8 +219,10 @@ def staged_site(hass: HomeAssistant, entry: ConfigEntry, changes: Mapping[str, A
 def ws_config_validate(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Check a change set against the stored site without writing it."""
     if (entry := entry_or_error(hass, connection, msg)) is not None:
-        staged, errors = staged_site(hass, entry, msg["changes"])
-        connection.send_result(msg["id"], {"errors": errors, "context": site_context(hass, staged)})
+        staged, errors, error_limits = staged_site(hass, entry, msg["changes"])
+        connection.send_result(
+            msg["id"], {"errors": errors, "error_limits": error_limits, "context": site_context(hass, staged)}
+        )
 
 
 @callback
@@ -224,6 +233,7 @@ def commit_staged(
     entry: ConfigEntry,
     staged: SiteDraft,
     errors: SiteErrors,
+    error_limits: ErrorLimits,
     *,
     unique_ids: Mapping[str, str | None] | None = None,
 ) -> None:
@@ -234,7 +244,7 @@ def commit_staged(
     fails is put back and answered as ``home_assistant_error``.
     """
     if errors:
-        connection.send_result(msg_id, {"saved": False, "errors": errors})
+        connection.send_result(msg_id, {"saved": False, "errors": errors, "error_limits": error_limits})
         return
     try:
         apply_site_writes(hass, entry, plan_site_writes(entry, staged, unique_ids=unique_ids))
@@ -262,8 +272,8 @@ def ws_config_save(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     if msg["base_revision"] != revision_of(entry):
         connection.send_error(msg["id"], ERR_CONFLICT, "The configuration changed since it was read")
         return
-    staged, errors = staged_site(hass, entry, msg["changes"])
-    commit_staged(hass, connection, msg["id"], entry, staged, errors)
+    staged, errors, error_limits = staged_site(hass, entry, msg["changes"])
+    commit_staged(hass, connection, msg["id"], entry, staged, errors, error_limits)
 
 
 @callback
@@ -320,26 +330,41 @@ def ws_config_import(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         return
     imported, blockers = read_document(msg["document"], current_options=entry.options)
     errors: SiteErrors = {}
+    error_limits: ErrorLimits = {}
     diff: dict[str, Any] = {"added": [], "changed": [], "removed": [], "options": []}
     if imported is not None:
         blockers = import_blockers(hass, entry, imported)
+        found: ErrorLimits = {}
         errors = check_site(
             imported.site,
             is_numeric=lambda entity_id: numeric_or_unknown(hass, entity_id),
             foreign_load_entities=other_sites_load_entities(hass, entry.entry_id),
             attributes_of=lambda entity_id: _attributes_of(hass, entity_id),
+            error_limits=found,
         )
+        error_limits = limits_of_errors(errors, found)
         stored_types = {item_id: item.subentry_type for item_id, item in entry.subentries.items()}
         titles = {item_id: item.title for item_id, item in entry.subentries.items()}
         diff = import_diff(site_draft_of(entry), stored_types, titles, imported)
     if dry_run:
         connection.send_result(
-            msg["id"], {"revision": revision_of(entry), "blockers": blockers, "errors": errors, "diff": diff}
+            msg["id"],
+            {
+                "revision": revision_of(entry),
+                "blockers": blockers,
+                "errors": errors,
+                "error_limits": error_limits,
+                "diff": diff,
+            },
         )
     elif imported is None or blockers or errors:
-        connection.send_result(msg["id"], {"saved": False, "blockers": blockers, "errors": errors})
+        connection.send_result(
+            msg["id"], {"saved": False, "blockers": blockers, "errors": errors, "error_limits": error_limits}
+        )
     else:
-        commit_staged(hass, connection, msg["id"], entry, imported.site, errors, unique_ids=imported.unique_ids)
+        commit_staged(
+            hass, connection, msg["id"], entry, imported.site, errors, error_limits, unique_ids=imported.unique_ids
+        )
 
 
 @websocket_api.websocket_command(

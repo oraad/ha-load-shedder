@@ -385,7 +385,11 @@ async def test_save_refuses_on_any_error(
 
     calls = await _reloads(hass, freezer, act)
 
-    assert replies[0]["result"] == {"saved": False, "errors": {"t1": {"name": "name_required"}}}
+    assert replies[0]["result"] == {
+        "saved": False,
+        "errors": {"t1": {"name": "name_required"}},
+        "error_limits": {},
+    }
     assert config_entry.subentries["l1"].data["name"] == "Fridge"
     assert revision_of(config_entry) == revision
     assert calls == 0
@@ -608,7 +612,13 @@ async def test_export_round_trips_on_the_same_site(
 
     dry = await _import(client, document, dry_run=True)
     assert dry["success"], dry
-    assert dry["result"] == {"revision": revision, "blockers": [], "errors": {}, "diff": _EMPTY_DIFF}
+    assert dry["result"] == {
+        "revision": revision,
+        "blockers": [],
+        "errors": {},
+        "error_limits": {},
+        "diff": _EMPTY_DIFF,
+    }
 
     replies: list[dict[str, Any]] = []
 
@@ -1507,3 +1517,62 @@ async def test_infer_group_unknown_entry(hass: HomeAssistant, hass_ws_client: We
     await client.send_json_auto_id({"type": "load_shedder/admin/config/infer_group", "entry_id": "nope", "members": []})
 
     assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+_LEVEL_LIMIT = {"min": 1, "max": 999}
+
+
+async def test_validate_sends_error_limits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A range error carries its limit; a change error that replaces it takes the limit away."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    reply = await _validate(client, {"items": [{"op": "update", "id": "t1", "set": {"level": 1000}}]})
+    assert reply["result"]["errors"] == {"t1": {"level": "out_of_range"}}
+    assert reply["result"]["error_limits"] == {"t1": {"level": _LEVEL_LIMIT}}
+
+    reply = await _validate(client, {"items": [{"op": "update", "id": "t1", "set": {"level": "x"}}]})
+    assert reply["result"]["error_limits"] == {}
+
+
+async def test_validate_error_limits_empty_when_valid(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """Without errors there are no limits."""
+    await _site(hass)
+    client = await hass_ws_client(hass)
+
+    reply = await _validate(client, {"items": [{"op": "update", "id": "l1", "set": {"name": "Freezer"}}]})
+
+    assert reply["result"]["error_limits"] == {}
+
+
+async def test_save_failure_sends_error_limits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """A refused save names the limit too."""
+    config_entry = await _site(hass)
+    client = await hass_ws_client(hass)
+
+    reply = await _save(
+        client, {"items": [{"op": "update", "id": "t1", "set": {"level": 1000}}]}, revision_of(config_entry)
+    )
+
+    assert reply["result"] == {
+        "saved": False,
+        "errors": {"t1": {"level": "out_of_range"}},
+        "error_limits": {"t1": {"level": _LEVEL_LIMIT}},
+    }
+
+
+async def test_import_sends_error_limits(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The import answers, dry run and real run, carry the limits of the file's range errors."""
+    config_entry = await _site(hass)
+    _set_states(hass)
+    document = await build_export(hass, config_entry)
+    next(item for item in document["subentries"] if item["subentry_id"] == "t1")["data"]["level"] = 1000
+    client = await hass_ws_client(hass)
+
+    dry = await _import(client, document, dry_run=True)
+    assert dry["result"]["errors"] == {"t1": {"level": "out_of_range"}}
+    assert dry["result"]["error_limits"] == {"t1": {"level": _LEVEL_LIMIT}}
+
+    real = await _import(client, document, dry_run=False, revision=revision_of(config_entry))
+    assert real["result"]["saved"] is False
+    assert real["result"]["error_limits"] == {"t1": {"level": _LEVEL_LIMIT}}

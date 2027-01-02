@@ -29,6 +29,7 @@ from custom_components.load_shedder.config_flow_handler.validators.limits import
     Limit,
     band_limit,
     check_limits,
+    limit_payload,
     value_at,
 )
 from custom_components.load_shedder.config_flow_handler.validators.load import value_limits
@@ -233,3 +234,14 @@ def test_source_and_group_selectors_use_the_table(unit: str) -> None:
         assert (config["min"], config["max"], config["step"]) == (limit.min, limit.max, limit.step), path
         assert config.get("unit_of_measurement") == limit.unit, path
     assert {"cap.breaker_a", "voltage.pf_estimate", "input_present.threshold", *SOURCE_BAND_KEYS} <= found.keys()
+
+
+def test_out_of_range_carries_the_limit() -> None:
+    """The error of a number outside its limit names the limit; the payload carries only what is set."""
+    with pytest.raises(SourceInvalid) as raised:
+        check_limits({"margin_w": -1}, OPTION_LIMITS)
+    assert raised.value.key == "out_of_range"
+    assert raised.value.limit == OPTION_LIMITS["margin_w"]
+    assert limit_payload(OPTION_LIMITS["margin_w"]) == {"min": 0, "max": 100000, "unit": "W"}
+    assert limit_payload(OPTION_LIMITS["override_durations_min"]) == {"min": 1}
+    assert limit_payload(LOAD_LIMITS["surge_factor"]) == {"min": 1, "max": 20}

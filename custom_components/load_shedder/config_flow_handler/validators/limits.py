@@ -131,12 +131,28 @@ def band_limit(band_unit: str) -> Limit:
     return _one(0, BAND_MAX[band_unit], band_unit, "any")
 
 
+def limit_payload(limit: Limit) -> dict[str, float | str]:
+    """
+    Describe a limit for the panel.
+
+    Returns:
+        ``min``, ``max`` when the limit has one and ``unit`` when it has one.
+
+    """
+    payload: dict[str, float | str] = {"min": limit.min}
+    if limit.max is not None:
+        payload["max"] = limit.max
+    if limit.unit:
+        payload["unit"] = limit.unit
+    return payload
+
+
 def _check_value(value: Any, limit: Limit, key: str) -> None:
     """Check one number against its limit."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise SourceInvalid("invalid_format", key)
     if not value >= limit.min or (limit.max is not None and not value <= limit.max):
-        raise SourceInvalid("out_of_range", key)
+        raise SourceInvalid("out_of_range", key, limit=limit)
 
 
 def check_limits(item: Mapping[str, Any], limits: Mapping[str, Limit]) -> None:
