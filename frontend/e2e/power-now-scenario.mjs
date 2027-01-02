@@ -23,7 +23,7 @@ const deep = (page, selector) =>
       if (!host) return null;
       const meter = find(host.shadowRoot ?? host, "ls-meter");
       const sr = host.shadowRoot ?? host;
-      const mark = meter?.shadowRoot?.querySelector(".mark, [data-mark]") ?? null;
+      const mark = meter?.shadowRoot?.querySelector(".track > .mark") ?? null;
       return {
         text: sr.textContent.replace(/\s+/g, " ").trim(),
         meter: meter !== null,
@@ -60,6 +60,8 @@ export async function powerNowFlow({ page, check, snap, sleep, entryId, base }) 
   );
   check("power now: the meter carries a mark", typeof card?.markAt === "number" && card.markAt > 0 && card.markAt < 100, `markAt=${card?.markAt}`);
 
+  check("power now: the meter draws its mark", card?.markDrawn === true, `markDrawn=${card?.markDrawn}`);
+
   await page.goto(`${base}/load-shedder`);
   let hh = null;
   for (let i = 0; i < 30; i++) {
@@ -71,6 +73,7 @@ export async function powerNowFlow({ page, check, snap, sleep, entryId, base }) 
   check("power now: the household panel draws the bar", hh?.meter === true, JSON.stringify(hh));
   check("power now: the household bar reads \"% of the limit\"", /^\d+ % of the limit$/.test(hh?.label ?? ""), `label=${hh?.label}`);
   check("power now: the household bar carries the same mark", typeof hh?.markAt === "number" && hh.markAt === card?.markAt, `hh=${hh?.markAt} admin=${card?.markAt}`);
+  check("power now: the household meter draws its mark", hh?.markDrawn === true, `markDrawn=${hh?.markDrawn}`);
   // The same percentage in both panels (the server decides; neither panel converts it).
   const adminPct = card?.value;
   check("power now: both panels show the same percentage", adminPct === hh?.value, `admin=${adminPct} household=${hh?.value}`);

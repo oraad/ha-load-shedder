@@ -58,6 +58,9 @@ const TIERS = [
  */
 export function buildFixture({ language = "en", dark = false, build = "mock", variant = "" } = {}) {
   const now = Date.now();
+  // The power-now frames draw no tier switched off, so their variants turn every tier on and none shed by the policy (the plain fixture keeps Laundry off and Comfort shed).
+  const tierOn = (tier) => variant !== "" || tier.switchOn;
+  const tierState = (tier) => (variant !== "" && tier.state === "switched_off" ? "on" : tier.state);
   const entities = {};
   const states = {};
   const devices = {};
@@ -77,12 +80,12 @@ export function buildFixture({ language = "en", dark = false, build = "mock", va
   disabledSince.setHours(12, 40, 0, 0);
   for (const tier of TIERS) {
     dev(`dev_${tier.id}`, tier.name, tier.id, "site");
-    const attributes = { tier_level: tier.level, tier_state: tier.state };
-    if (!tier.switchOn) {
+    const attributes = { tier_level: tier.level, tier_state: tierState(tier) };
+    if (!tierOn(tier)) {
       attributes.disabled_by = "Omar";
       attributes.disabled_since = disabledSince.toISOString();
     }
-    ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tier.switchOn ? "on" : "off", attributes);
+    ent(`switch.home_${tier.id}`, `dev_${tier.id}`, "tier_shedding", tierOn(tier) ? "on" : "off", attributes);
     for (const [id, name] of tier.loads) {
       dev(`dev_${id}`, name, id, "site");
       // One Comfort load is kept on by hand, so its row shows the end time and Cancel.
@@ -126,8 +129,8 @@ export function buildFixture({ language = "en", dark = false, build = "mock", va
           id: tier.id,
           name: tier.name,
           level: tier.level,
-          state: tier.state,
-          enabled: tier.switchOn,
+          state: tierState(tier),
+          enabled: tierOn(tier),
           reason_text: "",
           eta: tier.eta ? new Date(now + 24.5 * 60_000).toISOString() : null,
           load_ids: tier.loads.map(([id]) => id),
