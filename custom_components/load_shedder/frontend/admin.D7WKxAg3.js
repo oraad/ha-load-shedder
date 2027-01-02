@@ -4931,7 +4931,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}get _unsaved(){return this._settings.dirty||this._settings.notice===`restore`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`import`:this._unsaved||this._goTo({section:void 0,item:void 0,page:`import`});return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(_u,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`e79add275f6d`?g`<ls-banner
+      ${this._build!==``&&this._build!==`376a965702e9`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
