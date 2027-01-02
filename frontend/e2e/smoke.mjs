@@ -16,6 +16,7 @@ import {
   states,
   waitUp,
 } from "./instance.mjs";
+import { loadTierPages, pr3b2Flow } from "./loads-scenario.mjs";
 import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -707,6 +708,7 @@ try {
           await openSection(page, "sources");
           await sourceShots({ page, tag, lang, width, snap, check, overflow, inspect, checkTargets, sleep });
           await sourcePages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep });
+          await loadTierPages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep });
           check(
             `[${tag}] sources: no console errors from our bundles`,
             problems.length === 0,
@@ -914,6 +916,15 @@ try {
         await page.locator(`${SETTINGS} [data-section=${section}] [data-row]`).first().waitFor({ timeout: 30000 });
         await sleep(300);
       };
+      await page.evaluate(() => {
+        const c = document.querySelector("home-assistant").hass.connection;
+        const orig = c.sendMessagePromise.bind(c);
+        c.sendMessagePromise = (m) =>
+          orig(m).then((r) => {
+            if (String(m.type).includes("validate")) window.__lastValidate = JSON.stringify(m).slice(0, 2500);
+            return r;
+          });
+      });
       for (const name of ["E2E A", "E2E B"]) {
         await page.locator(`${SETTINGS} [data-action=add-tier]`).click();
         // "+ Create tier" stages the tier and opens its item page.
@@ -992,11 +1003,17 @@ try {
         enabled = (await saveButton.count()) > 0 && (await saveButton.isEnabled());
         if (!enabled) await sleep(500);
       }
-      check(
-        "settings: with every edit valid the change bar offers Save",
-        enabled,
-        await bar.innerText().catch(() => "no bar")
-      );
+      let why = await bar.innerText().catch(() => "no bar");
+      if (!enabled) {
+        // Say which field holds the problem: open the first tier that shows one.
+        const bad = tiersSection.locator("[data-row]", { has: page.locator("ls-status-pill") }).first();
+        await bad.locator("button.ls-lrow-main").click().catch(() => {});
+        await sleep(1200);
+        why += " | validate=" + (await page.evaluate(() => window.__lastValidate ?? "none")) + " | " + (await page.locator(`${SETTINGS} ls-admin-item-editor`).first().evaluate((el) =>
+          [...el.shadowRoot.querySelectorAll("[data-invalid], .ls-error, ls-alert")].map((n) => (n.getAttribute("data-field") ?? "") + ":" + (n.innerText ?? n.text ?? "")).join(" ; ")
+        ).catch((e) => String(e)));
+      }
+      check("settings: with every edit valid the change bar offers Save", enabled, why);
       await saveButton.click();
       let barGone = false;
       for (let i = 0; i < 60 && !barGone; i++) {
@@ -1111,6 +1128,13 @@ try {
       await pr3b1Flow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID });
       check(
         "admin: no console errors from our bundles (3b-1 flows)",
+        problems.length === 0,
+        problems.slice(0, 3).join(" | ")
+      );
+      // 3b-2: Keep it on a load page, a tier page (Add load, Runs on), a Site options duration.
+      await pr3b2Flow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID });
+      check(
+        "admin: no console errors from our bundles (3b-2 flows)",
         problems.length === 0,
         problems.slice(0, 3).join(" | ")
       );
