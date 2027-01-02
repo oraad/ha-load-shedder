@@ -44,7 +44,7 @@ import {
   tierDependants,
   undoRemoval,
 } from "./operations";
-import { fieldsFor, itemTitle, renderRow, rowEnv, type RowHost } from "./rows";
+import { fieldsFor, itemTitle, rowEnv, type RowHost } from "./rows";
 import { listRowStyles, renderListRow, type ListRow } from "./section-rows";
 import { buildChanges, isBlank, newId, sameValue, setPath, type Draft } from "./working-copy";
 
@@ -90,33 +90,6 @@ export class LsAdminSettings extends LitElement {
     ...adminStyles,
     listRowStyles,
     css`
-      .ls-row-toggle {
-        flex: 1 1 12ch;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        text-align: start;
-        border: none;
-        background: none;
-        color: inherit;
-        font: inherit;
-        min-block-size: 48px;
-        cursor: pointer;
-      }
-      .ls-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding-inline: 8px;
-        border: 1px solid var(--ls-divider);
-        border-radius: var(--ls-radius);
-        font-size: 0.875rem;
-      }
-      .ls-badge.ls-problem {
-        color: var(--ls-error);
-        border-color: var(--ls-error);
-        font-weight: 600;
-      }
       .ls-lgroup + .ls-lgroup {
         margin-block-start: var(--ls-space-3);
       }
@@ -359,10 +332,6 @@ export class LsAdminSettings extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues): void {
-    // The site options page is that one editor, shown open.
-    if (changed.has("section") && this.section === "options" && !this.openRows.has("options")) {
-      this.openRows = new Set(this.openRows).add("options");
-    }
     if (changed.has("item") && typeof changed.get("item") === "string")
       this.clearPending([changed.get("item") as string]);
     if (changed.has("resetKey") && changed.get("resetKey") !== undefined) {
@@ -512,6 +481,8 @@ export class LsAdminSettings extends LitElement {
       lang: this.lang,
       openRows: this.openRows,
       suggestions: this.suggestions,
+      overview: this.overview,
+      now: this.now,
       toggle: (id) => this.toggle(id),
     };
   }
@@ -534,11 +505,24 @@ export class LsAdminSettings extends LitElement {
     fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
   }
 
+  /** `ls-add-load` from a tier page's device list: a new load in that tier, opened like the Loads page's button does. */
+  private onAddLoad(event: CustomEvent<{ tierId: string }>): void {
+    event.stopPropagation();
+    const [draft, id] = addLoad(this.draft, event.detail.tierId);
+    this.commit(draft);
+    fire<OpenItemDetail>(this, "ls-open-item", { id, created: true });
+  }
+
   private async reveal(id: string): Promise<void> {
-    if (id === "options" && !this.openRows.has(id)) this.openRows = new Set(this.openRows).add(id);
     await this.updateComplete;
+    if (id === "options") {
+      // The options page has no row: focus goes to its first field with a problem.
+      const editor = this.renderRoot.querySelector<LsAdminItemEditor>(`[data-row="options"] ls-admin-item-editor`);
+      await editor?.focusFirst();
+      return;
+    }
     const target = this.renderRoot.querySelector<HTMLElement>(
-      `[data-row="${id}"] .ls-lrow-main, [data-row="${id}"] .ls-row-toggle`
+      `[data-row="${id}"] .ls-lrow-main`
     );
     target?.scrollIntoView?.({ block: "center" });
     target?.focus();
@@ -621,6 +605,7 @@ export class LsAdminSettings extends LitElement {
         .env=${rowEnv(host, id, item)}
         .errors=${this.errors[id] ?? {}}
         .resetKey=${this.resetKey}
+        @ls-add-load=${(e: CustomEvent<{ tierId: string }>) => this.onAddLoad(e)}
       ></ls-admin-item-editor>
     </div>`;
   }
@@ -818,12 +803,26 @@ export class LsAdminSettings extends LitElement {
       case "loads":
         return this.renderLoadsPage(changed);
       case "options":
-        return html`<section class="ls-section" data-section="options">
-          ${renderRow(this.rowHost(), "options", this.draft.working.options, changed)}
-        </section>`;
+        return this.renderOptionsPage();
       default:
         return nothing;
     }
+  }
+
+  /** The site options: the editor's cards directly, no row around them. */
+  private renderOptionsPage(): TemplateResult {
+    const host = this.rowHost();
+    const options = this.draft.working.options;
+    return html`<section class="ls-section" data-section="options">
+      <div data-row="options">
+        <ls-admin-item-editor
+          .fields=${fieldsFor(host, "options", "options", options)}
+          .env=${rowEnv(host, "options", options)}
+          .errors=${this.errors["options"] ?? {}}
+          .resetKey=${this.resetKey}
+        ></ls-admin-item-editor>
+      </div>
+    </section>`;
   }
 
   /** "+ Create tier" / "+ Add load": inside the card when wide, below it on a phone. */

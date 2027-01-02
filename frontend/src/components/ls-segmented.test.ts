@@ -123,4 +123,12 @@ describe("ls-segmented", () => {
     none.focus();
     expect(none.shadowRoot.activeElement).toBe(radios(none)[0]);
   });
+  it("wrap is opt-in and leaves the default row alone", async () => {
+    const plain = await mount<El>("ls-segmented", { options, value: "a", label: "Mode" });
+    expect(plain.hasAttribute("wrap")).toBe(false);
+    const wrapped = await mount<El>("ls-segmented", { options, value: "a", label: "Mode", wrap: true });
+    expect(wrapped.hasAttribute("wrap")).toBe(true);
+    const css = LsSegmented.styles.cssText.replace(/\s+/g, " ");
+    expect(css).toMatch(/:host\(\[wrap\]\) \.group \{[^}]*flex-wrap: wrap/);
+  });
 });

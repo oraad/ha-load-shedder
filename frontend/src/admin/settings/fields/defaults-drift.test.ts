@@ -20,7 +20,10 @@ type Section = Record<string, JsonField>;
 // Keys the JSON lists that no field edits, each with its reason.
 const NOT_EDITED: Record<"options" | "tier" | "load" | "source" | "input_group", Record<string, string>> = {
   options: { monitor_only: "the Settings page never writes it; it is the overview's switch" },
-  tier: { preset: "the preset piece (ls-admin-tier-preset) edits shed_below and restore_above" },
+  tier: {
+    preset: "the preset piece (ls-admin-tier-preset) edits shed_below and restore_above",
+    level: "the Tiers page reorders tiers; the tier page shows the position in words and never writes it",
+  },
   load: { action: "the load action piece (ls-admin-load-action) edits it whole" },
   source: {
     sensors:

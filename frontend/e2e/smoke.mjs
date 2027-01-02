@@ -16,6 +16,7 @@ import {
   states,
   waitUp,
 } from "./instance.mjs";
+import { loadTierPages, pr3b2Flow } from "./loads-scenario.mjs";
 import { pr3b1Flow, sourcePages, sourceShots, sourcesFlow } from "./sources-scenario.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -707,6 +708,7 @@ try {
           await openSection(page, "sources");
           await sourceShots({ page, tag, lang, width, snap, check, overflow, inspect, checkTargets, sleep });
           await sourcePages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep });
+          await loadTierPages({ page, tag, lang, width, check, overflow, inspect, checkTargets, sleep });
           check(
             `[${tag}] sources: no console errors from our bundles`,
             problems.length === 0,
@@ -992,11 +994,8 @@ try {
         enabled = (await saveButton.count()) > 0 && (await saveButton.isEnabled());
         if (!enabled) await sleep(500);
       }
-      check(
-        "settings: with every edit valid the change bar offers Save",
-        enabled,
-        await bar.innerText().catch(() => "no bar")
-      );
+      const why = await bar.innerText().catch(() => "no bar");
+      check("settings: with every edit valid the change bar offers Save", enabled, why);
       await saveButton.click();
       let barGone = false;
       for (let i = 0; i < 60 && !barGone; i++) {
@@ -1111,6 +1110,13 @@ try {
       await pr3b1Flow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID });
       check(
         "admin: no console errors from our bundles (3b-1 flows)",
+        problems.length === 0,
+        problems.slice(0, 3).join(" | ")
+      );
+      // 3b-2: Keep it on a load page, a tier page (Add load, Runs on), a Site options duration.
+      await pr3b2Flow({ page, check, snap, sleep, callWS, entryId: ENTRY_ID });
+      check(
+        "admin: no console errors from our bundles (3b-2 flows)",
         problems.length === 0,
         problems.slice(0, 3).join(" | ")
       );

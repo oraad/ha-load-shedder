@@ -52,6 +52,26 @@ async function typeInto(el: El, text: string): Promise<void> {
 }
 
 describe("ls-admin-load-action", () => {
+  it("shows the temperature in Home Assistant's unit", async () => {
+    const fahrenheit = {
+      ...env({ action: { kind: "set_temperature", value: 70 } }),
+      hass: { states: {}, config: { unit_system: { temperature: "°F" } } } as unknown as HomeAssistant,
+    };
+    const el = await mount<El>("ls-admin-load-action", { env: fahrenheit, suggestion: CLIMATE });
+    const field = el.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { updateComplete: Promise<boolean> };
+    await field.updateComplete;
+    expect(field.shadowRoot!.textContent).toContain("°F");
+    expect(field.shadowRoot!.textContent).not.toContain("°C");
+    const plain = await mount<El>("ls-admin-load-action", {
+      env: env({ action: { kind: "set_temperature", value: 22 } }),
+      suggestion: CLIMATE,
+    });
+    const fallback = plain.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { updateComplete: Promise<boolean> };
+    await fallback.updateComplete;
+    expect(fallback.shadowRoot!.textContent).toContain("°C");
+  });
+
+
   it("renders nothing for a turn-off-only target", async () => {
     const el = await mount<El>("ls-admin-load-action", {
       env: env({ action: { kind: "turn_off" } }),

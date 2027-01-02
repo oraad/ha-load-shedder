@@ -96,6 +96,9 @@ and Save stores `generator.output_entity`, and after a reload control is still o
 (sensors `Battery state of charge` and `Battery power`, template sensors of the scratch config, then "Work out roles"), "Use it" on its Maximum output fills `12` kW
 (from the template sensor `Inverter rated power`), the suggestion line goes, and Save stores `battery.inverter_limit_w: 12000`. Screenshots: `pr3b1-*.png`.
 
+Load, tier and Site options pages (3b-2, `loads-scenario.mjs`): in every matrix cell each load page and each tier page (and the Site options page) has the right `dir`, no overflow at 360 px, 48 px targets (not at 768), and Back to its section.
+Once at the end of the admin flow (en, light, 1280): on Garden pump's page the "Right now" card's "On for 1 h" sets `select.garden_pump_override` to a `keep_on_*` option, the segment shows highlighted, no change bar appears, and Automatic sets the select back; on the Comfort tier page "+ Add load" opens a new load in that tier (discarded with Discard), toggling one "Runs on" chip and Save stores it in `allowed_sources` (it stays after a reload); on Site options "+ Add" under "Keep on for" takes `45` and Save stores `45` in `override_durations_min` (it stays after a reload). Screenshots: `pr3b2-*.png`.
+
 ## Mock harness
 
 Renders the committed household panel build with the household mockup's example data (no Home Assistant needed), so a

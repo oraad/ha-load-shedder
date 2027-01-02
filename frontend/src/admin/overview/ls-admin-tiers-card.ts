@@ -1,5 +1,4 @@
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
-import "../../components/ls-button";
 import "../../components/ls-card";
 import "../../components/ls-empty-state";
 import "../../components/ls-status-pill";
@@ -10,7 +9,7 @@ import { sharedStyles } from "../../lib/styles";
 import "../ls-admin-load-why";
 import { loadLive } from "../words";
 import type { AdminLoad, AdminOverview, AdminTier } from "../ws";
-import type { AdminActionDetail } from "./actions";
+import { clearLockoutButton } from "./actions";
 
 const TIER_TONES = { on: "ok", switched_off: "warning", overload_only: "neutral" } as const;
 
@@ -152,25 +151,12 @@ export class LsAdminTiersCard extends LitElement {
     const { t } = this;
     const open = this._open.has(load.id);
     const panel = `why-${load.id}`;
-    const entityId = load.entity_id ?? null;
     return html`<div data-load=${load.id}>
       <div class="load">
         <span class="grow"><b>${load.name}</b><span class="sec">${this.line(load)}</span></span>
-        ${
-          load.state === "locked_out" && entityId !== null
-            ? html`<ls-button
-                .label=${t("admin.action.clear_lockout")}
-                .accessibleLabel=${t("admin.action.clear_lockout_named", { name: load.name })}
-                @click=${(e: Event) =>
-                  fire<AdminActionDetail>(this, "ls-admin-action", {
-                    action: "clear_lockout",
-                    entityId,
-                    trigger: e.currentTarget as HTMLElement,
-                    fallback: () => this.shadowRoot?.querySelector<HTMLElement>(`[data-load="${load.id}"] button.why`),
-                  })}
-              ></ls-button>`
-            : nothing
-        }
+        ${clearLockoutButton(this, load, t, {
+          fallback: () => this.shadowRoot?.querySelector<HTMLElement>(`[data-load="${load.id}"] button.why`),
+        })}
         <button
           type="button"
           class="why"

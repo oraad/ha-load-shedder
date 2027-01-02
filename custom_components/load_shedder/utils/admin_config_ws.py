@@ -346,7 +346,13 @@ def ws_config_import(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     {
         "type": "load_shedder/admin/live_values",
         probatio.Required("entities"): probatio.All(
-            [{probatio.Required("entity_id"): str, probatio.Optional("sign", default=1): probatio.In((1, -1))}],
+            [
+                {
+                    probatio.Required("entity_id"): str,
+                    probatio.Optional("sign", default=1): probatio.In((1, -1)),
+                    probatio.Optional("mapped", default=list): probatio.All([str], probatio.Length(max=50)),
+                }
+            ],
             probatio.Length(min=1, max=50),
         ),
     }
@@ -363,7 +369,7 @@ def ws_live_values(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
                     "entity_id": item["entity_id"],
                     "text": live_text(hass, item["entity_id"], item["sign"]),
                     "numeric": numeric_or_unknown(hass, item["entity_id"]),
-                    "states": states_of(hass, item["entity_id"]),
+                    "states": states_of(hass, item["entity_id"], item["mapped"]),
                 }
                 for item in msg["entities"]
             ]

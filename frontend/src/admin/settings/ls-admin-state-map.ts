@@ -1,6 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { define, fire } from "../../components/events";
 import type { Lang, Translate } from "../../i18n";
+import type { HomeAssistant } from "../../types/hass";
+import { liveValues } from "../ws";
 import { adminStyles } from "../admin-styles";
 import type { FieldChoiceSpec } from "./fields/types";
 import type { PieceUpdateDetail } from "./ls-admin-tier-preset";
@@ -17,6 +19,9 @@ export class LsAdminStateMap extends LitElement {
     label: { type: String },
     sensorName: { type: String },
     states: { attribute: false },
+    hass: { attribute: false },
+    entityId: { type: String },
+    fetched: { state: true },
     value: { attribute: false },
     choices: { attribute: false },
     t: { attribute: false },
@@ -106,6 +111,11 @@ export class LsAdminStateMap extends LitElement {
   /** The sensor the states belong to: when set the map is a table headed "What each state of {name} means". */
   declare sensorName: string;
   declare states: string[];
+  /** With `entityId`, the element asks the server for every state the sensor can report. */
+  declare hass: HomeAssistant | null;
+  declare entityId: string;
+  declare fetched: string[];
+  private asked = "";
   declare value: Record<string, string> | null;
   declare choices: FieldChoiceSpec[];
   declare t: Translate;
@@ -118,6 +128,9 @@ export class LsAdminStateMap extends LitElement {
     this.label = "";
     this.sensorName = "";
     this.states = [];
+    this.hass = null;
+    this.entityId = "";
+    this.fetched = [];
     this.value = {};
     this.choices = [];
     this.t = (key) => key;
@@ -132,7 +145,29 @@ export class LsAdminStateMap extends LitElement {
   /** Mapped states first, in their stored order, then the states the sensor can report that are not mapped yet. */
   private get rows(): string[] {
     const mapped = Object.keys(this.map);
-    return [...mapped, ...this.states.filter((s) => !mapped.includes(s))];
+    const rest = [...this.states, ...this.fetched].filter((s, i, all) => !mapped.includes(s) && all.indexOf(s) === i);
+    return [...mapped, ...rest];
+  }
+
+  /** Asks again only when the sensor or the set of mapped states changed, and drops an answer for another sensor. */
+  private refetch(): void {
+    const { hass, entityId } = this;
+    const key = hass === null || entityId === "" ? "" : `${entityId}\u0000${Object.keys(this.map).join("\u0000")}`;
+    if (key === this.asked) return;
+    const sensorChanged = key.split("\u0000")[0] !== this.asked.split("\u0000")[0];
+    this.asked = key;
+    if (sensorChanged) this.fetched = [];
+    if (key === "" || hass === null) return;
+    void liveValues(hass, [{ entity_id: entityId, mapped: Object.keys(this.map) }])
+      .then((values) => {
+        if (this.entityId !== entityId) return;
+        this.fetched = values.find((v) => v.entity_id === entityId)?.states ?? [];
+      })
+      .catch(() => undefined);
+  }
+
+  protected override willUpdate(): void {
+    this.refetch();
   }
 
   private onChange(state: string, choice: string): void {

@@ -12,6 +12,20 @@ ADVANCED_KEYS = ("restore_gap_s", "settle_s", "slow_sensor_warn_s", "notify_rate
 DURATION_FIELDS = ("override_durations_min", "pause_durations_min")
 
 
+def _whole(value: Any) -> int:
+    """
+    Read one whole number of minutes.
+
+    Raises:
+        ValueError: The value is a fraction or not a number.
+
+    """
+    whole = int(value)  # a non-finite float keeps raising as before
+    if isinstance(value, float) and value != whole:
+        raise ValueError(value)
+    return whole
+
+
 def minutes(values: Iterable[Any]) -> list[int] | None:
     """
     Convert chosen durations to sorted, unique whole minutes.
@@ -21,7 +35,7 @@ def minutes(values: Iterable[Any]) -> list[int] | None:
 
     """
     try:
-        converted = {int(value) for value in values}
+        converted = {_whole(value) for value in values}
     except ValueError:
         return None
     if not converted or min(converted) <= 0:

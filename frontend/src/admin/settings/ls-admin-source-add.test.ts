@@ -173,10 +173,23 @@ describe("ls-admin-source-add", () => {
       valueText: Record<string, string>;
     };
     expect(chips.roleText).toEqual({
-      "sensor.gen_power": "power flow",
-      "sensor.gen_v": "line voltage (shows the line is live)",
+      "sensor.gen_power": "power it supplies",
+      "sensor.gen_v": "shows it runs",
     });
     expect(chips.valueText).toEqual({ "sensor.gen_power": "820 W", "sensor.gen_v": "236 V" });
+  });
+
+  it("a grid's line voltage reads shows it's live", async () => {
+    const { props } = setup(
+      router(
+        () => answer({ roles: [{ entity_id: "sensor.g_v", role: "line_voltage", sign: 1, text: "230 V" }] }),
+        () => suggestion({ entity_ids: ["sensor.g_v"] })
+      )
+    );
+    const el = await mount<El>("ls-admin-source-add", props);
+    await choose(el, "grid");
+    const chips = picker(el, "Sensors") as unknown as { roleText: Record<string, string> };
+    expect(chips.roleText).toEqual({ "sensor.g_v": "shows it's live" });
   });
 
   it("the input question shows under the shared input", async () => {
@@ -307,7 +320,7 @@ describe("ls-admin-source-add", () => {
     expect(calls[0]).not.toHaveProperty("group_id");
     expect(picker(el, "Sensors").value).toEqual(["sensor.gen_power"]);
     expect((picker(el, "Sensors") as unknown as { roleText: Record<string, string> }).roleText).toEqual({
-      "sensor.gen_power": "power flow",
+      "sensor.gen_power": "power it supplies",
     });
   });
 

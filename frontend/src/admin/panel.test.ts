@@ -549,6 +549,56 @@ describe("menu actions", () => {
     ]);
   });
 
+  it("select_override calls select.select_option on the entity", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    const ov = root(el).querySelector("ls-admin-overview")!;
+    const done = vi.fn();
+    ov.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "select_override", entityId: "select.x", option: "keep_on_60", done },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(fx.calls).toEqual([["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.x" }]]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("settings actions reach the panel", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "loads");
+    const page = root(el).querySelector("ls-admin-settings")!;
+    page.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "clear_lockout", entityId: "sensor.x" },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(fx.calls).toEqual([["load_shedder", "clear_lockout", {}, { entity_id: "sensor.x" }]]);
+  });
+
+  it("a refused select_override shows the banner and still calls done", async () => {
+    const fx = build({ serviceError: { code: "x", message: "denied here" } });
+    const el = await mkLive(fx);
+    const ov = root(el).querySelector("ls-admin-overview")!;
+    const done = vi.fn();
+    ov.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "select_override", entityId: "select.x", option: "keep_off", done },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(text(el)).toContain("denied here");
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a service rejection as a banner and never throws", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);
@@ -1644,6 +1694,18 @@ describe("item page", () => {
     expect(header(el)!.pill?.text).toContain("545");
   });
 
+  it("a load's header pill is the state word only; the reason and time live in the Right now card", async () => {
+    document.body.innerHTML = "";
+    const fx = build();
+    window.history.replaceState(null, "", "/?config_entry=e1&section=loads&item=l2");
+    const el = await mkLive(fx, {
+      loads: [adminLoad({ id: "l2", state: "shed", reason_text: "the generator is near its limit" })],
+    });
+    await settle(el);
+    expect(header(el)!.pill?.text).toBe("Switched off");
+    expect(header(el)!.pill?.tone).toBe("warning");
+  });
+
   it("Back goes to the section page", async () => {
     const { el } = await openAt("&section=loads&item=l2");
     const push = vi.spyOn(window.history, "pushState");
@@ -1717,6 +1779,13 @@ describe("item page", () => {
     expect(header(el)!.getAttribute("data-item")).toBe("l2");
     const editor = page(el).shadowRoot.querySelector('[data-row="l2"] ls-admin-item-editor')!;
     expect(editor.shadowRoot!.querySelector("[data-invalid]")).not.toBeNull();
+  });
+
+  it("the page line under the heading", async () => {
+    const { el } = await openAt("&section=options");
+    expect(root(el).querySelector("h2.ls-page-title")?.textContent).toBe("Site options");
+    expect(root(el).querySelector(".ls-page-intro")?.textContent).toBe("Settings for the whole site.");
+    expect(page(el).shadowRoot.querySelector('[data-row="options"] .ls-row-toggle')).toBeNull();
   });
 
   it("Show opens the first problem's item page", async () => {

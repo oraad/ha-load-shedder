@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { listen, mount } from "../../components/helpers.test-util";
 import { createTranslator } from "../../i18n";
 import { physicalDeclarations } from "../../lib/css-guard.test-util";
@@ -111,5 +111,62 @@ describe("ls-admin-state-map", () => {
     await pick(el, 1, "gen");
     expect(update.seen[0]!.detail).toEqual({ key: "position.state_map", value: { on: "grid", off: "gen" } });
     update.stop();
+  });
+});
+
+describe("ls-admin-state-map asks for every state", () => {
+  const flush = async (el: El): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+      await el.updateComplete;
+    }
+  };
+  function hassOf(answer: (msg: Record<string, unknown>) => string[]) {
+    const callWS = vi.fn(async (msg: Record<string, unknown>) => ({
+      values: [{ entity_id: "sensor.a", text: "", numeric: false, states: answer(msg) }],
+    }));
+    return { hass: { callWS }, callWS };
+  }
+
+  it("lists every state from live_values", async () => {
+    const { hass, callWS } = hassOf(() => ["On", "Off", "Break"]);
+    const el = await mount<El>(
+      "ls-admin-state-map",
+      props({ states: [], hass, entityId: "sensor.a", sensorName: "Grid status", value: { On: "grid" } })
+    );
+    await flush(el);
+    expect(callWS.mock.calls[0]![0]).toMatchObject({
+      type: "load_shedder/admin/live_values",
+      entities: [{ entity_id: "sensor.a", mapped: ["On"] }],
+    });
+    const labels = [...el.shadowRoot!.querySelectorAll("bdi")].map((b) => b.textContent);
+    expect(labels).toEqual(["Grid status", "On", "Off", "Break"]);
+    expect(selects(el).map((s) => s.value)).toEqual(["grid", "", ""]);
+  });
+
+  it("empty list keeps adding by hand", async () => {
+    const { hass } = hassOf(() => []);
+    const el = await mount<El>(
+      "ls-admin-state-map",
+      props({ states: [], hass, entityId: "sensor.a", value: { zzz: "gen" } })
+    );
+    await flush(el);
+    expect(selects(el)).toHaveLength(1);
+    const update = listen("ls-piece-update");
+    await pick(el, 0, "grid");
+    expect(update.seen[0]!.detail).toEqual({ key: "position.state_map", value: { zzz: "grid" } });
+  });
+
+  it("refetches when the sensor changes, not on every render", async () => {
+    const { hass, callWS } = hassOf(() => ["On"]);
+    const el = await mount<El>("ls-admin-state-map", props({ states: [], hass, entityId: "sensor.a", value: {} }));
+    await flush(el);
+    el.label = "again";
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(1);
+    el.entityId = "sensor.b";
+    await flush(el);
+    expect(callWS).toHaveBeenCalledTimes(2);
+    expect(callWS.mock.calls[1]![0]).toMatchObject({ entities: [{ entity_id: "sensor.b" }] });
   });
 });

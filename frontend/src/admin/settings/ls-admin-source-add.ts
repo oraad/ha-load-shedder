@@ -742,7 +742,8 @@ export class LsAdminSourceAdd extends LitElement {
   }
 
   private roleWord(slug: string): string {
-    const key = `admin.settings.role.${slug}`;
+    const generator = this.kind === "generator" && (slug === "line_live" || slug === "line_voltage");
+    const key = `admin.settings.role_short.${slug}${generator ? "_generator" : ""}`;
     const text = this.t(key);
     return text === key ? slug : text;
   }

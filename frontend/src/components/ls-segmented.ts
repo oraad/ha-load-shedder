@@ -17,6 +17,7 @@ export class LsSegmented extends LitElement {
     value: { type: String },
     label: { type: String },
     disabled: { type: Boolean },
+    wrap: { type: Boolean, reflect: true },
   };
   static override styles = css`
     ${sharedStyles}
@@ -54,6 +55,20 @@ export class LsSegmented extends LitElement {
       outline: 2px solid var(--ls-accent);
       outline-offset: -4px;
     }
+    :host([wrap]) {
+      container-type: inline-size;
+    }
+    @container (max-width: 479.98px) {
+      :host([wrap]) .group {
+        flex-wrap: wrap;
+      }
+      :host([wrap]) button {
+        flex: 1 1 40%;
+      }
+      :host([wrap]) button:nth-child(n + 3) {
+        border-block-start: 1px solid var(--ls-divider);
+      }
+    }
     button:disabled {
       opacity: 0.5;
       cursor: default;
@@ -64,6 +79,8 @@ export class LsSegmented extends LitElement {
   declare value: string;
   declare label: string;
   declare disabled: boolean;
+  /** Opt in: in a narrow container the segments wrap, two per line, instead of squeezing into one row. */
+  declare wrap: boolean;
 
   constructor() {
     super();
@@ -71,6 +88,7 @@ export class LsSegmented extends LitElement {
     this.value = "";
     this.label = "";
     this.disabled = false;
+    this.wrap = false;
   }
 
   protected override render() {

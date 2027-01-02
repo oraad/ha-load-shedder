@@ -401,4 +401,32 @@ describe("ls-admin-entity-picker", () => {
     const el = await mount<Picker>("ls-admin-entity-picker", props({ multiple: true, value: [] }));
     expect(el.shadowRoot!.querySelector("[data-box]")).toBeNull();
   });
+
+  it("chip mode: clear, search at once, pick shows the new chip", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ display: "chip", value: "sensor.a" }));
+    expect(el.shadowRoot!.querySelector(".ls-chip")!.textContent).toContain("Alpha");
+    const change = listen("ls-field-change");
+    el.shadowRoot!.querySelector<HTMLElement>(".ls-chip button")!.click();
+    el.value = null;
+    await el.updateComplete;
+    expect(change.seen.at(-1)!.detail.value).toBeNull();
+    expect(el.shadowRoot!.querySelector<HTMLElement>(".ls-combo")!.hidden).toBe(false);
+    expect(input(el)).not.toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(input(el));
+    await type(el, "beta");
+    options(el)[0]!.click();
+    expect(change.seen.at(-1)!.detail.value).toBe("sensor.b");
+    el.value = "sensor.b";
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".ls-chip")!.textContent).toContain("Beta");
+  });
+
+  it("chip mode: the chip group carries the label while the search input is hidden", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ display: "chip", value: "sensor.a" }));
+    const label = el.shadowRoot!.querySelector("label")!;
+    expect(label.hasAttribute("for")).toBe(false);
+    const group = el.shadowRoot!.querySelector<HTMLElement>(".ls-chips")!;
+    expect(group.getAttribute("role")).toBe("group");
+    expect(group.getAttribute("aria-labelledby")).toBe(label.id);
+  });
 });

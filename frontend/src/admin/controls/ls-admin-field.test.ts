@@ -143,6 +143,72 @@ describe("ls-admin-field", () => {
     change.stop();
   });
 
+  describe("duration chips", () => {
+    const durations = (over: Record<string, unknown> = {}) =>
+      props({ multiple: true, display: "chips", addLabel: "+ Add", unit: "min", value: [60, 120, 30], ...over });
+    const chipTexts = (el: Field): string[] =>
+      [...el.shadowRoot!.querySelectorAll(".ls-chip bdi")].map((c) => c.textContent ?? "");
+    const add = (el: Field): HTMLElement => el.shadowRoot!.querySelector<HTMLElement>("[data-add]")!;
+    const reveal = async (el: Field): Promise<void> => {
+      add(el).click();
+      await el.updateComplete;
+    };
+
+    it("duration chips read as durations and store minutes", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      expect(chipTexts(el)).toEqual(["1 h", "2 h", "30 min"]);
+      expect(add(el).getAttribute("label") ?? (add(el) as unknown as { label: string }).label).toBe("+ Add");
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      const change = listen("ls-field-change");
+      el.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-label='Remove 1 h']")!.click();
+      expect(change.seen.map((e) => e.detail.value)).toEqual([[120, 30]]);
+      change.stop();
+    });
+
+    it("adding a duration stores minutes", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "90");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(change.seen.map((e) => e.detail.value)).toEqual([[30, 60, 90, 120]]);
+      change.stop();
+    });
+
+    it("a fraction of a minute is refused with the duration message", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "1.5");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await el.updateComplete;
+      expect(change.seen).toHaveLength(0);
+      expect(el.shadowRoot!.querySelector(".ls-error")!.textContent).toContain("Enter whole minutes greater than 0.");
+      expect(input(el).getAttribute("aria-invalid")).toBe("true");
+      change.stop();
+    });
+
+    it("a duration already there is not added twice", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "60");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(change.seen).toHaveLength(0);
+      change.stop();
+    });
+
+    it("Escape cancels the number box", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      await type(el, "15");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("input")).toBeNull();
+      expect(add(el)).not.toBeNull();
+    });
+  });
+
   it("toggle is the shared switch", async () => {
     const el = await mount<Field>("ls-admin-field", props({ control: "toggle", value: false }));
     const sw = () => el.shadowRoot!.querySelector<HTMLElement & { checked: boolean; label: string }>("ls-switch")!;
@@ -375,5 +441,27 @@ describe("ls-admin-field", () => {
     expect(input(el).value).toBe("22:00");
     expect(pending.seen.map((e) => e.detail)).toEqual([{ pending: true }, { pending: false }]);
     pending.stop();
+  });
+});
+
+describe("toggles display", () => {
+  it("a multiple choice is one pressed or unpressed chip per choice", async () => {
+    const el = await mount<HTMLElement & { updateComplete: Promise<boolean> }>("ls-admin-field", {
+      control: "choice",
+      multiple: true,
+      display: "toggles",
+      label: "Runs on",
+      value: ["b"],
+      choices: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+      ],
+    });
+    const buttons = [...el.shadowRoot!.querySelectorAll("button[aria-pressed]")] as HTMLButtonElement[];
+    expect(buttons.map((b) => [b.textContent!.trim(), b.getAttribute("aria-pressed")])).toEqual([
+      ["A", "false"],
+      ["✓ B", "true"],
+    ]);
+    expect(el.shadowRoot!.querySelector("[role=group]")!.getAttribute("aria-labelledby")).not.toBeNull();
   });
 });

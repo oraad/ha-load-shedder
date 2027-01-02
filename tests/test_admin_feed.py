@@ -107,6 +107,70 @@ async def test_overview_lists_sources_tiers_loads(hass: HomeAssistant) -> None:
     json.dumps(overview)
 
 
+async def test_load_row_has_override_choices(hass: HomeAssistant) -> None:
+    """A load with manual override lists its select and the choices in the select's order."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    async_mock_service(hass, "switch", "turn_off")
+    await setup(
+        hass,
+        entry(
+            [capped_grid(), tier_at("t1", 1, ("grid",)), load("l1", tier_id="t1")],
+            options={"override_durations_min": [60, 120]},
+        ),
+    )
+    [item] = build_overview(hass, _config_entry(hass))["loads"]
+
+    assert item["override_allowed"] is True
+    assert item["override_entity_id"] == er.async_get(hass).async_get_entity_id(
+        "select", "load_shedder", f"{ENTRY_ID}_l1_override"
+    )
+    assert item["override_entity_id"] is not None
+    assert item["override_entity_id"].endswith("_override")
+    assert item["override_options"] == [
+        {"option": "automatic", "kind": "automatic", "minutes": None},
+        {"option": "keep_on_60", "kind": "keep_on", "minutes": 60},
+        {"option": "keep_on_120", "kind": "keep_on", "minutes": 120},
+        {"option": "keep_off", "kind": "keep_off", "minutes": None},
+    ]
+    json.dumps(item)
+
+
+async def test_load_row_without_override(hass: HomeAssistant) -> None:
+    """A load that does not allow manual override has no select and no choices."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    async_mock_service(hass, "switch", "turn_off")
+    await setup(
+        hass,
+        entry([capped_grid(), tier_at("t1", 1, ("grid",)), load("l1", tier_id="t1", override_allowed=False)]),
+    )
+    [item] = build_overview(hass, _config_entry(hass))["loads"]
+
+    assert item["override_allowed"] is False
+    assert item["override_entity_id"] is None
+    assert item["override_options"] == []
+
+
+async def test_load_row_override_off_after_saved_off(hass: HomeAssistant) -> None:
+    """Saving override off leaves a stale select in the registry; the feed still offers nothing."""
+    hass.states.async_set("sensor.grid_status", "connected")
+    async_mock_service(hass, "switch", "turn_off")
+    config_entry = entry([capped_grid(), tier_at("t1", 1, ("grid",)), load("l1", tier_id="t1")])
+    await setup(hass, config_entry)
+    [before] = build_overview(hass, _config_entry(hass))["loads"]
+    assert before["override_entity_id"] is not None
+
+    sub = config_entry.subentries["l1"]
+    hass.config_entries.async_update_subentry(config_entry, sub, data={**sub.data, "override_allowed": False})
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get_entity_id("select", "load_shedder", f"{ENTRY_ID}_l1_override") is not None
+    [item] = build_overview(hass, _config_entry(hass))["loads"]
+
+    assert item["override_allowed"] is False
+    assert item["override_entity_id"] is None
+    assert item["override_options"] == []
+
+
 async def test_overview_battery_and_headroom(hass: HomeAssistant) -> None:
     """A battery source reports its charge and the active headroom is passed on."""
     hass.states.async_set("sensor.grid_status", "connected")

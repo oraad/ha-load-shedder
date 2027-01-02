@@ -4,7 +4,7 @@ import type { nothing, TemplateResult } from "lit";
 import type { Lang, Translate } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { EntityFilter } from "../../controls/entity-search";
-import type { Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
+import type { AdminLoad, AdminOverview, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
 import type { Draft, FieldRef } from "../working-copy";
 
 export interface EditorEnv {
@@ -23,6 +23,12 @@ export interface EditorEnv {
   resetKey?: unknown;
   /** The config entry the editor belongs to, for the commands an editor piece calls itself. */
   entryId?: string;
+  /** A saved load's row of the overview feed; set only for a load the feed lists, never for a new one. */
+  live?: AdminLoad;
+  /** The page clock the row lines already use. */
+  now?: Date;
+  /** The overview feed, for the state words of the devices a page lists. */
+  overview?: AdminOverview;
   /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
   errors?: Record<string, string>;
 }
@@ -30,6 +36,8 @@ export interface EditorEnv {
 export interface FieldChoiceSpec {
   /** A number for a stored sign (1, -1); the field maps the chosen option back to it. */
   value: string | number;
+  /** Shown in front of the name by a `badged` display. */
+  badge?: string;
   /** An i18n key for a static list; already-translated text for the lists built at run time. */
   label: string;
 }
@@ -68,8 +76,8 @@ export interface FieldDescriptor extends FieldRef {
   help?: string | ((env: EditorEnv) => string | undefined);
   /** An i18n key, shown while the control is empty. */
   placeholder?: string;
-  /** A choice drawn as `ls-segmented`; a multiple choice as chips with a button to add the free ones. */
-  display?: "segmented" | "chips";
+  /** A choice drawn as `ls-segmented`, or as a box with a badge; a multiple choice as chips with a button to add the free ones; "chip": a single sensor as a chip with its live value; "toggles": a multiple choice as one chip per choice, pressed while chosen. */
+  display?: "segmented" | "chips" | "badged" | "chip" | "toggles";
   /** Chips: an i18n key, the text of the add button. */
   addLabel?: string;
   /** Keep the label for assistive technology only, where the card draws its own caption. */
@@ -105,6 +113,8 @@ export interface TopicSpec {
   help?: string;
   /** The card spans the whole row. */
   wide?: boolean;
+  /** The topic's piece draws its own card: the editor adds no heading and no frame around it. */
+  bare?: boolean;
   /** A switch as the card's first control: the other entries show only while it is on. */
   gate?: { key: string; label: string; helpOff: string };
 }

@@ -36,6 +36,8 @@ export interface HomeAssistant {
   entities: Record<string, HassEntityRegistryEntry>;
   devices: Record<string, HassDeviceRegistryEntry>;
   language: string;
+  /** Only the unit system's temperature unit ("°C" or "°F") is read. */
+  config?: { unit_system?: { temperature?: string } };
   user?: { id: string; name?: string; is_admin: boolean };
   locale?: { language: string; [key: string]: unknown };
   callService(

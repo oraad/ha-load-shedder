@@ -1,3 +1,4 @@
+import { disclosureMarker, disclosureStyles } from "../disclosure";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { define, fire } from "../../components/events";
@@ -66,6 +67,7 @@ export class LsAdminItemEditor extends LitElement {
     openCards: { state: true },
   };
   static override styles = [
+    disclosureStyles,
     ...adminStyles,
     css`
       section,
@@ -157,6 +159,26 @@ export class LsAdminItemEditor extends LitElement {
       .ls-disclosure:focus-visible {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
+      }
+      .ls-readonly {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-block: 4px;
+      }
+      .ls-readonly .ls-field-label {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
+      }
+      .ls-readonly .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+      }
+      .ls-band-line {
+        margin: 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
       }
       .ls-error {
         color: var(--ls-error);
@@ -339,11 +361,25 @@ export class LsAdminItemEditor extends LitElement {
         .sort((a, b) => level(a) - level(b))
         .map((id) => {
           const name = draft.working.tiers[id]?.["name"];
-          return { value: id, label: typeof name === "string" && name !== "" ? name : id };
+          const level = draft.working.tiers[id]?.["level"];
+          return {
+            value: id,
+            label: typeof name === "string" && name !== "" ? name : id,
+            ...(typeof level === "number" ? { badge: String(level) } : {}),
+          };
         });
     }
     if (typeof choices === "function") return resolve(choices, this.env) ?? [];
     return choices.map((c) => ({ value: c.value, label: t(c.label) }));
+  }
+
+  /** A single sensor chip's reading ("1.1 kW"), from the live state. */
+  private readings(value: unknown): Record<string, string> {
+    if (typeof value !== "string") return {};
+    const state = this.env.hass.states[value];
+    if (state === undefined || state.state === "unavailable" || state.state === "unknown") return {};
+    const unit = state.attributes.unit_of_measurement;
+    return { [value]: `${state.state}${typeof unit === "string" && unit !== "" ? ` ${unit}` : ""}` };
   }
 
   private renderField(field: FieldDescriptor, error: string): TemplateResult {
@@ -370,6 +406,9 @@ export class LsAdminItemEditor extends LitElement {
         .error=${error}
         .help=${helpText}
         .secondary=${field.secondary ?? ""}
+        .display=${field.display === "chip" ? "chip" : ""}
+        .valueText=${this.readings(value)}
+        .addLabel=${field.addLabel === undefined ? "" : t(field.addLabel)}
         .t=${t}
         .lang=${lang}
         ?disabled=${this.disabled}
@@ -496,6 +535,12 @@ export class LsAdminItemEditor extends LitElement {
     const hasError = list.some(({ index }) => byField.has(index));
     const help = spec?.help === undefined ? nothing : html`<p class="ls-card-help">${t(spec.help)}</p>`;
     const cardKey = `${id}:${topic}`;
+    // A bare topic's piece draws its own card, so no second one wraps it.
+    if (spec?.bare === true) {
+      return html`<div data-card=${topic} class=${spec.wide === true ? "ls-wide" : ""}>
+        ${this.renderRows(list, byField)}
+      </div>`;
+    }
     const advanced = list.every(({ entry }) => metaOf(entry).advanced === true);
     if (advanced) {
       const open = hasError || this.openCards.has(cardKey);
@@ -511,7 +556,7 @@ export class LsAdminItemEditor extends LitElement {
             aria-expanded=${open ? "true" : "false"}
             @click=${toggle}
           >
-            <span aria-hidden="true">${open ? "▾" : "▸"}</span><strong>${title}</strong>
+            ${disclosureMarker(open)}<strong>${title}</strong>
           </button>
           ${help} ${open ? this.renderRows(list, byField) : nothing}
         </div>
@@ -578,7 +623,7 @@ export class LsAdminItemEditor extends LitElement {
                 this.openMore = LsAdminItemEditor.withKey(this.openMore, moreKey, !open);
               }}
             >
-              <span aria-hidden="true">${open ? "▾" : "▸"}</span>${t(more)}
+              ${disclosureMarker(open)}${t(more)}
             </button>
             ${open ? this.renderRows(inMore, byField) : nothing}`
         );

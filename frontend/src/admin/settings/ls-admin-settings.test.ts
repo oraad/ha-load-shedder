@@ -116,11 +116,15 @@ describe("ls-admin-settings", () => {
       expect(sections(loads.el)).toEqual(["loads"]);
     });
 
-    it("options section shows the options editor open", async () => {
+    it("site options renders cards without a row", async () => {
       const { el } = await mountSettings({ section: "options" });
       expect(sections(el)).toEqual(["options"]);
       expect(row(el, "options").querySelector("ls-admin-item-editor")).not.toBeNull();
-      expect(row(el, "options").querySelector(".ls-row-toggle")?.getAttribute("aria-expanded")).toBe("true");
+      expect(row(el, "options").querySelector(".ls-row-toggle")).toBeNull();
+      expect(row(el, "options").querySelector("[aria-expanded]")).toBeNull();
+      expect(row(el, "options").querySelector("ls-admin-item-header")).toBeNull();
+      const editor = row(el, "options").querySelector("ls-admin-item-editor") as HTMLElement;
+      expect(editor.shadowRoot!.querySelectorAll("[data-card]").length).toBeGreaterThanOrEqual(4);
     });
 
     it("openRow focuses a row in the section", async () => {
@@ -963,7 +967,6 @@ describe("ls-admin-settings", () => {
     itemChange(editorOf(el, "options"), "options", "margin_w", 250);
     await el.updateComplete;
     expect(el.draft.working.options["margin_w"]).toBe(250);
-    expect(row(el, "options").textContent).toContain("changed");
   });
 
   it("a blank load name fills on blur of the name field only", async () => {

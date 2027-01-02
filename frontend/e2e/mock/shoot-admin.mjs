@@ -3,7 +3,7 @@
  *
  * Files: admin-<state>-<route>-<lang>-<theme>-<width>.png for states setup and running; routes list (360 only),
  * overview, activity and sources-dirty (running only: it needs the edited site); langs en/ar; themes light/dark;
- * widths 360/1280. And the mockup crops mockup-admin-*.png, mockup-pr3a-*.png and mockup-pr3b1-*.png.
+ * widths 360/1280. And the mockup crops mockup-admin-*.png, mockup-pr3a-*.png, mockup-pr3b1-*.png and mockup-pr3b2-*.png.
  *
  * The route is part of the page URL (`admin.html?state=&lang=&theme=&w=&section=&item=`); every parameter the harness
  * does not know is passed on untouched, so a later navigation scheme needs no change here. Today's build has tabs and no
@@ -40,7 +40,18 @@ const ROUTES = {
   "item-source": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen" },
   "item-source-menu": { query: { section: "sources", item: "gen" }, states: ["running"], item: "gen", itemMenu: true },
   "item-tier": { query: { section: "tiers", item: "t1" }, states: ["running"], item: "t1" },
-  "item-load": { query: { section: "loads", item: "l1" }, states: ["running"], item: "l1" },
+  // The 3b-2 pages (admin-pr3b2-v1): the Living room AC (frame 1, 5), the locked-out Dryer and the kept-on Bedroom AC
+  // (frame 2), Advanced open (frame 2), the Comfort tier (frame 3). Site options is `options` above (frame 4, 5). Until
+  // the cards are built they render today's editor, so none is `pending`.
+  "item-load": { query: { section: "loads", item: "l2" }, states: ["running"], item: "l2" },
+  "item-load-locked": { query: { section: "loads", item: "l7" }, states: ["running"], item: "l7" },
+  "item-load-kept": { query: { section: "loads", item: "l3" }, states: ["running"], item: "l3" },
+  "item-load-advanced": {
+    query: { section: "loads", item: "l2" },
+    states: ["running"],
+    item: "l2",
+    open: ['[data-card="advanced"] [data-toggle]'],
+  },
   // The 3b-1 pages (admin-pr3b1-v2). `open` lists controls to click once the page is up; a control a later task builds
   // is a soft miss (printed) until `--all`, when it is an error. `pending` routes need a later task and are skipped
   // unless `--all`: the Overview's Recommended step (Task 10).
@@ -377,15 +388,25 @@ async function cropMockups(browser, base, out, watch) {
   await pr3b1.waitForTimeout(300);
   await cropFrames(pr3b1, out, "admin-pr3b1-v2", [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `mockup-pr3b1-${n}.png`), true);
   await pr3b1.close();
+
+  // admin-pr3b2-v1: frames "1." … "5." are numbered; the two labels after them ("Also in 3b-2…", the designer's
+  // questions) are not frames. Files mockup-pr3b2-1.png … -5.png.
+  const pr3b2 = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  watch(pr3b2, "mockup-admin-pr3b2");
+  await pr3b2.goto(`${base}/mockup-admin-pr3b2.html`);
+  await pr3b2.waitForTimeout(300);
+  await cropFrames(pr3b2, out, "admin-pr3b2-v1", [1, 2, 3, 4, 5].map((n) => `mockup-pr3b2-${n}.png`), true, true);
+  await pr3b2.close();
 }
 
 /**
  * Crop the labelled frames of a mockup page, one file per name. With `byNumber` the names are in frame-number order
  * and the frames may sit in any order in the file; otherwise they must come in the file's order. Throws when a label
- * is not "<n>. …", a frame is empty, or the count differs.
+ * is not "<n>. …", a frame is empty, or the count differs. With `numberedOnly` the frames after the last numbered one
+ * are ignored (labels that are remarks, not frames), but the first `files.length` must be numbered.
  */
-async function cropFrames(page, out, source, files, byNumber = false) {
-  const frames = await page.evaluate(() =>
+async function cropFrames(page, out, source, files, byNumber = false, numberedOnly = false) {
+  let frames = await page.evaluate(() =>
     [...document.querySelectorAll(".label")].map((label) => {
       const boxes = [];
       for (let el = label.nextElementSibling; el !== null && !el.matches(".label"); el = el.nextElementSibling) {
@@ -400,6 +421,7 @@ async function cropFrames(page, out, source, files, byNumber = false) {
       return { text: label.textContent.trim(), boxes };
     })
   );
+  if (numberedOnly) frames = frames.slice(0, files.length);
   if (frames.length !== files.length) throw new Error(`${source} has ${frames.length} frames, expected ${files.length}`);
   for (const [i, frame] of frames.entries()) {
     const number = Number(/^(\d+)\./.exec(frame.text)?.[1]);

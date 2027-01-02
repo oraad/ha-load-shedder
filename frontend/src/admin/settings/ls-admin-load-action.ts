@@ -36,7 +36,15 @@ export class LsAdminLoadAction extends LitElement {
         padding-block: 4px;
       }
       .ls-field-label {
-        font-weight: 600;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .ls-help {
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+        overflow-wrap: anywhere;
       }
       select,
       input.ls-value {
@@ -87,7 +95,8 @@ export class LsAdminLoadAction extends LitElement {
   private renderValue(kind: string): TemplateResult | typeof nothing {
     const { t, lang } = this.env;
     const spec = (this.suggestion?.values[kind] ?? {}) as { options?: string[]; step?: number | string };
-    const label = t("admin.settings.action_value");
+    const valueKey = `admin.field.load.action_value.${kind}`;
+    const label = t(valueKey) === valueKey ? t("admin.settings.action_value") : t(valueKey);
     const value = this.action.kind === kind ? this.action.value : undefined;
     // The suggestion's shape decides the control; before it arrives (or if it fails), the stored value's type does.
     const textual =
@@ -115,6 +124,7 @@ export class LsAdminLoadAction extends LitElement {
     return html`<ls-admin-field
       control="number"
       .label=${label}
+      .unit=${kind === "set_temperature" || kind === "set_water_temperature" ? (this.env.hass.config?.unit_system?.temperature ?? "°C") : ""}
       .value=${typeof value === "number" ? value : null}
       .step=${spec.step === undefined ? "" : String(spec.step)}
       .t=${t}
@@ -155,6 +165,7 @@ export class LsAdminLoadAction extends LitElement {
                   html`<option value=${k} ?selected=${k === kind}>${t(`admin.field.choice.shed_action.${k}`)}</option>`
               )}
             </select>
+            <div class="ls-help">${t("admin.help.load.action")}</div>
           </div>`
         : nothing
     }${needsValue ? this.renderValue(kind) : nothing}`;

@@ -56,6 +56,13 @@ export interface AdminTier {
   reason_text: string;
 }
 
+/** One choice of a load's override select, as the server lists it. */
+export interface OverrideOption {
+  option: string;
+  kind: "automatic" | "keep_on" | "keep_off";
+  minutes: number | null;
+}
+
 export interface AdminLoad {
   id: string;
   name: string;
@@ -68,6 +75,11 @@ export interface AdminLoad {
   eta: string | null;
   override_mode: string | null;
   override_until: string | null;
+  /** The override select of the load; null while manual override is off in the saved configuration. */
+  override_entity_id: string | null;
+  override_allowed: boolean;
+  /** The select's choices in its order; empty when there is no select. */
+  override_options: OverrideOption[];
   turn_on_requested: boolean;
   released: boolean;
   why: WhyCheck[];
@@ -216,7 +228,16 @@ function normaliseLoad(load: Record<string, unknown>): AdminLoad {
     eta: nullableText(load["eta"]),
     override_mode: nullableText(load["override_mode"]),
     override_until: nullableText(load["override_until"]),
+    override_entity_id: nullableText(load["override_entity_id"]),
+    override_allowed: load["override_allowed"] === true,
+    override_options: objects(load["override_options"]).flatMap(normaliseOverrideOption),
   } as unknown as AdminLoad;
+}
+
+function normaliseOverrideOption(raw: Record<string, unknown>): OverrideOption[] {
+  const kind = raw["kind"];
+  if (!isString(raw["option"]) || (kind !== "automatic" && kind !== "keep_on" && kind !== "keep_off")) return [];
+  return [{ option: raw["option"], kind, minutes: typeof raw["minutes"] === "number" ? raw["minutes"] : null }];
 }
 
 function normaliseGenerator(generator: Record<string, unknown>): AdminGenerator {
@@ -398,7 +419,7 @@ export function saveConfig(
 
 export async function liveValues(
   hass: HomeAssistant,
-  entities: { entity_id: string; sign?: 1 | -1 }[]
+  entities: { entity_id: string; sign?: 1 | -1; mapped?: string[] }[]
 ): Promise<LiveValue[]> {
   const result = await hass.callWS<{ values?: LiveValue[] }>({ type: "load_shedder/admin/live_values", entities });
   return result.values ?? [];

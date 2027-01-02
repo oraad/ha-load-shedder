@@ -4,10 +4,10 @@ import { html, nothing, type TemplateResult } from "lit";
 import type { Lang, Translate } from "../../i18n";
 import { renderIcon } from "../../lib/ha-elements";
 import type { HomeAssistant } from "../../types/hass";
-import type { Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
+import type { AdminOverview, Item, ItemType, LoadSuggestion, SiteContext, SiteErrors } from "../ws";
 import { fieldsOf } from "./fields/index";
 import type { EditorEnv, ItemFields } from "./fields/types";
-import { rowSummary, sourceSensors } from "./summaries";
+import { sourceSensors } from "./summaries";
 import { isBlank, type Draft } from "./working-copy";
 
 export const HA_PATH = "/config/integrations/integration/load_shedder";
@@ -24,6 +24,9 @@ export interface RowHost {
   lang: Lang;
   openRows: Set<string>;
   suggestions: Record<string, LoadSuggestion>;
+  /** The overview feed and the page clock (ms), for a saved load's "Right now" card. */
+  overview?: AdminOverview | undefined;
+  now?: number;
   toggle(id: string): void;
 }
 
@@ -75,8 +78,19 @@ export function rowEnv(host: RowHost, id: string, item: Item): EditorEnv {
     resetKey: host.resetKey,
     ...(host.entryId === undefined ? {} : { entryId: host.entryId }),
   };
+  if (host.overview !== undefined) {
+    env.overview = host.overview;
+    env.now = new Date(host.now === undefined || host.now === 0 ? Date.now() : host.now);
+  }
   const suggestion = host.suggestions[id];
   if (suggestion !== undefined) env.suggestion = suggestion;
+  if (id in host.draft.working.loads && !(id in host.draft.added)) {
+    const live = host.overview?.loads.find((load) => load.id === id);
+    if (live !== undefined) {
+      env.live = live;
+      env.now = new Date(host.now === undefined || host.now === 0 ? Date.now() : host.now);
+    }
+  }
   return env;
 }
 
@@ -88,48 +102,4 @@ export function fieldsFor(host: RowHost, type: ItemType | "options", id: string,
     fields: fields.fields.filter((f) => f.key === "entity_id" || f.key === "tier_id"),
     special: [],
   };
-}
-
-export function badge(icon: string, text: string, problem = false): TemplateResult {
-  return html`<span class="ls-badge ${problem ? "ls-problem" : ""}">${renderIcon(icon)}${text}</span>`;
-}
-
-/** The site options row: title, state words and the options editor, open. */
-export function renderRow(host: RowHost, id: "options", item: Item, changed: Set<string>): TemplateResult {
-  const { t } = host;
-  const open = host.openRows.has(id);
-  const problems = Object.keys(host.errors[id] ?? {}).length;
-  return html`<div class="ls-item" data-row=${id}>
-    <div class="ls-row">
-      <button
-        type="button"
-        class="ls-row-toggle"
-        aria-expanded=${open ? "true" : "false"}
-        @click=${() => host.toggle(id)}
-      >
-        <strong><bdi>${itemTitle("options", item, t)}</bdi></strong>
-        <span class="ls-secondary"><bdi>${rowSummary("options", item, host.ctx, t, host.lang)}</bdi></span>
-      </button>
-      ${changed.has(id) ? badge("mdi:pencil", t("admin.settings.changed")) : nothing}
-      ${
-        problems === 0
-          ? nothing
-          : badge(
-              "mdi:alert-circle-outline",
-              t(problems === 1 ? "admin.settings.problem" : "admin.settings.problems", { count: problems }),
-              true
-            )
-      }
-    </div>
-    ${
-      open
-        ? html`<ls-admin-item-editor
-            .fields=${fieldsFor(host, "options", id, item)}
-            .env=${rowEnv(host, id, item)}
-            .errors=${host.errors[id] ?? {}}
-            .resetKey=${host.resetKey}
-          ></ls-admin-item-editor>`
-        : nothing
-    }
-  </div>`;
 }

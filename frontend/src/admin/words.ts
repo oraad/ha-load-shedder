@@ -6,7 +6,7 @@ import { batteryLine, numberText, powerText } from "./overview/power";
 import { itemTitle } from "./settings/rows";
 import { sourceSensors } from "./settings/summaries";
 import type { Draft } from "./settings/working-copy";
-import type { AdminOverview, Item, SiteContext } from "./ws";
+import type { AdminLoad, AdminOverview, Item, SiteContext } from "./ws";
 
 export const KIND_ICONS: Record<string, string> = {
   grid: "mdi:transmission-tower",
@@ -54,7 +54,19 @@ const LOAD_TONES: Record<string, Live["tone"]> = { on: "ok", shed: "warning", lo
 /** What the load does now: the state in words, the server's reason, and when it is expected back. */
 export function loadLive(o: AdminOverview, id: string, now: number, t: Translate, lang: Lang): Live | undefined {
   const load = o.loads.find((l) => l.id === id);
+  return load === undefined ? undefined : loadLiveOf(load, now, t, lang);
+}
+
+/** A load page's header pill: the state word alone (the Right now card holds the reason and the time). */
+export function loadHeaderLive(o: AdminOverview, id: string, now: number, t: Translate, lang: Lang): Live | undefined {
+  const load = o.loads.find((l) => l.id === id);
   if (load === undefined) return undefined;
+  const live = loadLiveOf(load, now, t, lang);
+  return load.state === "override" ? live : { text: loadLiveParts(load, now, t, lang).word, tone: live.tone };
+}
+
+/** `loadLive` for a load row in hand. */
+export function loadLiveOf(load: AdminLoad, now: number, t: Translate, lang: Lang): Live {
   if (load.state === "override") {
     if (load.override_mode === "keep_off") return { text: t("load.state_kept_off"), tone: "neutral" };
     const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
@@ -72,6 +84,31 @@ export function loadLive(o: AdminOverview, id: string, now: number, t: Translate
   const eta = timeUntil(load.eta ?? undefined, new Date(now), t);
   if (eta !== "") parts.push(t("admin.load.back_in", { eta }));
   return { text: parts.join(" · "), tone: LOAD_TONES[load.state] ?? "neutral" };
+}
+
+/** A load's live line in parts: the state word (shown bold), then the rest ("· reason · back in …", "until 14:00"). */
+export function loadLiveParts(
+  load: AdminLoad,
+  now: number,
+  t: Translate,
+  lang: Lang
+): { word: string; rest: string; tone: Live["tone"] } {
+  if (load.state === "override") {
+    if (load.override_mode === "keep_off") return { word: t("load.state_kept_off"), rest: "", tone: "neutral" };
+    const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
+    if (time !== "")
+      return { word: t("load.state_kept_on"), rest: ` ${t("admin.now.until", { time })}`, tone: "neutral" };
+    if (load.override_mode === null) return { word: t("load.state_kept_on"), rest: "", tone: "neutral" };
+    return { word: overrideLabel(`${load.override_mode}`, t), rest: "", tone: "neutral" };
+  }
+  const key = `state.${load.state}`;
+  const word = load.state === "shed" ? t("tiers.state.switched_off") : t(key) === key ? load.state : t(key);
+  const parts: string[] = [];
+  const reason = load.reason_text ?? "";
+  if (reason !== "") parts.push(reason);
+  const eta = timeUntil(load.eta ?? undefined, new Date(now), t);
+  if (eta !== "") parts.push(t("admin.load.back_in", { eta }));
+  return { word, rest: parts.map((part) => ` · ${part}`).join(""), tone: LOAD_TONES[load.state] ?? "neutral" };
 }
 
 /** "1 sensor" / "3 sensors". */
@@ -94,20 +131,23 @@ function sourceLabel(draft: Draft, ctx: SiteContext, id: string, t: Translate): 
   return itemTitle("source", working ?? {}, t);
 }
 
+/** "Off below 40 % battery, back on above 60 %", or nothing while the tier has no band or the site no battery. */
+export function bandWords(tier: Item, ctx: SiteContext, t: Translate, lang: Lang): string {
+  const shed = tier["shed_below"];
+  const restore = tier["restore_above"];
+  if (!ctx.has_battery || typeof shed !== "number" || typeof restore !== "number") return "";
+  return t("admin.row.band", {
+    shed: numberText(shed, lang, 1),
+    restore: numberText(restore, lang, 1),
+    unit: ctx.band_unit ?? "%",
+  });
+}
+
 /** "Off below 40 % battery, back on above 60 % · runs on Grid, Generator · 3 devices". */
 export function tierLine(tier: Item, draft: Draft, ctx: SiteContext, t: Translate, lang: Lang): string {
   const parts: string[] = [];
-  const shed = tier["shed_below"];
-  const restore = tier["restore_above"];
-  if (ctx.has_battery && typeof shed === "number" && typeof restore === "number") {
-    parts.push(
-      t("admin.row.band", {
-        shed: numberText(shed, lang, 1),
-        restore: numberText(restore, lang, 1),
-        unit: ctx.band_unit ?? "%",
-      })
-    );
-  }
+  const band = bandWords(tier, ctx, t, lang);
+  if (band !== "") parts.push(band);
   if (Array.isArray(tier["allowed_sources"]) && tier["allowed_sources"].length > 0) {
     const names = tier["allowed_sources"].map((id) => sourceLabel(draft, ctx, String(id), t));
     const list = new Intl.ListFormat(lang, { style: "short", type: "unit" }).format(names);
