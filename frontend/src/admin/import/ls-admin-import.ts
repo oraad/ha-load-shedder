@@ -621,7 +621,7 @@ export class LsAdminImport extends LitElement {
             </ls-alert>`
       }
       ${problemCount === 0 ? nothing : html`<p class="why">${t("admin.import.error.fix_hint")}</p>`}
-      <p class="why">${t("admin.import.error.nothing_changed")}</p>
+      ${model.blockerHeading || problemCount > 0 ? html`<p class="why">${t("admin.import.error.nothing_changed")}</p>` : nothing}
     `;
   }
 

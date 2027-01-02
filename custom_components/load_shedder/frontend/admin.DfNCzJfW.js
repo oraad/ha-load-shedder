@@ -2388,7 +2388,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                   </div>`)}
             </ls-alert>`}
       ${n===0?_:g`<p class="why">${t(`admin.import.error.fix_hint`)}</p>`}
-      <p class="why">${t(`admin.import.error.nothing_changed`)}</p>
+      ${e.blockerHeading||n>0?g`<p class="why">${t(`admin.import.error.nothing_changed`)}</p>`:_}
     `}_previewCard(){let{t:e}=this,t=this._model;if(t===void 0)return _;let{groups:n}=t;return g`<ls-card .heading=${e(`admin.import.preview.title`)} .level=${3}>
         ${this._fileLine()}
         ${t.canReplace?g`
@@ -4927,7 +4927,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`import`:this._settings.dirty||this._goTo({section:void 0,item:void 0,page:`import`});return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(_u,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`9ca5cbbb9c0f`?g`<ls-banner
+      ${this._build!==``&&this._build!==`1a979c0aa991`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

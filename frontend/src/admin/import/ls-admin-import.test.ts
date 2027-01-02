@@ -128,6 +128,18 @@ describe("ls-admin-import", () => {
     const text = deepText(el);
     expect(text).toContain("This file comes from a newer version of Load Shedder. Update Load Shedder first.");
     expect(text).not.toContain("This file can't be imported");
+    expect(text).not.toContain("Nothing was changed.");
+  });
+
+  it("a file that is not a settings file does not say nothing was changed (frame 5c)", async () => {
+    const { hass } = fakeHass(
+      preview({ blockers: [{ code: "invalid_format", ids: [] }, { code: "unsupported_version" }] })
+    );
+    const el = await mountPage(hass);
+    await choose(el, doc);
+    const text = deepText(el);
+    expect(text).toContain("This isn't a settings file from Load Shedder.");
+    expect(text).not.toContain("Nothing was changed.");
   });
 
   it("Choose another file goes back to Choose a file", async () => {
