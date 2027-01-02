@@ -160,7 +160,12 @@ export class LsAdminLoadNow extends LitElement {
       <p class="state"><b>${live.word}</b>${live.rest === "" ? nothing : html`<span>${live.rest}</span>`}</p>
       ${
         lockedOut
-          ? html`${clearLockoutButton(this, load, t)}
+          ? html`${clearLockoutButton(this, load, t, {
+              // Once the lockout clears the button is gone: focus goes to "Keep it", else to "Why now".
+              fallback: () =>
+                this.shadowRoot?.querySelector<HTMLElement>("ls-segmented") ??
+                this.shadowRoot?.querySelector<HTMLElement>("summary"),
+            })}
               <p class="help">${t("admin.now.locked_help")}</p>`
           : nothing
       }

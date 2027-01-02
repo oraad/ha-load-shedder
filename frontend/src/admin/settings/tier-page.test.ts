@@ -266,6 +266,15 @@ describe("ls-admin-tier-devices", () => {
     expect(rows(again).map((r) => r.dataset["load"])).toEqual(["l1"]);
   });
 
+  it("a load with no order yet is listed last, as the server will save it", async () => {
+    const draft = startDraft(config);
+    const { order: _order, ...noOrder } = draft.working.loads["l1"]!;
+    draft.working.loads["l1"] = { ...noOrder, tier_id: "t1" };
+    draft.working.loads["l2"] = { ...draft.working.loads["l2"]!, tier_id: "t1", order: 2 };
+    const el = await devices(draft);
+    expect(rows(el).map((r) => r.dataset["load"])).toEqual(["l2", "l1"]);
+  });
+
   it("a kept-on load reads Kept on until, and reasons stay off the row", async () => {
     const draft = startDraft(config);
     const until = new Date("2027-01-02T14:00:00Z").toISOString();

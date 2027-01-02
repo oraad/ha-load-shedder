@@ -420,4 +420,13 @@ describe("ls-admin-entity-picker", () => {
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector(".ls-chip")!.textContent).toContain("Beta");
   });
+
+  it("chip mode: the chip group carries the label while the search input is hidden", async () => {
+    const el = await mount<Picker>("ls-admin-entity-picker", props({ display: "chip", value: "sensor.a" }));
+    const label = el.shadowRoot!.querySelector("label")!;
+    expect(label.hasAttribute("for")).toBe(false);
+    const group = el.shadowRoot!.querySelector<HTMLElement>(".ls-chips")!;
+    expect(group.getAttribute("role")).toBe("group");
+    expect(group.getAttribute("aria-labelledby")).toBe(label.id);
+  });
 });

@@ -107,6 +107,22 @@ describe("ls-admin-load-now", () => {
     ]);
   });
 
+  it("Clear lockout hands focus on when the lockout clears: to Keep it, else to Why now", async () => {
+    const el = await card(adminLoad({ state: "locked_out", reason_text: "it failed to switch 3 times" }));
+    const seen = listen("ls-admin-action");
+    (el.shadowRoot.querySelector("ls-button") as HTMLElement).click();
+    seen.stop();
+    const fallback = seen.seen[0]!.detail.fallback as () => HTMLElement | null | undefined;
+    expect(typeof fallback).toBe("function");
+    expect(fallback()).toBe(el.shadowRoot.querySelector("summary"));
+    (el as El & { load: AdminLoad }).load = adminLoad({ state: "shed" });
+    await el.updateComplete;
+    expect(fallback()).toBe(segmented(el));
+    const noKeep = await card(adminLoad({ state: "shed", override_entity_id: null, override_options: [] }));
+    expect(segmented(noKeep)).toBeNull();
+    expect(noKeep.shadowRoot.querySelector("summary")).not.toBeNull();
+  });
+
   it("a locked-out load has no Keep it control or its lines, and gets them back once cleared", async () => {
     const locked = await card(adminLoad({ state: "locked_out", reason_text: "it failed to switch 3 times" }), {
       draftAllowed: false,

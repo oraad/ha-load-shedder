@@ -8,7 +8,8 @@ import type { Item } from "../ws";
 import type { EditorEnv } from "./fields/types";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const orderOf = (load: Item): number => (typeof load["order"] === "number" ? load["order"] : 0);
+/** A load with no order yet is saved last, so it sorts last. */
+const orderOf = (load: Item): number => (typeof load["order"] === "number" ? load["order"] : Number.POSITIVE_INFINITY);
 
 /**
  * "Devices in this tier": the loads of the working copy that sit in this tier, in switch-off order, each opening its
@@ -107,7 +108,10 @@ export class LsAdminTierDevices extends LitElement {
     const now = (this.env.now ?? new Date()).getTime();
     const ids = Object.keys(draft.working.loads)
       .filter((loadId) => draft.working.loads[loadId]?.["tier_id"] === id && !draft.removed.has(loadId))
-      .sort((a, b) => orderOf(draft.working.loads[a] ?? {}) - orderOf(draft.working.loads[b] ?? {}));
+      .sort((a, b) => {
+        const [x, y] = [orderOf(draft.working.loads[a] ?? {}), orderOf(draft.working.loads[b] ?? {})];
+        return x === y ? 0 : x < y ? -1 : 1;
+      });
     return html`<div class="rows">
         ${ids.map((loadId) => {
           const load = draft.working.loads[loadId] ?? {};

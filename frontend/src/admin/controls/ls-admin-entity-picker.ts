@@ -388,6 +388,11 @@ export class LsAdminEntityPicker extends LitElement {
     return !this.multiple && !this.editing && !(this.display === "chip" && chosen.length > 0);
   }
 
+  /** A single value shows as a chip: the search input is hidden, so the chips group carries the label instead. */
+  private chipShown(chosen: string[]): boolean {
+    return !this.multiple && this.display === "chip" && !this.editing && chosen.length > 0;
+  }
+
   private describedBy(errId: string): string | undefined {
     const ids = [this.help === "" ? "" : `${this.uid}-help`, this.error === "" ? "" : errId].filter((x) => x !== "");
     return ids.length === 0 ? undefined : ids.join(" ");
@@ -536,10 +541,10 @@ export class LsAdminEntityPicker extends LitElement {
       <label
         id="${this.uid}-label"
         class="ls-field-label ${this.labelHidden ? "ls-sr" : ""}"
-        for=${this.showsBox(chosen) ? `${this.uid}-box` : this.searching ? this.uid : nothing}
+        for=${this.showsBox(chosen) ? `${this.uid}-box` : this.searching && !this.chipShown(chosen) ? this.uid : nothing}
         >${this.label}</label
       >
-      ${chosen.length === 0 || (!this.multiple && this.display !== "chip") ? nothing : html`<div class="ls-chips">${chosen.map((id) => this.renderChip(id))}</div>`}
+      ${chosen.length === 0 || (!this.multiple && this.display !== "chip") ? nothing : html`<div class="ls-chips" role="group" aria-labelledby="${this.uid}-label">${chosen.map((id) => this.renderChip(id))}</div>`}
       ${this.showsBox(chosen) ? this.renderBox(chosen[0] ?? null, errId) : nothing}
       ${
         this.multiple && !this.adding

@@ -311,6 +311,7 @@ export class LsAdminField extends LitElement {
   declare addText: string;
   declare addInvalid: boolean;
   private readonly uid = `ls-field-${nextId++}`;
+  private addFraction = false;
   private pending = false;
   private lastEmitted: unknown = undefined;
 
@@ -446,13 +447,23 @@ export class LsAdminField extends LitElement {
         this.setPending(true);
         return;
       }
+      // Duration chips are whole minutes; a fraction keeps the box open with the duration message.
+      this.addFraction = this.display === "chips" && !Number.isInteger(n);
+      if (this.addFraction) {
+        this.addInvalid = true;
+        this.setPending(true);
+        return;
+      }
       item = n;
     }
     this.addText = "";
     this.addInvalid = false;
     this.setPending(false);
     if (this.display === "chips" && this.list().includes(item)) return this.closeAdd();
-    this.emit([...this.list(), item]);
+    const next = [...this.list(), item];
+    // Duration chips keep their minutes ascending, like the config flow's list.
+    if (this.display === "chips" && this.control === "number") next.sort((a, b) => Number(a) - Number(b));
+    this.emit(next);
     if (this.display === "chips") this.closeAdd();
   }
 
@@ -501,6 +512,7 @@ export class LsAdminField extends LitElement {
 
   private get localError(): string {
     if (this.held === null && !this.addInvalid) return "";
+    if (this.addInvalid && this.addFraction) return this.t("admin.error.invalid_duration");
     return this.t(this.control === "time" ? "admin.field.not_a_time" : "admin.field.not_a_number");
   }
 

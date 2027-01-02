@@ -124,7 +124,7 @@ export class LsAdminLoadAction extends LitElement {
     return html`<ls-admin-field
       control="number"
       .label=${label}
-      .unit=${kind === "set_temperature" || kind === "set_water_temperature" ? "°C" : ""}
+      .unit=${kind === "set_temperature" || kind === "set_water_temperature" ? (this.env.hass.config?.unit_system?.temperature ?? "°C") : ""}
       .value=${typeof value === "number" ? value : null}
       .step=${spec.step === undefined ? "" : String(spec.step)}
       .t=${t}

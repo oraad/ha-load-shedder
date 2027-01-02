@@ -171,7 +171,20 @@ describe("ls-admin-field", () => {
       const change = listen("ls-field-change");
       await type(el, "90");
       input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      expect(change.seen.map((e) => e.detail.value)).toEqual([[60, 120, 30, 90]]);
+      expect(change.seen.map((e) => e.detail.value)).toEqual([[30, 60, 90, 120]]);
+      change.stop();
+    });
+
+    it("a fraction of a minute is refused with the duration message", async () => {
+      const el = await mount<Field>("ls-admin-field", durations());
+      await reveal(el);
+      const change = listen("ls-field-change");
+      await type(el, "1.5");
+      input(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await el.updateComplete;
+      expect(change.seen).toHaveLength(0);
+      expect(el.shadowRoot!.querySelector(".ls-error")!.textContent).toContain("Enter whole minutes greater than 0.");
+      expect(input(el).getAttribute("aria-invalid")).toBe("true");
       change.stop();
     });
 
