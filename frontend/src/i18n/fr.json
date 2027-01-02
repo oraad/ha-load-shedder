@@ -607,5 +607,13 @@
   "admin.setup.recommended_about": "pour que Load Shedder puisse le protéger sur batterie",
   "admin.setup.set_it": "Définir",
   "admin.setup.set_it_about": "Définir la sortie maximale de l'onduleur",
-  "admin.power.recommended": "Définissez la sortie maximale de l'onduleur pour que Load Shedder puisse le protéger."
+  "admin.power.recommended": "Définissez la sortie maximale de l'onduleur pour que Load Shedder puisse le protéger.",
+  "admin.now.title": "En ce moment",
+  "admin.now.keep": "Le garder",
+  "admin.now.on_for": "Allumé pendant {duration}",
+  "admin.now.off": "Éteint",
+  "admin.now.keep_help": "Prend effet tout de suite. Ne fait pas partie de vos modifications non enregistrées. Automatique laisse Load Shedder décider de nouveau.",
+  "admin.now.not_allowed": "Personne ne peut forcer cet appareil en marche ou à l'arrêt à la main. Activez cette option sous Avancé.",
+  "admin.now.save_to_apply": "Enregistrez pour appliquer votre modification à ceci.",
+  "admin.now.locked_help": "Load Shedder n'y touche plus tant que vous n'avez pas levé le verrouillage."
 }

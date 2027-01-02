@@ -619,5 +619,13 @@
   "admin.setup.recommended_about": "ليتمكن Load Shedder من حمايته أثناء العمل على البطارية",
   "admin.setup.set_it": "تحديده",
   "admin.setup.set_it_about": "حدد أقصى خرج للعاكس",
-  "admin.power.recommended": "حدد أقصى خرج للعاكس ليتمكن Load Shedder من حمايته."
+  "admin.power.recommended": "حدد أقصى خرج للعاكس ليتمكن Load Shedder من حمايته.",
+  "admin.now.title": "الآن",
+  "admin.now.keep": "إبقاؤه",
+  "admin.now.on_for": "مشغّل لمدة {duration}",
+  "admin.now.off": "متوقف",
+  "admin.now.keep_help": "يسري فورًا. ليس جزءًا من تغييراتك غير المحفوظة. الوضع التلقائي يترك القرار لـ Load Shedder من جديد.",
+  "admin.now.not_allowed": "لا يمكن للمستخدمين إبقاء هذا الجهاز مشغّلًا أو متوقفًا يدويًا. فعّل ذلك ضمن خيارات متقدمة.",
+  "admin.now.save_to_apply": "احفظ لتطبيق تغييرك على هذا.",
+  "admin.now.locked_help": "يتركه Load Shedder وشأنه إلى أن تمسح القفل."
 }

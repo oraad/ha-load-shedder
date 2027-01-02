@@ -1,0 +1,163 @@
+import { LitElement, css, html, nothing } from "lit";
+import "../../components/ls-card";
+import "../../components/ls-segmented";
+import { define, fire } from "../../components/events";
+import type { SegmentedChangeDetail, SegmentedOption } from "../../components/ls-segmented";
+import type { Lang, Translate } from "../../i18n";
+import { duration } from "../../lib/format";
+import { sharedStyles } from "../../lib/styles";
+import type { HomeAssistant } from "../../types/hass";
+import "../ls-admin-load-why";
+import { clearLockoutButton, type AdminActionDetail } from "../overview/actions";
+import { loadLiveOf } from "../words";
+import type { AdminLoad, OverrideOption } from "../ws";
+
+const EDGES: Record<string, string> = {
+  shed: "var(--ls-warning)",
+  locked_out: "var(--ls-error)",
+  override: "var(--ls-accent)",
+};
+
+/**
+ * A saved load's "Right now" card: what it does now and why, and the "Keep it" choice. Choosing acts at once through
+ * Home Assistant and never touches the working copy. Fires `ls-admin-action`.
+ */
+export class LsAdminLoadNow extends LitElement {
+  static override properties = {
+    load: { attribute: false },
+    hass: { attribute: false },
+    t: { attribute: false },
+    lang: { type: String },
+    now: { attribute: false },
+    draftAllowed: { type: Boolean },
+    _busy: { state: true },
+  };
+  static override styles = [
+    sharedStyles,
+    css`
+      :host {
+        display: block;
+        min-inline-size: 0;
+      }
+      ls-card {
+        border-inline-start: 4px solid var(--edge, var(--ls-divider));
+      }
+      .state {
+        margin-block: 0 var(--ls-space-3);
+        overflow-wrap: anywhere;
+      }
+      .label {
+        display: block;
+        margin-block-end: var(--ls-space-1);
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+      }
+      .help {
+        margin-block: var(--ls-space-2) 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small);
+      }
+      .keep {
+        max-inline-size: 520px;
+      }
+      details {
+        margin-block-start: var(--ls-space-3);
+      }
+      summary {
+        display: flex;
+        align-items: center;
+        box-sizing: border-box;
+        min-block-size: 48px;
+        color: var(--ls-accent);
+        font-weight: 500;
+        cursor: pointer;
+      }
+      summary:focus-visible {
+        outline: 2px solid var(--ls-accent);
+        outline-offset: 2px;
+      }
+    `,
+  ];
+
+  declare load: AdminLoad | undefined;
+  declare hass: HomeAssistant | undefined;
+  declare t: Translate;
+  declare lang: Lang;
+  declare now: Date;
+  /** The working copy's "people may keep it on or off by hand"; it differs from the saved one until saved. */
+  declare draftAllowed: boolean | undefined;
+  declare _busy: boolean;
+
+  constructor() {
+    super();
+    this.t = (key) => key;
+    this.lang = "en";
+    this.now = new Date();
+    this._busy = false;
+  }
+
+  private label(option: OverrideOption): string {
+    if (option.kind === "automatic") return this.t("override.automatic");
+    if (option.kind === "keep_off") return this.t("admin.now.off");
+    const minutes = option.minutes;
+    return minutes === null ? option.option : this.t("admin.now.on_for", { duration: duration(minutes, this.t) });
+  }
+
+  private readonly _choose = (event: CustomEvent<SegmentedChangeDetail>): void => {
+    event.stopPropagation();
+    const entityId = this.load?.override_entity_id ?? null;
+    if (entityId === null || this._busy) return;
+    this._busy = true;
+    fire<AdminActionDetail>(this, "ls-admin-action", {
+      action: "select_override",
+      entityId,
+      option: event.detail.value,
+      done: () => (this._busy = false),
+    });
+  };
+
+  protected override render() {
+    const load = this.load;
+    if (load === undefined) return nothing;
+    const { t } = this;
+    const live = loadLiveOf(load, this.now.getTime(), t, this.lang);
+    const entityId = load.override_entity_id;
+    const offered = entityId !== null && load.override_allowed && load.override_options.length > 0;
+    const state = offered ? this.hass?.states[entityId]?.state : undefined;
+    const options: SegmentedOption[] = load.override_options.map((o) => ({ value: o.option, label: this.label(o) }));
+    const lockedOut = load.state === "locked_out";
+    return html`<ls-card
+      .heading=${t("admin.now.title")}
+      style=${EDGES[load.state] === undefined ? nothing : `--edge: ${EDGES[load.state]}`}
+    >
+      <p class="state"><b>${live.text}</b></p>
+      ${lockedOut ? html`${clearLockoutButton(this, load, t)}<p class="help">${t("admin.now.locked_help")}</p>` : nothing}
+      ${
+        offered
+          ? html`<div class="keep" aria-busy=${this._busy ? "true" : "false"}>
+              <span class="label" id="keep-label">${t("admin.now.keep")}</span>
+              <ls-segmented
+                wrap
+                .options=${options}
+                .value=${state ?? ""}
+                .label=${t("admin.now.keep")}
+                ?disabled=${this._busy || state === undefined || state === "unavailable"}
+                @ls-segmented-change=${this._choose}
+              ></ls-segmented>
+              <p class="help">${t("admin.now.keep_help")}</p>
+            </div>`
+          : html`<p class="help">${t("admin.now.not_allowed")}</p>`
+      }
+      ${
+        this.draftAllowed !== undefined && this.draftAllowed !== load.override_allowed
+          ? html`<p class="help">${t("admin.now.save_to_apply")}</p>`
+          : nothing
+      }
+      <details>
+        <summary>${t("admin.why.title")}</summary>
+        <ls-admin-load-why .checks=${load.why} .t=${t} .lang=${this.lang} .now=${this.now}></ls-admin-load-why>
+      </details>
+    </ls-card>`;
+  }
+}
+define("ls-admin-load-now", LsAdminLoadNow);

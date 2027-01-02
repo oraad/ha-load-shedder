@@ -618,8 +618,18 @@ export class LoadShedderAdminPanel extends LitElement {
     data: Record<string, unknown>,
     target?: { entity_id: string }
   ): Promise<void> {
+    await this._callService("load_shedder", service, data, target);
+  }
+
+  /** One service call whose refusal becomes the error banner, never a throw. */
+  private async _callService(
+    domain: string,
+    service: string,
+    data: Record<string, unknown>,
+    target?: { entity_id: string }
+  ): Promise<void> {
     try {
-      await this._hass?.callService("load_shedder", service, data, target, false);
+      await this._hass?.callService(domain, service, data, target, false);
       this._error = undefined;
     } catch (error) {
       const message = errorMessage(error);
@@ -696,8 +706,13 @@ export class LoadShedderAdminPanel extends LitElement {
   }
 
   private _onAction(event: CustomEvent<AdminActionDetail>): void {
-    const { action, entityId, trigger, fallback } = event.detail;
-    void this._service(action, {}, { entity_id: entityId }).then(() => {
+    const { action, entityId, option, trigger, fallback, done } = event.detail;
+    const call =
+      action === "select_override"
+        ? this._callService("select", "select_option", { option: option ?? "" }, { entity_id: entityId })
+        : this._service(action, {}, { entity_id: entityId });
+    void call.then(() => {
+      done?.();
       if (trigger === undefined || trigger === null || fallback === undefined) return;
       this._keepFocus(trigger, fallback);
     });
@@ -1125,6 +1140,7 @@ export class LoadShedderAdminPanel extends LitElement {
               .lang=${lang}
               .resetKey=${c.generation}
               @ls-draft-change=${(e: CustomEvent<{ draft: Draft }>) => c.update(e.detail.draft)}
+              @ls-admin-action=${(e: CustomEvent<AdminActionDetail>) => this._onAction(e)}
               @ls-item-pending=${(e: CustomEvent<{ id: string; key: string; pending: boolean }>) =>
                 c.setPending(`${e.detail.id}:${e.detail.key}`, e.detail.pending)}
               @ls-open-item=${(e: CustomEvent<OpenItemDetail>) => this._openNewItem(e.detail.id, e.detail.created === true)}

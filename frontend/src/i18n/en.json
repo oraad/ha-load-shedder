@@ -607,5 +607,13 @@
   "admin.setup.recommended_about": "so Load Shedder can protect it while on battery",
   "admin.setup.set_it": "Set it",
   "admin.setup.set_it_about": "Set your inverter's maximum output",
-  "admin.power.recommended": "Set your inverter's maximum output so Load Shedder can protect it."
+  "admin.power.recommended": "Set your inverter's maximum output so Load Shedder can protect it.",
+  "admin.now.title": "Right now",
+  "admin.now.keep": "Keep it",
+  "admin.now.on_for": "On for {duration}",
+  "admin.now.off": "Off",
+  "admin.now.keep_help": "Takes effect at once. It is not part of your unsaved changes. Automatic lets Load Shedder decide again.",
+  "admin.now.not_allowed": "People can't keep this device on or off by hand. Turn that on under Advanced.",
+  "admin.now.save_to_apply": "Save to apply your change to this.",
+  "admin.now.locked_help": "Load Shedder leaves it alone until you clear the lockout."
 }

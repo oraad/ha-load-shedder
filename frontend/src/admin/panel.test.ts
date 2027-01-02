@@ -549,6 +549,56 @@ describe("menu actions", () => {
     ]);
   });
 
+  it("select_override calls select.select_option on the entity", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    const ov = root(el).querySelector("ls-admin-overview")!;
+    const done = vi.fn();
+    ov.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "select_override", entityId: "select.x", option: "keep_on_60", done },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(fx.calls).toEqual([["select", "select_option", { option: "keep_on_60" }, { entity_id: "select.x" }]]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("settings actions reach the panel", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "loads");
+    const page = root(el).querySelector("ls-admin-settings")!;
+    page.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "clear_lockout", entityId: "sensor.x" },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(fx.calls).toEqual([["load_shedder", "clear_lockout", {}, { entity_id: "sensor.x" }]]);
+  });
+
+  it("a refused select_override shows the banner and still calls done", async () => {
+    const fx = build({ serviceError: { code: "x", message: "denied here" } });
+    const el = await mkLive(fx);
+    const ov = root(el).querySelector("ls-admin-overview")!;
+    const done = vi.fn();
+    ov.dispatchEvent(
+      new CustomEvent("ls-admin-action", {
+        detail: { action: "select_override", entityId: "select.x", option: "keep_off", done },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await settle(el);
+    expect(text(el)).toContain("denied here");
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a service rejection as a banner and never throws", async () => {
     const fx = build({ serviceError: { code: "x", message: "denied here" } });
     const el = await mkLive(fx);

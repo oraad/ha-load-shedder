@@ -6,7 +6,7 @@ import { batteryLine, numberText, powerText } from "./overview/power";
 import { itemTitle } from "./settings/rows";
 import { sourceSensors } from "./settings/summaries";
 import type { Draft } from "./settings/working-copy";
-import type { AdminOverview, Item, SiteContext } from "./ws";
+import type { AdminLoad, AdminOverview, Item, SiteContext } from "./ws";
 
 export const KIND_ICONS: Record<string, string> = {
   grid: "mdi:transmission-tower",
@@ -54,7 +54,11 @@ const LOAD_TONES: Record<string, Live["tone"]> = { on: "ok", shed: "warning", lo
 /** What the load does now: the state in words, the server's reason, and when it is expected back. */
 export function loadLive(o: AdminOverview, id: string, now: number, t: Translate, lang: Lang): Live | undefined {
   const load = o.loads.find((l) => l.id === id);
-  if (load === undefined) return undefined;
+  return load === undefined ? undefined : loadLiveOf(load, now, t, lang);
+}
+
+/** `loadLive` for a load row in hand. */
+export function loadLiveOf(load: AdminLoad, now: number, t: Translate, lang: Lang): Live {
   if (load.state === "override") {
     if (load.override_mode === "keep_off") return { text: t("load.state_kept_off"), tone: "neutral" };
     const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
