@@ -526,7 +526,7 @@ describe("ls-admin-item-editor cards", () => {
           errorLimits: { "cap.max_current_a": { min: 0.1, max: 10000, unit: "A" } },
         })
       );
-      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 0.1 to 10000 A.");
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 0.1 to 10000\u00a0A.");
     });
 
     it("finds the limit under the error's own key, not the field's", async () => {
@@ -538,7 +538,7 @@ describe("ls-admin-item-editor cards", () => {
           errorLimits: { max_current_a: { min: 1 } },
         })
       );
-      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value of at least 1 A.");
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value of at least 1\u00a0A.");
     });
 
     it("a scaled box reads the numbers in the box's unit", async () => {
@@ -550,7 +550,7 @@ describe("ls-admin-item-editor cards", () => {
           errorLimits: { "cap.max_power_w": { min: 1, max: 10000000, unit: "W" } },
         })
       );
-      expect(errorOf(el, "cap.max_power_w")).toBe("Enter a value from 0.001 to 10000 kW.");
+      expect(errorOf(el, "cap.max_power_w")).toBe("Enter a value from 0.001 to 10000\u00a0kW.");
     });
 
     it("a field unit that is a function of the env is resolved as the field does", async () => {
@@ -564,7 +564,7 @@ describe("ls-admin-item-editor cards", () => {
           errorLimits: { "cap.max_current_a": { min: 1, max: 5, unit: "A" } },
         })
       );
-      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5 °F.");
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5\u00a0°F.");
     });
 
     it("a box without a unit shows the server's", async () => {
@@ -578,7 +578,7 @@ describe("ls-admin-item-editor cards", () => {
           errorLimits: { "cap.max_current_a": { min: 1, max: 5, unit: "A" } },
         })
       );
-      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5 A.");
+      expect(errorOf(el, "cap.max_current_a")).toBe("Enter a value from 1 to 5\u00a0A.");
     });
 
     it("an error without a limit keeps the short text", async () => {
@@ -609,12 +609,12 @@ describe("ls-admin-item-editor cards", () => {
         "ls-admin-item-editor",
         props({ fields: piece(), errors: { action: "out_of_range" }, errorLimits: limits })
       );
-      expect(root(plain).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30 °C.");
+      expect(root(plain).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30\u00a0°C.");
       const shown = await mount<Editor>(
         "ls-admin-item-editor",
         props({ fields: piece(() => ({ unit: "°F" })), errors: { action: "out_of_range" }, errorLimits: limits })
       );
-      expect(root(shown).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30 °F.");
+      expect(root(shown).querySelector(".ls-error")!.textContent).toBe("Enter a value from 16 to 30\u00a0°F.");
     });
 
     it("the real load action piece uses Home Assistant's temperature unit", async () => {
@@ -631,7 +631,7 @@ describe("ls-admin-item-editor cards", () => {
         errorLimits: { action: { min: 16, max: 30, unit: "°C" } },
         resetKey: 0,
       });
-      expect(root(el).textContent).toContain("Enter a value from 16 to 30 °F.");
+      expect(root(el).textContent).toContain("Enter a value from 16 to 30\u00a0°F.");
     });
 
     it("the inverter's kW box shows kW numbers, also under its own keys", async () => {
@@ -651,7 +651,7 @@ describe("ls-admin-item-editor cards", () => {
       const piece = root(el).querySelector("ls-admin-inverter") as HTMLElement & { updateComplete: Promise<boolean> };
       await piece.updateComplete;
       const number = piece.shadowRoot!.querySelector("ls-admin-field") as HTMLElement & { error: string };
-      expect(number.error).toBe("Enter a value from 0.1 to 10000 kW.");
+      expect(number.error).toBe("Enter a value from 0.1 to 10000\u00a0kW.");
     });
   });
 });

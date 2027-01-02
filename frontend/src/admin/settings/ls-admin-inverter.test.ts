@@ -302,7 +302,7 @@ describe("ls-admin-inverter errors", () => {
     env.errorLimits = { "battery.inverter_limit_w": { min: 1, max: 10000000, unit: "W" } };
     const el = await mount<El>("ls-admin-inverter", { env });
     await flush(el);
-    expect((numberField(el) as unknown as { error: string }).error).toBe("Enter a value from 0.001 to 10000 kW.");
+    expect((numberField(el) as unknown as { error: string }).error).toBe("Enter a value from 0.001 to 10000\u00a0kW.");
   });
 
   it("the same limit shows in kW under the segmented control in sensor mode", async () => {
@@ -313,7 +313,7 @@ describe("ls-admin-inverter errors", () => {
     const el = await mount<El>("ls-admin-inverter", { env });
     await flush(el);
     expect(el.shadowRoot!.querySelector(".ls-other-error")!.textContent).toContain(
-      "Enter a value of at least 0.001 kW."
+      "Enter a value of at least 0.001\u00a0kW."
     );
   });
 

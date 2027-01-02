@@ -26,7 +26,7 @@ export function errorText(
     return t(limit.max === undefined ? "admin.error.out_of_range_min" : "admin.error.out_of_range_between", {
       min: formatNumber(limit.min / scale, display.lang),
       max: formatNumber((limit.max ?? 0) / scale, display.lang),
-      unit: unit === undefined || unit === "" ? "" : ` ${unit}`,
+      unit: unit === undefined || unit === "" ? "" : `\u00a0${unit}`,
     });
   }
   const key = `admin.error.${code}`;

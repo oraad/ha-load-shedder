@@ -70,14 +70,14 @@ describe("errorText with limits", () => {
 
   it("names both limits and the server unit", () => {
     expect(errorText(en_, "out_of_range", { min: 0.1, max: 10000, unit: "A" }, { lang: "en" })).toBe(
-      "Enter a value from 0.1 to 10000 A."
+      "Enter a value from 0.1 to 10000\u00a0A."
     );
   });
 
   it("shows the limits in the box's scale and unit", () => {
     expect(
       errorText(en_, "out_of_range", { min: 1, max: 10000000, unit: "W" }, { scale: 1000, unit: "kW", lang: "en" })
-    ).toBe("Enter a value from 0.001 to 10000 kW.");
+    ).toBe("Enter a value from 0.001 to 10000\u00a0kW.");
   });
 
   it("names only a minimum, and leaves the unit out when there is none", () => {

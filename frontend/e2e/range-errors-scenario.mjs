@@ -8,8 +8,8 @@ const SETTINGS = `${ADMIN} ls-admin-settings`;
 
 // `{min} … {max}` in the language's own digits, as the box shows a number.
 const WORDS = {
-  en: { between: /^Enter a value from (\S+) to (\S+) (\S+)\.$/ },
-  ar: { between: /^أدخل قيمة من (\S+) إلى (\S+) (\S+)\.$/ },
+  en: { between: /^Enter a value from (\S+) to (\S+)\s(\S+)\.$/ },
+  ar: { between: /^أدخل قيمة من (\S+) إلى (\S+)\s(\S+)\.$/ },
 };
 const DIGITS = { en: (s) => s, ar: (s) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/٫/g, ".") };
 
