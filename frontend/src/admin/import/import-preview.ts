@@ -200,7 +200,11 @@ export function previewModel(
   const optionLabels = labelListOf("options", diff.options);
   const row = (item: ImportDiffItem, detail: string): PreviewItem => ({
     title: item.title,
-    kind: t(`admin.import.kind.${item.type}`),
+    // A type the panel has no word for shows no kind rather than the key.
+    kind:
+      t(`admin.import.kind.${item.type}`) === `admin.import.kind.${item.type}`
+        ? ""
+        : t(`admin.import.kind.${item.type}`),
     detail,
   });
   const groups = {

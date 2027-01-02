@@ -7,7 +7,7 @@ import "./ls-admin-import";
 
 stubHaIcon();
 const en = createTranslator("en");
-type El = HTMLElement & { shadowRoot: ShadowRoot; updateComplete: Promise<boolean>; entryId: string };
+type El = HTMLElement & { shadowRoot: ShadowRoot; updateComplete: Promise<boolean>; entryId: string; dirty: boolean };
 
 const preview = (over: Record<string, unknown> = {}) => ({
   revision: "r1",
@@ -249,13 +249,62 @@ describe("ls-admin-import", () => {
       expect(deepText(el)).toContain("This can't be undone.");
     });
 
-    it("Cancel in the confirmation leaves the page", async () => {
+    it("Cancel in the confirmation closes it, back to the preview with focus on Replace", async () => {
       const el = await mountPage(replaceWith(() => ({ saved: true, revision: "r2" })).hass);
       await open(el);
       const back = vi.fn();
       el.addEventListener("ls-back", back);
       btn(el, "Cancel")!.click();
-      expect(back).toHaveBeenCalledTimes(1);
+      await settle(el);
+      expect(back).not.toHaveBeenCalled();
+      expect(deepText(el)).toContain("What changes");
+      expect(deepText(el)).not.toContain("This can't be undone.");
+      const replace = btn(el, "Replace this site's configuration")!;
+      expect(el.shadowRoot.activeElement).toBe(replace);
+    });
+
+    it("with unsaved or restorable edits the confirmation and the run send nothing", async () => {
+      const { hass, callWS } = replaceWith(() => ({ saved: true, revision: "r2" }));
+      const el = await mountPage(hass);
+      await open(el);
+      el.dirty = true;
+      await el.updateComplete;
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(real(callWS)).toHaveLength(0);
+      expect(deepText(el)).toContain("This can't be undone.");
+    });
+
+    it("with unsaved or restorable edits Replace on the preview does not open the confirmation", async () => {
+      const el = await mountPage(replaceWith(() => ({ saved: true, revision: "r2" })).hass);
+      await choose(el, doc);
+      el.dirty = true;
+      await el.updateComplete;
+      btn(el, "Replace this site's configuration")!.click();
+      await settle(el);
+      expect(deepText(el)).not.toContain("This can't be undone.");
+    });
+
+    it("a lost answer says the result is unknown and offers Preview again", async () => {
+      const { hass } = replaceWith(() => {
+        throw new Error("connection lost");
+      });
+      const el = await mountPage(hass);
+      await open(el);
+      const seen = vi.fn();
+      el.addEventListener("ls-imported", seen);
+      btn(el, "Replace")!.click();
+      await settle(el);
+      expect(seen).not.toHaveBeenCalled();
+      const text = deepText(el);
+      expect(text).toContain(
+        "Lost the connection before Home Assistant answered. The configuration may have been replaced."
+      );
+      expect(text).not.toContain("could not be replaced");
+      const alert = el.shadowRoot.querySelector("ls-alert") as HTMLElement & { shadowRoot: ShadowRoot };
+      expect((alert.shadowRoot.querySelector("ls-button") as HTMLElement & { label: string }).label).toBe(
+        "Preview again"
+      );
     });
 
     it("Replace sends one real run with the dry run's revision, is busy, and a second press sends nothing", async () => {
@@ -419,5 +468,51 @@ describe("ls-admin-import", () => {
       expect(deepText(el)).toContain("The file could not be checked");
       expect(buttons(el)).toContain("Choose another file");
     });
+  });
+
+  it("Preview again keeps the card on screen, Preview again busy, instead of the Choose a file card", async () => {
+    let release!: (v: unknown) => void;
+    let first = true;
+    const callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      if (msg["dry_run"] === false) throw { code: "conflict", message: "x" };
+      if (first) {
+        first = false;
+        return preview();
+      }
+      return new Promise((r) => (release = r));
+    });
+    const el = await mountPage({ callWS } as unknown as HomeAssistant);
+    await choose(el, doc);
+    const click = (label: string) =>
+      (
+        [...el.shadowRoot.querySelectorAll("ls-button")].find(
+          (b) => (b as HTMLElement & { label: string }).label === label
+        ) as HTMLElement
+      ).click();
+    click("Replace this site's configuration");
+    for (let i = 0; i < 6; i++) await el.updateComplete;
+    click("Replace");
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    const alert = el.shadowRoot.querySelector("ls-alert") as HTMLElement & {
+      shadowRoot: ShadowRoot;
+      updateComplete: Promise<unknown>;
+    };
+    const again = alert.shadowRoot.querySelector("ls-button") as HTMLElement & { busy: boolean };
+    again.click();
+    await el.updateComplete;
+    await alert.updateComplete;
+    expect(deepText(el)).not.toContain("Choose a file");
+    expect(deepText(el)).toContain("What changes");
+    expect(
+      (
+        el.shadowRoot.querySelector("ls-alert")!.shadowRoot!.querySelector("ls-button") as HTMLElement & {
+          busy: boolean;
+        }
+      ).busy
+    ).toBe(true);
+    release(preview());
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
   });
 });

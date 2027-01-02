@@ -51,6 +51,8 @@ export class LsAdminImport extends LitElement {
     _preview: { state: true },
     _failure: { state: true },
     _confirming: { state: true },
+    _lost: { state: true },
+    _rechecking: { state: true },
     _replacing: { state: true },
     _replaceError: { state: true },
     _announce: { state: true },
@@ -260,6 +262,10 @@ export class LsAdminImport extends LitElement {
   declare _preview: ImportPreview | undefined;
   declare _failure: string;
   declare _confirming: boolean;
+  /** The real run's answer never came: the site may or may not have been replaced. */
+  declare _lost: boolean;
+  /** Preview again is running: the card stays, its button busy. */
+  declare _rechecking: boolean;
   declare _replacing: boolean;
   declare _replaceError: string;
   declare _announce: string;
@@ -268,7 +274,7 @@ export class LsAdminImport extends LitElement {
   private _ticket = 0;
   private _model: PreviewModel | undefined;
   /** Where focus goes after the next render: the card's heading, or Cancel in the confirmation. */
-  private _focusTo: "card" | "cancel" | undefined;
+  private _focusTo: "card" | "cancel" | "replace" | undefined;
 
   constructor() {
     super();
@@ -281,6 +287,8 @@ export class LsAdminImport extends LitElement {
     this._phase = "choose";
     this._failure = "";
     this._confirming = false;
+    this._lost = false;
+    this._rechecking = false;
     this._replacing = false;
     this._replaceError = "";
     this._announce = "";
@@ -299,6 +307,8 @@ export class LsAdminImport extends LitElement {
     this._model = undefined;
     this._failure = "";
     this._confirming = false;
+    this._lost = false;
+    this._rechecking = false;
     this._replacing = false;
     this._replaceError = "";
     this._moved("card", "");
@@ -341,10 +351,10 @@ export class LsAdminImport extends LitElement {
   }
 
   /** Ask the server what the chosen file would change. */
-  private async _dryRun(ticket: number): Promise<void> {
+  private async _dryRun(ticket: number, keepCard = false): Promise<void> {
     const chosen = this._file;
     if (chosen === undefined) return;
-    this._phase = "checking";
+    if (!keepCard) this._phase = "checking";
     const hass = this.hass;
     if (hass === undefined) {
       this._fail(this._failureText({}));
@@ -362,6 +372,7 @@ export class LsAdminImport extends LitElement {
 
   private _fail(text: string): void {
     this._failure = text;
+    this._rechecking = false;
     this._phase = "failed";
     this._moved("card", text);
   }
@@ -373,6 +384,8 @@ export class LsAdminImport extends LitElement {
     this._model = model;
     this._preview = preview;
     this._confirming = false;
+    this._lost = false;
+    this._rechecking = false;
     this._phase = "preview";
     const { t } = this;
     this._moved(
@@ -386,7 +399,7 @@ export class LsAdminImport extends LitElement {
   }
 
   /** Ask for focus and an announcement after the next render. */
-  private _moved(to: "card" | "cancel", announce: string): void {
+  private _moved(to: "card" | "cancel" | "replace", announce: string): void {
     this._focusTo = to;
     this._announce = announce;
   }
@@ -396,10 +409,12 @@ export class LsAdminImport extends LitElement {
     if (to === undefined) return;
     this._focusTo = undefined;
     void (async () => {
-      if (to === "cancel") {
-        const cancel = this.renderRoot.querySelector<HTMLElement>("ls-button[data-cancel]");
-        await (cancel as (HTMLElement & { updateComplete?: Promise<unknown> }) | null)?.updateComplete;
-        cancel?.focus();
+      if (to !== "card") {
+        const target = this.renderRoot.querySelector<HTMLElement>(
+          to === "cancel" ? "ls-button[data-cancel]" : "ls-button[data-replace]"
+        );
+        await (target as (HTMLElement & { updateComplete?: Promise<unknown> }) | null)?.updateComplete;
+        target?.focus();
         return;
       }
       const card = this.renderRoot.querySelector<
@@ -431,10 +446,18 @@ export class LsAdminImport extends LitElement {
 
   /** Replace was pressed on the preview: ask again, inline (nothing is sent yet). */
   private _ask(): void {
-    if (this._preview === undefined) return;
+    if (this._preview === undefined || this.dirty) return;
     this._replaceError = "";
     this._confirming = true;
     this._moved("cancel", this.t("admin.import.confirm.title", { site: isolate(this.siteName) }));
+  }
+
+  /** Cancel on the confirmation: back to the preview, focus on Replace. */
+  private _cancelConfirm(): void {
+    if (this._replacing) return;
+    this._confirming = false;
+    this._replaceError = "";
+    this._moved("replace", "");
   }
 
   /** The real run. One at a time: a second press while it runs sends nothing. */
@@ -442,7 +465,7 @@ export class LsAdminImport extends LitElement {
     const file = this._file;
     const preview = this._preview;
     const hass = this.hass;
-    if (this._replacing || file === undefined || preview === undefined) return;
+    if (this._replacing || this.dirty || file === undefined || preview === undefined) return;
     if (hass === undefined) {
       this._replaceError = this.t("admin.import.error.replace_failed", { message: "" }).replace(/\s*[:：]\s*$/, "");
       return;
@@ -474,6 +497,14 @@ export class LsAdminImport extends LitElement {
         this._moved("card", this._conflictText());
         return;
       }
+      if (errorCode(error) === undefined) {
+        // No answer came (a lost connection has no server code): the site may or may not have been replaced.
+        this._confirming = false;
+        this._lost = true;
+        this._phase = "conflict";
+        this._moved("card", this.t("admin.import.error.lost"));
+        return;
+      }
       const message =
         typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
           ? (error as { message: string }).message
@@ -489,9 +520,9 @@ export class LsAdminImport extends LitElement {
 
   /** Preview again: the same document, a fresh dry run (and so a fresh revision). */
   private _again(): void {
-    this._preview = undefined;
-    this._model = undefined;
-    void this._dryRun(++this._ticket);
+    if (this._rechecking) return;
+    this._rechecking = true;
+    void this._dryRun(++this._ticket, true);
   }
 
   /** A sentence with its inserted values as elements: each one isolated, so names do not reorder Arabic punctuation. */
@@ -573,7 +604,7 @@ export class LsAdminImport extends LitElement {
         ${items.map(
           (item) =>
             html`<li>
-              ${this._value(item.title)} <span class="kind">· ${item.kind}</span>
+              ${this._value(item.title)} ${item.kind === "" ? nothing : html`<span class="kind">· ${item.kind}</span>`}
               ${item.detail === "" ? nothing : html`<span class="keys">${item.detail}</span>`}
             </li>`
         )}
@@ -655,6 +686,7 @@ export class LsAdminImport extends LitElement {
                     @click=${() => fire(this, "ls-back", undefined)}
                   ></ls-button>
                   <ls-button
+                    data-replace
                     variant="danger-outlined"
                     .label=${t("admin.import.replace")}
                     @click=${() => this._ask()}
@@ -692,7 +724,7 @@ export class LsAdminImport extends LitElement {
           variant="outlined"
           .label=${t("admin.import.cancel")}
           ?disabled=${this._replacing}
-          @click=${() => fire(this, "ls-back", undefined)}
+          @click=${() => this._cancelConfirm()}
         ></ls-button>
         <ls-button
           variant="danger"
@@ -716,8 +748,9 @@ export class LsAdminImport extends LitElement {
           ${this._fileLine()}
           <ls-alert
             tone="warning"
-            .text=${this._conflictText()}
+            .text=${this._lost ? t("admin.import.error.lost") : this._conflictText()}
             .actionLabel=${t("admin.import.preview_again")}
+            .actionBusy=${this._rechecking}
             @ls-alert-action=${() => this._again()}
           ></ls-alert>
         </ls-card>`;

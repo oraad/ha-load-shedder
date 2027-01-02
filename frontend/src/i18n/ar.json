@@ -756,5 +756,6 @@
   "admin.import.confirm.removed.two": "إزالتان",
   "admin.import.confirm.removed.few": "{count} إزالات",
   "admin.import.confirm.removed.many": "{count} إزالةً",
-  "admin.import.confirm.removed.other": "{count} إزالة"
+  "admin.import.confirm.removed.other": "{count} إزالة",
+  "admin.import.error.lost": "انقطع الاتصال قبل أن يردّ Home Assistant. ربما تم استبدال الإعدادات."
 }

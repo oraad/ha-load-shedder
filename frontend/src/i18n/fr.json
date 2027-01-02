@@ -724,5 +724,6 @@
   "admin.import.conflict": "Les paramètres de {site} ont changé depuis cet aperçu. Rien n’a été remplacé.",
   "admin.import.preview_again": "Actualiser l’aperçu",
   "admin.import.error.replace_failed": "La configuration n’a pas pu être remplacée : {message}",
-  "admin.import.done": "Paramètres importés"
+  "admin.import.done": "Paramètres importés",
+  "admin.import.error.lost": "Connexion perdue avant la réponse de Home Assistant. La configuration a peut-être été remplacée."
 }

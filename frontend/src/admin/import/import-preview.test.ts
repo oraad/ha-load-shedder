@@ -158,4 +158,13 @@ describe("documentIndex", () => {
     expect(entities?.map((p) => p.text).join("")).toBe(m.blockerLines[0]);
     expect(clash?.map((p) => p.text).join("")).toBe(m.blockerLines[1]);
   });
+
+  it("leaves the kind word out for an item of a type the panel has no word for", () => {
+    const m = model(
+      empty({
+        diff: { added: [{ id: "x", type: "gadget" as never, title: "Thing" }], changed: [], removed: [], options: [] },
+      })
+    );
+    expect(m.groups.added).toEqual([{ title: "Thing", kind: "", detail: "" }]);
+  });
 });

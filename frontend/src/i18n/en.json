@@ -724,5 +724,6 @@
   "admin.import.confirm.changed.one": "{count} changed",
   "admin.import.confirm.changed.other": "{count} changed",
   "admin.import.confirm.removed.one": "{count} removed",
-  "admin.import.confirm.removed.other": "{count} removed"
+  "admin.import.confirm.removed.other": "{count} removed",
+  "admin.import.error.lost": "Lost the connection before Home Assistant answered. The configuration may have been replaced."
 }
