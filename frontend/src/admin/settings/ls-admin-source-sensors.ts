@@ -36,6 +36,7 @@ const sameList = (a: string[], b: string[]): boolean => a.length === b.length &&
 export class LsAdminSourceSensors extends LitElement {
   static override properties = {
     env: { attribute: false },
+    help: { type: String },
     chosen: { state: true },
     answer: { state: true },
     errors: { state: true },
@@ -96,6 +97,7 @@ export class LsAdminSourceSensors extends LitElement {
   ];
 
   declare env: EditorEnv;
+  declare help: string;
   declare chosen: string[] | null;
   declare answer: InferSourceAnswer | null;
   declare errors: string[];
@@ -111,6 +113,7 @@ export class LsAdminSourceSensors extends LitElement {
 
   constructor() {
     super();
+    this.help = "";
     this.chosen = null;
     this.answer = null;
     this.errors = [];
@@ -339,6 +342,7 @@ export class LsAdminSourceSensors extends LitElement {
         .valueText=${this.valueText}
         .addLabel=${t("admin.picker.add_sensor")}
         .label=${t("admin.field.source.sensors")}
+        .help=${this.help}
         .error=${""}
         .t=${t}
         .lang=${lang}

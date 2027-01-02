@@ -223,7 +223,19 @@ const SOURCES: Record<string, Item> = {
   solar: { kind: "solar", name: "Solar", solar_entities: ["sensor.pv1", "sensor.pv2"] },
 };
 const topicsOf = (el: El): string[] =>
-  [...el.shadowRoot!.querySelectorAll("section[data-topic]")].map((s) => s.getAttribute("data-topic")!);
+  [...el.shadowRoot!.querySelectorAll("section[data-topic], ls-card[data-card]")].map(
+    (s) => (s.getAttribute("data-topic") ?? s.getAttribute("data-card"))!
+  );
+/** Open every closed Advanced card and "More ..." line, so the fields behind them render. */
+const openAll = async (el: El): Promise<void> => {
+  for (let round = 0; round < 3; round++) {
+    for (const button of el.shadowRoot!.querySelectorAll<HTMLElement>(
+      '[data-toggle][aria-expanded="false"], [data-more][aria-expanded="false"]'
+    ))
+      button.click();
+    await el.updateComplete;
+  }
+};
 const fieldByLabel = (el: El, label: string): HTMLElement & { updateComplete: Promise<boolean> } =>
   [
     ...el.shadowRoot!.querySelectorAll<HTMLElement & { label: string; updateComplete: Promise<boolean> }>(
@@ -233,10 +245,10 @@ const fieldByLabel = (el: El, label: string): HTMLElement & { updateComplete: Pr
 
 describe("source and input group lists", () => {
   it.each([
-    ["watchedGen", ["sensors", "shared", "limit", "generator", "advanced"]],
-    ["controlledGen", ["sensors", "shared", "limit", "generator", "advanced"]],
-    ["invertedGrid", ["sensors", "shared", "limit", "advanced"]],
-    ["statusGrid", ["sensors", "shared", "limit", "advanced"]],
+    ["watchedGen", ["sensors", "limit", "generator", "advanced"]],
+    ["controlledGen", ["sensors", "limit", "generator", "advanced"]],
+    ["invertedGrid", ["sensors", "limit", "advanced"]],
+    ["statusGrid", ["sensors", "limit", "advanced"]],
     ["battery", ["sensors", "advanced"]],
     ["solar", ["sensors"]],
   ])("%s renders with its topics", async (name, topics) => {
@@ -247,14 +259,8 @@ describe("source and input group lists", () => {
   });
 
   it("the topics per kind follow the design", () => {
-    expect(fieldsOf("source", SOURCES["invertedGrid"]!).topics).toEqual(["sensors", "shared", "limit", "advanced"]);
-    expect(fieldsOf("source", SOURCES["watchedGen"]!).topics).toEqual([
-      "sensors",
-      "shared",
-      "limit",
-      "generator",
-      "advanced",
-    ]);
+    expect(fieldsOf("source", SOURCES["invertedGrid"]!).topics).toEqual(["sensors", "limit", "advanced"]);
+    expect(fieldsOf("source", SOURCES["watchedGen"]!).topics).toEqual(["sensors", "limit", "generator", "advanced"]);
     expect(fieldsOf("source", SOURCES["battery"]!).topics).toEqual(["sensors", "advanced"]);
     expect(fieldsOf("source", SOURCES["solar"]!).topics).toEqual(["sensors"]);
   });
@@ -265,7 +271,7 @@ describe("source and input group lists", () => {
     expect(sensors.topic).toBe("sensors");
     expect(sensors.errorKeys).toEqual(["sensors", "flow", "evidence", "voltage", "battery", "solar_entities"]);
     const shared = grid.special!.find((p) => p.key === "group")!;
-    expect([shared.topic, shared.errorKeys]).toEqual(["shared", ["group"]]);
+    expect([shared.topic, shared.errorKeys]).toEqual(["sensors", ["group"]]);
     const group = fieldsOf("input_group", {});
     expect(group.special!.find((p) => p.key === "input_present")!.topic).toBe("input");
     const input = group.special!.find((p) => p.key === "input_present")!;
@@ -282,6 +288,7 @@ describe("source and input group lists", () => {
 
   it("the flow direction is a number, not text", async () => {
     const el = await editor("source", "s1", SOURCES["invertedGrid"]!);
+    await openAll(el);
     const field = fieldByLabel(el, "Power flow direction");
     await field.updateComplete;
     const select = field.shadowRoot!.querySelector("select")!;
@@ -340,6 +347,7 @@ describe("source and input group lists", () => {
     const field = fieldsOf("source", SOURCES["controlledGen"]!).fields.find((f) => f.key === "generator.min_run_s")!;
     expect([field.unit, field.scale]).toEqual(["min", 60]);
     const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    await openAll(el);
     const shown = fieldByLabel(el, "Minimum run");
     await shown.updateComplete;
     expect(shown.shadowRoot!.querySelector("input")!.value).toBe("30");
@@ -347,17 +355,21 @@ describe("source and input group lists", () => {
 
   it("the state maps render with translated choices", async () => {
     const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    await openAll(el);
     const map = el.shadowRoot!.querySelector("ls-admin-state-map") as El & { choices: { label: string }[] };
     expect(map.choices.map((c) => c.label)).toEqual(["Connected", "Running", "Starting", "Off"]);
     const status = await editor("source", "s2", SOURCES["statusGrid"]!);
+    await openAll(status);
     const mapped = status.shadowRoot!.querySelector("ls-admin-state-map") as El & { value: Record<string, string> };
     expect(mapped.value).toEqual({ "Grid OK": "connected" });
     const none = await editor("source", "s3", SOURCES["invertedGrid"]!);
+    await openAll(none);
     expect(none.shadowRoot!.querySelector("ls-admin-state-map")).toBeNull();
   });
 
   it("a state map edit goes out as the whole starting value", async () => {
     const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    await openAll(el);
     const seen: { key: string; value: unknown }[] = [];
     el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
     const map = el.shadowRoot!.querySelector("ls-admin-state-map") as El;
@@ -497,6 +509,7 @@ describe("source diffs, error routing and the starting sensor", () => {
 
   it("changing the starting sensor drops the old state map", async () => {
     const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    await openAll(el);
     const picker = [
       ...el.shadowRoot!.querySelectorAll<HTMLElement & { value: unknown }>("ls-admin-entity-picker"),
     ].find((p) => p.value === "sensor.gen_state")!;
@@ -506,5 +519,246 @@ describe("source diffs, error routing and the starting sensor", () => {
     expect(seen).toEqual([
       { id: "s1", key: "generator.starting", value: { entity_id: "sensor.other", role: "status" } },
     ]);
+  });
+});
+
+describe("grid, generator and solar pages as cards", () => {
+  const cardOf = (el: El, topic: string): HTMLElement => el.shadowRoot!.querySelector(`[data-card="${topic}"]`)!;
+  const shown = (node: ParentNode): string[] =>
+    [...node.querySelectorAll<HTMLElement>("[data-field]")].map((f) => f.dataset["field"]!);
+  const open = async (el: El, topic: string, more: string): Promise<void> => {
+    cardOf(el, topic).querySelector<HTMLElement>(`[data-more="${more}"]`)!.click();
+    await el.updateComplete;
+  };
+  const limitOf = (item: Item, over = ctx()) => {
+    const fields = fieldsOf("source", item);
+    return {
+      fields,
+      env: envOf("source", "s1", item, over),
+      by: (key: string) => fields.fields.find((f) => f.key === key)!,
+    };
+  };
+  const helpOf = (item: Item, key: string, over = ctx()): string | undefined => {
+    const { env, by } = limitOf(item, over);
+    const help = by(key).help;
+    return typeof help === "function" ? help(env) : help;
+  };
+
+  it("grid and generator have the drawn cards", async () => {
+    for (const name of ["invertedGrid", "statusGrid"]) expect(fieldsOf("source", SOURCES[name]!).cards).toBe(true);
+    const grid = await editor("source", "s1", SOURCES["invertedGrid"]!);
+    expect(topicsOf(grid)).toEqual(["sensors", "limit", "advanced"]);
+    const gen = await editor("source", "s1", SOURCES["controlledGen"]!);
+    expect(topicsOf(gen)).toEqual(["sensors", "limit", "generator", "advanced"]);
+    expect(text(gen)).toContain("Name and sensors");
+    expect(text(gen)).toContain("Breaker limit");
+    expect(cardOf(gen, "advanced").textContent).toContain(
+      "Power flow, line live and voltage tuning, and what each state of a status sensor means."
+    );
+    expect(cardOf(gen, "sensors").querySelector("ls-admin-shared-input")).not.toBeNull();
+    expect(fieldsOf("source", SOURCES["controlledGen"]!).special!.find((p) => p.key === "group")!.topic).toBe(
+      "sensors"
+    );
+  });
+
+  it("solar has only name and sensors", async () => {
+    const el = await editor("source", "s1", SOURCES["solar"]!);
+    expect(topicsOf(el)).toEqual(["sensors"]);
+    expect(shown(cardOf(el, "sensors"))).toEqual(["name"]);
+    expect(cardOf(el, "sensors").querySelector("ls-admin-source-sensors")).not.toBeNull();
+    expect(text(el)).toContain("Load Shedder uses solar power to keep devices on when there is a surplus.");
+  });
+
+  it("breaker size and maximum power sit side by side", async () => {
+    const el = await editor("source", "s1", SOURCES["watchedGen"]!);
+    const pair = cardOf(el, "limit").querySelector(".ls-pair")!;
+    expect(shown(pair)).toEqual(["cap.max_current_a", "cap.max_power_w"]);
+    const labels = [...pair.querySelectorAll<HTMLElement & { label: string; placeholder: string }>("ls-admin-field")];
+    expect(labels.map((f) => f.label)).toEqual(["Breaker size", "Maximum power"]);
+    expect(labels[1]!.placeholder).toBe("No limit");
+  });
+
+  it("stay below explains the amps", () => {
+    const item = { kind: "grid", cap: { max_current_a: 10, target_pct: 90 } };
+    expect(helpOf(item, "cap.target_pct")).toBe(
+      "Load Shedder starts switching devices off above 90 % of the breaker: 9 A here."
+    );
+    expect(helpOf({ kind: "grid", cap: { max_current_a: 16, target_pct: 85 } }, "cap.target_pct")).toContain(
+      "13.6 A here"
+    );
+  });
+
+  it("stay below has no help without a breaker size", () => {
+    expect(helpOf({ kind: "grid", cap: { target_pct: 90 } }, "cap.target_pct")).toBeUndefined();
+    expect(helpOf({ kind: "grid", cap: { max_current_a: null, target_pct: 90 } }, "cap.target_pct")).toBeUndefined();
+  });
+
+  it("inverter toggle follows an unsaved battery", () => {
+    const item = SOURCES["invertedGrid"]!;
+    const toggle = limitOf(item).by("cap.inverter_enforced");
+    expect(isVisible(toggle, ctx({ has_battery: false }), item)).toBe(false);
+    // config/validate returns the staged site's context, so an unsaved battery arrives as `has_battery`.
+    expect(isVisible(toggle, ctx({ has_battery: true }), item)).toBe(true);
+  });
+
+  it("inverter toggle is hidden without a battery", async () => {
+    const el = await editor("source", "s1", SOURCES["invertedGrid"]!, ctx({ has_battery: false }));
+    expect(shown(cardOf(el, "limit"))).not.toContain("cap.inverter_enforced");
+    expect(text(el)).not.toContain("Only shown when the site has a battery.");
+    const on = await editor("source", "s2", SOURCES["invertedGrid"]!);
+    expect(shown(cardOf(on, "limit"))).toContain("cap.inverter_enforced");
+    expect(text(on)).not.toContain("Only shown when the site has a battery.");
+  });
+
+  it("the limit sensor shows only when the inverter limits the source", async () => {
+    const item = { ...SOURCES["invertedGrid"]!, cap: { inverter_enforced: false } };
+    const off = await editor("source", "s1", item);
+    expect(shown(cardOf(off, "limit"))).not.toContain("cap.inverter_limit_entity");
+    const on = await editor("source", "s2", { ...item, cap: { inverter_enforced: true } });
+    const picker = cardOf(on, "limit").querySelector<HTMLElement & { label: string; help: string }>(
+      '[data-field="cap.inverter_limit_entity"]'
+    )!;
+    expect(picker.label).toBe("Inverter's limit for this source (optional)");
+    expect(picker.help).toBe("A sensor that states the current the inverter allows from this source.");
+    const noBattery = await editor(
+      "source",
+      "s3",
+      { ...item, cap: { inverter_enforced: true } },
+      ctx({ has_battery: false })
+    );
+    expect(shown(cardOf(noBattery, "limit"))).not.toContain("cap.inverter_limit_entity");
+  });
+
+  it("profile sits behind More limit settings", async () => {
+    const el = await editor("source", "s1", SOURCES["watchedGen"]!);
+    expect(shown(cardOf(el, "limit"))).not.toContain("cap.profile");
+    const more = cardOf(el, "limit").querySelector<HTMLElement>('[data-more="limits"]')!;
+    expect(more.textContent).toContain("More limit settings");
+    await open(el, "limit", "limits");
+    expect(shown(cardOf(el, "limit"))).toContain("cap.profile");
+    const profile = cardOf(el, "limit").querySelector<HTMLElement & { display: string; label: string }>(
+      '[data-field="cap.profile"]'
+    )!;
+    expect([profile.label, profile.display]).toEqual(["When the limit is passed", "segmented"]);
+    expect(text(el)).toContain("Act at once");
+    expect(text(el)).toContain("Allow a short overload");
+    expect(text(el)).toContain("Some breakers hold a small overload for a while.");
+  });
+
+  it("tolerant shows allowed overload and for up to", async () => {
+    const item = { ...SOURCES["watchedGen"]!, cap: { max_current_a: 25, profile: "tolerant" } };
+    const el = await editor("source", "s1", item);
+    await open(el, "limit", "limits");
+    const fields = [...cardOf(el, "limit").querySelectorAll<HTMLElement & { label: string }>("ls-admin-field")];
+    const labels = fields.map((f) => f.label);
+    expect(labels).toEqual(expect.arrayContaining(["Allowed overload", "For up to"]));
+    const pair = [...cardOf(el, "limit").querySelectorAll(".ls-pair")].find((p) =>
+      shown(p).includes("cap.tolerant_over_pct")
+    )!;
+    expect(shown(pair)).toEqual(["cap.tolerant_over_pct", "cap.tolerant_duration_s"]);
+  });
+
+  it("generator control is off for a watched-only generator", async () => {
+    const el = await editor("source", "s1", SOURCES["watchedGen"]!);
+    const card = cardOf(el, "generator");
+    expect(card.querySelector<HTMLElement & { checked: boolean; label: string }>("ls-switch")!.checked).toBe(false);
+    expect(card.querySelector("ls-switch")!.getAttribute("data-gate")).toBe("generator");
+    expect(shown(card)).toEqual([]);
+    expect(card.textContent).toContain(
+      "Off: you start it yourself. Turn on to choose the switch that starts it, and when."
+    );
+    expect((card.querySelector("ls-switch") as HTMLElement & { label: string }).label).toBe(
+      "Load Shedder starts and stops the generator"
+    );
+    const on = await editor("source", "s2", SOURCES["controlledGen"]!);
+    expect(shown(cardOf(on, "generator"))).toContain("generator.output_entity");
+  });
+
+  it("toggling control on and off writes nothing", async () => {
+    const item = SOURCES["watchedGen"]!;
+    const el = await editor("source", "s1", item);
+    const draft = startDraft({ ...config, sources: { ...config.sources, s1: item }, context: ctx() });
+    const seen: { key: string; value: unknown }[] = [];
+    el.addEventListener("ls-item-change", (e) => seen.push((e as CustomEvent).detail));
+    const toggle = (checked: boolean): void => {
+      cardOf(el, "generator")
+        .querySelector<HTMLElement>("ls-switch")!
+        .dispatchEvent(new CustomEvent("ls-switch-change", { detail: { checked } }));
+    };
+    toggle(true);
+    await el.updateComplete;
+    expect(shown(cardOf(el, "generator"))).toContain("generator.output_entity");
+    expect(seen).toEqual([]);
+    toggle(false);
+    await el.updateComplete;
+    draft.working.sources["s1"] = seen.reduce((acc, { key, value }) => setPath(acc, key, value), item);
+    expect(
+      buildChanges(
+        draft,
+        (type, it) => fieldRefs(type, it, ctx()),
+        (entityId) => entityId
+      )
+    ).toEqual({ items: [] });
+  });
+
+  it("quiet hours and run times are collapsed", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    const card = cardOf(el, "generator");
+    const closed = shown(card);
+    for (const key of [
+      "generator.quiet_start",
+      "generator.quiet_end",
+      "generator.min_run_s",
+      "generator.max_run_s",
+      "generator.cooldown_s",
+      "generator.rest_s",
+      "generator.fail_start_s",
+      "generator.fail_stop_s",
+      "generator.start_permission_entity",
+    ])
+      expect(closed).not.toContain(key);
+    expect(closed).toEqual(
+      expect.arrayContaining([
+        "generator.output_entity",
+        "generator.output_mode",
+        "generator.warmup_s",
+        "generator.start_soc_below",
+        "generator.stop_soc_above",
+        "generator.start_load_above_w",
+        "generator.stop_load_below_w",
+        "generator.stop_when_source_available",
+        "generator.household_may_start",
+      ])
+    );
+    expect([...card.querySelectorAll("[data-more]")].map((b) => b.textContent!.trim())).toEqual([
+      "▸Quiet hours",
+      "▸Run times and failure checks",
+    ]);
+    await open(el, "generator", "quiet");
+    expect(shown(cardOf(el, "generator"))).toEqual(
+      expect.arrayContaining([
+        "generator.quiet_start",
+        "generator.quiet_end",
+        "generator.quiet_start_soc_below",
+        "generator.quiet_start_load_above_w",
+      ])
+    );
+    await open(el, "generator", "runtimes");
+    expect(shown(cardOf(el, "generator"))).toEqual(
+      expect.arrayContaining(["generator.min_run_s", "generator.max_run_s", "generator.fail_stop_s"])
+    );
+  });
+
+  it("the starting sensor sits under run times", async () => {
+    const el = await editor("source", "s1", SOURCES["controlledGen"]!);
+    expect(cardOf(el, "generator").querySelector("ls-admin-state-map")).toBeNull();
+    await open(el, "generator", "runtimes");
+    const card = cardOf(el, "generator");
+    expect(card.querySelector("ls-admin-state-map")).not.toBeNull();
+    expect(shown(card)).toContain("generator.start_permission_entity");
+    const starting = fieldsOf("source", SOURCES["controlledGen"]!).special!.find(
+      (p) => p.key === "generator.starting"
+    )!;
+    expect([starting.topic, starting.more]).toEqual(["generator", "admin.settings.more.runtimes"]);
   });
 });

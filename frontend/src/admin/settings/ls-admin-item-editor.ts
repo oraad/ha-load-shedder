@@ -41,7 +41,7 @@ function metaOf(entry: Entry): {
   advanced?: boolean;
   sub?: string;
   more?: string;
-  pair?: boolean;
+  pair?: boolean | "group";
 } {
   return entry.kind === "field" ? entry.field : entry.piece;
 }
@@ -122,6 +122,8 @@ export class LsAdminItemEditor extends LitElement {
       .ls-sub {
         margin-block: 8px 0;
         margin-inline: 0;
+        padding-block-start: 16px;
+        border-block-start: 1px solid var(--ls-divider);
         font-size: 1rem;
         font-weight: 600;
       }
@@ -435,7 +437,13 @@ export class LsAdminItemEditor extends LitElement {
     for (let i = 0; i < list.length; i++) {
       const a = list[i]!;
       const b = list[i + 1];
-      if (metaOf(a.entry).pair === true && b !== undefined && metaOf(b.entry).pair === true) {
+      if (metaOf(a.entry).pair === "group") {
+        let end = i + 1;
+        while (end < list.length && metaOf(list[end]!.entry).pair === "group") end++;
+        const run = list.slice(i, end);
+        rows.push(run.length === 1 ? one(a) : html`<div class="ls-pair">${run.map(one)}</div>`);
+        i = end - 1;
+      } else if (metaOf(a.entry).pair === true && b !== undefined && metaOf(b.entry).pair === true) {
         rows.push(html`<div class="ls-pair">${one(a)}${one(b)}</div>`);
         i++;
       } else rows.push(one(a));

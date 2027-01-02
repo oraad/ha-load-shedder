@@ -60,8 +60,8 @@ export interface FieldDescriptor extends FieldRef {
   sub?: string;
   /** Card layout: an i18n key of the collapsed line ("More ...") this field sits behind. */
   more?: string;
-  /** Card layout: beside the next `pair` field on wide screens. */
-  pair?: boolean;
+  /** Card layout: beside the next `pair` field on wide screens; `"group"` puts a whole run of them in one row. */
+  pair?: boolean | "group";
   /** Text under the control: an i18n key, or a function giving ready text (or nothing). */
   help?: string | ((env: EditorEnv) => string | undefined);
   /** An i18n key, shown while the control is empty. */
@@ -86,7 +86,7 @@ export interface SpecialPiece {
   /** Card layout, as on a field. */
   sub?: string;
   more?: string;
-  pair?: boolean;
+  pair?: boolean | "group";
 }
 
 /** What a card shows besides its fields. */

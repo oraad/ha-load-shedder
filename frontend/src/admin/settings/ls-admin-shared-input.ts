@@ -28,6 +28,7 @@ export interface DraftEditDetail {
 export class LsAdminSharedInput extends LitElement {
   static override properties = {
     env: { attribute: false },
+    help: { type: String },
     forming: { state: true },
     leaving: { state: true },
     busy: { state: true },
@@ -64,6 +65,11 @@ export class LsAdminSharedInput extends LitElement {
         outline: 2px solid var(--ls-accent);
         outline-offset: 2px;
       }
+      .ls-help {
+        margin: 4px 0 0;
+        color: var(--ls-text-secondary);
+        font-size: var(--ls-font-small, 0.875rem);
+      }
       .ls-block {
         margin-block-start: 8px;
       }
@@ -85,6 +91,7 @@ export class LsAdminSharedInput extends LitElement {
   ];
 
   declare env: EditorEnv;
+  declare help: string;
   declare forming: string | null;
   declare leaving: boolean;
   declare busy: boolean;
@@ -94,6 +101,7 @@ export class LsAdminSharedInput extends LitElement {
 
   constructor() {
     super();
+    this.help = "";
     this.forming = null;
     this.leaving = false;
     this.busy = false;
@@ -264,6 +272,7 @@ export class LsAdminSharedInput extends LitElement {
           ${options.map((o) => html`<option value=${o.value} ?selected=${o.value === value}>${o.label}</option>`)}
         </select>
       </label>
+      ${this.help === "" ? nothing : html`<p class="ls-help">${this.help}</p>`}
       ${
         this.forming === null
           ? nothing

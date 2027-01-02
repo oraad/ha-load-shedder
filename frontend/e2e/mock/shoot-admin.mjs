@@ -90,9 +90,12 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
     : new URLSearchParams();
   const all = process.argv.includes("--all");
   const mockupsOnly = process.argv.includes("--mockups-only");
+  // `--routes a,b` shoots only those routes (and no mockup crops).
+  const only = process.argv.includes("--routes") ? process.argv[process.argv.indexOf("--routes") + 1].split(",") : null;
   for (const state of mockupsOnly ? [] : ["setup", "running", "watched", "recommended", "blank"]) {
     for (const [route, def] of Object.entries(ROUTES)) {
       if (!def.states.includes(state)) continue;
+      if (only !== null && !only.includes(route)) continue;
       if (def.pending && !all) {
         console.log(`skipped ${route}: needs a later task (pass --all)`);
         continue;
@@ -124,7 +127,7 @@ export async function runAdmin({ browser, base, out, watch, errors }) {
       }
     }
   }
-  await cropMockups(browser, base, out, watch);
+  if (only === null) await cropMockups(browser, base, out, watch);
 }
 
 /** The moment every run renders at, so relative times ("back in about 25 min", Today/Yesterday) never change. */

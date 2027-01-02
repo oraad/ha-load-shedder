@@ -327,6 +327,25 @@ describe("ls-admin-item-editor cards", () => {
     expect(keysIn(card(el, "limits"))).toEqual(["a", "b", "c", "d"]);
   });
 
+  it("a run of group-paired fields shares one row", async () => {
+    const group: ItemFields = {
+      type: "source",
+      cards: true,
+      topics: ["limits"],
+      fields: ["a", "b", "c"].map((key) => ({
+        key,
+        control: "number" as const,
+        topic: "limits",
+        label: `admin.test.${key}`,
+        pair: "group" as const,
+      })),
+    };
+    const el = await mount<Editor>("ls-admin-item-editor", cprops({ fields: group }));
+    const rows = card(el, "limits")!.querySelectorAll(".ls-pair");
+    expect(rows).toHaveLength(1);
+    expect(keysIn(rows[0] ?? null)).toEqual(["a", "b", "c"]);
+  });
+
   it("an error behind More opens it", async () => {
     const el = await mount<Editor>("ls-admin-item-editor", cprops({ errors: { d: "out_of_range" } }));
     expect(keysIn(card(el, "limits"))).toContain("d");
