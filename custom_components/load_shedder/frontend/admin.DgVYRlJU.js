@@ -1346,7 +1346,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         background: transparent;
         border: none;
         outline: none;
-        text-align: end;
+        text-align: start;
       }
       .ls-unit {
         flex: none;
@@ -4167,7 +4167,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(dg,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`5df653788ee1`?g`<ls-banner
+      ${this._build!==``&&this._build!==`a932d1838773`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}

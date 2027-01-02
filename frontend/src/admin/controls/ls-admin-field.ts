@@ -113,7 +113,7 @@ export class LsAdminField extends LitElement {
         background: transparent;
         border: none;
         outline: none;
-        text-align: end;
+        text-align: start;
       }
       .ls-unit {
         flex: none;

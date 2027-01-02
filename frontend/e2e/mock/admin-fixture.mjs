@@ -325,7 +325,11 @@ function siteConfig(state) {
       grid: {
         kind: "grid",
         name: "Grid",
-        evidence: state === "setup" ? [] : [{ entity_id: "sensor.grid_status", role: "status" }],
+        // Frame 4 of admin-pr3b1-v2 draws the status states On and Off mapped and Break not mapped.
+        evidence:
+          state === "setup"
+            ? []
+            : [{ entity_id: "sensor.grid_status", role: "status", state_map: { On: "connected", Off: "off" } }],
         flow: { entity_id: "sensor.grid_power" },
         cap: { max_power_w: null, max_current_a: 40 },
       },
