@@ -615,5 +615,7 @@
   "admin.now.keep_help": "Prend effet tout de suite. Ne fait pas partie de vos modifications non enregistrées. Automatique laisse Load Shedder décider de nouveau.",
   "admin.now.not_allowed": "Personne ne peut forcer cet appareil en marche ou à l'arrêt à la main. Activez cette option sous Avancé.",
   "admin.now.save_to_apply": "Enregistrez pour appliquer votre modification à ceci.",
-  "admin.now.locked_help": "Load Shedder n'y touche plus tant que vous n'avez pas levé le verrouillage."
+  "admin.now.locked_help": "Load Shedder n'y touche plus tant que vous n'avez pas levé le verrouillage.",
+  "admin.now.until": "jusqu'à {time}",
+  "admin.now.keep_unavailable": "Forcer la marche ou l'arrêt n'est pas disponible pour le moment."
 }

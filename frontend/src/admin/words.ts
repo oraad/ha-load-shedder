@@ -78,6 +78,30 @@ export function loadLiveOf(load: AdminLoad, now: number, t: Translate, lang: Lan
   return { text: parts.join(" · "), tone: LOAD_TONES[load.state] ?? "neutral" };
 }
 
+/** A load's live line in parts: the state word (shown bold), then the rest ("· reason · back in …", "until 14:00"). */
+export function loadLiveParts(
+  load: AdminLoad,
+  now: number,
+  t: Translate,
+  lang: Lang
+): { word: string; rest: string; tone: Live["tone"] } {
+  if (load.state === "override") {
+    if (load.override_mode === "keep_off") return { word: t("load.state_kept_off"), rest: "", tone: "neutral" };
+    const time = load.override_until === null ? "" : timeOfDay(load.override_until, lang);
+    if (time !== "") return { word: t("load.state_kept_on"), rest: t("admin.now.until", { time }), tone: "neutral" };
+    if (load.override_mode === null) return { word: t("load.state_kept_on"), rest: "", tone: "neutral" };
+    return { word: overrideLabel(`${load.override_mode}`, t), rest: "", tone: "neutral" };
+  }
+  const key = `state.${load.state}`;
+  const word = load.state === "shed" ? t("tiers.state.switched_off") : t(key) === key ? load.state : t(key);
+  const parts: string[] = [];
+  const reason = load.reason_text ?? "";
+  if (reason !== "") parts.push(reason);
+  const eta = timeUntil(load.eta ?? undefined, new Date(now), t);
+  if (eta !== "") parts.push(t("admin.load.back_in", { eta }));
+  return { word, rest: parts.map((part) => ` · ${part}`).join(""), tone: LOAD_TONES[load.state] ?? "neutral" };
+}
+
 /** "1 sensor" / "3 sensors". */
 export const sensorCount = (source: Item, t: Translate): string =>
   t("admin.row.sensors", { count: sourceSensors(source).length });

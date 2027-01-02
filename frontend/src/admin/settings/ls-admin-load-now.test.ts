@@ -115,6 +115,27 @@ describe("ls-admin-load-now", () => {
     expect(deepText(el)).toMatch(/Kept on until/);
   });
 
+  it("only the state word is bold", async () => {
+    const shed = await card(adminLoad({ state: "shed", reason_text: "the generator is near its limit" }));
+    const bold = shed.shadowRoot.querySelectorAll("b");
+    expect([...bold].map((b) => b.textContent)).toEqual(["Switched off"]);
+    expect(deepText(shed)).toContain("Switched off · the generator is near its limit");
+    const kept = await card(
+      adminLoad({ state: "override", override_mode: "keep_on_120", override_until: "2027-01-02T14:00:00Z" })
+    );
+    expect([...kept.shadowRoot.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Kept on"]);
+    expect(deepText(kept)).toMatch(/Kept on until \d/);
+  });
+
+  it("an unavailable select keeps the control disabled and says so", async () => {
+    for (const state of ["unavailable", undefined]) {
+      const el = await card(adminLoad(), { hass: state === undefined ? ({ states: {} } as unknown as HomeAssistant) : hass(state) });
+      expect(segmented(el)!.disabled).toBe(true);
+      expect(deepText(el)).toContain("Keeping it on or off isn't available right now.");
+      expect(deepText(el)).not.toContain("Turn that on");
+    }
+  });
+
   it("why now is collapsed", async () => {
     const el = await card(adminLoad());
     const details = el.shadowRoot.querySelector("details") as HTMLDetailsElement;

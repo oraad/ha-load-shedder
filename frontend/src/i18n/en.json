@@ -615,5 +615,7 @@
   "admin.now.keep_help": "Takes effect at once. It is not part of your unsaved changes. Automatic lets Load Shedder decide again.",
   "admin.now.not_allowed": "People can't keep this device on or off by hand. Turn that on under Advanced.",
   "admin.now.save_to_apply": "Save to apply your change to this.",
-  "admin.now.locked_help": "Load Shedder leaves it alone until you clear the lockout."
+  "admin.now.locked_help": "Load Shedder leaves it alone until you clear the lockout.",
+  "admin.now.until": "until {time}",
+  "admin.now.keep_unavailable": "Keeping it on or off isn't available right now."
 }

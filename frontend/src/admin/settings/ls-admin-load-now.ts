@@ -9,7 +9,7 @@ import { sharedStyles } from "../../lib/styles";
 import type { HomeAssistant } from "../../types/hass";
 import "../ls-admin-load-why";
 import { clearLockoutButton, type AdminActionDetail } from "../overview/actions";
-import { loadLiveOf } from "../words";
+import { loadLiveParts } from "../words";
 import type { AdminLoad, OverrideOption } from "../ws";
 
 const EDGES: Record<string, string> = {
@@ -120,17 +120,18 @@ export class LsAdminLoadNow extends LitElement {
     const load = this.load;
     if (load === undefined) return nothing;
     const { t } = this;
-    const live = loadLiveOf(load, this.now.getTime(), t, this.lang);
+    const live = loadLiveParts(load, this.now.getTime(), t, this.lang);
     const entityId = load.override_entity_id;
-    const offered = entityId !== null && load.override_allowed && load.override_options.length > 0;
+    const offered = entityId !== null && load.override_options.length > 0;
     const state = offered ? this.hass?.states[entityId]?.state : undefined;
+    const unavailable = state === undefined || state === "unavailable" || state === "unknown";
     const options: SegmentedOption[] = load.override_options.map((o) => ({ value: o.option, label: this.label(o) }));
     const lockedOut = load.state === "locked_out";
     return html`<ls-card
       .heading=${t("admin.now.title")}
       style=${EDGES[load.state] === undefined ? nothing : `--edge: ${EDGES[load.state]}`}
     >
-      <p class="state"><b>${live.text}</b></p>
+      <p class="state"><b>${live.word}</b>${live.rest === "" ? nothing : html`<span>${live.rest}</span>`}</p>
       ${lockedOut ? html`${clearLockoutButton(this, load, t)}<p class="help">${t("admin.now.locked_help")}</p>` : nothing}
       ${
         offered
@@ -141,10 +142,10 @@ export class LsAdminLoadNow extends LitElement {
                 .options=${options}
                 .value=${state ?? ""}
                 .label=${t("admin.now.keep")}
-                ?disabled=${this._busy || state === undefined || state === "unavailable"}
+                ?disabled=${this._busy || unavailable}
                 @ls-segmented-change=${this._choose}
               ></ls-segmented>
-              <p class="help">${t("admin.now.keep_help")}</p>
+              <p class="help">${t(unavailable ? "admin.now.keep_unavailable" : "admin.now.keep_help")}</p>
             </div>`
           : html`<p class="help">${t("admin.now.not_allowed")}</p>`
       }

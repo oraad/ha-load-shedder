@@ -627,5 +627,7 @@
   "admin.now.keep_help": "يسري فورًا. ليس جزءًا من تغييراتك غير المحفوظة. الوضع التلقائي يترك القرار لـ Load Shedder من جديد.",
   "admin.now.not_allowed": "لا يمكن للمستخدمين إبقاء هذا الجهاز مشغّلًا أو متوقفًا يدويًا. فعّل ذلك ضمن خيارات متقدمة.",
   "admin.now.save_to_apply": "احفظ لتطبيق تغييرك على هذا.",
-  "admin.now.locked_help": "يتركه Load Shedder وشأنه إلى أن تمسح القفل."
+  "admin.now.locked_help": "يتركه Load Shedder وشأنه إلى أن تمسح القفل.",
+  "admin.now.until": "حتى {time}",
+  "admin.now.keep_unavailable": "إبقاء الجهاز مشغّلًا أو متوقفًا غير متاح حاليًا."
 }
