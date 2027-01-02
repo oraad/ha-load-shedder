@@ -12,6 +12,9 @@
 
 const ENTRY = "e1";
 
+/** The moment every run renders at (shoot-admin.mjs NOW). */
+const NOW_MS = Date.parse("2027-01-01T12:40:00Z");
+
 const at = (hour, minute, dayOffset = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + dayOffset);
@@ -112,6 +115,16 @@ function setupOverview() {
   };
 }
 
+const slug = (name) => name.toLowerCase().replaceAll(" ", "_");
+
+/** The override choices of the select entity, as the feed lists them: kind and minutes per choice. */
+const OVERRIDE_OPTIONS = [
+  { option: "automatic", kind: "automatic", minutes: null },
+  { option: "keep_on_60", kind: "keep_on", minutes: 60 },
+  { option: "keep_on_120", kind: "keep_on", minutes: 120 },
+  { option: "keep_off", kind: "keep_off", minutes: null },
+];
+
 function runningOverview() {
   const why = [
     check("supply", "blocks", "Generator 8.8 A of its 10 A target; turning it on would go over", {
@@ -131,6 +144,10 @@ function runningOverview() {
     eta: null,
     override_mode: null,
     override_until: null,
+    // Task 2's feed fields: the override select, whether people may use it, and its choices as the server lists them.
+    override_entity_id: `select.${slug(name)}_override`,
+    override_allowed: true,
+    override_options: OVERRIDE_OPTIONS,
     turn_on_requested: false,
     released: false,
     why: [check("tier", "ok", null)],
@@ -250,10 +267,16 @@ function runningOverview() {
           check("restore", "blocks", "waiting its turn to come back", { reason: "waiting_restore", eta: at(13, 5) }),
         ],
       }),
-      load("l2", "Living room AC", "t1", 1, "on"),
+      // Frame 1 of admin-pr3b2-v1: switched off right now, the generator is near its limit, back in about 10 min.
+      load("l2", "Living room AC", "t1", 1, "shed", {
+        reason: "near_limit",
+        reason_text: "the generator is near its limit",
+        eta: new Date(NOW_MS + 10 * 60000).toISOString(),
+      }),
       load("l3", "Bedroom AC", "t1", 1, "override", { override_mode: "keep_on", override_until: at(14, 0) }),
       load("l4", "Oven", "t2", 2, "on"),
-      load("l5", "Kettle", "t2", 2, "on"),
+      // People may not keep it on or off by hand: no select entity, no choices.
+      load("l5", "Kettle", "t2", 2, "on", { override_entity_id: null, override_allowed: false, override_options: [] }),
       load("l6", "Washing machine", "t3", 3, "on"),
       load("l7", "Dryer", "t3", 3, "locked_out", {
         reason: "locked_out",
@@ -320,7 +343,21 @@ function siteConfig(state) {
   const config = {
     revision: "rev1",
     name: "Home",
-    options: { monitor_only: state === "setup", margin_w: 100 },
+    options:
+      state === "setup"
+        ? { monitor_only: true, margin_w: 100 }
+        : {
+            // Frame 4 of admin-pr3b2-v1.
+            monitor_only: false,
+            margin_w: 200,
+            battery_floor_pct: 20,
+            nominal_v: 230,
+            house_load: { mode: "measured", entity_id: "sensor.house_power" },
+            override_durations_min: [60, 120],
+            pause_durations_min: [60, 120],
+            notify_targets: ["notify.family_phone"],
+            notify_rate_limit_s: 300,
+          },
     sources: {
       grid: {
         kind: "grid",
@@ -383,7 +420,7 @@ function siteConfig(state) {
     };
     // The one inverter input the grid and the generator share (admin-pr3a-v1).
     config.input_groups = { g1: { name: "Inverter AC input", members: ["grid", "gen"], mode: "ats", preferred: "grid" } };
-    const load = (name, entity, tier, order) => ({
+    const load = (name, entity, tier, order, extra = {}) => ({
       name,
       entity_id: entity,
       tier_id: tier,
@@ -396,13 +433,23 @@ function siteConfig(state) {
       min_on_s: 0,
       min_off_s: 0,
       override_allowed: true,
+      ...extra,
     });
     config.loads = {
       l1: load("Water heater", "switch.water_heater", "t1", 1),
-      l2: load("Living room AC", "climate.living_room", "t1", 2),
+      // Frame 1 and the Advanced card of frame 2: a climate load set to 28 °C, read through its own power sensor.
+      l2: load("Living room AC", "climate.living_room", "t1", 2, {
+        action: { kind: "set_temperature", value: 28 },
+        power_entity: "sensor.living_room_ac_power",
+        rated_w: 1200,
+        surge_factor: 3,
+        min_on_s: 300,
+        min_off_s: 180,
+        related_entities: ["sensor.living_room_temperature"],
+      }),
       l3: load("Bedroom AC", "climate.bedroom", "t1", 3),
       l4: load("Oven", "switch.oven", "t2", 1),
-      l5: load("Kettle", "switch.kettle", "t2", 2),
+      l5: load("Kettle", "switch.kettle", "t2", 2, { override_allowed: false }),
       l6: load("Washing machine", "switch.washing_machine", "t3", 1),
       l7: load("Dryer", "switch.dryer", "t3", 2),
     };
@@ -434,7 +481,11 @@ const SENSORS = [
   ["sensor.inverter_rated_power", "Inverter rated power", "12", "kW", "power"],
   ["sensor.inverter_output_power", "Inverter output power", "1.6", "kW", "power"],
   ["switch.water_heater", "Water heater", "off", null, null],
-  ["climate.living_room", "Living room AC", "cool", null, null],
+  ["climate.living_room", "Living room AC", "off", null, null],
+  ["sensor.living_room_ac_power", "Living room AC power", "1.1", "kW", "power"],
+  ["sensor.living_room_temperature", "Living room temperature", "26", "°C", "temperature"],
+  ["sensor.house_power", "House power", "2.4", "kW", "power"],
+  ["notify.family_phone", "Family phone", "unknown", null, null],
   ["climate.bedroom", "Bedroom AC", "cool", null, null],
   ["switch.oven", "Oven", "on", null, null],
   ["switch.kettle", "Kettle", "on", null, null],
@@ -442,13 +493,25 @@ const SENSORS = [
   ["switch.dryer", "Dryer", "off", null, null],
 ];
 
+/** The override selects of the fixture's loads: Bedroom AC is kept on until 14:00 local, the others are automatic. */
+const OVERRIDE_SELECTS = [
+  ["water_heater", "Water heater", "automatic"],
+  ["living_room_ac", "Living room AC", "automatic"],
+  ["bedroom_ac", "Bedroom AC", "keep_on_120"],
+  ["oven", "Oven", "automatic"],
+  ["washing_machine", "Washing machine", "automatic"],
+  ["dryer", "Dryer", "automatic"],
+].map(([slugged, name, value]) => [`select.${slugged}_override`, `${name} override`, value, null, null, OVERRIDE_OPTIONS.map((o) => o.option)]);
+
 function fixtureStates() {
   const states = {};
-  for (const [id, name, value, unit, cls, options] of SENSORS) {
+  for (const [id, name, value, unit, cls, options] of [...SENSORS, ...OVERRIDE_SELECTS]) {
     const attributes = { friendly_name: name };
     if (unit !== null) attributes.unit_of_measurement = unit;
     if (cls !== null) attributes.device_class = cls;
     if (options !== undefined) attributes.options = options;
+    // The kept-on select says until when (14:00 local, the same moment as the overview's `override_until`).
+    if (id === "select.bedroom_ac_override") attributes.override_until = at(14, 0);
     states[id] = {
       entity_id: id,
       state: value,
