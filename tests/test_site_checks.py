@@ -11,7 +11,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.load_shedder.config_flow_handler.live import numeric_or_unknown
 from custom_components.load_shedder.config_flow_handler.site import other_sites_load_entities, site_draft_of
 from custom_components.load_shedder.config_flow_handler.validators.load import next_order_in
-from custom_components.load_shedder.config_flow_handler.validators.options import build_options, check_options
+from custom_components.load_shedder.config_flow_handler.validators.options import build_options, check_options, minutes
 from custom_components.load_shedder.config_flow_handler.validators.site import (
     SiteDraft,
     band_unit,
@@ -588,6 +588,13 @@ async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
     assert check_site(site_draft_of(entry), is_numeric=lambda e: numeric_or_unknown(hass, e)) == {}
 
 
+def test_minutes_accepts_whole_numbers_only() -> None:
+    """Whole minutes pass as numbers or text; fractions do not, so the select never builds `keep_on_1.5`."""
+    assert minutes([60, "90"]) == [60, 90]
+    assert minutes([60, 1.5]) is None
+    assert minutes(["1.5"]) is None
+
+
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
@@ -595,6 +602,8 @@ async def test_flow_written_old_shapes_pass(hass: HomeAssistant) -> None:
         ({"pause_durations_min": [15, 30]}, {}),
         ({"pause_durations_min": []}, {"pause_durations_min": "invalid_duration"}),
         ({"pause_durations_min": [0]}, {"pause_durations_min": "invalid_duration"}),
+        ({"override_durations_min": [60, 1.5]}, {"override_durations_min": "invalid_duration"}),
+        ({"override_durations_min": [60, "1.5"]}, {"override_durations_min": "invalid_duration"}),
         ({"house_load": {"mode": "measured"}}, {"house_load": "house_load_entity_required"}),
     ],
 )
