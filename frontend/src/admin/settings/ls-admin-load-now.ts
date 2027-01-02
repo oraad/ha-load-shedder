@@ -165,23 +165,25 @@ export class LsAdminLoadNow extends LitElement {
           : nothing
       }
       ${
-        offered
-          ? html`<div class="keep" aria-busy=${this._busy ? "true" : "false"}>
-              <span class="label" aria-hidden="true">${t("admin.now.keep")}</span>
-              <ls-segmented
-                wrap
-                .options=${options}
-                .value=${state ?? ""}
-                .label=${t("admin.now.keep")}
-                ?disabled=${this._busy || unavailable}
-                @ls-segmented-change=${this._choose}
-              ></ls-segmented>
-              <p class="help">${t(unavailable ? "admin.now.keep_unavailable" : "admin.now.keep_help")}</p>
-            </div>`
-          : html`<p class="help">${t("admin.now.not_allowed")}</p>`
+        lockedOut
+          ? nothing
+          : offered
+            ? html`<div class="keep" aria-busy=${this._busy ? "true" : "false"}>
+                <span class="label" aria-hidden="true">${t("admin.now.keep")}</span>
+                <ls-segmented
+                  wrap
+                  .options=${options}
+                  .value=${state ?? ""}
+                  .label=${t("admin.now.keep")}
+                  ?disabled=${this._busy || unavailable}
+                  @ls-segmented-change=${this._choose}
+                ></ls-segmented>
+                <p class="help">${t(unavailable ? "admin.now.keep_unavailable" : "admin.now.keep_help")}</p>
+              </div>`
+            : html`<p class="help">${t("admin.now.not_allowed")}</p>`
       }
       ${
-        this.draftAllowed !== undefined && this.draftAllowed !== load.override_allowed
+        !lockedOut && this.draftAllowed !== undefined && this.draftAllowed !== load.override_allowed
           ? html`<p class="help">${t("admin.now.save_to_apply")}</p>`
           : nothing
       }

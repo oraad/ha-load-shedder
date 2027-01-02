@@ -107,6 +107,21 @@ describe("ls-admin-load-now", () => {
     ]);
   });
 
+  it("a locked-out load has no Keep it control or its lines, and gets them back once cleared", async () => {
+    const locked = await card(adminLoad({ state: "locked_out", reason_text: "it failed to switch 3 times" }), {
+      draftAllowed: false,
+    });
+    expect(segmented(locked)).toBeNull();
+    expect(locked.shadowRoot.querySelector("ls-button")).not.toBeNull();
+    const text = deepText(locked);
+    expect(text).not.toContain("Keep it");
+    expect(text).not.toContain("Takes effect at once");
+    expect(text).not.toContain("Save to apply");
+    expect(text).toContain("Load Shedder leaves it alone until you clear the lockout.");
+    const cleared = await card(adminLoad({ state: "shed" }));
+    expect(segmented(cleared)).not.toBeNull();
+  });
+
   it("kept on reads the time", async () => {
     const el = await card(
       adminLoad({ state: "override", override_mode: "keep_on_120", override_until: "2027-01-02T14:00:00Z" })

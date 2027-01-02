@@ -1888,19 +1888,19 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       <p class="state"><b>${n.word}</b>${n.rest===``?_:g`<span>${n.rest}</span>`}</p>
       ${c?g`${cu(this,e,t)}
               <p class="help">${t(`admin.now.locked_help`)}</p>`:_}
-      ${i?g`<div class="keep" aria-busy=${this._busy?`true`:`false`}>
-              <span class="label" aria-hidden="true">${t(`admin.now.keep`)}</span>
-              <ls-segmented
-                wrap
-                .options=${s}
-                .value=${a??``}
-                .label=${t(`admin.now.keep`)}
-                ?disabled=${this._busy||o}
-                @ls-segmented-change=${this._choose}
-              ></ls-segmented>
-              <p class="help">${t(o?`admin.now.keep_unavailable`:`admin.now.keep_help`)}</p>
-            </div>`:g`<p class="help">${t(`admin.now.not_allowed`)}</p>`}
-      ${this.draftAllowed!==void 0&&this.draftAllowed!==e.override_allowed?g`<p class="help">${t(`admin.now.save_to_apply`)}</p>`:_}
+      ${c?_:i?g`<div class="keep" aria-busy=${this._busy?`true`:`false`}>
+                <span class="label" aria-hidden="true">${t(`admin.now.keep`)}</span>
+                <ls-segmented
+                  wrap
+                  .options=${s}
+                  .value=${a??``}
+                  .label=${t(`admin.now.keep`)}
+                  ?disabled=${this._busy||o}
+                  @ls-segmented-change=${this._choose}
+                ></ls-segmented>
+                <p class="help">${t(o?`admin.now.keep_unavailable`:`admin.now.keep_help`)}</p>
+              </div>`:g`<p class="help">${t(`admin.now.not_allowed`)}</p>`}
+      ${!c&&this.draftAllowed!==void 0&&this.draftAllowed!==e.override_allowed?g`<p class="help">${t(`admin.now.save_to_apply`)}</p>`:_}
       <details @toggle=${e=>this._whyOpen=e.target.open}>
         <summary>${au(this._whyOpen)}${t(`admin.why.title`)}</summary>
         <ls-admin-load-why .checks=${e.why} .t=${t} .lang=${this.lang} .now=${this.now}></ls-admin-load-why>
@@ -4551,7 +4551,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               @ls-menu=${e=>this._onMenu(e)}
             ></ls-admin-menu>`:_}
     </div>`}_onMenu(e){switch(e.detail.action){case`export`:this._export();return;case`release_all`:this._ask({kind:`release_all`},e);return;case`cancel_release`:this._cancelRelease();return;case`open_in_ha`:this._leave(l_,e)}}async _cancelRelease(e){let t=this._selected;t!==void 0&&(await this._service(`cancel_release`,{config_entry_id:t}),this._keepFocus(e,this._sheddingControl))}_banners(){let{t:e}=this._translator;return g`
-      ${this._build!==``&&this._build!==`bed14ee0615c`?g`<ls-banner
+      ${this._build!==``&&this._build!==`1a02d5b93e02`?g`<ls-banner
               kind="warning"
               .text=${e(`banner.reload_needed`)}
               .actionLabel=${e(`banner.reload`)}
