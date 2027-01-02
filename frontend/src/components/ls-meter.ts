@@ -10,11 +10,22 @@ export class LsMeter extends LitElement {
     name: { type: String },
     warnAt: { type: Number },
     errorAt: { type: Number },
+    markAt: { attribute: false },
   };
   static override styles = css`
     ${sharedStyles}
     :host {
       display: block;
+    }
+    .track {
+      position: relative;
+    }
+    .mark {
+      position: absolute;
+      inset-block: -4px;
+      inline-size: 2px;
+      background: #424242;
+      border-radius: 1px;
     }
     .bar {
       block-size: 10px;
@@ -48,6 +59,8 @@ export class LsMeter extends LitElement {
   declare name: string;
   declare warnAt: number;
   declare errorAt: number;
+  /** Where on the bar switching off starts, in percent; null draws no mark. */
+  declare markAt: number | null;
 
   constructor() {
     super();
@@ -56,13 +69,18 @@ export class LsMeter extends LitElement {
     this.name = "";
     this.warnAt = 90;
     this.errorAt = 100;
+    this.markAt = null;
   }
 
   protected override render() {
     if (this.value === null) return html`<div class="label">${this.label}</div>`;
     const now = Math.min(100, Math.max(0, this.value));
     const tone = this.value >= this.errorAt ? "error" : this.value >= this.warnAt ? "warning" : "ok";
-    return html`<div
+    const mark =
+      this.markAt === null
+        ? nothing
+        : html`<div class="mark" aria-hidden="true" style="inset-inline-start: ${Math.min(100, Math.max(0, this.markAt))}%"></div>`;
+    return html`<div class="track"><div
         class="bar ${tone}"
         role="meter"
         aria-valuemin="0"
@@ -72,7 +90,7 @@ export class LsMeter extends LitElement {
         aria-valuetext=${this.label}
       >
         <div class="fill" style="inline-size: ${now}%"></div>
-      </div>
+      </div>${mark}</div>
       ${this.label === "" ? nothing : html`<div class="label">${this.label}</div>`}`;
   }
 }

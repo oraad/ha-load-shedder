@@ -129,6 +129,8 @@ function feed(over: Partial<StatusPayload> = {}): StatusPayload {
         ],
         tiers: [],
         limit_pct: null,
+        limit_mark_pct: null,
+        limit_missing: null,
         pause_open_ended: false,
         paused_until: null,
       },
@@ -930,6 +932,16 @@ describe("normaliseSite tiers", () => {
     expect(ok).toMatchObject({ limit_pct: 85, pause_open_ended: true, paused_until: "2026-12-19T10:00:00+00:00" });
     const bad = normaliseSite({ limit_pct: "85", pause_open_ended: "yes", paused_until: 5 });
     expect(bad).toMatchObject({ limit_pct: null, pause_open_ended: false, paused_until: null });
+  });
+});
+
+describe("normaliseSite limit mark", () => {
+  it("keeps valid values", () => {
+    expect(normaliseSite({ limit_mark_pct: 90, limit_missing: "battery" })).toMatchObject({ limit_mark_pct: 90, limit_missing: "battery" });
+  });
+  it("maps junk to null", () => {
+    expect(normaliseSite({ limit_mark_pct: "90", limit_missing: "grid" })).toMatchObject({ limit_mark_pct: null, limit_missing: null });
+    expect(normaliseSite({ limit_mark_pct: Number.NaN })).toMatchObject({ limit_mark_pct: null, limit_missing: null });
   });
 });
 

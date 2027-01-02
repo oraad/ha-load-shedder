@@ -128,10 +128,15 @@ export class LsSheddingCard extends LitElement {
   private _meter() {
     const feed = this.feed;
     if (feed === undefined) return nothing;
+    if (feed.limit_missing === "battery")
+      return html`<div class="line">${renderIcon("mdi:information-outline")}<span>${this.t("shedding.limit_missing_battery")}</span></div>`;
     const pct = feed.limit_pct;
+    const mark = pct === null ? null : feed.limit_mark_pct;
     return html`<ls-meter
       .value=${pct}
-      .warnAt=${80}
+      .markAt=${mark}
+      .warnAt=${mark ?? 80}
+      .errorAt=${100.0001}
       .label=${pct === null ? this.t("shedding.limit_unknown") : this.t("shedding.limit_pct", { pct })}
       .name=${this.t("shedding.meter_name")}
     ></ls-meter>`;

@@ -103,7 +103,9 @@ export function buildFixture({ language = "en", dark = false, build = "mock" } =
         entry_id: "e1",
         name: "Home",
         monitor_only: false,
-        limit_pct: 88,
+        limit_pct: 72,
+        limit_mark_pct: 90,
+        limit_missing: null,
         pause_open_ended: false,
         paused_until: null,
         loads: TIERS.flatMap((tier) =>

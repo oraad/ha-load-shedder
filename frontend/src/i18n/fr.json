@@ -22,6 +22,7 @@
   "shedding.supply_unknown": "Alimentation indisponible",
   "shedding.limit_pct": "{pct} % de la limite",
   "shedding.limit_unknown": "Limite inconnue",
+  "shedding.limit_missing_battery": "La limite de la batterie est inconnue",
   "shedding.meter_name": "Charge de l'alimentation",
   "shedding.paused_until": "En pause jusqu'à {time}",
   "shedding.paused_open": "En pause jusqu'à la réactivation",

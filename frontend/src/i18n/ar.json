@@ -22,6 +22,7 @@
   "shedding.supply_unknown": "التغذية غير متاحة",
   "shedding.limit_pct": "{pct} % من الحد",
   "shedding.limit_unknown": "الحد غير معروف",
+  "shedding.limit_missing_battery": "حد البطارية غير معروف",
   "shedding.meter_name": "حمل التغذية",
   "shedding.paused_until": "متوقف مؤقتًا حتى {time}",
   "shedding.paused_open": "متوقف مؤقتًا حتى إعادة التفعيل",

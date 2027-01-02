@@ -22,6 +22,7 @@
   "shedding.supply_unknown": "Supply unavailable",
   "shedding.limit_pct": "{pct} % of the limit",
   "shedding.limit_unknown": "Limit unknown",
+  "shedding.limit_missing_battery": "The battery's limit isn't known",
   "shedding.meter_name": "Supply load",
   "shedding.paused_until": "Paused until {time}",
   "shedding.paused_open": "Paused until turned back on",
