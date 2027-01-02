@@ -9,6 +9,10 @@ describe("admin route", () => {
     expect(readRoute("")).toEqual({ section: undefined, item: undefined });
   });
 
+  it("a Configure link (config_entry only) has no section, which the panel shows as the Overview", () => {
+    expect(readRoute("?config_entry=abc")).toEqual({ section: undefined, item: undefined });
+  });
+
   it("unknown section is undefined", () => {
     expect(readRoute("?section=bogus&item=x")).toEqual({ section: undefined, item: "x" });
     expect(readRoute("?section=")).toEqual({ section: undefined, item: undefined });
@@ -49,4 +53,16 @@ describe("admin route", () => {
     expect(sectionOf(draft, "options")).toBe("options");
     expect(sectionOf(draft, "nope")).toBeUndefined();
   });
+
+  it("reads and writes the Import page", () => {
+    expect(readRoute("?config_entry=e1&page=import")).toEqual({ section: undefined, item: undefined, page: "import" });
+    expect(readRoute("?page=other").page).toBeUndefined();
+    expect(routeSearch("?config_entry=e1", { section: undefined, item: undefined, page: "import" })).toBe(
+      "?config_entry=e1&page=import"
+    );
+    expect(routeSearch("?config_entry=e1&page=import", { section: "overview", item: undefined })).toBe(
+      "?config_entry=e1&section=overview"
+    );
+  });
 });
+

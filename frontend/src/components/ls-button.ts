@@ -3,9 +3,9 @@ import { renderIcon } from "../lib/ha-elements";
 import { sharedStyles } from "../lib/styles";
 import { define } from "./events";
 
-export type LsButtonVariant = "filled" | "outlined" | "text" | "danger";
+export type LsButtonVariant = "filled" | "outlined" | "text" | "danger" | "danger-outlined";
 
-/** A button with a visual rank: filled (primary), outlined, text, or danger. Clicks are ignored while busy or disabled. */
+/** A button with a visual rank: filled (primary), outlined, text, danger (filled) or danger-outlined. Clicks are ignored while busy or disabled. */
 export class LsButton extends LitElement {
   static override properties = {
     variant: { type: String },
@@ -50,6 +50,10 @@ export class LsButton extends LitElement {
       background: var(--ls-error);
       color: var(--ls-accent-text);
       border-color: var(--ls-error);
+    }
+    button.danger-outlined {
+      border-color: var(--ls-error);
+      color: var(--ls-error);
     }
     button:focus-visible {
       outline: 2px solid var(--ls-accent);

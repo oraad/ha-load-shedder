@@ -54,14 +54,14 @@ the segmented control sets the pause select to `pause_until_resumed`, turns the 
 switch then restores `automatic`.
 
 Admin panel (`/load-shedder-admin?config_entry=<id>`): the panel has six sections (Overview, Sources, Tiers, Loads, Activity, Site options),
-named by `section=` in the address, and a ⋮ menu (Export settings, Release all switched-off devices, Open in Home Assistant). A phone (below 870 px)
+named by `section=` in the address, and a ⋮ menu (Export settings, Import settings, Release all switched-off devices, Open in Home Assistant). A phone (below 870 px)
 opens on the list of sections; a wide screen on the Overview. In every matrix cell the owner sees the household panel's Admin link and the admin panel
 opens; a phone shows the list of six sections (no overflow at 360 px, touch targets >= 48 px); then for each of the six sections, opened through the
 navigation (a phone goes back to the list first): the address names the section, the host has the right `dir`, touch targets are >= 48 px, and there is no
 horizontal overflow at 360 px (`en` and `ar`); no console error from our bundles. Screenshots: `*-admin-list.png`, `*-admin-<section>.png`.
 
 Once (en, light, 1280), as the owner: the Overview's Tiers and loads card lists three loads; expanding the "Why now" of a shed load shows at least one
-`blocks` check; the Activity page shows a "switched off" record; the ⋮ menu offers its three entries and Export settings downloads JSON (Playwright
+`blocks` check; the Activity page shows a "switched off" record; the ⋮ menu offers its four entries and Export settings downloads JSON (Playwright
 download event) with 8 `subentries`; right after the household "Turn on now" the Shedding card still offers Release all and no Cancel release (a request
 is not a release in force) and the menu's Release all is enabled; before Release all the script drops the grid reading to 50 W (under the cap), waits 15 s
 and takes the baseline (reasons of the loads still shed, their release/restore records on the Activity page); after the press it republishes the grid value
@@ -101,6 +101,8 @@ Once at the end of the admin flow (en, light, 1280): on Garden pump's page the "
 
 Range errors (`range-errors-scenario.mjs`): once in `en` (at the end of the admin flow) and once in `ar` (own page, 1280 px, light), nothing saved. On the Grid's page a breaker size of `0` must read the limits under the box in the box's unit ("Enter a value from 0.1 to 10000 A." in `en`; the Arabic sentence with Arabic digits in `ar`); on the battery's page a Maximum output of `0` must read them in kW (0.001 to 10000 kW); Discard clears the change bar. Screenshots: `range-errors-*.png`.
 
+Import settings and Configure (`import-scenario.mjs`, once, en, 1280, owner, after the Power now checks; it changes the site and puts it back, so it runs last in the admin flow): `get_panels` reports `config_panel_domain: "load_shedder"` for the admin panel and none for the household panel, and `/load-shedder-admin?config_entry=<id>` (no `section`) opens the Overview; with unsaved changes (a tier renamed) the ⋮ menu's Import entry is disabled and reads "Save or discard your changes first", and after Discard it is enabled; the entry opens `page=import`; a file that is not from Load Shedder reads "This isn't a settings file from Load Shedder." with no Replace; the site's own export previews with nothing added or removed; the export without one load lists it under Removed with the removal warning, and Cancel leaves the stored loads unchanged; Replace with the own export puts focus on Cancel in the inline confirmation, then shows "Settings imported" on the Overview; a file with one load's rated power set to 777 lists it under Changed, and after Replace the server stores 777 and the load's page shows it (no stale working copy); last, the original export is imported again and the stored rated power is the original one. Screenshots: `import-*.png` (frame 6, the toast, is `import-toast.png`).
+
 ## Mock harness
 
 Renders the committed household panel build with the household mockup's example data (no Home Assistant needed), so a
@@ -124,7 +126,7 @@ flock /tmp/ha-heavy.lock systemd-run --user --scope --quiet -p MemoryMax=1500M -
 
 `node e2e/mock/shoot.mjs --panel admin --out <dir>` does the same for the admin panel and both admin mockups
 (`admin-layout-c-v2.html`, `admin-pr2-v1.html`; folder override `MOCKUP_ADMIN_DIR`): `mock/admin.html` mounts
-`<load-shedder-admin-panel>` on `mock/admin-fixture.mjs` (states `setup` and `running`; `callWS` and both feeds answered from
+`<load-shedder-admin-panel>` on `mock/admin-fixture.mjs` (states `setup`, `running` and, for the Import page of import-v1, `imp-3`, `imp-4`, `imp-5a`, `imp-5b`, `imp-5c`, `imp-5d`; `callWS` and both feeds answered from
 the mockups' data), `mock/shoot-admin.mjs` writes `admin-<state>-<route>-<lang>-<theme>-<width>.png` (routes `list` at
 360, `overview`, `activity`, `sources-dirty` = two staged edits and one validate problem) and the `mockup-admin-*.png`
 crops. The route is in the page URL (`section=`); `--pass "a=b&c=d"` adds further query parameters.

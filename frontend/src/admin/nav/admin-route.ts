@@ -10,6 +10,8 @@ export interface AdminRoute {
   item: string | undefined;
   /** `add=source`: the page for a new power source (Sources only, never together with an item). */
   add?: "source" | undefined;
+  /** `page=import`: the Import settings page, which belongs to no section. */
+  page?: "import" | undefined;
 }
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = ["overview", "sources", "tiers", "loads", "activity", "options"];
@@ -48,6 +50,7 @@ export function readRoute(search: string): AdminRoute {
     section: ADMIN_SECTIONS.find((s) => s === section),
     item: item === null || item === "" ? undefined : item,
     add: params.get("add") === "source" ? "source" : undefined,
+    page: params.get("page") === "import" ? "import" : undefined,
   };
 }
 
@@ -58,6 +61,7 @@ export function routeSearch(search: string, route: AdminRoute): string {
     ["section", route.section],
     ["item", route.item],
     ["add", route.add],
+    ["page", route.page],
   ] as const) {
     if (value === undefined || value === "") params.delete(key);
     else params.set(key, value);

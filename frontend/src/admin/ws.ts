@@ -449,6 +449,118 @@ export function saveConfig(
   });
 }
 
+/** What stops a file from being imported; the fields depend on `code` (see the server's `import_blockers`). */
+export interface ImportBlocker {
+  /** `unsupported_format`, `unsupported_version`, `invalid_format`, `id_clash` or `unknown_entities`. */
+  code: string;
+  /** `id_clash`: the title of the other site that holds some of the file's ids. */
+  site?: string;
+  /** `id_clash` and `invalid_format`: the ids, as the file has them. */
+  ids?: string[];
+  /** `unknown_entities`. */
+  entity_ids?: string[];
+}
+
+export interface ImportDiffItem {
+  id: string;
+  type: ItemType;
+  title: string;
+  /** Changed items only: the top-level keys of the item that differ. */
+  keys?: string[];
+}
+
+/** The answer of a dry run. */
+export interface ImportPreview {
+  revision: string;
+  blockers: ImportBlocker[];
+  errors: SiteErrors;
+  error_limits: ErrorLimits;
+  diff: { added: ImportDiffItem[]; changed: ImportDiffItem[]; removed: ImportDiffItem[]; options: string[] };
+}
+
+/** The answer of a real run: the save result, plus the blockers a refused file has. */
+export type ImportResult =
+  | { saved: true; revision: string }
+  | { saved: false; blockers: ImportBlocker[]; errors: SiteErrors; error_limits?: ErrorLimits };
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isString) : []);
+
+function normaliseBlocker(raw: Record<string, unknown>): ImportBlocker | undefined {
+  if (!isString(raw["code"])) return undefined;
+  const blocker: ImportBlocker = { code: raw["code"] };
+  if (isString(raw["site"])) blocker.site = raw["site"];
+  if (Array.isArray(raw["ids"])) blocker.ids = strings(raw["ids"]);
+  if (Array.isArray(raw["entity_ids"])) blocker.entity_ids = strings(raw["entity_ids"]);
+  return blocker;
+}
+
+function normaliseDiffItems(raw: unknown): ImportDiffItem[] {
+  return objects(raw)
+    .filter((item) => isString(item["id"]) && isString(item["type"]) && isString(item["title"]))
+    .map((item) => {
+      const found = { id: item["id"], type: item["type"], title: item["title"] } as ImportDiffItem;
+      if (Array.isArray(item["keys"])) found.keys = strings(item["keys"]);
+      return found;
+    });
+}
+
+/** Shape a dry-run answer: a list that is missing or malformed becomes empty. */
+export function normaliseImportPreview(raw: unknown): ImportPreview {
+  const answer = isObject(raw) ? raw : {};
+  const diff = isObject(answer["diff"]) ? answer["diff"] : {};
+  return {
+    revision: isString(answer["revision"]) ? answer["revision"] : "",
+    blockers: objects(answer["blockers"]).flatMap((blocker) => normaliseBlocker(blocker) ?? []),
+    errors: isObject(answer["errors"]) ? (answer["errors"] as SiteErrors) : {},
+    error_limits: isObject(answer["error_limits"]) ? (answer["error_limits"] as ErrorLimits) : {},
+    diff: {
+      added: normaliseDiffItems(diff["added"]),
+      changed: normaliseDiffItems(diff["changed"]),
+      removed: normaliseDiffItems(diff["removed"]),
+      options: strings(diff["options"]),
+    },
+  };
+}
+
+/**
+ * Preview (`dryRun`) or write the import of an exported file. A real run needs the revision the preview answered
+ * with; a `conflict` rejection means the site changed since (see `errorCode`).
+ */
+export function configImport(
+  hass: HomeAssistant,
+  entryId: string,
+  document: Record<string, unknown>,
+  dryRun: true
+): Promise<ImportPreview>;
+export function configImport(
+  hass: HomeAssistant,
+  entryId: string,
+  document: Record<string, unknown>,
+  dryRun: false,
+  baseRevision: string
+): Promise<ImportResult>;
+export async function configImport(
+  hass: HomeAssistant,
+  entryId: string,
+  document: Record<string, unknown>,
+  dryRun: boolean,
+  baseRevision?: string
+): Promise<ImportPreview | ImportResult> {
+  const message: { type: string; [key: string]: unknown } = {
+    type: "load_shedder/admin/config/import",
+    entry_id: entryId,
+    document,
+    dry_run: dryRun,
+  };
+  if (baseRevision !== undefined) message["base_revision"] = baseRevision;
+  const answer = await hass.callWS<unknown>(message);
+  if (dryRun) return normaliseImportPreview(answer);
+  const result = isObject(answer) ? answer : {};
+  if (result["saved"] === true) return { saved: true, revision: isString(result["revision"]) ? result["revision"] : "" };
+  const refused = normaliseImportPreview(result);
+  return { saved: false, blockers: refused.blockers, errors: refused.errors, error_limits: refused.error_limits };
+}
+
 export async function liveValues(
   hass: HomeAssistant,
   entities: { entity_id: string; sign?: 1 | -1; mapped?: string[] }[]

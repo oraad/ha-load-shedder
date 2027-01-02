@@ -617,9 +617,57 @@ const SUGGEST_INVERTER = {
   output_power: { entity_id: "sensor.inverter_output_power", name: "Inverter output power", value_w: 1600 },
 };
 
+/** The dry run the Import page gets in the drawn frames of import-v1 (3: a clean preview, 5a: blocked, 5b: item problems, 5c: not a settings file). */
+function importAnswer(frame) {
+  const none = { added: [], changed: [], removed: [], options: [] };
+  if (frame === "5a")
+    return {
+      revision: "rev1",
+      blockers: [
+        { code: "unknown_entities", entity_ids: ["sensor.cabin_gen_power", "switch.pool_pump"] },
+        { code: "id_clash", site: "Cabin", ids: ["gen", "pump"] },
+      ],
+      errors: {},
+      error_limits: {},
+      diff: none,
+    };
+  // 5c: not a Load Shedder file, and from a newer version (the mockup draws both lines in one card).
+  if (frame === "5c")
+    return { revision: "rev1", blockers: [{ code: "invalid_format", ids: [] }, { code: "unsupported_version" }], errors: {}, error_limits: {}, diff: none };
+  if (frame === "5b")
+    return {
+      revision: "rev1",
+      blockers: [],
+      errors: { gen: { "cap.max_current_a": "out_of_range" }, dryer: { entity_id: "entity_in_use" } },
+      error_limits: { gen: { "cap.max_current_a": { min: 1, max: 400, unit: "A" } } },
+      diff: none,
+    };
+  return {
+    revision: "rev1",
+    blockers: [],
+    errors: {},
+    error_limits: {},
+    diff: {
+      added: [
+        { id: "night", type: "tier", title: "Night" },
+        { id: "pump", type: "load", title: "Pool pump" },
+      ],
+      changed: [
+        { id: "gen", type: "source", title: "Generator", keys: ["cap", "generator"] },
+        { id: "ac", type: "load", title: "Living room AC", keys: ["rated_w", "surge_factor"] },
+      ],
+      removed: [{ id: "heater", type: "load", title: "Water heater" }],
+      options: ["margin_w", "notify_targets"],
+    },
+  };
+}
+
 /** `state`: "setup" | "running". Returns the fake hass and a log of the calls the panel made. */
-export function buildAdminFixture({ state = "running", language = "en", dark = false, build = "mock" } = {}) {
+export function buildAdminFixture({ state: shown = "running", language = "en", dark = false, build = "mock" } = {}) {
   const calls = { services: [], ws: [] };
+  // `imp-<frame>`: the running site, with the Import page's dry run of that frame of import-v1 (3, 5a, 5b).
+  const importFrame = /^imp-(.+)$/.exec(shown)?.[1];
+  const state = importFrame === undefined ? shown : "running";
   const powerNow = /^pn-a([1-7])$/.exec(state);
   const overview = powerNow
     ? powerNowOverview(Number(powerNow[1]))
@@ -664,6 +712,13 @@ export function buildAdminFixture({ state = "running", language = "en", dark = f
       }
       case "load_shedder/admin/config/save":
         return { saved: true, revision: "rev2" };
+      case "load_shedder/admin/config/import":
+        // A real run: frame 5d's site changed since the preview; any other frame saves.
+        if (msg.dry_run === false) {
+          if (importFrame === "5d") throw { code: "conflict", message: "The configuration changed" };
+          return { saved: true, revision: "rev2" };
+        }
+        return importAnswer(importFrame);
       case "load_shedder/admin/export":
         return {
           format: "load_shedder",

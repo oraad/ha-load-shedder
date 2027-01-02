@@ -10,6 +10,7 @@ import { errorMessage } from "../lib/household-controller";
 import { fetchVersion } from "../panel/ws";
 import type { HomeAssistant } from "../types/hass";
 import { adminStyles } from "./admin-styles";
+import "./import/ls-admin-import";
 import "./ls-admin-confirm";
 import "./ls-admin-overview";
 import "./nav/ls-admin-menu";
@@ -336,7 +337,12 @@ export class LoadShedderAdminPanel extends LitElement {
 
   /** Go to a route with a new history entry, unless the address already names it. */
   private _goTo(route: AdminRoute): void {
-    if (route.section === this._route.section && route.item === this._route.item && route.add === this._route.add)
+    if (
+      route.section === this._route.section &&
+      route.item === this._route.item &&
+      route.add === this._route.add &&
+      route.page === this._route.page
+    )
       return;
     history.pushState(null, "", `${location.pathname}${routeSearch(location.search, route)}${location.hash}`);
     this._route = route;
@@ -350,9 +356,18 @@ export class LoadShedderAdminPanel extends LitElement {
    */
   private _correctRoute(): void {
     const params = new URLSearchParams(location.search);
+    if (this._route.page === "import") {
+      // The Import page belongs to no section and no item.
+      const { section: onSection, item: onItem, add: onAdd } = this._route;
+      if (!["section", "item", "add"].some((key) => params.has(key)) && !onSection && !onItem && !onAdd) return;
+      const clean: AdminRoute = { section: undefined, item: undefined, add: undefined, page: "import" };
+      history.replaceState(null, "", `${location.pathname}${routeSearch(location.search, clean)}${location.hash}`);
+      this._route = clean;
+      return;
+    }
     const { section, item } = this._route;
     const draft = this._settings.draft;
-    const sectionGone = params.has("section") && section === undefined;
+    const sectionGone = (params.has("section") && section === undefined) || params.has("page");
     const itemStale = params.has("item") && section === undefined;
     // The new power source page belongs to Sources alone and to no item.
     const add = section === "sources" && item === undefined ? this._route.add : undefined;
@@ -916,11 +931,14 @@ export class LoadShedderAdminPanel extends LitElement {
     if (itemPage !== undefined) return this._itemHeader(itemPage, "bar");
     const sites = this._sites ?? [];
     const section = this._section();
-    const onSectionPage = this.narrow && section !== undefined;
+    const importing = this._route.page === "import";
+    const onSectionPage = this.narrow && (section !== undefined || importing);
     const site = this._siteName();
-    const title = onSectionPage
-      ? t(SECTION_TITLE_KEYS[section])
-      : site === ""
+    const title = importing && this.narrow
+      ? t("admin.import.title")
+      : onSectionPage
+        ? t(SECTION_TITLE_KEYS[section as AdminSection])
+        : site === ""
         ? t("admin.title")
         : t("panel.title_site", { site });
     const anyShed = this._overview?.loads.some((load) => load.state === "shed") ?? false;
@@ -931,7 +949,7 @@ export class LoadShedderAdminPanel extends LitElement {
               type="button"
               class="ls-icon-button ls-back"
               aria-label=${t("admin.nav.back")}
-              @click=${() => this._go(undefined)}
+              @click=${() => (importing ? this._go("overview") : this._go(undefined))}
             >
               ${renderIcon("mdi:arrow-left")}
             </button>`
@@ -973,6 +991,7 @@ export class LoadShedderAdminPanel extends LitElement {
         sites.length > 0 && this._hass?.user?.is_admin !== false
           ? html`<ls-admin-menu
               .anyShed=${anyShed}
+              .dirty=${this._unsaved}
               .releaseActive=${this._overview?.release_active === true}
               .t=${t}
               @ls-menu=${(e: CustomEvent<{ action: AdminMenuAction }>) => this._onMenu(e)}
@@ -982,10 +1001,18 @@ export class LoadShedderAdminPanel extends LitElement {
     </div>`;
   }
 
+  /** Unsaved edits, or a restore offer for edits a reload left in the tab: importing would wipe either. */
+  private get _unsaved(): boolean {
+    return this._settings.dirty || this._settings.notice === "restore";
+  }
+
   private _onMenu(event: CustomEvent<{ action: AdminMenuAction }>): void {
     switch (event.detail.action) {
       case "export":
         void this._export();
+        return;
+      case "import":
+        if (!this._unsaved) this._goTo({ section: undefined, item: undefined, page: "import" });
         return;
       case "release_all":
         this._ask({ kind: "release_all" }, event);
@@ -1246,6 +1273,34 @@ export class LoadShedderAdminPanel extends LitElement {
     `;
   }
 
+  /** The configuration was replaced from a file: read it again as after a save, show the Overview and say so. */
+  private _imported(): void {
+    void this._settings.reload();
+    this._go("overview");
+    fire(this, "hass-notification", { message: this._translator.t("admin.import.done") });
+  }
+
+  /** The Import settings page; it starts over for another site and keeps no file across a reload (R3). */
+  private _importPage(): TemplateResult | typeof nothing {
+    const entry = this._selected;
+    if (entry === undefined) return nothing;
+    return html`${keyed(
+      entry,
+      html`<ls-admin-import
+        .hass=${this._hass}
+        .entryId=${entry}
+        .siteName=${this._siteName()}
+        .dirty=${this._unsaved}
+        .narrow=${this.narrow}
+        .t=${this._translator.t}
+        .lang=${this._translator.lang}
+        @ls-back=${() => this._go("overview")}
+        @ls-imported=${() => this._imported()}
+        @ls-menu=${(e: CustomEvent<{ action: AdminMenuAction }>) => this._onMenu(e)}
+      ></ls-admin-import>`
+    )}`;
+  }
+
   /** The page of a section. Overview and Activity show the live feeds; the others the whole editor for now. */
   private _page(section: AdminSection): TemplateResult | typeof nothing {
     const { t, lang } = this._translator;
@@ -1329,7 +1384,7 @@ export class LoadShedderAdminPanel extends LitElement {
 
   private _nav(variant: "side" | "list"): TemplateResult {
     return html`<ls-admin-nav
-      .current=${this._section()}
+      .current=${this._route.page === "import" ? undefined : this._section()}
       .badges=${this._badges()}
       .variant=${variant}
       .t=${this._translator.t}
@@ -1343,8 +1398,15 @@ export class LoadShedderAdminPanel extends LitElement {
     if (sites === undefined) return html`<ls-banner kind="info" .text=${t("admin.sites_loading")}></ls-banner>`;
     if (sites.length === 0) return html`<ls-banner kind="info" .text=${t("admin.sites_empty")}></ls-banner>`;
     const section = this._section();
-    const layout =
-      section === undefined
+    const importing = this._route.page === "import";
+    const layout = importing
+      ? this.narrow
+        ? html`<div class="ls-page">${this._importPage()}</div>`
+        : html`<div class="ls-layout">
+            ${this._nav("side")}
+            <div class="ls-page">${this._importPage()}</div>
+          </div>`
+      : section === undefined
         ? html`<div class="ls-page">
             <div class="ls-status-slot">
               ${

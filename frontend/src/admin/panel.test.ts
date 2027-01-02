@@ -2110,3 +2110,120 @@ describe("item page", () => {
     expect(confirm(el).open).toBe(true);
   });
 });
+
+describe("Import page", () => {
+  // Earlier tests leave drafts in the tab's storage; a left-over draft is a restore offer, which blocks Import.
+  beforeEach(() => sessionStorage.clear());
+  const page = (el: Panel) => root(el).querySelector("ls-admin-import") as unknown as HTMLElement & {
+    shadowRoot: ShadowRoot;
+    updateComplete: Promise<boolean>;
+    dirty: boolean;
+  };
+
+  it("opens from the ⋮ menu with its own address, and Back returns to the Overview", async () => {
+    const el = await mkLive(build());
+    expect(page(el)).toBeNull();
+    await pressMenu(el, /Import settings/);
+    expect(location.search).toContain("page=import");
+    expect(page(el)).not.toBeNull();
+    expect(page(el).shadowRoot.textContent).toContain("Import settings");
+    (page(el) as HTMLElement).dispatchEvent(new CustomEvent("ls-back", { bubbles: true, composed: true }));
+    await settle(el);
+    expect(page(el)).toBeNull();
+    expect(location.search).not.toContain("page=import");
+    expect(location.search).toContain("section=overview");
+  });
+
+  it("a direct address shows the page, and drops a stale section or item", async () => {
+    window.history.replaceState(null, "", "/?config_entry=e1&page=import&section=loads&item=l1");
+    const el = await mkLive(build());
+    expect(page(el)).not.toBeNull();
+    expect(location.search).toBe("?config_entry=e1&page=import");
+  });
+
+  it("an address with unsaved changes shows the page with Choose file disabled (R5)", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await go(el, "options");
+    await settle(el);
+    const node = root(el).querySelector("ls-admin-settings") as unknown as { draft: { working: { options: object } } };
+    const draft = node.draft;
+    const next = { ...draft, working: { ...draft.working, options: setPath(draft.working.options as never, "margin_w", 300) } };
+    (node as unknown as HTMLElement).dispatchEvent(
+      new CustomEvent("ls-draft-change", { detail: { draft: next }, bubbles: true, composed: true })
+    );
+    await settle(el);
+    // The menu refuses Import while dirty.
+    menuTrigger(el).click();
+    await settle(el);
+    expect(menuItem(el, /Import settings/)!.getAttribute("aria-disabled")).toBe("true");
+    menuItem(el, /Import settings/)!.click();
+    await settle(el);
+    expect(page(el)).toBeNull();
+    // A direct address still shows the page, with the file choice disabled and the reason.
+    window.history.pushState(null, "", "/?config_entry=e1&page=import");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await settle(el);
+    expect(page(el)).not.toBeNull();
+    expect(page(el).dirty).toBe(true);
+    const choose = page(el).shadowRoot.querySelector("ls-button") as HTMLElement & { disabled: boolean };
+    expect(choose.disabled).toBe(true);
+    expect(page(el).shadowRoot.textContent).toContain("Save or discard your changes first");
+  });
+
+  it("after a successful import it reloads the configuration, lands on the Overview and toasts", async () => {
+    const fx = build();
+    const el = await mkLive(fx);
+    await pressMenu(el, /Import settings/);
+    const toast = vi.fn();
+    el.addEventListener("hass-notification", (e) => toast((e as CustomEvent).detail));
+    const before = fx.messages.filter((c) => c.type === "load_shedder/admin/config/get").length;
+    (page(el) as HTMLElement).dispatchEvent(new CustomEvent("ls-imported", { bubbles: true, composed: true }));
+    await settle(el);
+    expect(page(el)).toBeNull();
+    expect(location.search).toContain("section=overview");
+    expect(location.search).not.toContain("page=import");
+    expect(toast).toHaveBeenCalledWith({ message: "Settings imported" });
+    expect(fx.messages.filter((c) => c.type === "load_shedder/admin/config/get").length).toBeGreaterThan(before);
+  });
+
+  describe("a restore offer counts as unsaved work", () => {
+    const withOffer = async () => {
+      const el1 = await mkLive(build());
+      await go(el1, "options");
+      await settle(el1);
+      const node = root(el1).querySelector("ls-admin-settings") as unknown as HTMLElement & {
+        draft: { working: { options: object } };
+      };
+      const draft = node.draft;
+      const next = { ...draft, working: { ...draft.working, options: setPath(draft.working.options as never, "margin_w", 300) } };
+      node.dispatchEvent(new CustomEvent("ls-draft-change", { detail: { draft: next }, bubbles: true, composed: true }));
+      await settle(el1);
+      expect(sessionStorage.getItem("load_shedder.admin.draft.e1")).not.toBeNull();
+      el1.remove();
+      window.history.replaceState(null, "", "/?config_entry=e1&section=overview");
+      return mkLive(build());
+    };
+
+    it("the menu refuses Import while an offer is pending", async () => {
+      const el = await withOffer();
+      menuTrigger(el).click();
+      await settle(el);
+      expect(menuItem(el, /Import settings/)!.getAttribute("aria-disabled")).toBe("true");
+      menuItem(el, /Import settings/)!.click();
+      await settle(el);
+      expect(page(el)).toBeNull();
+      expect(sessionStorage.getItem("load_shedder.admin.draft.e1")).not.toBeNull();
+    });
+
+    it("a direct address shows the page with Choose file disabled and the reason", async () => {
+      await withOffer();
+      window.history.replaceState(null, "", "/?config_entry=e1&page=import");
+      const el = await mkLive(build());
+      expect(page(el).dirty).toBe(true);
+      const choose = page(el).shadowRoot.querySelector("ls-button") as HTMLElement & { disabled: boolean };
+      expect(choose.disabled).toBe(true);
+      expect(page(el).shadowRoot.textContent).toContain("Save or discard your changes first");
+    });
+  });
+});

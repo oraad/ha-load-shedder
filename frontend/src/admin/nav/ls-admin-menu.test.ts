@@ -27,6 +27,7 @@ describe("ls-admin-menu", () => {
     expect(el.shadowRoot.querySelector("[role=menu]")!.getAttribute("aria-label")).toBe("More actions");
     expect(items(el).map((i) => i.textContent!.trim())).toEqual([
       "Export settings",
+      "Import settings",
       "Release all switched-off devices",
       "Open in Home Assistant",
     ]);
@@ -35,6 +36,7 @@ describe("ls-admin-menu", () => {
     expect(el.shadowRoot.activeElement).toBe(items(el)[1]);
     await key(el, items(el)[1]!, "ArrowDown");
     await key(el, items(el)[2]!, "ArrowDown");
+    await key(el, items(el)[3]!, "ArrowDown");
     expect(el.shadowRoot.activeElement).toBe(items(el)[0]);
     await key(el, items(el)[0]!, "Escape");
     expect(el.shadowRoot.querySelector("[role=menu]")).toBeNull();
@@ -46,7 +48,7 @@ describe("ls-admin-menu", () => {
     const el = await mount<El>("ls-admin-menu", { anyShed: true, releaseActive: false, t });
     await key(el, trigger(el), "ArrowUp");
     await el.updateComplete;
-    expect(el.shadowRoot.activeElement).toBe(items(el)[2]);
+    expect(el.shadowRoot.activeElement).toBe(items(el)[3]);
   });
 
   it("closes on an outside click and on Tab", async () => {
@@ -73,10 +75,10 @@ describe("ls-admin-menu", () => {
     items(el)[0]!.click();
     trigger(el).click();
     await el.updateComplete;
-    items(el)[1]!.click();
+    items(el)[2]!.click();
     trigger(el).click();
     await el.updateComplete;
-    items(el)[2]!.click();
+    items(el)[3]!.click();
     expect(seen).toEqual([{ action: "export" }, { action: "release_all" }, { action: "open_in_ha" }]);
   });
 
@@ -84,7 +86,7 @@ describe("ls-admin-menu", () => {
     const el = await mount<El>("ls-admin-menu", { anyShed: false, releaseActive: false, t });
     trigger(el).click();
     await el.updateComplete;
-    const release = items(el)[1]!;
+    const release = items(el)[2]!;
     expect(release.getAttribute("aria-disabled")).toBe("true");
     const seen: unknown[] = [];
     el.addEventListener("ls-menu", (e) => seen.push(e));
@@ -96,11 +98,41 @@ describe("ls-admin-menu", () => {
     const el = await mount<El>("ls-admin-menu", { anyShed: false, releaseActive: true, t });
     trigger(el).click();
     await el.updateComplete;
-    expect(items(el)[1]!.textContent!.trim()).toBe("Cancel release");
-    expect(items(el)[1]!.getAttribute("aria-disabled")).toBeNull();
+    expect(items(el)[2]!.textContent!.trim()).toBe("Cancel release");
+    expect(items(el)[2]!.getAttribute("aria-disabled")).toBeNull();
+    const seen: unknown[] = [];
+    el.addEventListener("ls-menu", (e) => seen.push((e as CustomEvent).detail));
+    items(el)[2]!.click();
+    expect(seen).toEqual([{ action: "cancel_release" }]);
+  });
+
+  it("lists Import after Export and fires it", async () => {
+    const el = await mount<El>("ls-admin-menu", { anyShed: true, releaseActive: false, dirty: false, t });
+    await key(el, trigger(el), "Enter");
+    await el.updateComplete;
+    expect(items(el).map((i) => i.textContent!.trim().split("\n")[0]!.trim())).toEqual([
+      "Export settings",
+      "Import settings",
+      "Release all switched-off devices",
+      "Open in Home Assistant",
+    ]);
     const seen: unknown[] = [];
     el.addEventListener("ls-menu", (e) => seen.push((e as CustomEvent).detail));
     items(el)[1]!.click();
-    expect(seen).toEqual([{ action: "cancel_release" }]);
+    expect(seen).toEqual([{ action: "import" }]);
+  });
+
+  it("disables Import while there are unsaved changes and says why", async () => {
+    const el = await mount<El>("ls-admin-menu", { anyShed: true, releaseActive: false, dirty: true, t });
+    await key(el, trigger(el), "Enter");
+    await el.updateComplete;
+    const item = items(el)[1]!;
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.textContent).toContain("Save or discard your changes first");
+    const seen: unknown[] = [];
+    el.addEventListener("ls-menu", (e) => seen.push((e as CustomEvent).detail));
+    item.click();
+    expect(seen).toEqual([]);
   });
 });
+

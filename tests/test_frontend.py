@@ -382,14 +382,15 @@ async def test_a_failing_panel_registration_is_undone_and_logged(
 
 
 async def test_admin_panel_registered_with_require_admin(hass: HomeAssistant, admin_build: Path) -> None:
-    """The admin panel is admin-only, has no sidebar entry and takes over no config cog."""
+    """The admin panel is admin-only, has no sidebar entry and takes over the integration's Configure button."""
     await _site(hass)
 
     panel = hass.data[DATA_PANELS]["load-shedder-admin"]
     assert panel.require_admin is True
     assert panel.sidebar_title is None
     assert panel.sidebar_icon is None
-    assert panel.config_panel_domain is None
+    assert panel.config_panel_domain == DOMAIN
+    assert hass.data[DATA_PANELS]["load-shedder"].config_panel_domain is None
     assert panel.config["_panel_custom"]["name"] == "load-shedder-admin-panel"
     assert panel.config["_panel_custom"]["module_url"] == ADMIN_URL
     assert "load-shedder" in hass.data[DATA_PANELS]
@@ -401,6 +402,7 @@ async def test_manifest_without_admin_registers_household_only(hass: HomeAssista
 
     assert "load-shedder" in hass.data[DATA_PANELS]
     assert "load-shedder-admin" not in hass.data[DATA_PANELS]
+    assert all(panel.config_panel_domain is None for panel in hass.data[DATA_PANELS].values())
 
 
 async def test_failing_admin_registration_keeps_household_ui(

@@ -17,6 +17,10 @@ describe("ls-button", () => {
     const el = await mount<El>("ls-button", { label: "Save", variant: "filled" });
     expect(button(el).classList.contains("filled")).toBe(true);
   });
+  it("has an outlined danger variant for a destructive first step", async () => {
+    const el = await mount<El>("ls-button", { label: "Replace", variant: "danger-outlined" });
+    expect(button(el).classList.contains("danger-outlined")).toBe(true);
+  });
   it("renders an icon next to the label", async () => {
     stubHaIcon();
     const el = await mount<El>("ls-button", { label: "Save", icon: "mdi:play" });

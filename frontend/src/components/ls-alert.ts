@@ -13,13 +13,18 @@ const ICONS: Record<LsAlertTone, string> = {
   success: "mdi:check-circle",
 };
 
-/** An inline message with an icon and an optional action; the tone never relies on colour alone. */
+/**
+ * An inline message with an icon and an optional action; the tone never relies on colour alone. Children of the
+ * element follow the text, for a heading over several lines. Children are counted when the alert renders: an alert
+ * whose only content is children that arrive later stays empty until it renders again.
+ */
 export class LsAlert extends LitElement {
   static override properties = {
     tone: { type: String },
     text: { type: String },
     heading: { type: String },
     actionLabel: { type: String },
+    actionBusy: { type: Boolean },
     quiet: { type: Boolean },
   };
   static override styles = css`
@@ -59,6 +64,8 @@ export class LsAlert extends LitElement {
   declare heading?: string;
   /** Label of the optional action button; it raises `ls-alert-action`. Empty: no button. */
   declare actionLabel?: string;
+  /** The action button shows it is working and ignores clicks. */
+  declare actionBusy?: boolean;
   /** A standing notice that is not news: read in turn, never announced as it appears. */
   declare quiet?: boolean;
 
@@ -69,20 +76,20 @@ export class LsAlert extends LitElement {
   }
 
   protected override render() {
-    if (this.text === "") return nothing;
+    if (this.text === "" && this.childElementCount === 0) return nothing;
     const role = !this.quiet && (this.tone === "error" || this.tone === "warning") ? "alert" : "status";
     const action = this.actionLabel ?? "";
     return html`<div class="alert ${this.tone}" role=${role}>
       ${renderIcon(ICONS[this.tone])}<span class="ls-grow"
-        >${
-          this.heading === undefined || this.heading === "" ? nothing : html`<b>${this.heading}</b> `
-        }${this.text}</span
+        >${this.heading === undefined || this.heading === "" ? nothing : html`<b>${this.heading}</b> `}${this.text}<slot
+        ></slot></span
       >${
         action === ""
           ? nothing
           : html`<ls-button
               variant="outlined"
               .label=${action}
+              ?busy=${this.actionBusy === true}
               @click=${() => fire(this, "ls-alert-action", undefined)}
             ></ls-button>`
       }

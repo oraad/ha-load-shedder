@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import TYPE_CHECKING
 
-from custom_components.load_shedder.const import LOGGER
+from custom_components.load_shedder.const import DOMAIN, LOGGER
 from custom_components.load_shedder.utils import websocket
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
@@ -96,6 +96,8 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
                     module_url=f"{STATIC_URL}/{admin}",
                     require_admin=True,
                     config={},
+                    # The integration page's Configure button opens this panel (on the site's Overview).
+                    config_panel_domain=DOMAIN,
                 )
             except ValueError:
                 LOGGER.exception("The admin panel could not be registered")
