@@ -262,6 +262,17 @@ describe("ls-admin-settings", () => {
       expect((row(el, "grid").querySelector("ls-status-pill") as unknown as { label: string }).label).toBe("Problem");
     });
 
+    it("the source problem alert keeps the short range text, and the editor names the limits", async () => {
+      const { el } = await mountSettings({
+        section: "sources",
+        overview: ov(),
+        errors: { grid: { "cap.max_current_a": "out_of_range" } } as SiteErrors,
+        errorLimits: { grid: { "cap.max_current_a": { min: 0.1, max: 10000, unit: "A" } } },
+      });
+      const alert = root(el).querySelector("ls-alert") as unknown as { text: string };
+      expect(alert.text).toBe("Outside the allowed range.");
+    });
+
     it("Add power source sits inside its card when wide and below it on a phone", async () => {
       const wide = await mountSettings({ section: "sources", overview: ov() });
       expect(root(wide.el).querySelector("[data-section=sources] [data-action=add-source]")).not.toBeNull();

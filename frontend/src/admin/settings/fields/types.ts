@@ -4,7 +4,7 @@ import type { nothing, TemplateResult } from "lit";
 import type { Lang, Translate } from "../../../i18n";
 import type { HomeAssistant } from "../../../types/hass";
 import type { EntityFilter } from "../../controls/entity-search";
-import type { AdminLoad, AdminOverview, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
+import type { AdminLoad, AdminOverview, ErrorLimit, Item, ItemType, LoadSuggestion, SiteContext } from "../../ws";
 import type { Draft, FieldRef } from "../working-copy";
 
 export interface EditorEnv {
@@ -31,6 +31,8 @@ export interface EditorEnv {
   overview?: AdminOverview;
   /** Server errors (key → code) on the keys a piece lists in `own`; set only for that piece's render. */
   errors?: Record<string, string>;
+  /** The limits of this item's range errors, by key; set with `errors`. */
+  errorLimits?: Record<string, ErrorLimit>;
 }
 
 export interface FieldChoiceSpec {
@@ -94,6 +96,8 @@ export interface SpecialPiece {
   errorKeys: string[];
   /** Stored keys whose errors the piece shows itself, under their controls, through `env.errors`. */
   own?: string[];
+  /** How the piece's box shows a number, for a range error the editor places under it; without it the server's unit. */
+  limitDisplay?: (env: EditorEnv) => { scale?: number; unit?: string };
   visible?: (env: EditorEnv) => boolean;
   /** Set for a piece that belongs in a collapsed Advanced topic. */
   advanced?: boolean;

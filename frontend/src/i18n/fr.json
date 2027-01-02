@@ -209,6 +209,8 @@
   "admin.error.name_required": "Saisissez un nom.",
   "admin.error.not_power_sensor": "Choisissez un capteur qui mesure la puissance en W, kW ou MW.",
   "admin.error.out_of_range": "En dehors de la plage autorisée.",
+  "admin.error.out_of_range_between": "Saisissez une valeur de {min} à {max}{unit}.",
+  "admin.error.out_of_range_min": "Saisissez une valeur d'au moins {min}{unit}.",
   "admin.error.preferred_required": "Choisissez la source préférée parmi les membres.",
   "admin.error.preset_needs_percent": "Les préréglages sont en pourcentage. Saisissez vous-même les tensions pour une batterie mesurée en volts.",
   "admin.error.rated_required": "Saisissez la puissance nominale, supérieure à 0 W.",

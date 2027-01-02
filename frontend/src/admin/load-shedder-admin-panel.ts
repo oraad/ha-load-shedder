@@ -1130,6 +1130,7 @@ export class LoadShedderAdminPanel extends LitElement {
               .draft=${draft}
               .ctx=${ctx}
               .errors=${c.errors}
+              .errorLimits=${c.errorLimits}
               .narrow=${this.narrow}
               .section=${this._section() as EditorSection}
               .item=${this._route.item}

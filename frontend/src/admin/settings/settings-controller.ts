@@ -15,6 +15,7 @@ import {
   type Changes,
   type SiteConfig,
   type SiteContext,
+  type ErrorLimits,
   type SiteErrors,
 } from "../ws";
 import { fieldRefs } from "./fields/index";
@@ -50,6 +51,8 @@ export class SettingsController {
   config: SiteConfig | undefined;
   draft: Draft | undefined;
   errors: SiteErrors = {};
+  /** The limits of the range errors in `errors`; always replaced together with them. */
+  errorLimits: ErrorLimits = {};
   earlierErrors = false;
   /** The stored site was checked (the empty validate answered): only then are "no problems" and the counts true. */
   storedChecked = false;
@@ -71,6 +74,7 @@ export class SettingsController {
   private latestContext: SiteContext | undefined;
   private entryId = "";
   private baseErrors: SiteErrors = {};
+  private baseLimits: ErrorLimits = {};
   private conflicted = false;
   private refetching = false;
   private silentFetching = false;
@@ -139,8 +143,8 @@ export class SettingsController {
       this.config = undefined;
       this.draft = undefined;
       this.latestContext = undefined;
-      this.errors = {};
-      this.baseErrors = {};
+      this.setErrors({});
+      this.setBase({});
       this.earlierErrors = false;
       this.storedChecked = false;
       this.pending = new Set();
@@ -217,14 +221,30 @@ export class SettingsController {
     this.config = config;
     this.latestContext = undefined;
     this.replaceDraft(startDraft(config));
-    this.errors = {};
-    this.baseErrors = {};
+    this.setErrors({});
+    this.setBase({});
     this.earlierErrors = false;
     this.storedChecked = false;
     this.conflicted = false;
     this.conflictNames = [];
     this.entryState = null;
     this.notice = keep;
+  }
+
+  /** Errors and their limits are one answer: every site that replaces the one replaces the other. */
+  private setErrors(errors: SiteErrors, limits: ErrorLimits = {}): void {
+    this.errors = errors;
+    this.errorLimits = limits;
+  }
+
+  private setBase(errors: SiteErrors, limits: ErrorLimits = {}): void {
+    this.baseErrors = errors;
+    this.baseLimits = limits;
+  }
+
+  /** Show the stored site's own errors again. */
+  private useBase(): void {
+    this.setErrors(this.baseErrors, this.baseLimits);
   }
 
   private replaceDraft(draft: Draft): void {
@@ -249,11 +269,11 @@ export class SettingsController {
         return;
       }
       this.storedChecked = true;
-      this.baseErrors = answer.errors;
+      this.setBase(answer.errors, answer.error_limits);
       this.earlierErrors = hasErrors(answer.errors);
       this.latestContext = answer.context;
       this.clearNotLoaded();
-      if (this.count === 0) this.errors = this.baseErrors;
+      if (this.count === 0) this.useBase();
     } catch (error) {
       if (epoch !== this.epoch || session !== this.session) return;
       if (errorCode(error) === "not_found") this.notice = "not_loaded";
@@ -284,7 +304,7 @@ export class SettingsController {
     if (this.count === 0) {
       this.seq++;
       this.validating = false;
-      this.errors = this.baseErrors;
+      this.useBase();
       return;
     }
     this.debounce = this.deps.setTimeout(() => void this.runValidate(), VALIDATE_DEBOUNCE_MS);
@@ -297,7 +317,7 @@ export class SettingsController {
     const changes = this.changesOf(draft);
     if (changes.items.length === 0 && changes.options === undefined) {
       this.validating = false;
-      this.errors = this.baseErrors;
+      this.useBase();
       this.host.requestUpdate();
       return;
     }
@@ -308,7 +328,7 @@ export class SettingsController {
     try {
       const answer = await validateConfig(this.deps.hass(), this.entryId, changes);
       if (seq !== this.seq || session !== this.session) return;
-      this.errors = answer.errors;
+      this.setErrors(answer.errors, answer.error_limits);
       this.latestContext = answer.context;
       this.clearNotLoaded();
     } catch (error) {
@@ -435,7 +455,7 @@ export class SettingsController {
         await this.refetch(session, 0);
         return;
       }
-      this.errors = result.errors;
+      this.setErrors(result.errors, result.error_limits);
     } catch (error) {
       if (session !== this.session) return;
       this.saving = false;
@@ -507,7 +527,7 @@ export class SettingsController {
     this.offered = undefined;
     this.confirmRemovals = [];
     this.replaceDraft(discard(this.draft));
-    this.errors = this.baseErrors;
+    this.useBase();
     if (this.notice !== "not_back") this.notice = "none";
     this.host.requestUpdate();
   }

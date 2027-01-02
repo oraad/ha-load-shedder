@@ -209,6 +209,8 @@
   "admin.error.name_required": "Enter a name.",
   "admin.error.not_power_sensor": "Choose a sensor that reports power in W, kW or MW.",
   "admin.error.out_of_range": "Outside the allowed range.",
+  "admin.error.out_of_range_between": "Enter a value from {min} to {max}{unit}.",
+  "admin.error.out_of_range_min": "Enter a value of at least {min}{unit}.",
   "admin.error.preferred_required": "Choose the preferred source from the members.",
   "admin.error.preset_needs_percent": "Presets are in percent. Enter the voltages yourself for a battery measured in volts.",
   "admin.error.rated_required": "Enter the rated power, above 0 W.",
